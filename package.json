@@ -21,7 +21,7 @@
     "@astrojs/vue": "6.0.1",
     "@tailwindcss/vite": "^4.3.0",
     "@wyattjoh/astro-bun-adapter": "^2.1.0",
-    "astro": "^6.3.7",
+    "astro": "^6.4.8",
     "basecoat-css": "^0.3.11",
     "drizzle-orm": "^0.45.2",
     "lucide-static": "^1.87.0",
