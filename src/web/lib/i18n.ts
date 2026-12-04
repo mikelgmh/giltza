@@ -7,7 +7,7 @@ export type Lang = "es" | "en";
 const dicts: Record<Lang, Record<string, string>> = { es, en };
 
 /**
- * Pure resolver for the initial language (tested in `tests/llave/`):
+ * Pure resolver for the initial language (tested in `tests/giltza/`):
  * explicit `lang` cookie wins; otherwise the browser language decides
  * (`en*` → English, anything else → Spanish).
  */

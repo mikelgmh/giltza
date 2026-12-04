@@ -6,7 +6,7 @@ import {
   isDeviceRegistered,
   unlinkGuestDevices,
 } from "@/db";
-import { getClientIp, json } from "@/shared/llave";
+import { getClientIp, json } from "@/shared/giltza";
 import { isFromHa, getAdminUserId } from "@/shared/admin-auth";
 import { createRateLimiter } from "@/shared/rate-limit";
 

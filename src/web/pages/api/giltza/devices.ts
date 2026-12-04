@@ -2,7 +2,7 @@ import type { APIRoute } from "astro";
 import { getAllEntities, createEntity } from "@/db";
 import { getDb, guestEntitiesTable } from "@/db/connection";
 import { isFromHa, getAdminUserId } from "@/shared/admin-auth";
-import { resolveHaConfig, fetchHaStates, json } from "@/shared/llave";
+import { resolveHaConfig, fetchHaStates, json } from "@/shared/giltza";
 
 async function requireAdmin(
   request: Request,

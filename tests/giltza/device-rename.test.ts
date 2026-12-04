@@ -36,8 +36,8 @@ async function adminCookies(): Promise<Cookies> {
 const noCookies: Cookies = { get: () => undefined };
 
 async function putDevice(id: number | string, body: unknown, cookies: Cookies) {
-  const { PUT } = await import("@/web/pages/api/llave/devices/[id]");
-  const request = new Request(`http://localhost/api/llave/devices/${id}`, {
+  const { PUT } = await import("@/web/pages/api/giltza/devices/[id]");
+  const request = new Request(`http://localhost/api/giltza/devices/${id}`, {
     method: "PUT",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
@@ -52,7 +52,7 @@ async function putDevice(id: number | string, body: unknown, cookies: Cookies) {
   return { status: res.status, body: parsed };
 }
 
-describe("PUT /api/llave/devices/[id] (rename)", () => {
+describe("PUT /api/giltza/devices/[id] (rename)", () => {
   let db: typeof import("@/db");
   let cookies: Cookies;
 

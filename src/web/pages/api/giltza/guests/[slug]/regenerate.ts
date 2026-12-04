@@ -1,7 +1,7 @@
 import type { APIRoute } from "astro";
 import { getGuestEntities, isGuestAccessValid, regenerateGuestSlug } from "@/db";
 import { isFromHa, getAdminUserId } from "@/shared/admin-auth";
-import { json } from "@/shared/llave";
+import { json } from "@/shared/giltza";
 
 /**
  * Admin: rotates a guest link. Mints a fresh unique slug and moves the

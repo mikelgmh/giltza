@@ -2,7 +2,7 @@ import type { APIRoute } from "astro";
 import { getConfig, setConfig } from "@/db";
 import { HA_URL, HA_TOKEN, IS_ADDON } from "@/env";
 import { isFromHa, getAdminUserId } from "@/shared/admin-auth";
-import { json } from "@/shared/llave";
+import { json } from "@/shared/giltza";
 
 async function current() {
   const dbUrl = await getConfig("ha_url");

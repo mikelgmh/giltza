@@ -12,7 +12,7 @@ import {
   computeGuestExpiry,
   json,
   type ExpiryPreset,
-} from "@/shared/llave";
+} from "@/shared/giltza";
 
 const PRESETS: ExpiryPreset[] = ["24h", "today22", "7d", "permanent", "custom"];
 

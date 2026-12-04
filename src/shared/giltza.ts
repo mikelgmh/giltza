@@ -1,7 +1,7 @@
 import { HA_URL, HA_TOKEN, IS_ADDON } from "@/env";
 import { createRateLimiter } from "./rate-limit";
 
-// ── Expiry presets (server-side calculation for POST /api/llave/guests) ──
+// ── Expiry presets (server-side calculation for POST /api/giltza/guests) ──
 
 export type ExpiryPreset = "24h" | "today22" | "7d" | "permanent" | "custom";
 
@@ -68,7 +68,7 @@ export function computeGuestExpiry(
   }
 }
 
-// ── POST /api/llave/open body validation ──
+// ── POST /api/giltza/open body validation ──
 
 export interface OpenBody {
   slug: string;

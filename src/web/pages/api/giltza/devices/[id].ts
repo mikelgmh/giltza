@@ -1,7 +1,7 @@
 import type { APIRoute } from "astro";
 import { deleteEntity, getEntity, updateEntityName } from "@/db";
 import { isFromHa, getAdminUserId } from "@/shared/admin-auth";
-import { json } from "@/shared/llave";
+import { json } from "@/shared/giltza";
 
 export const PUT: APIRoute = async ({ request, cookies, params, clientAddress }) => {
   if (!(await isFromHa(request, clientAddress)) && !(await getAdminUserId(request, cookies, clientAddress))) {

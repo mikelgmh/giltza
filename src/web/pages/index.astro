@@ -1,5 +1,5 @@
 ---
-import LlaveLayout from "../layouts/LlaveLayout.astro";
+import GiltzaLayout from "../layouts/GiltzaLayout.astro";
 import AccessConsole from "../components/AccessConsole.vue";
 import { IS_ADDON } from "@/env";
 import { shouldServeConsole } from "../lib/landing";
@@ -25,7 +25,7 @@ const copy = {
 }[lang];
 ---
 
-<LlaveLayout>
+<GiltzaLayout>
   {serveConsole ? (
     <AccessConsole client:load />
   ) : (
@@ -53,15 +53,15 @@ const copy = {
             try {
               for (var i = 0; i < localStorage.length; i++) {
                 var k = localStorage.key(i);
-                if (k && k.indexOf("llave.device.") === 0 && localStorage.getItem(k)) {
-                  out.push(k.slice("llave.device.".length));
+                if (k && k.indexOf("giltza.device.") === 0 && localStorage.getItem(k)) {
+                  out.push(k.slice("giltza.device.".length));
                 }
               }
             } catch (e) {}
             return out;
           }
           function info(slug) {
-            return fetch("/api/llave/guests/" + encodeURIComponent(slug) + "/access", { cache: "no-store" })
+            return fetch("/api/giltza/guests/" + encodeURIComponent(slug) + "/access", { cache: "no-store" })
               .then(function (r) { return r.ok ? r.json() : null; })
               .then(function (d) {
                 if (!d || !d.valid || !d.active) return null;
@@ -105,4 +105,4 @@ const copy = {
       </style>
     </main>
   )}
-</LlaveLayout>
+</GiltzaLayout>

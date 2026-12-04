@@ -1,6 +1,6 @@
 name: "Giltza"
 version: "1.1.0"
-slug: home_unlock
+slug: giltza
 description: "Giltza — Telegram bot + web UI for home access control"
 arch:
   - armhf

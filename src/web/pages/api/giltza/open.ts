@@ -15,7 +15,7 @@ import {
   openRateLimiter,
   getClientIp,
   json,
-} from "@/shared/llave";
+} from "@/shared/giltza";
 
 // PUBLIC endpoint (no admin auth): the guest link itself is the credential,
 // bound to a registered device key.

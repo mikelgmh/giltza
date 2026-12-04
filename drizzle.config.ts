@@ -8,7 +8,7 @@ export default defineConfig(
         schema: "./src/db/schema-pg.ts",
         dialect: "postgresql",
         dbCredentials: {
-          url: process.env.DATABASE_URL || "postgres://localhost:5432/home_unlock",
+          url: process.env.DATABASE_URL || "postgres://localhost:5432/giltza",
         },
       }
     : {

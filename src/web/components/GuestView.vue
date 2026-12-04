@@ -53,7 +53,7 @@ function slugFromLocation(): string {
 }
 
 function getDeviceKey(slug: string): string {
-  const storageKey = `llave.device.${slug}`;
+  const storageKey = `giltza.device.${slug}`;
   try {
     let key = localStorage.getItem(storageKey);
     if (!key) {
@@ -67,7 +67,7 @@ function getDeviceKey(slug: string): string {
 }
 
 async function fetchAccess(slug: string, key: string): Promise<void> {
-  const res = await fetch(apiUrl(`/api/llave/guests/${encodeURIComponent(slug)}/access?deviceKey=${encodeURIComponent(key)}`));
+  const res = await fetch(apiUrl(`/api/giltza/guests/${encodeURIComponent(slug)}/access?deviceKey=${encodeURIComponent(key)}`));
   if (res.status === 404) {
     notFound.value = true;
     return;
@@ -216,7 +216,7 @@ async function linkDevice() {
   linking.value = true;
   linkError.value = "";
   try {
-    const res = await fetch(apiUrl(`/api/llave/guests/${encodeURIComponent(slug.value)}/devices`), {
+    const res = await fetch(apiUrl(`/api/giltza/guests/${encodeURIComponent(slug.value)}/devices`), {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ deviceKey: deviceKey.value }),
@@ -242,7 +242,7 @@ async function unlock(entityId: string): Promise<boolean> {
   opening.value = { ...opening.value, [entityId]: true };
   openMessage.value = "";
   try {
-    const res = await fetch(apiUrl("/api/llave/open"), {
+    const res = await fetch(apiUrl("/api/giltza/open"), {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ slug: slug.value, deviceKey: deviceKey.value, entity_id: entityId }),

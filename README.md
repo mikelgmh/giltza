@@ -161,7 +161,7 @@ DATABASE_URL=bot.sqlite
 
 ```
 DATABASE_PROVIDER=postgres
-DATABASE_URL=postgres://home_unlock:password@host:5432/home_unlock
+DATABASE_URL=postgres://giltza:password@host:5432/giltza
 ```
 
 ### Drizzle commands

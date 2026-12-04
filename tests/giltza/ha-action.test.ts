@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { haActionCode } from "@/shared/llave";
+import { haActionCode } from "@/shared/giltza";
 
 describe("haActionCode", () => {
   test("ok", () => {

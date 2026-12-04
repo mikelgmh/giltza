@@ -10,7 +10,7 @@ import {
   isGuestAccessValid,
 } from "@/db";
 import { isFromHa, getAdminUserId } from "@/shared/admin-auth";
-import { computeGuestExpiry, json, type ExpiryPreset } from "@/shared/llave";
+import { computeGuestExpiry, json, type ExpiryPreset } from "@/shared/giltza";
 
 const PRESETS: ExpiryPreset[] = ["24h", "today22", "7d", "permanent", "custom"];
 

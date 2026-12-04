@@ -2,7 +2,7 @@ import type { APIRoute } from "astro";
 import { listGuests, getAllEntities, getRecentLogs, isGuestAccessValid } from "@/db";
 import { checkConnection } from "@/homeassistant";
 import { isFromHa, getAdminUserId } from "@/shared/admin-auth";
-import { resolveHaConfig, fetchHaVersion, json } from "@/shared/llave";
+import { resolveHaConfig, fetchHaVersion, json } from "@/shared/giltza";
 import { EXTERNAL_URL, APP_VERSION } from "@/env";
 
 function utcToday(): string {

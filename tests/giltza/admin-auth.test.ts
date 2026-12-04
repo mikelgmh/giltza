@@ -2,14 +2,14 @@ import { describe, expect, test } from "bun:test";
 import { isFromHa, isLoopbackPeer } from "@/shared/admin-auth";
 
 function reqWithIngress(): Request {
-  return new Request("http://localhost/api/llave/status", {
+  return new Request("http://localhost/api/giltza/status", {
     headers: { "X-Ingress-Path": "/api/hassio_ingress/abc" },
   });
 }
 
 describe("admin-auth", () => {
   test("sin cabecera de ingress nunca es admin", async () => {
-    const plain = new Request("http://localhost/api/llave/status");
+    const plain = new Request("http://localhost/api/giltza/status");
     expect(await isFromHa(plain, "127.0.0.1")).toBe(false);
     expect(await isFromHa(plain, "192.168.1.50")).toBe(false);
     expect(await isFromHa(plain)).toBe(false);

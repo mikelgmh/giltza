@@ -4,7 +4,7 @@ import {
   validateOpenBody,
   findExpiredGuestSlugs,
   formatDbDatetime,
-} from "@/shared/llave";
+} from "@/shared/giltza";
 
 describe("computeGuestExpiry", () => {
   const now = new Date(2026, 5, 15, 12, 0, 0); // 2026-06-15 12:00 local

@@ -150,22 +150,22 @@ function expiryLabel(g: Guest): string {
 }
 
 async function loadDevices(): Promise<void> {
-  devices.value = await api<Device[]>("/api/llave/devices");
+  devices.value = await api<Device[]>("/api/giltza/devices");
   if (selectedDevices.value.length === 0 && devices.value.length > 0) {
     selectedDevices.value = [devices.value[0]!.id];
   }
 }
 
 async function loadGuests(): Promise<void> {
-  guests.value = await api<Guest[]>("/api/llave/guests");
+  guests.value = await api<Guest[]>("/api/giltza/guests");
 }
 
 async function loadActivity(): Promise<void> {
-  activity.value = await api<ActivityItem[]>("/api/llave/activity?limit=100");
+  activity.value = await api<ActivityItem[]>("/api/giltza/activity?limit=100");
 }
 
 async function loadStatus(): Promise<void> {
-  status.value = await api<StatusInfo>("/api/llave/status");
+  status.value = await api<StatusInfo>("/api/giltza/status");
 }
 
 onMounted(async () => {
@@ -252,7 +252,7 @@ function openEdit(person: Guest): void {
 async function refreshBindInfo(slug: string): Promise<void> {
   try {
     bindInfo.value = await api<{ count: number; firstBoundAt: string | null }>(
-      `/api/llave/guests/${encodeURIComponent(slug)}/devices`,
+      `/api/giltza/guests/${encodeURIComponent(slug)}/devices`,
     );
   } catch {
     bindInfo.value = null;
@@ -264,7 +264,7 @@ async function unlinkDevice(): Promise<void> {
   if (!slug) return;
   if (!window.confirm(t("c.form.unlinkConfirm", { name: name.value.trim() }))) return;
   try {
-    await api(`/api/llave/guests/${encodeURIComponent(slug)}/devices`, { method: "DELETE" });
+    await api(`/api/giltza/guests/${encodeURIComponent(slug)}/devices`, { method: "DELETE" });
     await refreshBindInfo(slug);
     notice.value = t("c.n.deviceUnbound");
   } catch (e) {
@@ -303,7 +303,7 @@ function validateForm(): boolean {
 async function createPerson() {
   if (!validateForm()) return;
   try {
-    await api<Guest>("/api/llave/guests", {
+    await api<Guest>("/api/giltza/guests", {
       method: "POST",
       body: JSON.stringify({
         name: name.value.trim(),
@@ -332,7 +332,7 @@ async function updatePerson() {
   const slug = editingSlug.value;
   if (!slug || !validateForm()) return;
   try {
-    const updated = await api<Guest>(`/api/llave/guests/${slug}`, {
+    const updated = await api<Guest>(`/api/giltza/guests/${slug}`, {
       method: "PUT",
       body: JSON.stringify({
         name: name.value.trim(),
@@ -362,7 +362,7 @@ async function deletePerson(slug: string) {
   if (!target) return;
   if (!window.confirm(t("c.person.deleteConfirm", { name: target.name }))) return;
   try {
-    await api(`/api/llave/guests/${slug}`, { method: "DELETE" });
+    await api(`/api/giltza/guests/${slug}`, { method: "DELETE" });
     await loadGuests();
     try {
       await loadStatus();
@@ -388,7 +388,7 @@ async function togglePerson(slug: string) {
   if (!target) return;
   const next = !Boolean(target.active);
   try {
-    const updated = await api<Guest>(`/api/llave/guests/${slug}`, {
+    const updated = await api<Guest>(`/api/giltza/guests/${slug}`, {
       method: "PATCH",
       body: JSON.stringify({ active: next }),
     });
@@ -456,7 +456,7 @@ async function regenerateLink(slug: string) {
   if (!target) return;
   if (!window.confirm(t("c.row.regenerateConfirm", { name: target.name }))) return;
   try {
-    const rotated = await api<Guest>(`/api/llave/guests/${encodeURIComponent(slug)}/regenerate`, {
+    const rotated = await api<Guest>(`/api/giltza/guests/${encodeURIComponent(slug)}/regenerate`, {
       method: "POST",
     });
     guests.value = guests.value.map((g) => (g.slug === slug ? rotated : g));
@@ -489,7 +489,7 @@ async function startDiscovery() {
   discoveredDevices.value = null;
   scanning.value = true;
   try {
-    const result = await api<{ candidates: DiscoverCandidate[] }>("/api/llave/devices/discover");
+    const result = await api<{ candidates: DiscoverCandidate[] }>("/api/giltza/devices/discover");
     discoveredDevices.value = result.candidates;
   } catch (e) {
     notice.value = t("c.n.discoverError", { error: errorText(e) });
@@ -500,7 +500,7 @@ async function startDiscovery() {
 }
 
 async function addDevice(candidate: DiscoverCandidate) {  try {
-    await api("/api/llave/devices", {
+    await api("/api/giltza/devices", {
       method: "POST",
       body: JSON.stringify({
         name: candidate.friendly_name,
@@ -520,7 +520,7 @@ async function addDevice(candidate: DiscoverCandidate) {  try {
 async function removeDevice(device: Device) {
   if (!window.confirm(t("c.dev.removeConfirm", { name: device.name }))) return;
   try {
-    await api(`/api/llave/devices/${device.id}`, { method: "DELETE" });
+    await api(`/api/giltza/devices/${device.id}`, { method: "DELETE" });
     selectedDevices.value = selectedDevices.value.filter((id) => id !== device.id);
     await Promise.all([loadDevices(), loadGuests()]);
     notice.value = t("c.n.deviceRemoved", { name: device.name });
@@ -531,7 +531,7 @@ async function removeDevice(device: Device) {
 
 async function renameDevice(device: Device, name: string) {
   try {
-    await api(`/api/llave/devices/${device.id}`, {
+    await api(`/api/giltza/devices/${device.id}`, {
       method: "PUT",
       body: JSON.stringify({ name }),
     });

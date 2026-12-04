@@ -34,8 +34,8 @@ async function adminCookies(): Promise<Cookies> {
 }
 
 async function putGuest(slug: string, body: unknown, cookies: Cookies) {
-  const { PUT } = await import("@/web/pages/api/llave/guests/[slug]");
-  const request = new Request(`http://localhost/api/llave/guests/${slug}`, {
+  const { PUT } = await import("@/web/pages/api/giltza/guests/[slug]");
+  const request = new Request(`http://localhost/api/giltza/guests/${slug}`, {
     method: "PUT",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
@@ -50,7 +50,7 @@ async function putGuest(slug: string, body: unknown, cookies: Cookies) {
   return { status: res.status, body: parsed };
 }
 
-describe("PUT /api/llave/guests/[slug]", () => {
+describe("PUT /api/giltza/guests/[slug]", () => {
   let db: typeof import("@/db");
   let cookies: Cookies;
 

@@ -14,14 +14,14 @@ export function ingressBase(): string {
   return base.endsWith("/") ? base.slice(0, -1) : base;
 }
 
-/** Prefix `path` with the ingress base when present (`/api/llave/x` → `<base>/api/llave/x`). */
+/** Prefix `path` with the ingress base when present (`/api/giltza/x` → `<base>/api/giltza/x`). */
 export function apiUrl(path: string): string {
   const p = path.startsWith("/") ? path : `/${path}`;
   return `${ingressBase()}${p}`;
 }
 
 /** Absolute shareable URL for a guest link.
- * Uses `externalBase` (the public URL from /api/llave/status) when set,
+ * Uses `externalBase` (the public URL from /api/giltza/status) when set,
  * otherwise falls back to the current origin + ingress prefix (HA-only). */
 export function guestUrl(slug: string, externalBase?: string | null): string {
   if (externalBase) return `${externalBase}/guest/${slug}`;

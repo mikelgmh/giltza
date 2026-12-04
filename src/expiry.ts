@@ -1,6 +1,6 @@
 import { Bot } from "grammy";
 import { getExpiredUsers, expireUser, getUserLanguage } from "@/db";
-import { expireExpiredGuests } from "@/shared/llave";
+import { expireExpiredGuests } from "@/shared/giltza";
 import { ADMIN_ID } from "@/env";
 import type { MyContext } from "@/types";
 import { i18n } from "@/i18n";

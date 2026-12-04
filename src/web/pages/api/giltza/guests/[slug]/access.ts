@@ -6,7 +6,7 @@ import {
   countGuestDevices,
   isGuestAccessValid,
 } from "@/db";
-import { resolveHaConfig, fetchHaStates, json } from "@/shared/llave";
+import { resolveHaConfig, fetchHaStates, json } from "@/shared/giltza";
 
 /**
  * PUBLIC endpoint (no admin auth): the guest link itself is the credential.

@@ -36,8 +36,8 @@ async function adminCookies(): Promise<Cookies> {
 const noCookies: Cookies = { get: () => undefined };
 
 async function regenPost(slug: string, cookies: Cookies) {
-  const { POST } = await import("@/web/pages/api/llave/guests/[slug]/regenerate");
-  const request = new Request(`http://localhost/api/llave/guests/${slug}/regenerate`, { method: "POST" });
+  const { POST } = await import("@/web/pages/api/giltza/guests/[slug]/regenerate");
+  const request = new Request(`http://localhost/api/giltza/guests/${slug}/regenerate`, { method: "POST" });
   const res = (await POST({ request, cookies, params: { slug } } as any)) as Response;
   let parsed: any = null;
   try {
@@ -103,7 +103,7 @@ describe("regenerateGuestSlug (db)", () => {
   });
 });
 
-describe("POST /api/llave/guests/[slug]/regenerate", () => {
+describe("POST /api/giltza/guests/[slug]/regenerate", () => {
   let db: typeof import("@/db");
   let cookies: Cookies;
 
