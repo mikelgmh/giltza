@@ -257,6 +257,7 @@
   "c.setup.next": "Continuar",
   "c.setup.save": "Guardar",
   "c.setup.saving": "Guardando…",
+  "c.setup.skip": "Omitir por ahora",
   "c.setup.doneTitle": "Todo listo",
   "c.setup.doneSub": "La configuración se ha guardado. Reinicia para aplicar los cambios.",
   "c.setup.restart": "Reiniciar ahora",

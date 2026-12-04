@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from "vue";
+import { computed } from "vue";
 import activity from "lucide-static/icons/activity.svg?raw";
 import arrowDownRight from "lucide-static/icons/arrow-down-right.svg?raw";
 import arrowUpRight from "lucide-static/icons/arrow-up-right.svg?raw";
@@ -59,36 +59,30 @@ const sources: Record<string, string> = {
   x,
 };
 
-const svg = computed(() => {
+// Inner markup of the lucide file (paths/shapes only). Rendered declaratively
+// as a real <svg> root so Vue always owns the node: the previous version
+// surgically replaced its placeholder with plain DOM APIs, leaving Vue with
+// stale element references that crashed patching (insertBefore on null)
+// whenever a subtree containing icons mounted, moved or unmounted.
+const inner = computed(() => {
   const raw = sources[props.name] ?? "";
-  return raw
-    .replace('width="24"', `width="${props.size}"`)
-    .replace('height="24"', `height="${props.size}"`)
-    .replace('stroke-width="2"', `stroke-width="${props.strokeWidth}"`);
+  const start = raw.indexOf(">");
+  const end = raw.lastIndexOf("</svg>");
+  if (start < 0 || end < 0 || end <= start) return "";
+  return raw.slice(start + 1, end);
 });
-
-// Render the bare <svg> (no wrapper) so the mock CSS child selectors
-// (e.g. `.toast > svg`, `.profile > svg`) keep matching exactly.
-const placeholder = ref<Element | null>(null);
-
-function unwrap() {
-  const node = placeholder.value;
-  if (!node || !node.isConnected) return;
-  const tpl = document.createElement("template");
-  tpl.innerHTML = svg.value.trim();
-  const svgEl = tpl.content.firstElementChild;
-  if (!svgEl) return;
-  const extra = Array.from(node.classList).filter((c) => c !== "li");
-  if (extra.length > 0) {
-    svgEl.setAttribute("class", `${svgEl.getAttribute("class") ?? ""} ${extra.join(" ")}`.trim());
-  }
-  node.replaceWith(svgEl);
-  placeholder.value = svgEl;
-}
-
-onMounted(unwrap);
 </script>
 
 <template>
-  <span ref="placeholder" class="li" style="display: contents" v-html="svg"></span>
+  <svg
+    :width="size"
+    :height="size"
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    :stroke-width="strokeWidth"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+    v-html="inner"
+  ></svg>
 </template>

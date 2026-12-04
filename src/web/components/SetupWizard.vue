@@ -180,6 +180,10 @@ async function save(): Promise<void> {
       if (haToken.value) body.haToken = haToken.value;
     }
     if (externalUrl.value.trim() !== props.initial.externalUrl) body.externalUrl = externalUrl.value.trim();
+    // Always persist the URL step (even empty/unchanged): an empty body
+    // would 400 with "Nothing to update" and the wizard could never finish
+    // without a URL. Saving empty == explicitly leaving it unset.
+    if (body.externalUrl === undefined) body.externalUrl = externalUrl.value.trim();
     const r = await api<{ haVersion?: string }>("/api/giltza/setup", {
       method: "PUT",
       body: JSON.stringify(body),
@@ -198,6 +202,13 @@ async function save(): Promise<void> {
   } finally {
     saving.value = false;
   }
+}
+
+/** Explicitly skip the public URL: stores empty and finishes the wizard. */
+async function skip(): Promise<void> {
+  externalUrl.value = "";
+  clearFieldError("externalUrl");
+  await save();
 }
 
 /** Which input fields belong to each step (to jump to server-reported errors). */
@@ -346,10 +357,15 @@ async function restart(): Promise<void> {
           >
             {{ t("c.setup.next") }} <Icon name="arrow-up-right" :size="15" />
           </button>
-          <button v-else type="button" class="primary-button" :disabled="!canSave" @click="save">
-            <Icon name="check" :size="15" />
-            {{ saving ? t("c.setup.saving") : t("c.setup.save") }}
-          </button>
+          <span v-else class="setup-actions-right">
+            <button type="button" class="subtle-button" :disabled="saving || saved" @click="skip">
+              {{ t("c.setup.skip") }}
+            </button>
+            <button type="button" class="primary-button" :disabled="!canSave" @click="save">
+              <Icon name="check" :size="15" />
+              {{ saving ? t("c.setup.saving") : t("c.setup.save") }}
+            </button>
+          </span>
         </div>
       </template>
 
@@ -613,6 +629,10 @@ async function restart(): Promise<void> {
   justify-content: space-between;
   gap: 0.6rem;
   margin-top: 0.25rem;
+}
+.setup-actions-right {
+  display: flex;
+  gap: 0.6rem;
 }
 .setup-actions .primary-button:disabled,
 .setup-row .subtle-button:disabled {

@@ -257,6 +257,7 @@
   "c.setup.next": "Continue",
   "c.setup.save": "Save",
   "c.setup.saving": "Saving…",
+  "c.setup.skip": "Skip for now",
   "c.setup.doneTitle": "All set",
   "c.setup.doneSub": "Configuration saved. Restart to apply the changes.",
   "c.setup.restart": "Restart now",

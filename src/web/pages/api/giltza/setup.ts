@@ -84,6 +84,8 @@ export const PUT: APIRoute = async ({ request, cookies, clientAddress }) => {
       haUrl: value.haUrl ?? eff.haUrl,
       haToken: value.haToken ?? eff.haToken,
       managedByAddon: eff.managedByAddon,
+      externalUrl: value.externalUrl ?? eff.externalUrl,
+      setupSeen: eff.setupSeen,
     };
     const status = computeSetupStatus(candidate);
     return json({ complete: status.complete, missing: status.missing, haVersion, restartNeeded: false });
@@ -99,6 +101,9 @@ export const PUT: APIRoute = async ({ request, cookies, clientAddress }) => {
   if (value.externalUrl !== undefined) {
     await setConfig("external_url", value.externalUrl);
   }
+  // Any successful save (wizard or Ajustes, even with an empty URL) counts
+  // as "operator went through setup": the first-run wizard won't nag again.
+  await setConfig("setup_seen", "1");
 
   const after = await values();
   return json({ ...after, restartNeeded: true, ...(haVersion ? { haVersion } : {}) });

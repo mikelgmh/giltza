@@ -16,6 +16,8 @@ export interface EffectiveConfig {
   haUrl: string;
   haToken: string;
   externalUrl: string;
+  /** True once the operator saved through the wizard or Ajustes (even skipping the URL). */
+  setupSeen: boolean;
   managedByAddon: boolean;
   sources: Record<"haUrl" | "haToken" | "externalUrl", ConfigSource>;
 }
@@ -58,12 +60,13 @@ export async function getEffectiveConfig(
   let db: Record<string, string | null> = {};
   try {
     const { getConfig } = await import("@/db/config");
-    const [haUrl, haToken, externalUrl] = await Promise.all([
+    const [haUrl, haToken, externalUrl, setupSeen] = await Promise.all([
       getConfig("ha_url"),
       getConfig("ha_token"),
       getConfig("external_url"),
+      getConfig("setup_seen"),
     ]);
-    db = { ha_url: haUrl, ha_token: haToken, external_url: externalUrl };
+    db = { ha_url: haUrl, ha_token: haToken, external_url: externalUrl, setup_seen: setupSeen };
   } catch {
     db = {};
   }
@@ -89,6 +92,7 @@ export async function getEffectiveConfig(
     haUrl,
     haToken,
     externalUrl,
+    setupSeen: (db.setup_seen ?? null) === "1",
     managedByAddon: explicit.managedByAddon,
     sources: {
       haUrl: haUrlSource,
@@ -112,19 +116,25 @@ export interface SetupValues {
 }
 
 /**
- * `complete` = Home Assistant is configured. Inside the add-on HA is
- * Supervisor-managed, so setup is always complete there (the public URL
- * stays optional). Standalone needs `haUrl` + `haToken`.
+ * `complete` = Home Assistant is configured AND the operator went through
+ * the first-run wizard once (or set a public URL another way). Inside the
+ * add-on HA is Supervisor-managed, so only the wizard visit is pending;
+ * standalone additionally needs `haUrl` + `haToken`. The public URL itself
+ * stays optional: saving it empty (or skipping) still counts as seen.
  */
 export function computeSetupStatus(cfg: {
   haUrl: string;
   haToken: string;
   managedByAddon: boolean;
+  externalUrl: string;
+  setupSeen: boolean;
 }): SetupStatus {
-  if (cfg.managedByAddon) return { complete: true, missing: [] };
   const missing: string[] = [];
-  if (!cfg.haUrl) missing.push("haUrl");
-  if (!cfg.haToken) missing.push("haToken");
+  if (!cfg.managedByAddon) {
+    if (!cfg.haUrl) missing.push("haUrl");
+    if (!cfg.haToken) missing.push("haToken");
+  }
+  if (missing.length === 0 && !cfg.setupSeen && !cfg.externalUrl) missing.push("web");
   return { complete: missing.length === 0, missing };
 }
 

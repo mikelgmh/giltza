@@ -25,7 +25,7 @@ afterAll(async () => {
   if (savedHaToken === undefined) delete process.env.HA_TOKEN; else process.env.HA_TOKEN = savedHaToken;
   if (savedSessionSecret === undefined) delete process.env.SESSION_SECRET; else process.env.SESSION_SECRET = savedSessionSecret;
   const { setConfig } = await import("@/db");
-  for (const k of ["ha_url", "ha_token", "external_url"]) {
+  for (const k of ["ha_url", "ha_token", "external_url", "setup_seen"]) {
     try { await setConfig(k, ""); } catch {}
   }
   const { closeDb } = await import("@/db/connection");
@@ -68,7 +68,7 @@ function explicit(over: Record<string, string> = {}) {
 
 async function clearSetupKeys() {
   const { setConfig } = await import("@/db");
-  for (const k of ["ha_url", "ha_token", "external_url"]) {
+  for (const k of ["ha_url", "ha_token", "external_url", "setup_seen"]) {
     await setConfig(k, "");
   }
 }
@@ -104,21 +104,34 @@ describe("validateSetupInput", () => {
 });
 
 describe("computeSetupStatus (guest-links only)", () => {
-  it("is complete in the add-on without any HA values", async () => {
+  it("asks for the public URL on a fresh add-on install (first-run wizard)", async () => {
     const { computeSetupStatus } = await import("@/shared/setup");
     expect(
-      computeSetupStatus({ haUrl: "", haToken: "", managedByAddon: true }),
+      computeSetupStatus({ haUrl: "", haToken: "", managedByAddon: true, externalUrl: "", setupSeen: false }),
+    ).toEqual({ complete: false, missing: ["web"] });
+  });
+
+  it("is complete in the add-on once the wizard was seen or the URL is set", async () => {
+    const { computeSetupStatus } = await import("@/shared/setup");
+    expect(
+      computeSetupStatus({ haUrl: "", haToken: "", managedByAddon: true, externalUrl: "", setupSeen: true }),
+    ).toEqual({ complete: true, missing: [] });
+    expect(
+      computeSetupStatus({ haUrl: "", haToken: "", managedByAddon: true, externalUrl: "https://x.example.com", setupSeen: false }),
     ).toEqual({ complete: true, missing: [] });
   });
 
-  it("requires HA url+token outside the add-on", async () => {
+  it("requires HA url+token outside the add-on, then the wizard visit", async () => {
     const { computeSetupStatus } = await import("@/shared/setup");
-    expect(computeSetupStatus({ haUrl: "", haToken: "", managedByAddon: false })).toEqual({
+    expect(computeSetupStatus({ haUrl: "", haToken: "", managedByAddon: false, externalUrl: "", setupSeen: false })).toEqual({
       complete: false,
       missing: ["haUrl", "haToken"],
     });
     expect(
-      computeSetupStatus({ haUrl: "https://ha.test", haToken: "t", managedByAddon: false }),
+      computeSetupStatus({ haUrl: "https://ha.test", haToken: "t", managedByAddon: false, externalUrl: "", setupSeen: false }),
+    ).toEqual({ complete: false, missing: ["web"] });
+    expect(
+      computeSetupStatus({ haUrl: "https://ha.test", haToken: "t", managedByAddon: false, externalUrl: "", setupSeen: true }),
     ).toEqual({ complete: true, missing: [] });
   });
 });
@@ -198,6 +211,7 @@ describe("GET /api/giltza/setup", () => {
     await clearSetupKeys();
     await setConfig("ha_url", "https://ha.test");
     await setConfig("ha_token", "tok");
+    await setConfig("setup_seen", "1");
     const request = new Request("http://localhost/api/giltza/setup");
     const res = (await GET({ request, cookies: noCookies } as any)) as Response;
     expect(res.status).toBe(403);
@@ -293,6 +307,28 @@ describe("PUT /api/giltza/setup", () => {
     expect(body.restartNeeded).toBe(true);
     expect(await getConfig("ha_url")).toBe("https://ha.test");
     expect(await getConfig("external_url")).toBe("https://puertas.example.com");
+    await clearSetupKeys();
+  });
+
+  it("marks setup seen on any save, even with an empty URL (skip)", async () => {
+    const { PUT, GET } = await import("@/web/pages/api/giltza/setup");
+    const { getConfig, setConfig } = await import("@/db");
+    await clearSetupKeys();
+    await setConfig("ha_url", "https://ha.test");
+    await setConfig("ha_token", "tok");
+    const cookies = await adminCookies();
+    const request = new Request("http://localhost/api/giltza/setup", {
+      method: "PUT",
+      body: JSON.stringify({ externalUrl: "" }),
+    });
+    const res = (await PUT({ request, cookies } as any)) as Response;
+    expect(res.status).toBe(200);
+    expect(await getConfig("setup_seen")).toBe("1");
+    // ...and the setup now reports complete.
+    const getRes = (await GET({ request: new Request("http://localhost/api/giltza/setup"), cookies } as any)) as Response;
+    const body = (await getRes.json()) as any;
+    expect(body.complete).toBe(true);
+    expect(body.missing).toEqual([]);
     await clearSetupKeys();
   });
 });

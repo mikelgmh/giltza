@@ -234,6 +234,7 @@ describe("session-gated admin APIs", () => {
     mockHaConfig();
     await setConfig("ha_url", "https://ha.test");
     await setConfig("ha_token", "tok");
+    await setConfig("setup_seen", "1");
     const r = await login({ haUrl: "https://ha.test", haToken: "tok" });
     expect(r.status).toBe(200);
     const cookies = cookiesWith(sessionFromSetCookie(r.setCookie));
@@ -244,6 +245,7 @@ describe("session-gated admin APIs", () => {
     expect(((await res.json()) as any).complete).toBe(true);
     await setConfig("ha_url", "");
     await setConfig("ha_token", "");
+    await setConfig("setup_seen", "");
   });
 
   it("clears the session on logout", async () => {
