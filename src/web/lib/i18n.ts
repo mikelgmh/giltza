@@ -6,18 +6,53 @@ export type Lang = "es" | "en";
 
 const dicts: Record<Lang, Record<string, string>> = { es, en };
 
-function initialLang(): Lang {
+/**
+ * Pure resolver for the initial language (tested in `tests/llave/`):
+ * explicit `lang` cookie wins; otherwise the browser language decides
+ * (`en*` → English, anything else → Spanish).
+ */
+export function resolveInitialLang(
+  cookie: string | null | undefined,
+  navigatorLang: string | null | undefined,
+): Lang {
+  if (cookie === "en" || cookie === "es") return cookie;
+  if (typeof navigatorLang === "string" && navigatorLang.toLowerCase().startsWith("en")) return "en";
+  return "es";
+}
+
+function readCookieLang(): string | null {
   try {
     const m = document.cookie.match(/(?:^|;\s*)lang=(es|en)/);
-    if (m?.[1] === "en" || m?.[1] === "es") return m[1];
+    return m?.[1] ?? null;
   } catch {
-    /* cookies unavailable (SSR): fall through to the default. */
+    return null; /* cookies unavailable (SSR): fall through to the default. */
   }
-  return "es";
+}
+
+function readNavigatorLang(): string | null {
+  try {
+    return typeof navigator !== "undefined" ? (navigator.language ?? null) : null;
+  } catch {
+    return null;
+  }
+}
+
+function initialLang(): Lang {
+  try {
+    return resolveInitialLang(readCookieLang(), readNavigatorLang());
+  } catch {
+    return "es"; /* non-DOM environment: fall through to the default. */
+  }
 }
 
 // Module-level: shared across every component using the composable.
 const lang = ref<Lang>(typeof document !== "undefined" ? initialLang() : "es");
+
+try {
+  if (typeof document !== "undefined") document.documentElement.lang = lang.value;
+} catch {
+  /* non-DOM environment: keep in-memory value only. */
+}
 
 function interpolate(template: string, vars?: Record<string, string | number>): string {
   if (!vars) return template;

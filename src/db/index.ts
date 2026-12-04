@@ -12,6 +12,7 @@ export {
   updateGuest,
   setGuestEntities,
   deleteGuest,
+  regenerateGuestSlug,
   grantGuestEntity,
   revokeGuestEntity,
   getGuestEntities,

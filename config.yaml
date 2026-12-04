@@ -1,7 +1,7 @@
-name: "Home Unlock"
-version: "1.0.6"
+name: "Giltza"
+version: "1.0.7"
 slug: home_unlock
-description: "Telegram bot + web UI for home access control"
+description: "Giltza — Telegram bot + web UI for home access control"
 arch:
   - armhf
   - armv7
@@ -21,7 +21,7 @@ ports:
 ingress: true
 ingress_port: 8099
 panel_icon: "mdi:lock-open"
-panel_title: "Home Unlock"
+panel_title: "Giltza"
 options:
   admin_id: ""
   bot_token: ""

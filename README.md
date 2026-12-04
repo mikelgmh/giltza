@@ -1,4 +1,4 @@
-# 🏠 HomePassBot
+# 🏠 Giltza
 
 [![Test](https://github.com/mikelgmh/homepassbot/actions/workflows/test.yml/badge.svg)](https://github.com/mikelgmh/homepassbot/actions/workflows/test.yml)
 [![codecov](https://codecov.io/gh/mikelgmh/homepassbot/branch/main/graph/badge.svg)](https://codecov.io/gh/mikelgmh/homepassbot)

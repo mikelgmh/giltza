@@ -1,4 +1,4 @@
-# Home Unlock
+# Giltza
 
 Telegram bot + web UI for controlled home access through Home Assistant.
 

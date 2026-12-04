@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from "vue";
+import qrcode from "qrcode-generator";
 import DeviceRow, { type Device } from "./DeviceRow.vue";
 import Icon from "./Icon.vue";
 import { apiUrl, guestUrl } from "../lib/api";
@@ -90,7 +91,7 @@ const expires = ref<ExpiryPreset>("24h");
 const selectedDevices = ref<number[]>([]);
 const schedule = ref<Schedule>(initialSchedule());
 const notice = ref("");
-const copied = ref("");
+const qrSlug = ref<string | null>(null);
 const view = ref<View>("accesos");
 const showDevicePicker = ref(false);
 const deviceSearch = ref("");
@@ -402,16 +403,75 @@ async function togglePerson(slug: string) {
   }
 }
 
-async function copyLink(slug: string) {
-  const url = guestUrl(slug, status.value?.externalUrl ?? null);
+async function copyLinkText(url: string): Promise<boolean> {
   try {
     await navigator.clipboard.writeText(url);
-    copied.value = slug;
-    window.setTimeout(() => {
-      copied.value = "";
-    }, 1800);
+    return true;
   } catch {
     notice.value = t("c.n.linkFallback", { url });
+    return false;
+  }
+}
+
+async function copyLink(slug: string) {
+  const url = guestUrl(slug, status.value?.externalUrl ?? null);
+  if (await copyLinkText(url)) notice.value = t("c.n.linkCopied");
+}
+
+const qrGuest = computed(() => guests.value.find((g) => g.slug === qrSlug.value) ?? null);
+
+const qrUrl = computed(() =>
+  qrGuest.value ? guestUrl(qrGuest.value.slug, status.value?.externalUrl ?? null) : "",
+);
+
+/** Inline SVG of the current guest link (same absolute URL as copy-link). */
+const qrSvg = computed(() => {
+  if (!qrUrl.value) return "";
+  try {
+    const qr = qrcode(0, "M");
+    qr.addData(qrUrl.value);
+    qr.make();
+    return qr.createSvgTag({ scalable: true, margin: 0 });
+  } catch {
+    return "";
+  }
+});
+
+function openQr(slug: string): void {
+  qrSlug.value = slug;
+}
+
+function closeQr(): void {
+  qrSlug.value = null;
+}
+
+async function copyQrLink(): Promise<void> {
+  if (!qrUrl.value) return;
+  if (await copyLinkText(qrUrl.value)) notice.value = t("c.n.linkCopied");
+}
+
+async function regenerateLink(slug: string) {
+  const target = guests.value.find((g) => g.slug === slug);
+  if (!target) return;
+  if (!window.confirm(t("c.row.regenerateConfirm", { name: target.name }))) return;
+  try {
+    const rotated = await api<Guest>(`/api/llave/guests/${encodeURIComponent(slug)}/regenerate`, {
+      method: "POST",
+    });
+    guests.value = guests.value.map((g) => (g.slug === slug ? rotated : g));
+    if (editingSlug.value === slug) {
+      editingSlug.value = rotated.slug;
+      void refreshBindInfo(rotated.slug);
+    }
+    try {
+      await loadStatus();
+    } catch {
+      /* counts refresh is best-effort. */
+    }
+    const url = guestUrl(rotated.slug, status.value?.externalUrl ?? null);
+    if (await copyLinkText(url)) notice.value = t("c.n.linkRegenerated");
+  } catch (e) {
+    notice.value = t("c.n.regenerateError", { error: errorText(e) });
   }
 }
 
@@ -465,6 +525,19 @@ async function removeDevice(device: Device) {
     notice.value = t("c.n.deviceRemoved", { name: device.name });
   } catch (e) {
     notice.value = t("c.n.removeError", { error: errorText(e) });
+  }
+}
+
+async function renameDevice(device: Device, name: string) {
+  try {
+    await api(`/api/llave/devices/${device.id}`, {
+      method: "PUT",
+      body: JSON.stringify({ name }),
+    });
+    await Promise.all([loadDevices(), loadGuests()]);
+    notice.value = t("c.n.deviceRenamed", { name });
+  } catch (e) {
+    notice.value = t("c.n.renameError", { error: errorText(e) });
   }
 }
 
@@ -596,7 +669,7 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
     <aside class="sidebar">
       <button class="brand" type="button" :aria-label="t('c.brand.home')" @click="setViewAndTop('accesos')">
         <span class="brand-mark"><Icon name="key-round" :size="19" :stroke-width="2.1" /></span>
-        <span>llave<span class="brand-dot">.</span></span>
+        <span>giltza<span class="brand-dot">.</span></span>
       </button>
       <div class="home-switch">
         <span class="home-glyph">H</span>
@@ -620,12 +693,10 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
         <div class="connection">
           <span class="live-dot" />
           <div><strong>Home Assistant</strong><small>{{ haLine }}</small></div>
-          <span class="connection-menu"><Icon name="ellipsis" :size="18" /></span>
         </div>
         <div class="profile">
           <div class="avatar avatar-owner">MG</div>
           <span><strong>Mikel Granero</strong><small>{{ t("c.role.admin") }}</small></span>
-          <Icon name="ellipsis" :size="18" />
         </div>
       </div>
     </aside>
@@ -666,7 +737,7 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
                 {{ t("c.lock.view") }} <Icon name="arrow-up-right" :size="14" />
               </button>
             </div>
-            <DeviceRow v-for="device in devices" :key="device.id" :device="device" @remove="removeDevice" />
+            <DeviceRow v-for="device in devices" :key="device.id" :device="device" @remove="removeDevice" @rename="renameDevice" />
           </section>
           <div class="metrics">
             <div class="metric">
@@ -737,7 +808,7 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
                       />
                       <span
                         ><strong>{{ device.name }}</strong
-                        ><small>{{ device.entity_id }} · {{ device.domain }}</small></span
+                        ><small :title="device.entity_id">{{ device.domain }}</small></span
                       >
                     </label>
                   </div>
@@ -859,8 +930,32 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
                   >
                     <Icon name="pencil" :size="16" />
                   </button>
-                  <button class="link-action" type="button" title="Copiar enlace" @click="copyLink(person.slug)">
-                    <Icon name="link-2" :size="15" /><span>{{ copied === person.slug ? t("c.row.copied") : t("c.row.link") }}</span>
+                  <button
+                    class="more-action"
+                    type="button"
+                    :aria-label="t('c.row.link')"
+                    :title="t('c.row.link')"
+                    @click="copyLink(person.slug)"
+                  >
+                    <Icon name="link-2" :size="16" />
+                  </button>
+                  <button
+                    class="more-action"
+                    type="button"
+                    :aria-label="t('c.row.qr', { name: person.name })"
+                    :title="t('c.row.qr', { name: person.name })"
+                    @click="openQr(person.slug)"
+                  >
+                    <Icon name="qr-code" :size="16" />
+                  </button>
+                  <button
+                    class="more-action"
+                    type="button"
+                    :aria-label="t('c.row.regenerate', { name: person.name })"
+                    :title="t('c.row.regenerate', { name: person.name })"
+                    @click="regenerateLink(person.slug)"
+                  >
+                    <Icon name="refresh-cw" :size="16" />
                   </button>
                   <button
                     class="more-action"
@@ -903,7 +998,7 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
               </div>
               <button class="primary-button discover-button" type="button" @click="startDiscovery"><Icon name="plus" :size="16" /> {{ t("c.dev.add") }}</button>
             </div>
-            <DeviceRow v-for="device in devices" :key="device.id" :device="device" detailed @remove="removeDevice" />
+            <DeviceRow v-for="device in devices" :key="device.id" :device="device" detailed @remove="removeDevice" @rename="renameDevice" />
             <div class="device-note">
               <Icon name="shield-check" :size="17" />
               <span><strong>{{ status?.haConnected ? t("c.ha.connected") + "." : t("c.ha.offline") + "." }}</strong> {{ status?.haConnected ? t("c.dev.noteOn") : t("c.dev.noteOff") }}</span>
@@ -984,6 +1079,23 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
         </footer>
       </div>
     </section>
+    <div v-if="qrGuest" class="qr-overlay" @click.self="closeQr" @keydown.escape="closeQr">
+      <div class="qr-dialog" role="dialog" aria-modal="true" :aria-label="t('c.qr.title')">
+        <div class="qr-heading">
+          <div>
+            <strong>{{ t("c.qr.title") }}</strong>
+            <p>{{ qrGuest.name }}</p>
+          </div>
+          <button class="close-button" type="button" :aria-label="t('c.qr.close')" @click="closeQr"><Icon name="x" :size="18" /></button>
+        </div>
+        <div class="qr-code" v-html="qrSvg"></div>
+        <p class="qr-url">{{ qrUrl }}</p>
+        <div class="qr-actions">
+          <button class="subtle-button" type="button" @click="copyQrLink"><Icon name="link-2" :size="15" /> {{ t("c.qr.copy") }}</button>
+          <button class="primary-button" type="button" @click="closeQr">{{ t("c.qr.close") }}</button>
+        </div>
+      </div>
+    </div>
     <div v-if="notice" role="status" class="toast">
       <Icon name="check" :size="16" />{{ notice
       }}<button type="button" :aria-label="t('c.toast.close')" @click="notice = ''"><Icon name="x" :size="15" /></button>

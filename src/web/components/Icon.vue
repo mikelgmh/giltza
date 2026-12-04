@@ -15,6 +15,8 @@ import link2 from "lucide-static/icons/link-2.svg?raw";
 import lockKeyhole from "lucide-static/icons/lock-keyhole.svg?raw";
 import pencil from "lucide-static/icons/pencil.svg?raw";
 import plus from "lucide-static/icons/plus.svg?raw";
+import qrCode from "lucide-static/icons/qr-code.svg?raw";
+import refreshCw from "lucide-static/icons/refresh-cw.svg?raw";
 import search from "lucide-static/icons/search.svg?raw";
 import shieldCheck from "lucide-static/icons/shield-check.svg?raw";
 import shieldOff from "lucide-static/icons/shield-off.svg?raw";
@@ -43,6 +45,8 @@ const sources: Record<string, string> = {
   "lock-keyhole": lockKeyhole,
   pencil,
   plus,
+  "qr-code": qrCode,
+  "refresh-cw": refreshCw,
   search,
   "shield-check": shieldCheck,
   "shield-off": shieldOff,

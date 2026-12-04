@@ -278,7 +278,7 @@ function stateLabel(state: string): string {
 <template>
   <main class="guest-page">
     <header class="guest-header">
-      <a class="brand" :href="apiUrl('/')"><span class="brand-mark"><Icon name="key-round" :size="19" /></span><span>llave<span class="brand-dot">.</span></span></a>
+      <a class="brand" :href="apiUrl('/')"><span class="brand-mark"><Icon name="key-round" :size="19" /></span><span>giltza<span class="brand-dot">.</span></span></a>
       <span class="secure-label"><Icon name="shield-check" :size="15" /> {{ t("g.demo") }}</span>
     </header>
     <section class="guest-content">
@@ -386,7 +386,7 @@ function stateLabel(state: string): string {
         >
           {{ lang === "es" ? "EN" : "ES" }}
         </button>
-        <span>Powered by <strong>llave.</strong></span>
+        <span>Powered by <strong>giltza.</strong></span>
       </span>
     </footer>
   </main>
