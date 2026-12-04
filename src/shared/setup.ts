@@ -3,38 +3,25 @@ import { IS_ADDON, explicitEntry } from "@/env";
 export type ConfigSource = "env" | "options" | "db" | "none";
 
 export interface ExplicitConfig {
-  botToken: string;
-  botTokenSource: ConfigSource;
-  adminId: string;
-  adminIdSource: ConfigSource;
   haUrl: string;
   haUrlSource: ConfigSource;
   haToken: string;
   haTokenSource: ConfigSource;
   externalUrl: string;
   externalUrlSource: ConfigSource;
-  /** "1"/"0" when explicitly set via env/options, else "". */
-  telegramEnabled: string;
-  telegramEnabledSource: ConfigSource;
   managedByAddon: boolean;
 }
 
 export interface EffectiveConfig {
-  botToken: string;
-  /** Telegram bot enabled. The bot starts only when this is true AND a token exists. */
-  telegramEnabled: boolean;
-  adminId: number | null;
   haUrl: string;
   haToken: string;
   externalUrl: string;
   managedByAddon: boolean;
-  sources: Record<"botToken" | "telegramEnabled" | "adminId" | "haUrl" | "haToken" | "externalUrl", ConfigSource>;
+  sources: Record<"haUrl" | "haToken" | "externalUrl", ConfigSource>;
 }
 
 /** Explicit operator config (env vars / add-on options), as resolved today. */
 export function readExplicitConfig(): ExplicitConfig {
-  const bot = explicitEntry("BOT_TOKEN", "bot_token");
-  const admin = explicitEntry("ADMIN_ID", "admin_id");
   // HA has no options keys today: env vars only (plus the Supervisor default
   // for the URL inside the add-on, applied as an implicit fallback below).
   const haUrl = explicitEntry("HA_URL");
@@ -44,32 +31,15 @@ export function readExplicitConfig(): ExplicitConfig {
       ? { value: process.env.SUPERVISOR_TOKEN as string, source: "env" as const }
       : { value: "", source: "none" as const };
   const external = explicitEntry("EXTERNAL_URL", "external_url");
-  const tg = explicitEntry("TELEGRAM_ENABLED", "telegram_enabled");
-  const tgNorm = tg.value.trim().toLowerCase();
-  const tgExplicit = tgNorm === "1" || tgNorm === "true" ? "1" : tgNorm === "0" || tgNorm === "false" ? "0" : "";
   return {
-    botToken: bot.value,
-    botTokenSource: bot.source,
-    adminId: admin.value,
-    adminIdSource: admin.source,
     haUrl: haUrl.value,
     haUrlSource: haUrl.source,
     haToken: haTokenEnv.value || supervisor.value,
     haTokenSource: haTokenEnv.value ? haTokenEnv.source : supervisor.source,
     externalUrl: external.value.replace(/\/+$/, ""),
     externalUrlSource: external.source,
-    telegramEnabled: tgExplicit,
-    telegramEnabledSource: tgExplicit ? tg.source : "none",
     managedByAddon: IS_ADDON,
   };
-}
-
-/** Parse a Telegram numeric ID; `null` when missing/invalid. */
-export function parseAdminId(raw: string | number | null | undefined): number | null {
-  if (raw === null || raw === undefined) return null;
-  const n = typeof raw === "number" ? raw : parseInt(String(raw).trim(), 10);
-  if (!Number.isInteger(n) || n <= 0) return null;
-  return n;
 }
 
 function pick(explicit: string, db: string | null): { value: string; fromDb: boolean } {
@@ -88,44 +58,19 @@ export async function getEffectiveConfig(
   let db: Record<string, string | null> = {};
   try {
     const { getConfig } = await import("@/db/config");
-    const [botToken, adminId, haUrl, haToken, externalUrl, telegramEnabled] = await Promise.all([
-      getConfig("bot_token"),
-      getConfig("admin_id"),
+    const [haUrl, haToken, externalUrl] = await Promise.all([
       getConfig("ha_url"),
       getConfig("ha_token"),
       getConfig("external_url"),
-      getConfig("telegram_enabled"),
     ]);
-    db = { bot_token: botToken, admin_id: adminId, ha_url: haUrl, ha_token: haToken, external_url: externalUrl, telegram_enabled: telegramEnabled };
+    db = { ha_url: haUrl, ha_token: haToken, external_url: externalUrl };
   } catch {
     db = {};
   }
 
-  const bot = pick(explicit.botToken, db.bot_token ?? null);
-  const adminRaw = pick(explicit.adminId, db.admin_id ?? null);
   const haU = pick(explicit.haUrl, db.ha_url ?? null);
   const haT = pick(explicit.haToken, db.ha_token ?? null);
   const extRaw = pick(explicit.externalUrl, db.external_url ?? null);
-
-  // Telegram is optional: an explicit token (or an explicit
-  // TELEGRAM_ENABLED=1) enables it; otherwise the DB flag decides,
-  // defaulting to enabled so a token added later just works.
-  // Skipping the wizard's bot step stores telegram_enabled=0.
-  let telegramEnabled: boolean;
-  let telegramEnabledSource: ConfigSource;
-  if (explicit.telegramEnabled !== "") {
-    telegramEnabled = explicit.telegramEnabled === "1";
-    telegramEnabledSource = explicit.telegramEnabledSource;
-  } else if (bot.value) {
-    telegramEnabled = true;
-    telegramEnabledSource = bot.fromDb ? "db" : explicit.botTokenSource === "none" ? "none" : explicit.botTokenSource;
-  } else if ((db.telegram_enabled ?? null) !== null) {
-    telegramEnabled = db.telegram_enabled !== "0";
-    telegramEnabledSource = "db";
-  } else {
-    telegramEnabled = true;
-    telegramEnabledSource = "none";
-  }
 
   // Implicit Supervisor defaults (add-on only): internal core URL when the
   // operator configured nothing, mirroring how env.ts resolves HA today.
@@ -141,17 +86,11 @@ export async function getEffectiveConfig(
   const externalUrl = extRaw.value.replace(/\/+$/, "");
 
   return {
-    botToken: bot.value,
-    telegramEnabled,
-    adminId: parseAdminId(adminRaw.value || null),
     haUrl,
     haToken,
     externalUrl,
     managedByAddon: explicit.managedByAddon,
     sources: {
-      botToken: bot.fromDb ? "db" : explicit.botTokenSource === "none" ? "none" : explicit.botTokenSource,
-      telegramEnabled: telegramEnabledSource,
-      adminId: adminRaw.fromDb ? "db" : explicit.adminIdSource === "none" ? "none" : explicit.adminIdSource,
       haUrl: haUrlSource,
       haToken: haTokenSource,
       externalUrl: extRaw.fromDb ? "db" : explicit.externalUrlSource === "none" ? "none" : explicit.externalUrlSource,
@@ -166,9 +105,6 @@ export interface SetupStatus {
 
 /** Shape of GET /api/giltza/setup `values` (never includes secrets). */
 export interface SetupValues {
-  botTokenSet: boolean;
-  telegramEnabled: boolean;
-  adminId: string;
   haUrl: string;
   haTokenSet: boolean;
   externalUrl: string;
@@ -176,33 +112,25 @@ export interface SetupValues {
 }
 
 /**
- * `complete` = valid admin ID (+ HA url/token outside the add-on).
- * The Telegram bot token is OPTIONAL (web-only mode is supported), so it
- * never blocks completion. `botToken` is accepted but ignored.
+ * `complete` = Home Assistant is configured. Inside the add-on HA is
+ * Supervisor-managed, so setup is always complete there (the public URL
+ * stays optional). Standalone needs `haUrl` + `haToken`.
  */
 export function computeSetupStatus(cfg: {
-  botToken?: string;
-  adminId: number | null;
   haUrl: string;
   haToken: string;
   managedByAddon: boolean;
 }): SetupStatus {
+  if (cfg.managedByAddon) return { complete: true, missing: [] };
   const missing: string[] = [];
-  if (!cfg.adminId) missing.push("adminId");
-  if (!cfg.managedByAddon) {
-    if (!cfg.haUrl) missing.push("haUrl");
-    if (!cfg.haToken) missing.push("haToken");
-  }
+  if (!cfg.haUrl) missing.push("haUrl");
+  if (!cfg.haToken) missing.push("haToken");
   return { complete: missing.length === 0, missing };
 }
 
 // ── Input validation (pure: no I/O, safe to unit-test) ──
 
 export interface SetupInput {
-  botToken?: string;
-  /** false = web-only mode (skip Telegram); true = enable (needs a token from somewhere). */
-  telegramEnabled?: boolean;
-  adminId?: number;
   haUrl?: string;
   haToken?: string;
   externalUrl?: string;
@@ -239,35 +167,13 @@ export function validateSetupInput(
   const b = body as Record<string, unknown>;
   const errors: SetupFieldError[] = [];
   const value: SetupInput = {};
-  const provided = ["botToken", "telegramEnabled", "adminId", "haUrl", "haToken", "externalUrl"].filter(
+  const provided = ["haUrl", "haToken", "externalUrl"].filter(
     (k) => b[k] !== undefined,
   );
   if (provided.length === 0) {
     return { ok: false, errors: [{ field: "", message: "Nothing to update" }] };
   }
 
-  if (b.telegramEnabled !== undefined) {
-    if (typeof b.telegramEnabled !== "boolean") {
-      errors.push({ field: "telegramEnabled", message: "telegramEnabled must be a boolean" });
-    } else {
-      value.telegramEnabled = b.telegramEnabled;
-    }
-  }
-  if (b.botToken !== undefined) {
-    if (typeof b.botToken !== "string" || !b.botToken.trim()) {
-      errors.push({ field: "botToken", message: "botToken must be a non-empty string" });
-    } else {
-      value.botToken = b.botToken.trim();
-    }
-  }
-  if (b.adminId !== undefined) {
-    const parsed = parseAdminId(typeof b.adminId === "number" ? b.adminId : String(b.adminId ?? ""));
-    if (parsed === null) {
-      errors.push({ field: "adminId", message: "adminId must be a positive integer (your Telegram user ID)" });
-    } else {
-      value.adminId = parsed;
-    }
-  }
   if (b.haUrl !== undefined) {
     if (typeof b.haUrl !== "string" || !b.haUrl.trim() || !isHttpUrl(b.haUrl.trim())) {
       errors.push({ field: "haUrl", message: "haUrl must be a valid http(s) URL" });
@@ -299,25 +205,6 @@ export function validateSetupInput(
 
 type FetchFn = typeof fetch;
 
-export async function probeBotToken(
-  token: string,
-  fetchFn: FetchFn = fetch,
-): Promise<{ ok: true; username: string } | { ok: false; error: string }> {
-  try {
-    const res = await fetchFn(`https://api.telegram.org/bot${token}/getMe`, {
-      signal: AbortSignal.timeout(15_000),
-    });
-    if (!res.ok) return { ok: false, error: `Telegram rejected the token (HTTP ${res.status})` };
-    const data = (await res.json()) as any;
-    if (!data?.ok || typeof data?.result?.username !== "string") {
-      return { ok: false, error: "Telegram rejected the token" };
-    }
-    return { ok: true, username: data.result.username as string };
-  } catch (e) {
-    return { ok: false, error: `Could not reach Telegram: ${(e as Error)?.message || e}` };
-  }
-}
-
 export async function probeHa(
   url: string,
   token: string,
@@ -337,4 +224,98 @@ export async function probeHa(
   } catch (e) {
     return { ok: false, error: `Could not reach Home Assistant: ${(e as Error)?.message || e}` };
   }
+}
+
+/**
+ * Best-effort admin check over the HA websocket API (`auth/current_user`).
+ * Returns `isAdmin: true/false` when the check could run, or `null` when the
+ * environment has no websocket support for it (plain REST cannot tell admin
+ * from non-admin users). Callers MUST treat `null` as "unknown, not denied":
+ * the REST probe above already proved the caller holds a valid HA credential.
+ *
+ * `connectWs` is injectable for tests; by default it uses the global
+ * WebSocket with a timeout.
+ */
+export async function probeHaAdmin(
+  url: string,
+  token: string,
+  connectWs?: (wsUrl: string, token: string) => Promise<boolean | null>,
+): Promise<{ ok: true; isAdmin: boolean | null } | { ok: false; error: string }> {
+  const probe = await probeHa(url, token);
+  if (!probe.ok) return probe;
+  if (!connectWs) {
+    if (typeof WebSocket === "undefined") return { ok: true, isAdmin: null };
+    try {
+      const isAdmin = await wsCurrentUserIsAdmin(url, token);
+      return { ok: true, isAdmin };
+    } catch {
+      // HA reachable over REST but the websocket check failed (proxy
+      // stripping Upgrade, timeout…): do not lock the owner out.
+      return { ok: true, isAdmin: null };
+    }
+  }
+  try {
+    const wsUrl = url.replace(/\/+$/, "").replace(/^http/, "ws") + "/api/websocket";
+    const isAdmin = await connectWs(wsUrl, token);
+    return { ok: true, isAdmin };
+  } catch (e) {
+    return { ok: false, error: `Could not check HA admin role: ${(e as Error)?.message || e}` };
+  }
+}
+
+function wsCurrentUserIsAdmin(url: string, token: string, timeoutMs = 10_000): Promise<boolean | null> {
+  const wsUrl = url.replace(/\/+$/, "").replace(/^http/, "ws") + "/api/websocket";
+  return new Promise((resolve, reject) => {
+    let ws: WebSocket;
+    try {
+      ws = new WebSocket(wsUrl);
+    } catch (e) {
+      reject(e);
+      return;
+    }
+    const timer = setTimeout(() => {
+      try { ws.close(); } catch {}
+      reject(new Error("websocket timed out"));
+    }, timeoutMs);
+    let authed = false;
+    ws.onmessage = (ev) => {
+      try {
+        const msg = JSON.parse(String((ev as MessageEvent).data));
+        if (!authed && (msg.type === "auth_required" || msg.type === "auth_invalid")) {
+          if (msg.type === "auth_invalid") {
+            clearTimeout(timer);
+            try { ws.close(); } catch {}
+            reject(new Error("HA rejected the token"));
+            return;
+          }
+          ws.send(JSON.stringify({ type: "auth", access_token: token }));
+          return;
+        }
+        if (msg.type === "auth_ok") {
+          authed = true;
+          ws.send(JSON.stringify({ id: 1, type: "auth/current_user" }));
+          return;
+        }
+        if (msg.type === "result" && msg.id === 1) {
+          clearTimeout(timer);
+          try { ws.close(); } catch {}
+          if (!msg.success) {
+            // Old HA cores without `auth/current_user`: unknown, not denied.
+            resolve(null);
+            return;
+          }
+          resolve(msg.result?.is_admin === true);
+          return;
+        }
+      } catch (e) {
+        clearTimeout(timer);
+        try { ws.close(); } catch {}
+        reject(e);
+      }
+    };
+    ws.onerror = () => {
+      clearTimeout(timer);
+      reject(new Error("websocket error"));
+    };
+  });
 }

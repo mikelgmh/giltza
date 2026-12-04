@@ -68,7 +68,7 @@ const svg = computed(() => {
 });
 
 // Render the bare <svg> (no wrapper) so the mock CSS child selectors
-// (e.g. `.toast > svg`, `.home-switch > svg`) keep matching exactly.
+// (e.g. `.toast > svg`, `.profile > svg`) keep matching exactly.
 const placeholder = ref<Element | null>(null);
 
 function unwrap() {

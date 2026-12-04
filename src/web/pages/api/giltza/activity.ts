@@ -18,7 +18,7 @@ export const GET: APIRoute = async ({ request, cookies, clientAddress }) => {
   return json(
     logs.map((l) => {
       const guestName = l.guestSlug ? (names.get(l.guestSlug) ?? null) : null;
-      const who = guestName ?? (l.firstName ? String(l.firstName) : l.username ? `@${l.username}` : "—");
+      const who = guestName ?? "—";
       const label = `${l.success ? "Apertura correcta" : "Intento fallido"} · ${l.entityId} · ${who}`;
       return { ...l, guestName, label };
     }),

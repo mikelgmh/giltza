@@ -1,18 +1,17 @@
 # 🏠 Giltza
 
-[![Test](https://github.com/mikelgmh/giltza/actions/workflows/test.yml/badge.svg)](https://github.com/mikelgmh/giltza/actions/workflows/test.yml)
-[![codecov](https://codecov.io/gh/mikelgmh/giltza/branch/main/graph/badge.svg)](https://codecov.io/gh/mikelgmh/giltza)
-
-**A Telegram bot to manage home access via Home Assistant, with dynamic entities, multilingual support, and Docker deployment.**
+**A web console to manage home access via Home Assistant, with guest links, multilingual support, and Docker deployment.**
 
 ---
 
 ## ✨ Features
 
+- **Guest links** — Each person gets a unique link (`/guest/<slug>`) with an expiry date/schedule and access to specific entities (locks, buttons, etc.).
+- **Device binding** — A link binds to the first browser that opens it; the admin can unlink it to allow a fresh bind.
 - **Dynamic entity management** — Entities are stored in the database, discovered from Home Assistant or added manually. No hardcoded doors.
-- **Per-user permissions** — Each user gets access to specific entities (locks, buttons, etc.) with an expiration date.
-- **Admin panel** — Full Telegram menu to manage users, entities, pending requests, and settings.
-- **Multilingual** — English and Spanish (auto-detected from Telegram language, with manual override via `/language`).
+- **Admin console** — Web panel to manage guest links, devices, recent activity, and settings.
+- **Standalone admin login** — Outside the Home Assistant add-on, the admin signs in with a HA URL + long-lived token (validated live).
+- **Multilingual** — English and Spanish (toggle in the console header).
 - **Database** — SQLite (default) or PostgreSQL via Drizzle ORM.
 - **Docker** — Ready-to-deploy with Docker Compose.
 
@@ -20,8 +19,7 @@
 
 ## 📋 Prerequisites
 
-- A **Telegram bot** token from [@BotFather](https://t.me/botfather)
-- A **Home Assistant** instance with a Long-Lived Access Token
+- A **Home Assistant** instance (Supervisor add-on, or standalone with a Long-Lived Access Token)
 - [Bun](https://bun.sh) (for development) or [Docker](https://docker.com) (for deployment)
 
 ---
@@ -34,15 +32,26 @@
 git clone https://github.com/mikelgmh/giltza.git
 cd giltza
 cp .env.example .env
-# Edit .env with your token, URL, and admin ID
+# Edit .env with your HA_URL and HA_TOKEN
 ```
 
 ### 2. Install and run
 
 ```bash
 bun install
-bun run start
+bun run build:web
+bun run start        # web console (http://localhost:8099) + expiry cron
 ```
+
+Or run each part separately:
+
+```bash
+bun run dev:web      # web console with hot reload
+bun run dev:cron     # expiry cron with watch mode
+```
+
+Open http://localhost:8099, complete the first-run wizard (HA URL + token),
+then sign in with the same HA credential.
 
 ---
 
@@ -62,15 +71,13 @@ The SQLite database is stored in a Docker volume (`bot-data`).
 docker compose --profile pg up -d
 ```
 
-This starts both a PostgreSQL container and a bot instance configured for PostgreSQL.
+This starts both a PostgreSQL container and an app instance configured for PostgreSQL.
 
 Stop with:
 
 ```bash
 docker compose --profile pg down
 ```
-
-> **Note:** Only one bot instance can run at a time (same token). Stop the SQLite one first if switching.
 
 ### Manual build
 
@@ -85,64 +92,56 @@ docker run --env-file .env -v bot-data:/app/data giltza
 
 | Variable | Required | Default | Description |
 |----------|----------|---------|-------------|
-| `BOT_TOKEN` | ✅ | — | Telegram bot token (from @BotFather) |
 | `HA_URL` | ✅ | — | Home Assistant URL (e.g. `https://home.example.com`) |
-| `HA_TOKEN` | ✅ | — | Home Assistant Long-Lived Access Token |
-| `ADMIN_ID` | ✅ | — | Your Telegram numeric user ID |
+| `HA_TOKEN` | ✅* | — | Home Assistant Long-Lived Access Token (*not needed in the add-on: Supervisor-managed) |
+| `SESSION_SECRET` | ❌ | (generated + stored in DB) | Static secret to sign standalone admin sessions |
 | `DATABASE_PROVIDER` | ❌ | `sqlite` | `sqlite` or `postgres` |
 | `DATABASE_URL` | ❌ | `bot.sqlite` | Connection string |
 | `DB_PASSWORD` | ❌* | — | PostgreSQL password |
-| `BOT_MODE` | ❌ | `polling` | `polling` or `webhook` |
-| `WEBHOOK_URL` | ❌* | — | HTTPS URL for webhook mode |
-| `PORT` | ❌ | `3000` | HTTP server port for webhook mode |
-
-\* Required only when `DATABASE_PROVIDER=postgres` or `BOT_MODE=webhook`.
+| `EXTERNAL_URL` | ❌ | — | Public base URL for shareable guest links |
+| `PORT` | ❌ | `8099` | HTTP port for the web console |
 
 Copy `.env.example` to `.env` and fill in your values.
 
 ---
 
-## 📖 Bot usage
+## 🌍 Exposing the console publicly
 
-### User commands
+Guest links (`/guest/<slug>`) only work outside your home if the web
+console is reachable from the internet over **https**. Inside your LAN the
+links work with the local address; for access from anywhere else:
 
-| Command | Description |
-|---------|-------------|
-| `/start` | Welcome message |
-| `/language` | Change language |
-| *any text* | Shows available entities (if you have access) |
+**Requirements**
 
-### Admin commands
+- The server's port (`PORT`, default `8099`) reachable from outside.
+- A public **https** address: reverse proxy (Nginx, Caddy, Cloudflare
+  Tunnel), Nabu Casa, DuckDNS, or your own domain/IP with a certificate.
+- Set that address as `EXTERNAL_URL` (or in the add-on Configuration tab)
+  so the console copies absolute public links.
 
-| Command | Description |
-|---------|-------------|
-| `/menu` | Open admin panel |
-| `/menu` | Open admin panel |
-| `/accept_<id>` | Accept a pending user request (ask for date + entities) |
-| `/reject_<id>` | Reject a pending user request |
-| `/restore_<id>` | Remove a denied user from the system |
+**Reverse proxy example (Caddy)**
 
-### Admin panel
+```caddyfile
+puertas.example.com {
+    reverse_proxy 192.168.1.10:8099
+}
+```
 
-| Option | Description |
-|--------|-------------|
-| 📋 Users with permission | List all users and their status |
-| ⏱ Remaining time | Show remaining access for each user |
-| ❌ Remove access | Revoke a user's access |
-| ➕ Add user | Manually add a user by Telegram ID |
-| 🔄 Change access time | Modify a user's expiration date |
-| ⏳ Pending | List pending requests with `/accept_<id>` and `/reject_<id>` |
-| ❌ Denied | List denied users with `/restore_<id>` |
-| 🏗️ Entities | Manage entities (discover, add, delete, sync names) |
-| ✅/❌ Requests enabled | Toggle whether new user requests notify the admin |
-| 🌐 Language | Change bot language |
+Caddy issues the certificate automatically. With Nginx use certbot (or your
+own certs) and `proxy_pass http://192.168.1.10:8099;`.
 
-### Entity management
+**Security warnings**
 
-- **Discover from HA** — Fetches compatible entities (lock, button, switch, cover, scene, automation, input_boolean) from Home Assistant. Locks appear first.
-- **Add manually** — Enter an entity ID like `lock.my_door`.
-- **Delete entity** — Remove an entity from the system.
-- **Sync names** — Update entity names from Home Assistant's `friendly_name`.
+- The admin console is protected by your **Home Assistant login** (Ingress
+  in the add-on, URL + token standalone): never expose plain http, and use
+  a strong, unique HA token for Giltza.
+- Guest links are unguessable and bound to the first browser that opens
+  them, but anyone holding a link + bound device can open doors — share
+  them only with the intended guest.
+- Keep Giltza and Home Assistant updated.
+
+**Migration note:** up to v1.1 Giltza included a Telegram bot; it has been
+removed — access is managed exclusively with guest links (see `DOCS.md`).
 
 ---
 
@@ -179,13 +178,13 @@ bun run db:studio      # Open Drizzle Studio GUI
 
 Supported languages: `en` (English), `es` (Spanish).
 
-Language is auto-detected from the user's Telegram language code and stored in the database. Users can change it manually with `/language`.
-
-To add a new language, create `src/locales/<code>.ftl` and translate all keys from `en.ftl`.
+The console language toggles in the header. Web dictionaries live in
+`src/web/i18n/` (`es.json`/`en.json`, always in lockstep). Guest pages use
+the same dictionaries.
 
 ---
 
-## 🗑️ Cleaning up
+## 🧹 Cleaning up
 
 Before committing, you can safely delete local SQLite journal files and editor settings:
 
@@ -201,29 +200,28 @@ These are auto-generated or local-only files. All are already in `.gitignore`.
 ## 🛠️ Development
 
 ```bash
-bun run start          # Start the bot
-bun run dev            # Watch mode (restarts on changes)
-bun run db:studio      # Browse database with Drizzle Studio
+bun run dev:web       # Web console with hot reload
+bun run dev:cron      # Expiry cron with watch mode
+bun run db:studio     # Browse database with Drizzle Studio
 ```
 
 ## Project structure
 
 ```
 src/
-├── bot.ts              # Entry point
-├── commands.ts         # Commands, admin menu, callbacks
-├── actions.ts          # State machine (date input, entity selection)
-├── expiry.ts           # Expiration cron
-├── homeassistant.ts    # Home Assistant API client
-├── i18n.ts             # Internationalization setup
-├── types.ts            # TypeScript types
-├── db/
-│   ├── index.ts        # Database factory, CRUD, config
-│   ├── sqlite-schema.ts
-│   └── pg-schema.ts
-└── locales/
-    ├── en.ftl
-    └── es.ftl
+├── cron.ts               # Guest-link expiry cron (runs next to the web server)
+├── homeassistant.ts      # Home Assistant API client
+├── env.ts                # Environment / add-on options resolution
+├── shared/
+│   ├── auth.ts           # Signed admin sessions (HA login)
+│   ├── admin-auth.ts     # Ingress vs session admin check
+│   ├── setup.ts          # Effective config + validation + HA probes
+│   └── giltza.ts         # Guest expiry, HA actions, rate limit
+├── db/                   # Drizzle factory, guests, entities, access log, config
+└── web/
+    ├── components/       # AccessConsole, SetupWizard, guest views
+    ├── pages/api/giltza/ # Admin + public guest APIs
+    └── i18n/             # es.json / en.json
 ```
 
 ---

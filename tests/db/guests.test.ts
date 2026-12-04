@@ -11,7 +11,6 @@ const TEST_DB = "test.sqlite";
 
 process.env.DATABASE_PROVIDER = "sqlite";
 process.env.DATABASE_URL = TEST_DB;
-process.env.ADMIN_ID = "999999";
 
 if (existsSync(TEST_DB)) {
   // Tolerant: a previous file in the same `bun test` process may still hold

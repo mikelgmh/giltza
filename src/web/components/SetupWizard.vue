@@ -2,6 +2,7 @@
 import { computed, ref } from "vue";
 import { apiUrl } from "../lib/api";
 import { useI18n } from "../lib/i18n";
+import Icon from "./Icon.vue";
 import type { SetupValues } from "@/shared/setup";
 
 const props = defineProps<{ initial: SetupValues; dismissible?: boolean }>();
@@ -9,29 +10,25 @@ const emit = defineEmits<{ done: []; close: [] }>();
 
 const { t } = useI18n();
 
-type Step = "bot" | "admin" | "ha" | "web";
+type Step = "ha" | "web";
 const steps = computed<Step[]>(() => [
-  "bot",
-  "admin",
   ...(props.initial.managedByAddon ? [] : (["ha"] as Step[])),
   "web",
 ]);
 const stepIdx = ref(0);
-const step = computed(() => steps.value[stepIdx.value] ?? "admin");
+const step = computed(() => steps.value[stepIdx.value] ?? "web");
 
-// Step 1: Telegram (optional). The toggle lives inside the step, not as its own step.
-const skipTelegram = ref(!props.initial.telegramEnabled && !props.initial.botTokenSet);
-const botToken = ref("");
-const botUsername = ref("");
-const botTesting = ref(false);
-// Step 2: admin
-const adminId = ref(props.initial.adminId);
-// Step 3: HA (standalone only)
+const stepIcons: Record<Step, string> = {
+  ha: "link-2",
+  web: "external-link",
+};
+
+// Step 1: HA (standalone only)
 const haUrl = ref(props.initial.haUrl);
 const haToken = ref("");
 const haVersion = ref("");
 const haTesting = ref(false);
-// Step 4: public URL
+// Step 2: public URL
 const externalUrl = ref(props.initial.externalUrl);
 
 const error = ref("");
@@ -39,6 +36,8 @@ const saving = ref(false);
 const saved = ref(false);
 const restartState = ref<"idle" | "working" | "requested" | "manual" | "error">("idle");
 const restartError = ref("");
+/** Field-level errors, keyed by field. Set on Next/Save attempts, cleared on edit. */
+const fieldErrors = ref<Record<string, string>>({});
 
 function apiErrorText(e: unknown, fallback: string): string {
   const err = e as (Error & { code?: string }) | null;
@@ -59,41 +58,69 @@ async function api<T>(path: string, init?: RequestInit): Promise<T> {
     const text = await res.text().catch(() => "");
     let code: string | undefined;
     let detail = text;
+    let field = "";
     try {
-      const parsed = JSON.parse(text) as { code?: unknown; error?: unknown };
+      const parsed = JSON.parse(text) as { code?: unknown; error?: unknown; field?: unknown };
       if (typeof parsed?.code === "string") code = parsed.code;
       if (typeof parsed?.error === "string") detail = parsed.error;
+      if (typeof parsed?.field === "string") field = parsed.field;
     } catch {
       /* non-JSON error body: keep raw text. */
     }
-    const err = new Error(detail || `HTTP ${res.status}`) as Error & { code?: string };
+    const err = new Error(detail || `HTTP ${res.status}`) as Error & { code?: string; field?: string };
     if (code) err.code = code;
+    if (field) err.field = field;
     throw err;
   }
   return (await res.json()) as T;
 }
 
-async function testBot(): Promise<void> {
-  error.value = "";
-  botUsername.value = "";
-  if (!botToken.value.trim()) return;
-  botTesting.value = true;
+// ── Client-side validation (mirrors the server rules in src/shared/setup.ts) ──
+
+function isHttpUrl(raw: string): boolean {
   try {
-    const r = await api<{ botUsername?: string }>("/api/giltza/setup", {
-      method: "PUT",
-      body: JSON.stringify({ botToken: botToken.value.trim(), dryRun: true }),
-    });
-    if (r.botUsername) botUsername.value = r.botUsername;
-  } catch (e) {
-    error.value = apiErrorText(e, t("c.setup.saveError", { error: String(e) }));
-  } finally {
-    botTesting.value = false;
+    const u = new URL(raw.trim());
+    return u.protocol === "http:" || u.protocol === "https:";
+  } catch {
+    return false;
+  }
+}
+
+const haUrlOk = computed(() => isHttpUrl(haUrl.value));
+const haTokenOk = computed(() => haToken.value.trim() !== "");
+const extOk = computed(() => externalUrl.value.trim() === "" || isHttpUrl(externalUrl.value));
+
+function stepValid(s: Step): boolean {
+  if (s === "ha") return haUrlOk.value && haTokenOk.value;
+  return extOk.value;
+}
+
+/** Validate the current step for a Next/Save attempt; fills `fieldErrors`. */
+function validateStep(s: Step): boolean {
+  const next: Record<string, string> = {};
+  if (s === "ha") {
+    if (!haUrlOk.value) next.haUrl = t("c.setup.err.haUrl");
+    if (!haTokenOk.value) next.haToken = t("c.setup.err.haToken");
+  }
+  if (s === "web" && !extOk.value) {
+    next.externalUrl = t("c.setup.err.extUrl");
+  }
+  fieldErrors.value = next;
+  error.value = "";
+  return Object.keys(next).length === 0;
+}
+
+function clearFieldError(field: string): void {
+  if (fieldErrors.value[field]) {
+    const { [field]: _drop, ...rest } = fieldErrors.value;
+    fieldErrors.value = rest;
   }
 }
 
 async function testHa(): Promise<void> {
   error.value = "";
   haVersion.value = "";
+  if (!validateStep("ha")) return;
   haTesting.value = true;
   try {
     const r = await api<{ haVersion?: string }>("/api/giltza/setup", {
@@ -109,7 +136,7 @@ async function testHa(): Promise<void> {
 }
 
 function next(): void {
-  error.value = "";
+  if (!validateStep(step.value)) return;
   if (stepIdx.value < steps.value.length - 1) stepIdx.value += 1;
 }
 
@@ -118,35 +145,65 @@ function back(): void {
   if (stepIdx.value > 0) stepIdx.value -= 1;
 }
 
-const canSave = computed(() => adminId.value.trim() !== "" && !saving.value && !saved.value);
+/**
+ * Jump to an already-visited step (or stay on the current one) from the
+ * stepper. Forward jumps are ignored and no validation runs: validation
+ * only applies when moving forward via next()/save().
+ */
+function goStep(i: number): void {
+  if (i < 0 || i >= steps.value.length || i > stepIdx.value) return;
+  error.value = "";
+  stepIdx.value = i;
+}
+
+const canSave = computed(
+  () =>
+    (props.initial.managedByAddon || (haUrlOk.value && haTokenOk.value)) &&
+    extOk.value &&
+    !saving.value &&
+    !saved.value,
+);
 
 async function save(): Promise<void> {
+  for (const s of steps.value) {
+    if (!validateStep(s)) {
+      stepIdx.value = steps.value.indexOf(s);
+      return;
+    }
+  }
   error.value = "";
   saving.value = true;
   try {
     const body: Record<string, unknown> = {};
-    if (skipTelegram.value) {
-      body.telegramEnabled = false;
-    } else if (botToken.value.trim()) {
-      body.botToken = botToken.value.trim();
-    }
-    if (adminId.value.trim()) body.adminId = adminId.value.trim();
     if (!props.initial.managedByAddon) {
       if (haUrl.value.trim()) body.haUrl = haUrl.value.trim();
       if (haToken.value) body.haToken = haToken.value;
     }
     if (externalUrl.value.trim() !== props.initial.externalUrl) body.externalUrl = externalUrl.value.trim();
-    const r = await api<{ botUsername?: string }>("/api/giltza/setup", {
+    const r = await api<{ haVersion?: string }>("/api/giltza/setup", {
       method: "PUT",
       body: JSON.stringify(body),
     });
-    if (r.botUsername) botUsername.value = r.botUsername;
+    if (r.haVersion) haVersion.value = r.haVersion;
     saved.value = true;
   } catch (e) {
-    error.value = apiErrorText(e, t("c.setup.saveError", { error: String(e) }));
+    const err = e as Error & { code?: string; field?: string };
+    if (err.field) {
+      fieldErrors.value = { ...fieldErrors.value, [err.field]: apiErrorText(e, t("c.setup.saveError", { error: String(e) })) };
+      const idx = steps.value.findIndex((s) => stepFields(s).includes(err.field as string));
+      if (idx >= 0) stepIdx.value = idx;
+    } else {
+      error.value = apiErrorText(e, t("c.setup.saveError", { error: String(e) }));
+    }
   } finally {
     saving.value = false;
   }
+}
+
+/** Which input fields belong to each step (to jump to server-reported errors). */
+function stepFields(s: Step): string[] {
+  if (s === "ha") return ["haUrl", "haToken"];
+  return ["externalUrl"];
 }
 
 async function restart(): Promise<void> {
@@ -171,10 +228,10 @@ async function restart(): Promise<void> {
   <div class="setup-overlay" role="dialog" aria-modal="true" :aria-label="t('c.setup.title')">
     <div class="setup-card">
       <button v-if="dismissible" type="button" class="close-button setup-close" :aria-label="t('c.setup.close')" @click="emit('close')">
-        <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        <Icon name="x" :size="18" />
       </button>
       <template v-if="!saved">
-        <p class="setup-eyebrow">{{ t("c.setup.stepOf", { n: stepIdx + 1, total: steps.length }) }}</p>
+        <p class="eyebrow">GILTZA <span>·</span> {{ t("c.setup.stepOf", { n: stepIdx + 1, total: steps.length }) }}</p>
         <h2>{{ t("c.setup.title") }}</h2>
         <p class="setup-sub">{{ t("c.setup.sub") }}</p>
         <ol class="setup-steps">
@@ -182,84 +239,99 @@ async function restart(): Promise<void> {
             v-for="(s, i) in steps"
             :key="s"
             :class="i === stepIdx ? 'current' : i < stepIdx ? 'done' : ''"
+            :aria-current="i === stepIdx ? 'step' : undefined"
           >
-            {{ t(`c.setup.step.${s}`) }}
+            <span class="setup-step-num">
+              <Icon v-if="i < stepIdx" name="check" :size="13" :stroke-width="2.5" />
+              <template v-else>{{ i + 1 }}</template>
+            </span>
+            <Icon :name="stepIcons[s]" :size="14" />
+            <span>{{ t(`c.setup.step.${s}`) }}</span>
           </li>
         </ol>
 
-        <!-- Step 1: Telegram token (optional, skippable in place) -->
-        <section v-if="step === 'bot'" class="setup-pane">
-          <div class="setup-toggle-row">
-            <strong>{{ t("c.setup.step.bot") }}</strong>
+        <!-- Step 1: Home Assistant (standalone only) -->
+        <section v-if="step === 'ha'" class="setup-pane">
+          <div class="setup-pane-head">
+            <span class="lock-icon"><Icon name="link-2" :size="16" /></span>
+            <div>
+              <strong>{{ t("c.setup.step.ha") }}</strong>
+              <p>{{ t("c.setup.haNote") }}</p>
+            </div>
+          </div>
+          <label class="setup-field">{{ t("c.setup.haUrlLabel") }}
+            <input
+              v-model="haUrl"
+              type="url"
+              autocomplete="off"
+              spellcheck="false"
+              :placeholder="t('c.setup.haUrlPh')"
+              :aria-invalid="haUrl.trim() !== '' && !haUrlOk ? 'true' : undefined"
+              @input="clearFieldError('haUrl')"
+            />
+          </label>
+          <p v-if="fieldErrors.haUrl" class="setup-error" role="alert">
+            <Icon name="x" :size="14" /> {{ fieldErrors.haUrl }}
+          </p>
+          <label class="setup-field">{{ t("c.setup.haTokenLabel") }}
+            <input
+              v-model="haToken"
+              type="password"
+              autocomplete="off"
+              :placeholder="t('c.setup.haTokenPh')"
+              @input="clearFieldError('haToken')"
+            />
+          </label>
+          <p v-if="fieldErrors.haToken" class="setup-error" role="alert">
+            <Icon name="x" :size="14" /> {{ fieldErrors.haToken }}
+          </p>
+          <div class="setup-row">
             <button
               type="button"
-              class="setup-toggle"
-              :aria-pressed="skipTelegram"
-              @click="skipTelegram = !skipTelegram"
+              class="subtle-button"
+              :disabled="!haUrlOk || !haTokenOk || haTesting"
+              @click="testHa"
             >
-              {{ skipTelegram ? t("c.setup.botUse") : t("c.setup.botSkip") }}
+              <Icon name="activity" :size="14" />
+              {{ haTesting ? t("c.setup.haTesting") : t("c.setup.haTest") }}
             </button>
+            <span v-if="haVersion" class="setup-ok">
+              <Icon name="check" :size="14" /> {{ t("c.setup.haOk", { version: haVersion }) }}
+            </span>
+            <span v-else-if="haUrlOk && haTokenOk" class="setup-hint">{{ t("c.setup.untestedNote") }}</span>
           </div>
-          <template v-if="!skipTelegram">
-            <label>{{ t("c.setup.botLabel") }}
-              <input
-                v-model="botToken"
-                type="text"
-                autocomplete="off"
-                spellcheck="false"
-                :placeholder="t('c.setup.botPh')"
-              />
-            </label>
-            <p class="setup-hint">
-              <a href="https://t.me/botfather" target="_blank" rel="noreferrer">BotFather</a>
-              · {{ t("c.setup.botHint") }}
-            </p>
-            <div class="setup-row">
-              <button type="button" class="subtle-button" :disabled="!botToken.trim() || botTesting" @click="testBot">
-                {{ botTesting ? t("c.setup.botTesting") : t("c.setup.botTest") }}
-              </button>
-              <span v-if="botUsername" class="setup-ok">{{ t("c.setup.botOk", { name: botUsername }) }}</span>
-            </div>
-          </template>
-          <p v-else class="setup-note">{{ t("c.setup.botSkipNote") }}</p>
-        </section>
-
-        <!-- Step 2: admin ID -->
-        <section v-if="step === 'admin'" class="setup-pane">
-          <label>{{ t("c.setup.adminLabel") }}
-            <input v-model="adminId" type="text" inputmode="numeric" autocomplete="off" :placeholder="t('c.setup.adminPh')" />
-          </label>
-          <p class="setup-hint">
-            <a href="https://t.me/userinfobot" target="_blank" rel="noreferrer">@userinfobot</a>
-            · {{ t("c.setup.adminHelp") }}
+          <p class="setup-note">
+            <Icon name="key-round" :size="14" /> {{ t("c.setup.haLoginNote") }}
           </p>
         </section>
 
-        <!-- Step 3: Home Assistant (standalone only) -->
-        <section v-if="step === 'ha'" class="setup-pane">
-          <label>{{ t("c.setup.haUrlLabel") }}
-            <input v-model="haUrl" type="url" autocomplete="off" spellcheck="false" :placeholder="t('c.setup.haUrlPh')" />
-          </label>
-          <label>{{ t("c.setup.haTokenLabel") }}
-            <input v-model="haToken" type="password" autocomplete="off" :placeholder="t('c.setup.haTokenPh')" />
-          </label>
-          <div class="setup-row">
-            <button type="button" class="subtle-button" :disabled="haTesting" @click="testHa">
-              {{ haTesting ? t("c.setup.haTesting") : t("c.setup.haTest") }}
-            </button>
-            <span v-if="haVersion" class="setup-ok">{{ t("c.setup.haOk", { version: haVersion }) }}</span>
-          </div>
-        </section>
-
-        <!-- Step 4: public URL -->
+        <!-- Public URL -->
         <section v-if="step === 'web'" class="setup-pane">
-          <label>{{ t("c.setup.extLabel") }}
-            <input v-model="externalUrl" type="url" autocomplete="off" spellcheck="false" :placeholder="t('c.setup.extPh')" />
+          <div class="setup-pane-head">
+            <span class="lock-icon"><Icon name="external-link" :size="16" /></span>
+            <div>
+              <strong>{{ t("c.setup.step.web") }}</strong>
+              <p>{{ t("c.setup.extNote") }}</p>
+            </div>
+          </div>
+          <label class="setup-field">{{ t("c.setup.extLabel") }}
+            <input
+              v-model="externalUrl"
+              type="url"
+              autocomplete="off"
+              spellcheck="false"
+              :placeholder="t('c.setup.extPh')"
+              :aria-invalid="externalUrl.trim() !== '' && !extOk ? 'true' : undefined"
+              @input="clearFieldError('externalUrl')"
+            />
           </label>
-          <p class="setup-hint">{{ t("c.setup.extNote") }}</p>
+          <p v-if="fieldErrors.externalUrl" class="setup-error" role="alert">
+            <Icon name="x" :size="14" /> {{ fieldErrors.externalUrl }}
+          </p>
+          <p class="setup-hint">{{ t("c.setup.extHow") }}</p>
         </section>
 
-        <p v-if="error" class="setup-error" role="alert">{{ error }}</p>
+        <p v-if="error" class="setup-error" role="alert"><Icon name="x" :size="14" /> {{ error }}</p>
 
         <div class="setup-actions">
           <button type="button" class="subtle-button" :disabled="stepIdx === 0" @click="back">
@@ -269,11 +341,13 @@ async function restart(): Promise<void> {
             v-if="stepIdx < steps.length - 1"
             type="button"
             class="primary-button"
+            :disabled="!stepValid(step)"
             @click="next"
           >
-            {{ t("c.setup.next") }}
+            {{ t("c.setup.next") }} <Icon name="arrow-up-right" :size="15" />
           </button>
           <button v-else type="button" class="primary-button" :disabled="!canSave" @click="save">
+            <Icon name="check" :size="15" />
             {{ saving ? t("c.setup.saving") : t("c.setup.save") }}
           </button>
         </div>
@@ -281,11 +355,18 @@ async function restart(): Promise<void> {
 
       <!-- Post-save: restart -->
       <template v-else>
-        <h2>{{ t("c.setup.doneTitle") }}</h2>
-        <p class="setup-sub">{{ t("c.setup.doneSub") }}</p>
-        <p v-if="botUsername" class="setup-ok">{{ t("c.setup.botOk", { name: botUsername }) }}</p>
+        <div class="setup-pane-head">
+          <span class="lock-icon lock-icon-ok"><Icon name="shield-check" :size="16" /></span>
+          <div>
+            <h2>{{ t("c.setup.doneTitle") }}</h2>
+            <p class="setup-sub">{{ t("c.setup.doneSub") }}</p>
+          </div>
+        </div>
+        <p v-if="haVersion" class="setup-ok"><Icon name="check" :size="14" /> {{ t("c.setup.haOk", { version: haVersion }) }}</p>
         <p v-if="restartState === 'manual'" class="setup-note">{{ t("c.setup.restartManual") }}</p>
-        <p v-if="restartState === 'error'" class="setup-error" role="alert">{{ restartError }}</p>
+        <p v-if="restartState === 'error'" class="setup-error" role="alert">
+          <Icon name="x" :size="14" /> {{ restartError }}
+        </p>
         <div class="setup-actions">
           <button
             v-if="restartState === 'idle' || restartState === 'error'"
@@ -294,10 +375,13 @@ async function restart(): Promise<void> {
             :disabled="restartState === 'working'"
             @click="restart"
           >
+            <Icon name="refresh-cw" :size="15" />
             {{ t("c.setup.restart") }}
           </button>
           <span v-if="restartState === 'working'" class="setup-note">{{ t("c.setup.restarting") }}</span>
-          <span v-if="restartState === 'requested'" class="setup-ok">{{ t("c.setup.restarting") }}</span>
+          <span v-if="restartState === 'requested'" class="setup-ok">
+            <Icon name="check" :size="14" /> {{ t("c.setup.restarting") }}
+          </span>
           <button type="button" class="subtle-button" @click="emit('done')">
             {{ t("c.setup.continue") }}
           </button>
@@ -316,39 +400,49 @@ async function restart(): Promise<void> {
   align-items: center;
   justify-content: center;
   padding: 1rem;
-  background: rgb(15 18 25 / 0.72);
+  background: rgb(15 18 25 / 0.55);
   backdrop-filter: blur(6px);
 }
 .setup-card {
   position: relative;
-  width: min(34rem, 100%);
+  width: min(36rem, 100%);
   max-height: min(90vh, 52rem);
   overflow: auto;
   background: var(--card, #fff);
-  color: inherit;
-  border-radius: 1rem;
+  color: var(--foreground, #131B2B);
+  border: 1px solid var(--border, #D8E1E8);
+  border-radius: 12px;
   padding: 1.5rem;
-  box-shadow: 0 24px 64px rgb(0 0 0 / 0.35);
+  box-shadow: 0 24px 64px rgb(0 0 0 / 0.25);
 }
 .setup-card .setup-close {
   position: absolute;
   top: 0.75rem;
   right: 0.75rem;
 }
-.setup-eyebrow {
-  font-size: 0.75rem;
-  letter-spacing: 0.08em;
+.setup-card .eyebrow {
+  color: #82908a;
+  letter-spacing: 1.1px;
+  font-size: 10px;
+  font-weight: 700;
   text-transform: uppercase;
-  opacity: 0.65;
-  margin: 0 0 0.25rem;
+  margin: 0 0 0.35rem;
+}
+.setup-card .eyebrow span {
+  color: #b4bfba;
+  padding: 0 5px;
 }
 .setup-card h2 {
   margin: 0 0 0.25rem;
-  font-size: 1.4rem;
+  font-size: 22px;
+  letter-spacing: -0.5px;
+  line-height: 1.2;
+  font-weight: 700;
 }
 .setup-sub {
   margin: 0 0 1rem;
-  opacity: 0.75;
+  color: #7c8783;
+  font-size: 13px;
 }
 .setup-steps {
   display: flex;
@@ -359,51 +453,133 @@ async function restart(): Promise<void> {
   padding: 0;
 }
 .setup-steps li {
-  font-size: 0.8rem;
-  padding: 0.25rem 0.65rem;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 11px;
+  font-weight: 600;
+  color: #85908b;
+  padding: 0.35rem 0.7rem 0.35rem 0.35rem;
   border-radius: 999px;
-  border: 1px solid currentcolor;
-  opacity: 0.5;
+  border: 1px solid var(--border, #D8E1E8);
+  background: #f9fbfa;
 }
-.setup-steps li.current {
-  opacity: 1;
+.setup-steps li svg {
+  color: #85908b;
+}
+.setup-step-num {
+  display: inline-grid;
+  place-items: center;
+  width: 1.35rem;
+  height: 1.35rem;
+  border-radius: 50%;
+  background: #E8EDF1;
+  color: #85908b;
+  font-size: 11px;
   font-weight: 700;
 }
+.setup-steps li.current {
+  color: #2F4A63;
+  border-color: #2F4A63;
+  background: #fff;
+  font-weight: 700;
+}
+.setup-steps li.current svg {
+  color: #2F4A63;
+}
+.setup-steps li.current .setup-step-num {
+  background: #2F4A63;
+  color: #fff;
+}
 .setup-steps li.done {
-  opacity: 0.85;
+  color: #2F4A63;
+  border-color: #C9D6E2;
+  background: #EFF3F6;
+}
+.setup-steps li.done svg {
+  color: #2F4A63;
+}
+.setup-steps li.done .setup-step-num {
+  background: #5B91A3;
+  color: #fff;
 }
 .setup-pane {
   display: grid;
   gap: 0.75rem;
-  margin-bottom: 1rem;
+  margin-bottom: 1.25rem;
+  padding: 1rem;
+  border: 1px solid var(--border, #D8E1E8);
+  border-radius: 9px;
+  background: #fff;
 }
-.setup-pane label {
-  display: grid;
-  gap: 0.35rem;
+.setup-pane-head {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+}
+.setup-pane-head > div {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.setup-pane-head strong {
+  font-size: 13px;
+}
+.setup-pane-head p {
+  margin: 0.1rem 0 0;
+  font-size: 11px;
+  color: #7c8783;
+}
+.setup-pane-head .lock-icon {
+  flex-shrink: 0;
+}
+.setup-field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  color: #65736d;
   font-weight: 600;
+  font-size: 11px;
 }
-.setup-pane input {
-  font: inherit;
+.setup-field input {
+  height: 38px;
+  padding: 0 10px;
+  border: 1px solid #dfe6e1;
+  border-radius: 6px;
+  background: #fff;
+  color: #34433d;
+  font-size: 13px;
   font-weight: 400;
-  padding: 0.55rem 0.7rem;
-  border-radius: 0.55rem;
-  border: 1px solid rgb(127 127 127 / 0.45);
-  background: transparent;
-  color: inherit;
   width: 100%;
   box-sizing: border-box;
 }
+.setup-field input[aria-invalid="true"] {
+  border-color: #b42318;
+  background: #fffafa;
+}
+.setup-field input:disabled {
+  background: #f4f6f4;
+  color: #85908b;
+}
 .setup-hint {
   margin: 0;
-  font-size: 0.85rem;
-  opacity: 0.75;
+  font-size: 11px;
+  color: #7c8783;
+}
+.setup-hint a {
+  color: #2F4A63;
+  font-weight: 600;
 }
 .setup-note {
   margin: 0;
-  font-size: 0.9rem;
+  font-size: 12px;
   padding: 0.6rem 0.75rem;
-  border-radius: 0.55rem;
-  background: rgb(127 127 127 / 0.12);
+  border-radius: 6px;
+  background: #CFEAE0;
+  color: #131B2B;
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
 }
 .setup-row {
   display: flex;
@@ -412,39 +588,42 @@ async function restart(): Promise<void> {
   flex-wrap: wrap;
 }
 .setup-ok {
-  font-size: 0.9rem;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  font-size: 12px;
   font-weight: 600;
-  color: #1a7f37;
+  color: #2F4A63;
 }
 .setup-error {
-  font-size: 0.9rem;
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  margin: 0;
+  font-size: 12px;
   font-weight: 600;
   color: #b42318;
+  background: #fdf0ef;
+  border: 1px solid #f3c7c2;
+  border-radius: 6px;
+  padding: 0.5rem 0.65rem;
 }
 .setup-actions {
   display: flex;
   justify-content: space-between;
   gap: 0.6rem;
-  margin-top: 0.5rem;
+  margin-top: 0.25rem;
 }
-.setup-toggle-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.6rem;
+.setup-actions .primary-button:disabled,
+.setup-row .subtle-button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
 }
-.setup-toggle {
-  font: inherit;
-  font-size: 0.85rem;
-  font-weight: 700;
-  padding: 0.4rem 0.8rem;
-  border-radius: 999px;
-  border: 1px solid currentcolor;
-  background: transparent;
-  color: inherit;
-  cursor: pointer;
+.lock-icon-ok {
+  background: #CFEAE0;
+  color: #2F4A63;
 }
-.setup-toggle[aria-pressed="true"] {
-  background: rgb(127 127 127 / 0.18);
+.panel-spacer {
+  flex: 1;
 }
 </style>

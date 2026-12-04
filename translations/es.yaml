@@ -1,10 +1,4 @@
 configuration:
-  admin_id:
-    name: ID de Telegram del admin
-    description: Tu ID numérico de Telegram (pídeselo a @userinfobot).
-  bot_token:
-    name: Token del bot de Telegram
-    description: Token del bot creado con @BotFather.
   port:
     name: Puerto del servidor web
     description: Puerto interno de la interfaz web (Ingress). Cámbialo solo si hay conflicto.

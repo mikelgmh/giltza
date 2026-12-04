@@ -22,5 +22,5 @@ COPY config.yaml run.sh ./
 RUN chmod +x run.sh
 
 # In add-on mode, SUPERVISOR_TOKEN replaces HA_TOKEN
-# Use run.sh to start both web and bot
+# Use run.sh to start web + expiry cron
 CMD ["bash", "run.sh"]

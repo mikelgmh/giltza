@@ -3,7 +3,6 @@ import GiltzaLayout from "../layouts/GiltzaLayout.astro";
 import AccessConsole from "../components/AccessConsole.vue";
 import { IS_ADDON } from "@/env";
 import { shouldServeConsole } from "../lib/landing";
-import keyRound from "lucide-static/icons/key-round.svg?raw";
 import shieldCheck from "lucide-static/icons/shield-check.svg?raw";
 
 const ingressPath = Astro.request.headers.get("X-Ingress-Path") || "";
@@ -31,7 +30,7 @@ const copy = {
   ) : (
     <main class="guest-page">
       <header class="guest-header">
-        <a class="brand" href="/"><span class="brand-mark" set:html={keyRound} /><span>giltza<span class="brand-dot">.</span></span></a>
+        <a class="brand" href="/"><img class="brand-logo" src="/giltza.svg" alt="giltza" width="32" height="32" /><span>giltza<span class="brand-dot">.</span></span></a>
         <span class="secure-label"><span set:html={shieldCheck} /> {copy.title}</span>
       </header>
       <section class="guest-content">

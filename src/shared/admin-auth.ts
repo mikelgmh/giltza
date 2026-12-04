@@ -1,14 +1,13 @@
 import { lookup } from "node:dns/promises";
 import { IS_ADDON } from "@/env";
-import { verifySession } from "@/shared/auth";
-import { SESSION_SECRET, ADMIN_ID } from "@/env";
+import { SESSION_COOKIE, verifyAdminSession } from "@/shared/auth";
 import type { APIRoute } from "astro";
 
 /**
  * DEV ONLY backdoor (never set this in production): when the add-on is NOT
  * running AND `ALLOW_DEV_ADMIN=1` is exported, every request counts as admin.
  * Lets you browse the real console locally (`ALLOW_DEV_ADMIN=1 bun run dev:web`)
- * without the Supervisor ingress headers. Ignored entirely in add-on mode.
+ * without logging in. Ignored entirely in add-on mode.
  */
 function devBypass(): boolean {
   return !IS_ADDON && process.env.ALLOW_DEV_ADMIN === "1";
@@ -22,8 +21,8 @@ function devBypass(): boolean {
  * *from the Supervisor* is already authenticated as the HA user.
  *
  * The header alone is NOT enough: once the add-on port is published
- * (reverse proxy / tunnel for public guest links), anyone who can reach
- * the port could forge it. Therefore, in add-on mode, the header is only
+ * (reverse proxy / tunnel for public guest links), anyone who can reach the
+ * port could forge it. Therefore, in add-on mode, the header is only
  * trusted when the TCP peer is the Supervisor container itself
  * (resolved via the `supervisor`/`hassio` hostnames on the hassio network).
  *
@@ -76,37 +75,35 @@ export async function isFromHa(request: Request, clientAddress?: string): Promis
   return trusted.has(normalizeIp(clientAddress));
 }
 
-export async function requireAdmin(request: Request, clientAddress?: string): Promise<ReturnType<APIRoute>> {
-  if (!(await isFromHa(request, clientAddress))) {
-    return new Response(JSON.stringify({ error: "Forbidden" }), { status: 403 });
+/** Standalone session check: valid `session` cookie from the HA login. */
+export async function hasAdminSession(cookies: {
+  get: (name: string) => { value: string } | undefined;
+}): Promise<boolean> {
+  if (devBypass()) return true;
+  try {
+    return await verifyAdminSession(cookies.get(SESSION_COOKIE)?.value);
+  } catch {
+    return false;
   }
-  return null;
 }
 
+/**
+ * Admin identity for this request: `"ingress"` (add-on via Supervisor),
+ * `"session"` (standalone HA login), or `null`.
+ */
 export async function getAdminUserId(
   request: Request,
   cookies: { get: (name: string) => { value: string } | undefined },
   clientAddress?: string,
-): Promise<number | null> {
-  if (await isFromHa(request, clientAddress)) {
-    return ADMIN_ID;
-  }
-  if (!IS_ADDON) {
-    const sessionCookie = cookies.get("session");
-    if (!sessionCookie) return null;
-    const session = verifySession(sessionCookie.value, SESSION_SECRET);
-    if (!session) return null;
-    if (session.userId === ADMIN_ID) return session.userId;
-    // The admin may have been configured through the first-run wizard
-    // (SQLite) instead of env/options: accept the effective admin too.
-    try {
-      const { getEffectiveConfig } = await import("./setup");
-      const eff = await getEffectiveConfig();
-      if (eff.adminId && session.userId === eff.adminId) return session.userId;
-    } catch {
-      // DB unavailable: fall through to null below.
-    }
-    return null;
+): Promise<string | null> {
+  if (await isFromHa(request, clientAddress)) return "ingress";
+  if (!IS_ADDON && (await hasAdminSession(cookies))) return "session";
+  return null;
+}
+
+export async function requireAdmin(request: Request, clientAddress?: string): Promise<ReturnType<APIRoute>> {
+  if (!(await isFromHa(request, clientAddress))) {
+    return new Response(JSON.stringify({ error: "Forbidden" }), { status: 403 });
   }
   return null;
 }

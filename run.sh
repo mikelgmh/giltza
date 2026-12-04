@@ -4,8 +4,8 @@ set -e
 cd /app
 
 # In add-on mode, options live in /data/options.json (the Supervisor does NOT
-# export them as env vars). Propagate the configured port so both the Astro
-# web server (via the bun adapter's PORT support) and the bot use it.
+# export them as env vars). Propagate the configured port so the Astro
+# web server (via the bun adapter's PORT support) uses it.
 if [ -n "${SUPERVISOR_TOKEN:-}" ] && [ -f /data/options.json ]; then
   OPTS_PORT="$(sed -n 's/.*"port"[[:space:]]*:[[:space:]]*"\?\([0-9]\+\)"\?.*/\1/p' /data/options.json | head -n 1)"
   if [ -n "${OPTS_PORT:-}" ]; then
@@ -18,13 +18,13 @@ export PORT="${PORT:-8099}"
 bun run dist/server/entry.mjs &
 WEB_PID=$!
 
-# Start bot in background (may exit early if not configured; web must survive)
-bun run src/bot.ts &
-BOT_PID=$!
+# Start guest-link expiry cron in background (deactivates expired links)
+bun run src/cron.ts &
+CRON_PID=$!
 
-# If the web server dies, shut the bot down and exit with the web status.
+# If the web server dies, shut the cron down and exit with the web status.
 wait $WEB_PID
 WEB_STATUS=$?
-kill $BOT_PID 2>/dev/null || true
-wait $BOT_PID 2>/dev/null || true
+kill $CRON_PID 2>/dev/null || true
+wait $CRON_PID 2>/dev/null || true
 exit $WEB_STATUS
