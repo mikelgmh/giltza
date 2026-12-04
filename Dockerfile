@@ -8,7 +8,6 @@ RUN bun install --frozen-lockfile
 FROM base AS web-build
 COPY astro.config.ts ./
 COPY src/ src/
-COPY scripts/ scripts/
 COPY package.json bun.lock ./
 RUN bun install --frozen-lockfile
 RUN bun x astro build
