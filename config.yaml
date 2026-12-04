@@ -1,5 +1,5 @@
 name: "Home Unlock"
-version: "1.0.2"
+version: "1.0.3"
 slug: home_unlock
 description: "Telegram bot + web UI for home access control"
 arch:

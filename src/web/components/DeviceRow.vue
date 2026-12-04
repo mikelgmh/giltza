@@ -14,6 +14,8 @@ export interface Device {
 
 withDefaults(defineProps<{ device: Device; detailed?: boolean }>(), { detailed: false });
 
+defineEmits<{ (e: "remove", device: Device): void }>();
+
 const { t } = useI18n();
 </script>
 
@@ -40,5 +42,14 @@ const { t } = useI18n();
       <div v-if="device.guestCount === 0" class="mini-avatars"><i>—</i></div>
     </div>
     <span v-if="detailed" class="device-connection"><span class="live-dot" /> {{ t("c.dev.connected") }}</span>
+    <button
+      class="more-action"
+      type="button"
+      :title="t('c.dev.remove')"
+      :aria-label="`${t('c.dev.remove')}: ${device.name}`"
+      @click="$emit('remove', device)"
+    >
+      <Icon name="trash-2" :size="16" />
+    </button>
   </div>
 </template>

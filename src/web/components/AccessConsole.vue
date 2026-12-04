@@ -314,8 +314,7 @@ async function startDiscovery() {
   }
 }
 
-async function addDevice(candidate: DiscoverCandidate) {
-  try {
+async function addDevice(candidate: DiscoverCandidate) {  try {
     await api("/api/llave/devices", {
       method: "POST",
       body: JSON.stringify({
@@ -330,6 +329,18 @@ async function addDevice(candidate: DiscoverCandidate) {
     notice.value = t("c.n.deviceAdded", { name: candidate.friendly_name });
   } catch (e) {
     notice.value = t("c.n.createError", { error: errorText(e) });
+  }
+}
+
+async function removeDevice(device: Device) {
+  if (!window.confirm(t("c.dev.removeConfirm", { name: device.name }))) return;
+  try {
+    await api(`/api/llave/devices/${device.id}`, { method: "DELETE" });
+    selectedDevices.value = selectedDevices.value.filter((id) => id !== device.id);
+    await Promise.all([loadDevices(), loadGuests()]);
+    notice.value = t("c.n.deviceRemoved", { name: device.name });
+  } catch (e) {
+    notice.value = t("c.n.removeError", { error: errorText(e) });
   }
 }
 
@@ -531,7 +542,7 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
                 {{ t("c.lock.view") }} <Icon name="arrow-up-right" :size="14" />
               </button>
             </div>
-            <DeviceRow v-for="device in devices" :key="device.id" :device="device" />
+            <DeviceRow v-for="device in devices" :key="device.id" :device="device" @remove="removeDevice" />
           </section>
           <div class="metrics">
             <div class="metric">
@@ -733,7 +744,7 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
               </div>
               <button class="primary-button discover-button" type="button" @click="startDiscovery"><Icon name="plus" :size="16" /> {{ t("c.dev.add") }}</button>
             </div>
-            <DeviceRow v-for="device in devices" :key="device.id" :device="device" detailed />
+            <DeviceRow v-for="device in devices" :key="device.id" :device="device" detailed @remove="removeDevice" />
             <div class="device-note">
               <Icon name="shield-check" :size="17" />
               <span><strong>{{ status?.haConnected ? t("c.ha.connected") + "." : t("c.ha.offline") + "." }}</strong> {{ status?.haConnected ? t("c.dev.noteOn") : t("c.dev.noteOff") }}</span>

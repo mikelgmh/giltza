@@ -217,23 +217,8 @@ async function init() {
     try { await _db.execute(sql`ALTER TABLE guests ADD COLUMN IF NOT EXISTS expiry_preset TEXT NULL`); } catch {}
   }
 
-  const existing = await _db.select().from(entitiesTable).limit(1);
-  if (existing.length === 0) {
-    await _db.insert(entitiesTable).values([
-      { name: "Portal", entityId: "button.entrada_principal_abrir_puerta", domain: "button", service: "press", createdAt: nowSql },
-      { name: "Casa", entityId: "lock.lock_pro_bcf7", domain: "lock", service: "open", createdAt: nowSql },
-    ]);
-    const legacyUsers = await _db.select().from(users).where(eq(users.canPortal, 1));
-    const defaultEntities = await _db.select().from(entitiesTable);
-    const portalEntity = defaultEntities.find((e: any) => e.domain === "button");
-    const casaEntity = defaultEntities.find((e: any) => e.domain === "lock");
-    for (const u of legacyUsers) {
-      const entries: any[] = [];
-      if (u.canPortal && portalEntity) entries.push({ userId: u.telegramId, entityId: portalEntity.id });
-      if (u.canCasa && casaEntity) entries.push({ userId: u.telegramId, entityId: casaEntity.id });
-      if (entries.length) await _db.insert(userEntitiesTable).values(entries);
-    }
-  }
+  // Note: no default entities are seeded. The admin links real devices
+  // from Home Assistant via discovery (each installation is different).
 
   const cfg = await _db.select().from(configTable).where(eq(configTable.key, "receive_requests")).limit(1);
   if (cfg.length === 0) {

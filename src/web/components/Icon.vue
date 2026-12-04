@@ -17,6 +17,7 @@ import plus from "lucide-static/icons/plus.svg?raw";
 import search from "lucide-static/icons/search.svg?raw";
 import shieldCheck from "lucide-static/icons/shield-check.svg?raw";
 import shieldOff from "lucide-static/icons/shield-off.svg?raw";
+import trash2 from "lucide-static/icons/trash-2.svg?raw";
 import users from "lucide-static/icons/users.svg?raw";
 import x from "lucide-static/icons/x.svg?raw";
 
@@ -43,6 +44,7 @@ const sources: Record<string, string> = {
   search,
   "shield-check": shieldCheck,
   "shield-off": shieldOff,
+  "trash-2": trash2,
   users,
   x,
 };
