@@ -1,17 +1,26 @@
 import { defineConfig } from "astro/config";
-import node from "@astrojs/node";
-import react from "@astrojs/react";
+import vue from "@astrojs/vue";
+import bun from "@wyattjoh/astro-bun-adapter";
 import tailwindcss from "@tailwindcss/vite";
 
 export default defineConfig({
-  integrations: [react()],
   output: "server",
-  adapter: node({ mode: "standalone" }),
+  adapter: bun(),
+  integrations: [vue()],
   srcDir: "src/web",
   publicDir: "src/web/public",
   outDir: "dist",
+  // The add-on is served through the Supervisor ingress proxy, which
+  // rewrites Host while the browser sends Origin of the public HA URL.
+  // Astro's Origin-vs-Host check would reject every POST/PATCH/DELETE.
+  // CSRF is still impractical: admin routes require the unguessable
+  // ingress URL (+ HA session), guest routes require slug + device key.
+  security: {
+    checkOrigin: false,
+  },
   server: {
     port: parseInt(process.env.PORT || "8099"),
+    host: true,
   },
   vite: {
     plugins: [tailwindcss()],
@@ -19,9 +28,6 @@ export default defineConfig({
       alias: {
         "@": "/src",
       },
-    },
-    ssr: {
-      external: ["bun:sqlite", "drizzle-orm/bun-sqlite"],
     },
   },
 });

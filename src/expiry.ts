@@ -1,11 +1,23 @@
 import { Bot } from "grammy";
 import { getExpiredUsers, expireUser, getUserLanguage } from "@/db";
+import { expireExpiredGuests } from "@/shared/llave";
 import { ADMIN_ID } from "@/env";
 import type { MyContext } from "@/types";
 import { i18n } from "@/i18n";
 
 export function startExpiryCron(bot: Bot<MyContext>) {
   async function checkExpired() {
+    // Guest links expired by expires_at: deactivate, never delete.
+    // (Recurring schedules are evaluated per request, not by the cron.)
+    try {
+      const deactivated = await expireExpiredGuests(new Date());
+      if (deactivated.length > 0) {
+        console.log(`⏰ Cron: ${deactivated.length} expired guest(s) deactivated`);
+      }
+    } catch (e) {
+      console.warn(`⚠️  Guest expiry check failed: ${(e as Error).message || e}`);
+    }
+
     const expired = await getExpiredUsers();
     if (expired.length > 0) {
       console.log(`⏰ Cron: ${expired.length} expired user(s) found`);

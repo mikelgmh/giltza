@@ -1,0 +1,280 @@
+<script setup lang="ts">
+import { computed, onMounted, ref } from "vue";
+import Icon from "./Icon.vue";
+import { apiUrl } from "../lib/api";
+import { useI18n } from "../lib/i18n";
+import { formatExpiryLabel } from "../lib/expiry-label";
+
+const props = defineProps<{ slug: string }>();
+
+const { t, lang, toggleLang } = useI18n();
+
+interface GuestEntity {
+  name: string;
+  entity_id: string;
+  state: string;
+}
+
+interface GuestSchedule {
+  mode: string;
+  startDate?: string | null;
+  startTime?: string | null;
+  endDate?: string | null;
+  endTime?: string | null;
+  days?: number[] | null;
+}
+
+interface AccessInfo {
+  guestName: string;
+  entities: GuestEntity[];
+  expiresAt: string | null;
+  expiresLabel: string;
+  expiryPreset: string | null;
+  schedule: GuestSchedule | null;
+  valid: boolean;
+  active: boolean;
+  deviceRegistered: boolean;
+}
+
+const loading = ref(true);
+const notFound = ref(false);
+const info = ref<AccessInfo | null>(null);
+const deviceKey = ref("");
+const linking = ref(false);
+const linkDone = ref(false);
+const linkError = ref("");
+const opening = ref<Record<string, boolean>>({});
+const openMessage = ref("");
+
+function slugFromLocation(): string {
+  const parts = window.location.pathname.split("/").filter(Boolean);
+  return parts[parts.length - 1] ?? "";
+}
+
+function getDeviceKey(slug: string): string {
+  const storageKey = `llave.device.${slug}`;
+  try {
+    let key = localStorage.getItem(storageKey);
+    if (!key) {
+      key = crypto.randomUUID();
+      localStorage.setItem(storageKey, key);
+    }
+    return key;
+  } catch {
+    return crypto.randomUUID();
+  }
+}
+
+async function fetchAccess(slug: string, key: string): Promise<void> {
+  const res = await fetch(apiUrl(`/api/llave/guests/${encodeURIComponent(slug)}/access?deviceKey=${encodeURIComponent(key)}`));
+  if (res.status === 404) {
+    notFound.value = true;
+    return;
+  }
+  if (!res.ok) throw codedError(await res.text().catch(() => ""), `HTTP ${res.status}`);
+  info.value = (await res.json()) as AccessInfo;
+}
+
+/** Parse a `{ error, code }` JSON body into an Error carrying `code`. */
+function codedError(raw: string, fallback: string): Error {
+  let code: string | undefined;
+  let detail = raw;
+  try {
+    const parsed = JSON.parse(raw) as { code?: unknown; error?: unknown };
+    if (typeof parsed?.code === "string") code = parsed.code;
+    if (typeof parsed?.error === "string") detail = parsed.error;
+  } catch {
+    /* non-JSON error body: keep raw text. */
+  }
+  const err = new Error(detail || fallback) as Error & { code?: string };
+  if (code) err.code = code;
+  return err;
+}
+
+/** Server `code` → localized string; falls back to the server detail text. */
+function errorText(e: unknown): string {
+  const err = e as (Error & { code?: string }) | null;
+  const code = err?.code;
+  if (code) {
+    const key = `err.${code}`;
+    const localized = t(key);
+    if (localized !== key) return localized;
+  }
+  return err?.message || t("err.unknown");
+}
+
+const localizedExpiryLabel = computed(() =>
+  info.value
+    ? formatExpiryLabel(
+        info.value.expiryPreset ?? null,
+        info.value.expiresAt,
+        info.value.schedule,
+        lang.value,
+        info.value.expiresLabel,
+      )
+    : "",
+);
+
+onMounted(async () => {
+  const slug = props.slug || slugFromLocation();
+  deviceKey.value = getDeviceKey(slug);
+  try {
+    await fetchAccess(slug, deviceKey.value);
+  } catch {
+    notFound.value = true;
+  } finally {
+    loading.value = false;
+  }
+});
+
+const slug = computed(() => props.slug || "");
+const showRevoked = computed(() => !loading.value && !notFound.value && info.value !== null && !info.value.active);
+const showExpired = computed(
+  () => !loading.value && !notFound.value && info.value !== null && info.value.active && !info.value.valid,
+);
+const showContent = computed(
+  () => !loading.value && !notFound.value && info.value !== null && info.value.active && info.value.valid,
+);
+const showLinkWarning = computed(() => showContent.value && !info.value!.deviceRegistered && !linkDone.value);
+
+async function linkDevice() {
+  linking.value = true;
+  linkError.value = "";
+  try {
+    const res = await fetch(apiUrl(`/api/llave/guests/${encodeURIComponent(slug.value)}/devices`), {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ deviceKey: deviceKey.value }),
+    });
+    if (!res.ok) throw codedError(await res.text().catch(() => ""), `HTTP ${res.status}`);
+    linkDone.value = true;
+    await fetchAccess(slug.value, deviceKey.value);
+  } catch (e) {
+    linkError.value = t("g.unlinked.fail", { error: errorText(e) });
+  } finally {
+    linking.value = false;
+  }
+}
+
+async function unlock(entityId: string) {
+  opening.value = { ...opening.value, [entityId]: true };
+  openMessage.value = "";
+  try {
+    const res = await fetch(apiUrl("/api/llave/open"), {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ slug: slug.value, deviceKey: deviceKey.value, entity_id: entityId }),
+    });
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      const code = typeof (body as { code?: unknown }).code === "string"
+        ? (body as { code: string }).code
+        : undefined;
+      const detail = typeof (body as { error?: unknown }).error === "string"
+        ? (body as { error: string }).error
+        : `HTTP ${res.status}`;
+      const err = new Error(detail) as Error & { code?: string };
+      if (code) err.code = code;
+      throw err;
+    }
+    openMessage.value = t("g.opened");
+  } catch (e) {
+    openMessage.value = t("g.openFail", { error: errorText(e) });
+  } finally {
+    opening.value = { ...opening.value, [entityId]: false };
+  }
+}
+
+function stateLabel(state: string): string {
+  if (!state || state === "unknown") return t("g.unknown");
+  return state;
+}
+</script>
+
+<template>
+  <main class="guest-page">
+    <header class="guest-header">
+      <a class="brand" :href="apiUrl('/')"><span class="brand-mark"><Icon name="key-round" :size="19" /></span><span>llave<span class="brand-dot">.</span></span></a>
+      <span class="secure-label"><Icon name="shield-check" :size="15" /> {{ t("g.demo") }}</span>
+    </header>
+    <section class="guest-content">
+      <div v-if="loading" class="guest-card">
+        <span class="guest-home-label"><span class="live-dot" /> {{ t("g.home") }}</span>
+        <h1>{{ t("g.loading") }}</h1>
+      </div>
+      <div v-else-if="notFound" class="guest-card">
+        <span class="guest-icon denied"><Icon name="lock-keyhole" :size="22" /></span>
+        <div class="eyebrow">{{ t("g.home") }}</div>
+        <h1>{{ t("g.notfound.title") }}</h1>
+        <p>{{ t("g.notfound.body") }}</p>
+      </div>
+      <div v-else-if="showRevoked" class="guest-card">
+        <span class="guest-icon denied"><Icon name="lock-keyhole" :size="22" /></span>
+        <div class="eyebrow">{{ t("g.home") }}</div>
+        <h1>{{ t("g.revoked.title") }}</h1>
+        <p>{{ t("g.revoked.body") }}</p>
+      </div>
+      <div v-else-if="showExpired" class="guest-card">
+        <span class="guest-icon denied"><Icon name="lock-keyhole" :size="22" /></span>
+        <div class="eyebrow">{{ t("g.home") }}</div>
+        <h1>{{ t("g.expired.title") }}</h1>
+        <p>{{ t("g.expired.body") }}</p>
+      </div>
+      <template v-else-if="showContent && info">
+        <div class="guest-home-label"><span class="live-dot" /> {{ t("g.home") }}</div>
+        <h1>{{ t("g.hello", { name: info.guestName }) }}</h1>
+        <p class="guest-lead">{{ t("g.lead") }}</p>
+        <div v-if="showLinkWarning" class="guest-card">
+          <div class="guest-card-head">
+            <span class="guest-icon denied"><Icon name="shield-check" :size="21" /></span>
+            <span><strong>{{ t("g.unlinked.title") }}</strong><small>{{ t("g.unlinked.body") }}</small></span>
+          </div>
+          <button class="unlock-button" type="button" :disabled="linking" @click="linkDevice">
+            <Icon name="key-round" :size="17" /> {{ linking ? t("g.pairing") : t("g.unlinked.link") }}
+          </button>
+          <div v-if="linkError" class="guest-expiry"><span>{{ linkError }}</span></div>
+        </div>
+        <div v-for="entity in info.entities" :key="entity.entity_id" class="guest-card">
+          <div class="guest-card-head">
+            <span class="guest-icon"><Icon name="door-open" :size="21" /></span>
+            <span><strong>{{ entity.name }}</strong><small>{{ entity.entity_id }}</small></span>
+            <span class="guest-ready"><span class="live-dot" /> {{ stateLabel(entity.state) }}</span>
+          </div>
+          <button
+            class="unlock-button"
+            type="button"
+            :disabled="!!opening[entity.entity_id] || (!info.deviceRegistered && !linkDone)"
+            @click="unlock(entity.entity_id)"
+          >
+            <Icon name="door-open" :size="17" /> {{ opening[entity.entity_id] ? t("g.opening") : t("g.open") }}
+          </button>
+          <div class="guest-expiry"><Icon name="clock-3" :size="14" /><span>{{ localizedExpiryLabel }}</span></div>
+        </div>
+        <div v-if="openMessage" class="guest-expiry"><span>{{ openMessage }}</span></div>
+        <div class="guest-trust">
+          <span class="trust-mark"><Icon name="check" :size="14" /></span>
+          <span
+            ><strong>{{ info.deviceRegistered || linkDone ? t("g.paired") : t("g.pairing") }}</strong
+            ><small>{{ linkDone ? t("g.unlinked.done") : t("g.pairNote") }}</small></span
+          >
+        </div>
+      </template>
+      <p class="guest-note">{{ t("g.note") }}</p>
+    </section>
+    <footer class="guest-footer">
+      <span><Icon name="shield-check" :size="14" /> {{ t("g.privacy") }}</span>
+      <span>
+        <button
+          type="button"
+          class="text-button"
+          :title="t('g.lang.switch')"
+          :aria-label="t('g.lang.switch')"
+          @click="toggleLang"
+        >
+          {{ lang === "es" ? "EN" : "ES" }}
+        </button>
+        <span>Powered by <strong>llave.</strong></span>
+      </span>
+    </footer>
+  </main>
+</template>

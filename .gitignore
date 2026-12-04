@@ -9,3 +9,10 @@ coverage/
 
 
 .astro/
+
+ha-test/config/.storage/
+ha-test/config/*.db*
+ha-test/config/*.log*
+ha-test/config/secrets.yaml
+ha-test/config/.HA_VERSION
+ha-test/config/.ha_run.lock

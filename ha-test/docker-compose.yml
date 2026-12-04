@@ -15,13 +15,16 @@ services:
       dockerfile: Dockerfile
     ports:
       - "8099:8099"
+    volumes:
+      - ./options.json:/data/options.json:ro
+      - home-unlock-data:/data
     environment:
-      - ADMIN_ID=${ADMIN_ID}
-      - BOT_TOKEN=${BOT_TOKEN}
-      - HA_URL=http://homeassistant:8123/api
-      - HA_TOKEN=${HA_TOKEN}
+      - SUPERVISOR_TOKEN=${HA_TOKEN:-token-de-prueba}
+      - HA_URL=http://homeassistant:8123
       - SESSION_SECRET=${SESSION_SECRET:-cambia-esto-en-prod}
-      - PORT=8099
     depends_on:
       - homeassistant
     restart: unless-stopped
+
+volumes:
+  home-unlock-data:

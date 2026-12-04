@@ -1,0 +1,10 @@
+---
+import LlaveLayout from "../../layouts/LlaveLayout.astro";
+import GuestView from "../../components/GuestView.vue";
+
+const { slug } = Astro.params;
+---
+
+<LlaveLayout>
+  <GuestView client:load slug={slug ?? ""} />
+</LlaveLayout>

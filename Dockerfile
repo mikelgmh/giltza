@@ -7,10 +7,11 @@ RUN bun install --frozen-lockfile
 
 FROM base AS web-build
 COPY astro.config.ts ./
-COPY src/web src/web
+COPY src/ src/
+COPY scripts/ scripts/
 COPY package.json bun.lock ./
 RUN bun install --frozen-lockfile
-RUN bun x astro build
+RUN bun x astro build && bun scripts/fix-manifest.mjs
 
 FROM base
 COPY --from=deps /app/node_modules ./node_modules

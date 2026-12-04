@@ -1,0 +1,55 @@
+import type { APIRoute } from "astro";
+import { getConfig, setConfig } from "@/db";
+import { HA_URL, HA_TOKEN, IS_ADDON } from "@/env";
+import { isFromHa, getAdminUserId } from "@/shared/admin-auth";
+import { json } from "@/shared/llave";
+
+async function current() {
+  const dbUrl = await getConfig("ha_url");
+  const dbToken = await getConfig("ha_token");
+  return {
+    haUrl: dbUrl ?? HA_URL ?? "",
+    haTokenSet: !!((dbToken ?? HA_TOKEN) || ""),
+    managedByAddon: IS_ADDON,
+  };
+}
+
+export const GET: APIRoute = async ({ request, cookies }) => {
+  if (!isFromHa(request) && !getAdminUserId(request, cookies)) {
+    return json({ error: "Forbidden" }, 403);
+  }
+  return json(await current());
+};
+
+export const PUT: APIRoute = async ({ request, cookies }) => {
+  if (!isFromHa(request) && !getAdminUserId(request, cookies)) {
+    return json({ error: "Forbidden" }, 403);
+  }
+  if (IS_ADDON) {
+    return json({ error: "HA connection is managed by the add-on", managedByAddon: true }, 403);
+  }
+
+  let body: any;
+  try {
+    body = await request.json();
+  } catch {
+    return json({ error: "Invalid JSON body" }, 400);
+  }
+
+  if (body?.ha_url !== undefined) {
+    if (typeof body.ha_url !== "string") {
+      return json({ error: "ha_url must be a string" }, 400);
+    }
+    await setConfig("ha_url", body.ha_url.trim());
+  }
+  if (body?.ha_token !== undefined) {
+    if (typeof body.ha_token !== "string") {
+      return json({ error: "ha_token must be a string" }, 400);
+    }
+    if (body.ha_token) {
+      await setConfig("ha_token", body.ha_token);
+    }
+  }
+
+  return json({ success: true, ...(await current()) });
+};

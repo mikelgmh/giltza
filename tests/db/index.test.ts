@@ -8,7 +8,11 @@ process.env.DATABASE_PROVIDER = "sqlite";
 process.env.DATABASE_URL = TEST_DB;
 process.env.ADMIN_ID = "999999";
 
-if (existsSync(TEST_DB)) unlinkSync(TEST_DB);
+if (existsSync(TEST_DB)) {
+  // Tolerant: another test file may still hold the sqlite file open
+  // (WAL lock → EBUSY on Windows when this file runs after it).
+  try { unlinkSync(TEST_DB); } catch {}
+}
 
 afterAll(() => {
   try {

@@ -1,5 +1,5 @@
 import { eq, and } from "drizzle-orm";
-import { db, users, entitiesTable, userEntitiesTable } from "./connection";
+import { getDb, users, entitiesTable, userEntitiesTable } from "./connection";
 import type { Entity } from "./types";
 
 function rowToEntity(row: any): Entity {
@@ -14,6 +14,7 @@ function rowToEntity(row: any): Entity {
 }
 
 export async function getUserEntities(userId: number): Promise<Entity[]> {
+  const db = await getDb();
   const rows = await db
     .select({
       id: entitiesTable.id,
@@ -30,6 +31,7 @@ export async function getUserEntities(userId: number): Promise<Entity[]> {
 }
 
 export async function grantUserEntity(userId: number, entityId: number): Promise<void> {
+  const db = await getDb();
   const existing = await db
     .select()
     .from(userEntitiesTable)
@@ -41,12 +43,14 @@ export async function grantUserEntity(userId: number, entityId: number): Promise
 }
 
 export async function revokeUserEntity(userId: number, entityId: number): Promise<void> {
+  const db = await getDb();
   await db.delete(userEntitiesTable).where(
     and(eq(userEntitiesTable.userId, userId), eq(userEntitiesTable.entityId, entityId)),
   );
 }
 
 export async function setUserEntities(userId: number, entityIds: number[]): Promise<void> {
+  const db = await getDb();
   await db.delete(userEntitiesTable).where(eq(userEntitiesTable.userId, userId));
   if (entityIds.length > 0) {
     await db.insert(userEntitiesTable).values(entityIds.map((entityId) => ({ userId, entityId })));

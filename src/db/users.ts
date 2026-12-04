@@ -1,5 +1,5 @@
 import { sql, eq, lt, isNotNull, and, asc } from "drizzle-orm";
-import { db, users, nowSql, provider } from "./connection";
+import { getDb, users, nowSql, provider } from "./connection";
 import type { User } from "./types";
 
 function rowToUser(row: any): User {
@@ -18,16 +18,19 @@ function rowToUser(row: any): User {
 }
 
 export async function getUser(id: number): Promise<User | null> {
+  const db = await getDb();
   const rows = await db.select().from(users).where(eq(users.telegramId, id)).limit(1);
   return rows.length ? rowToUser(rows[0]) : null;
 }
 
 export async function getAllUsers(): Promise<User[]> {
+  const db = await getDb();
   const rows = await db.select().from(users).orderBy(asc(users.telegramId));
   return rows.map(rowToUser);
 }
 
 export async function getUsersByStatus(status: string): Promise<User[]> {
+  const db = await getDb();
   const rows = await db
     .select()
     .from(users)
@@ -37,6 +40,7 @@ export async function getUsersByStatus(status: string): Promise<User[]> {
 }
 
 export async function createUser(id: number, firstName: string | null, username: string | null, languageCode: string = "en"): Promise<void> {
+  const db = await getDb();
   const existing = await getUser(id);
   if (existing) return;
   await db.insert(users).values({
@@ -51,6 +55,7 @@ export async function createUser(id: number, firstName: string | null, username:
 }
 
 export async function approveUser(id: number, expiresAt: string | null): Promise<void> {
+  const db = await getDb();
   await db
     .update(users)
     .set({ permissionStatus: "allowed", accessExpiresAt: expiresAt, updatedAt: nowSql })
@@ -58,6 +63,7 @@ export async function approveUser(id: number, expiresAt: string | null): Promise
 }
 
 export async function updateExpiration(id: number, expiresAt: string | null): Promise<void> {
+  const db = await getDb();
   await db
     .update(users)
     .set({ accessExpiresAt: expiresAt, updatedAt: nowSql })
@@ -65,6 +71,7 @@ export async function updateExpiration(id: number, expiresAt: string | null): Pr
 }
 
 export async function denyUser(id: number): Promise<void> {
+  const db = await getDb();
   await db
     .update(users)
     .set({ permissionStatus: "denied", accessExpiresAt: null, updatedAt: nowSql })
@@ -72,12 +79,14 @@ export async function denyUser(id: number): Promise<void> {
 }
 
 export async function resetUser(id: number): Promise<void> {
+  const db = await getDb();
   const { userEntitiesTable } = await import("./connection");
   await db.delete(userEntitiesTable).where(eq(userEntitiesTable.userId, id));
   await db.delete(users).where(eq(users.telegramId, id));
 }
 
 export async function getExpiredUsers(): Promise<User[]> {
+  const db = await getDb();
   let condition;
   if (provider === "postgres") {
     condition = lt(users.accessExpiresAt, sql`TO_CHAR(NOW(), 'YYYY-MM-DD HH24:MI:SS')`);
@@ -92,6 +101,7 @@ export async function getExpiredUsers(): Promise<User[]> {
 }
 
 export async function expireUser(id: number): Promise<void> {
+  const db = await getDb();
   await db
     .update(users)
     .set({ permissionStatus: "pending", accessExpiresAt: null, updatedAt: nowSql })
@@ -99,6 +109,7 @@ export async function expireUser(id: number): Promise<void> {
 }
 
 export async function setUserLanguage(id: number, lang: string): Promise<void> {
+  const db = await getDb();
   await db
     .update(users)
     .set({ languageCode: lang, updatedAt: nowSql })

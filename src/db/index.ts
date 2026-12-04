@@ -3,4 +3,22 @@ export { getAllEntities, getEntity, createEntity, updateEntityName, deleteEntity
 export { getUserEntities, grantUserEntity, revokeUserEntity, setUserEntities } from "./user-entities";
 export { getConfig, setConfig, getReceiveRequests, setReceiveRequests } from "./config";
 export { getPinByUserId, setPin, removePin, getAllPins } from "./pins";
-export { logAccess, getRecentLogs } from "./access-log";
+export { logAccess, getRecentLogs, getRecentLogsWithUsers } from "./access-log";
+export {
+  createGuest,
+  getGuestBySlug,
+  listGuests,
+  setGuestActive,
+  deleteGuest,
+  grantGuestEntity,
+  revokeGuestEntity,
+  getGuestEntities,
+  hashDeviceKey,
+  registerDevice,
+  isDeviceRegistered,
+  logGuestAccess,
+  generateGuestSlug,
+  isGuestAccessValid,
+} from "./guests";
+export type { Guest, GuestSchedule, GuestScheduleMode, GuestExpiryPreset, GuestEntityInfo, GuestDevice, CreateGuestParams } from "./guests";
+

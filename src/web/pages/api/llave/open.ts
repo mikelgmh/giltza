@@ -1,0 +1,101 @@
+import type { APIRoute } from "astro";
+import {
+  getGuestBySlug,
+  getGuestEntities,
+  getAllEntities,
+  isDeviceRegistered,
+  isGuestAccessValid,
+  logGuestAccess,
+} from "@/db";
+import {
+  validateOpenBody,
+  resolveHaConfig,
+  callHaAction,
+  openRateLimiter,
+  getClientIp,
+  json,
+} from "@/shared/llave";
+
+// PUBLIC endpoint (no admin auth): the guest link itself is the credential,
+// bound to a registered device key.
+export const POST: APIRoute = async ({ request }) => {
+  const ip = getClientIp(request);
+
+  const limited = openRateLimiter.check(ip);
+  if (!limited.allowed) {
+    return json(
+      { error: "Too many attempts", code: "rate_limited", retryAfter: limited.retryAfter },
+      429,
+    );
+  }
+
+  let body: unknown;
+  try {
+    body = await request.json();
+  } catch {
+    return json({ error: "Invalid JSON body", code: "invalid_body" }, 400);
+  }
+
+  const parsed = validateOpenBody(body);
+  if (!parsed.ok) {
+    return json({ error: parsed.error, code: "invalid_body" }, 400);
+  }
+  const { slug, deviceKey, entity_id } = parsed.value;
+
+  const fail = async (status: number, error: string, code: string) => {
+    try {
+      await logGuestAccess({ guestSlug: slug, entityId: entity_id, success: false, ip });
+    } catch {}
+    return json({ error, code }, status);
+  };
+
+  const guest = await getGuestBySlug(slug);
+  if (!guest) {
+    return fail(404, "Guest not found", "guest_not_found");
+  }
+  if (!guest.active) {
+    return fail(403, "Access not valid", "guest_inactive");
+  }
+  if (!isGuestAccessValid(guest, new Date())) {
+    const raw = guest.expiresAt ?? null;
+    const exp = raw ? new Date(raw.includes("T") ? raw : raw.replace(" ", "T")) : null;
+    if (exp && !Number.isNaN(exp.getTime()) && new Date() > exp) {
+      return fail(403, "Access not valid", "guest_expired");
+    }
+    return fail(403, "Access not valid", "outside_schedule");
+  }
+
+  const grants = await getGuestEntities(slug);
+  if (!grants.some((g) => g.entityId === entity_id)) {
+    return fail(403, "Entity not granted to this guest", "entity_not_granted");
+  }
+
+  if (!(await isDeviceRegistered(slug, deviceKey))) {
+    return fail(403, "Device not registered", "device_not_registered");
+  }
+
+  const entities = await getAllEntities();
+  const entity = entities.find((e) => e.entity_id === entity_id);
+  if (!entity) {
+    return fail(404, "Entity not found", "not_found");
+  }
+
+  const { url, token } = await resolveHaConfig();
+  if (!token) {
+    try {
+      await logGuestAccess({ guestSlug: slug, entityId: entity_id, success: false, ip });
+    } catch {}
+    return json({ error: "HA token is not set", code: "ha_token_missing" }, 500);
+  }
+  const result = await callHaAction(url, token, entity_id, entity.domain, entity.service);
+  try {
+    await logGuestAccess({ guestSlug: slug, entityId: entity_id, success: result.success, ip });
+  } catch {}
+
+  if (!result.success) {
+    const msg = result.error ?? "HA error";
+    const code = msg.startsWith("Fetch error") || msg.includes("HA_URL") ? "ha_unreachable" : "ha_error";
+    return json({ ...result, code }, 500);
+  }
+  return json(result, 200);
+};

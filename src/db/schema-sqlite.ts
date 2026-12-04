@@ -1,4 +1,4 @@
-import { sqliteTable, text, integer, primaryKey } from "drizzle-orm/sqlite-core";
+import { sqliteTable, text, integer, primaryKey, unique } from "drizzle-orm/sqlite-core";
 import { sql } from "drizzle-orm";
 
 export const users = sqliteTable("users", {
@@ -49,5 +49,36 @@ export const accessLog = sqliteTable("access_log", {
   entityId: text("entity_id").notNull(),
   success: integer("success").notNull(),
   ip: text("ip"),
+  guestSlug: text("guest_slug"),
   createdAt: text("created_at").notNull().default(sql`(datetime('now'))`),
 });
+
+export const guests = sqliteTable("guests", {
+  slug: text("slug").primaryKey(),
+  name: text("name").notNull(),
+  relation: text("relation").notNull().default("Visita"),
+  expiresAt: text("expires_at"),
+  expiresLabel: text("expires_label").notNull().default("Permanente"),
+  expiryPreset: text("expiry_preset"),
+  schedule: text("schedule"),
+  active: integer("active").notNull().default(1),
+  createdAt: text("created_at").notNull().default(sql`(datetime('now'))`),
+  updatedAt: text("updated_at").notNull().default(sql`(datetime('now'))`),
+});
+
+export const guestEntities = sqliteTable("guest_entities", {
+  guestSlug: text("guest_slug").notNull(),
+  entityId: integer("entity_id").notNull(),
+}, (table) => ({
+  pk: primaryKey({ columns: [table.guestSlug, table.entityId] }),
+}));
+
+export const guestDevices = sqliteTable("guest_devices", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  guestSlug: text("guest_slug").notNull(),
+  deviceHash: text("device_hash").notNull(),
+  label: text("label"),
+  createdAt: text("created_at").notNull().default(sql`(datetime('now'))`),
+}, (table) => ({
+  uq: unique().on(table.guestSlug, table.deviceHash),
+}));

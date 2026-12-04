@@ -1,0 +1,45 @@
+import type { APIRoute } from "astro";
+import { listGuests, getAllEntities, getRecentLogs, isGuestAccessValid } from "@/db";
+import { checkConnection } from "@/homeassistant";
+import { isFromHa, getAdminUserId } from "@/shared/admin-auth";
+import { resolveHaConfig, fetchHaVersion, json } from "@/shared/llave";
+
+function utcToday(): string {
+  return new Date().toISOString().slice(0, 10); // "YYYY-MM-DD"
+}
+
+export const GET: APIRoute = async ({ request, cookies }) => {
+  if (!isFromHa(request) && !getAdminUserId(request, cookies)) {
+    return json({ error: "Forbidden" }, 403);
+  }
+
+  const now = new Date();
+  const guests = await listGuests();
+  const activeGuests = guests.filter((g) => isGuestAccessValid(g, now)).length;
+  const devices = await getAllEntities();
+
+  const today = utcToday();
+  const logs = await getRecentLogs(1000);
+  const todayAccesses = logs.filter((l) => l.createdAt?.startsWith(today)).length;
+
+  const { url, token } = await resolveHaConfig();
+  let haVersion: string | null = null;
+  let haConnected: boolean;
+  if (url) {
+    haVersion = await fetchHaVersion(url, token);
+    haConnected = haVersion !== null;
+  } else {
+    haConnected = (await checkConnection()).success;
+  }
+
+  return json({
+    haConnected,
+    haVersion,
+    counts: {
+      guests: guests.length,
+      activeGuests,
+      devices: devices.length,
+      todayAccesses,
+    },
+  });
+};

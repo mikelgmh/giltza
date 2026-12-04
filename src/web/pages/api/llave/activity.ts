@@ -1,0 +1,26 @@
+import type { APIRoute } from "astro";
+import { getRecentLogsWithUsers, listGuests } from "@/db";
+import { isFromHa, getAdminUserId } from "@/shared/admin-auth";
+import { json } from "@/shared/llave";
+
+export const GET: APIRoute = async ({ request, cookies }) => {
+  if (!isFromHa(request) && !getAdminUserId(request, cookies)) {
+    return json({ error: "Forbidden" }, 403);
+  }
+
+  const url = new URL(request.url);
+  const limit = Math.min(Number(url.searchParams.get("limit") || "100"), 100);
+
+  const logs = await getRecentLogsWithUsers(limit);
+  const guests = await listGuests();
+  const names = new Map(guests.map((g) => [g.slug, g.name]));
+
+  return json(
+    logs.map((l) => {
+      const guestName = l.guestSlug ? (names.get(l.guestSlug) ?? null) : null;
+      const who = guestName ?? (l.firstName ? String(l.firstName) : l.username ? `@${l.username}` : "—");
+      const label = `${l.success ? "Apertura correcta" : "Intento fallido"} · ${l.entityId} · ${who}`;
+      return { ...l, guestName, label };
+    }),
+  );
+};
