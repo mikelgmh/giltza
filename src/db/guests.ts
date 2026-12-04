@@ -263,6 +263,27 @@ export async function isDeviceRegistered(guestSlug: string, deviceKey: string): 
   return rows.length > 0;
 }
 
+export async function countGuestDevices(guestSlug: string): Promise<number> {
+  const db = await getDb();
+  const rows = await db
+    .select({ id: guestDevicesTable.id })
+    .from(guestDevicesTable)
+    .where(eq(guestDevicesTable.guestSlug, guestSlug));
+  return rows.length;
+}
+
+/** Removes ALL device bindings for a guest (admin recovery: allows a fresh first bind). */
+export async function unlinkGuestDevices(guestSlug: string): Promise<number> {
+  const db = await getDb();
+  const existing = await db
+    .select({ id: guestDevicesTable.id })
+    .from(guestDevicesTable)
+    .where(eq(guestDevicesTable.guestSlug, guestSlug));
+  if (existing.length === 0) return 0;
+  await db.delete(guestDevicesTable).where(eq(guestDevicesTable.guestSlug, guestSlug));
+  return existing.length;
+}
+
 export async function logGuestAccess(params: {
   guestSlug: string;
   entityId: string;

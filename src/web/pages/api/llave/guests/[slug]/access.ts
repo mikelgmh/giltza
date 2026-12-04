@@ -3,6 +3,7 @@ import {
   getGuestBySlug,
   getGuestEntities,
   isDeviceRegistered,
+  countGuestDevices,
   isGuestAccessValid,
 } from "@/db";
 import { resolveHaConfig, fetchHaStates, json } from "@/shared/llave";
@@ -31,6 +32,7 @@ export const GET: APIRoute = async ({ params, request }) => {
     url.searchParams.get("deviceKey") ?? url.searchParams.get("device_key") ?? "";
 
   const grants = await getGuestEntities(slug);
+  const boundDevices = await countGuestDevices(slug);
 
   // Live lock state (graceful: 'unknown' when HA is unreachable)
   const { url: haUrl, token } = await resolveHaConfig();
@@ -50,6 +52,8 @@ export const GET: APIRoute = async ({ params, request }) => {
     schedule: guest.schedule,
     valid: isGuestAccessValid(guest, new Date()),
     active: Boolean(guest.active),
+    // First bind wins: linkable only while NO device is bound yet.
+    linkable: boundDevices === 0,
     deviceRegistered: deviceKey
       ? await isDeviceRegistered(slug, deviceKey)
       : false,

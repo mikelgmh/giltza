@@ -18,6 +18,8 @@ export {
   hashDeviceKey,
   registerDevice,
   isDeviceRegistered,
+  countGuestDevices,
+  unlinkGuestDevices,
   logGuestAccess,
   generateGuestSlug,
   isGuestAccessValid,

@@ -33,6 +33,7 @@ interface AccessInfo {
   schedule: GuestSchedule | null;
   valid: boolean;
   active: boolean;
+  linkable: boolean;
   deviceRegistered: boolean;
 }
 
@@ -135,7 +136,12 @@ const showExpired = computed(
 const showContent = computed(
   () => !loading.value && !notFound.value && info.value !== null && info.value.active && info.value.valid,
 );
-const showLinkWarning = computed(() => showContent.value && !info.value!.deviceRegistered && !linkDone.value);
+const showLinkWarning = computed(
+  () => showContent.value && info.value!.linkable && !info.value!.deviceRegistered && !linkDone.value,
+);
+const showTaken = computed(
+  () => showContent.value && !info.value!.linkable && !info.value!.deviceRegistered && !linkDone.value,
+);
 
 async function linkDevice() {
   linking.value = true;
@@ -150,7 +156,14 @@ async function linkDevice() {
     linkDone.value = true;
     await fetchAccess(slug.value, deviceKey.value);
   } catch (e) {
-    linkError.value = t("g.unlinked.fail", { error: errorText(e) });
+    const code = (e as Error & { code?: string })?.code;
+    if (code === "device_already_registered") {
+      // Lost the race: someone else bound first — refresh to taken state.
+      linkError.value = "";
+      await fetchAccess(slug.value, deviceKey.value);
+    } else {
+      linkError.value = t("g.unlinked.fail", { error: errorText(e) });
+    }
   } finally {
     linking.value = false;
   }
@@ -219,6 +232,12 @@ function stateLabel(state: string): string {
         <div class="eyebrow">{{ t("g.home") }}</div>
         <h1>{{ t("g.expired.title") }}</h1>
         <p>{{ t("g.expired.body") }}</p>
+      </div>
+      <div v-else-if="showTaken" class="guest-card">
+        <span class="guest-icon denied"><Icon name="lock-keyhole" :size="22" /></span>
+        <div class="eyebrow">{{ t("g.home") }}</div>
+        <h1>{{ t("g.taken.title") }}</h1>
+        <p>{{ t("g.taken.body") }}</p>
       </div>
       <template v-else-if="showContent && info">
         <div class="guest-home-label"><span class="live-dot" /> {{ t("g.home") }}</div>

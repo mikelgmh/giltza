@@ -83,6 +83,7 @@ const filter = ref<Filter>("all");
 const showForm = ref(false);
 const editingSlug = ref<string | null>(null);
 const isEditing = computed(() => editingSlug.value !== null);
+const bindInfo = ref<{ count: number; firstBoundAt: string | null } | null>(null);
 const name = ref("");
 const relation = ref("Visita");
 const expires = ref<ExpiryPreset>("24h");
@@ -241,12 +242,38 @@ function openEdit(person: Guest): void {
   selectedDevices.value = person.entities.map((e) => e.id);
   schedule.value = person.schedule ? { ...initialSchedule(), ...person.schedule } : initialSchedule();
   editingSlug.value = person.slug;
+  bindInfo.value = null;
   showForm.value = true;
+  void refreshBindInfo(person.slug);
+}
+
+async function refreshBindInfo(slug: string): Promise<void> {
+  try {
+    bindInfo.value = await api<{ count: number; firstBoundAt: string | null }>(
+      `/api/llave/guests/${encodeURIComponent(slug)}/devices`,
+    );
+  } catch {
+    bindInfo.value = null;
+  }
+}
+
+async function unlinkDevice(): Promise<void> {
+  const slug = editingSlug.value;
+  if (!slug) return;
+  if (!window.confirm(t("c.form.unlinkConfirm", { name: name.value.trim() }))) return;
+  try {
+    await api(`/api/llave/guests/${encodeURIComponent(slug)}/devices`, { method: "DELETE" });
+    await refreshBindInfo(slug);
+    notice.value = t("c.n.deviceUnbound");
+  } catch (e) {
+    notice.value = t("c.n.unlinkError", { error: errorText(e) });
+  }
 }
 
 function cancelForm(): void {
   showForm.value = false;
   editingSlug.value = null;
+  bindInfo.value = null;
 }
 
 function validateForm(): boolean {
@@ -744,6 +771,23 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
                     }}
                   </p>
                 </template>
+              </div>
+              <div v-if="isEditing" class="schedule-panel">
+                <div class="schedule-heading">
+                  <strong>{{ t("c.form.bound") }}</strong>
+                  <span v-if="bindInfo && bindInfo.count > 0">{{
+                    t("c.form.boundSince", { date: bindInfo.firstBoundAt ?? "—" })
+                  }}</span>
+                  <span v-else>{{ t("c.form.notBound") }}</span>
+                </div>
+                <button
+                  v-if="bindInfo && bindInfo.count > 0"
+                  class="subtle-button"
+                  type="button"
+                  @click="unlinkDevice"
+                >
+                  <Icon name="link-2" :size="15" /> {{ t("c.form.unlink") }}
+                </button>
               </div>
               <div class="create-footer">
                 <span><Icon name="shield-check" :size="15" /> {{ t("c.form.revokeNote") }}</span>
