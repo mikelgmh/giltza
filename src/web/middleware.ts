@@ -16,8 +16,9 @@ export const onRequest = defineMiddleware(async (context, next) => {
   let modified = text
     .replace(/fetch\(\s*["']\//g, (m) => m.replace("/", `${p}/`))
     .replace(/location\.href\s*=\s*["']\//g, (m) => m.replace(/["']\//, `"${p}/`))
-    .replace(/(?<=\s)href="\//g, `href="${p}/`)
-    .replace(/(?<=\s)src="\//g, `src="${p}/`)
+    // Astro hydration uses component-url/renderer-url (not just href/src);
+    // all must be ingress-prefixed (root-absolute URLs ignore <base href>).
+    .replace(/(?<=\s)(href|src|component-url|renderer-url)="\//g, `$1="${p}/`)
     .replace("</head>", `<base href="${p}/">\n</head>`);
 
   return new Response(modified, {
