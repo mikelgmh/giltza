@@ -5,6 +5,16 @@ import { SESSION_SECRET, ADMIN_ID } from "@/env";
 import type { APIRoute } from "astro";
 
 /**
+ * DEV ONLY backdoor (never set this in production): when the add-on is NOT
+ * running AND `ALLOW_DEV_ADMIN=1` is exported, every request counts as admin.
+ * Lets you browse the real console locally (`ALLOW_DEV_ADMIN=1 bun run dev:web`)
+ * without the Supervisor ingress headers. Ignored entirely in add-on mode.
+ */
+function devBypass(): boolean {
+  return !IS_ADDON && process.env.ALLOW_DEV_ADMIN === "1";
+}
+
+/**
  * Whether this request arrives through the Home Assistant ingress proxy.
  *
  * The Supervisor validates the `ingress_session` cookie itself before
@@ -54,6 +64,7 @@ export function isLoopbackPeer(ip: string | undefined): boolean {
 }
 
 export async function isFromHa(request: Request, clientAddress?: string): Promise<boolean> {
+  if (devBypass()) return true;
   if (!IS_ADDON) return false;
   if (!request.headers.has("X-Ingress-Path")) return false;
   if (isLoopbackPeer(clientAddress)) return true;
@@ -85,8 +96,17 @@ export async function getAdminUserId(
     if (!sessionCookie) return null;
     const session = verifySession(sessionCookie.value, SESSION_SECRET);
     if (!session) return null;
-    if (session.userId !== ADMIN_ID) return null;
-    return session.userId;
+    if (session.userId === ADMIN_ID) return session.userId;
+    // The admin may have been configured through the first-run wizard
+    // (SQLite) instead of env/options: accept the effective admin too.
+    try {
+      const { getEffectiveConfig } = await import("./setup");
+      const eff = await getEffectiveConfig();
+      if (eff.adminId && session.userId === eff.adminId) return session.userId;
+    } catch {
+      // DB unavailable: fall through to null below.
+    }
+    return null;
   }
   return null;
 }

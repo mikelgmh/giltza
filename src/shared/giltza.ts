@@ -139,18 +139,14 @@ export interface HaCreds {
 }
 
 export async function resolveHaConfig(): Promise<HaCreds> {
-  let url = HA_URL;
-  let token = HA_TOKEN;
   try {
-    const { getConfig } = await import("@/db/config");
-    const dbUrl = await getConfig("ha_url");
-    const dbToken = await getConfig("ha_token");
-    if (dbUrl) url = dbUrl;
-    if (dbToken) token = dbToken;
+    const { getEffectiveConfig } = await import("./setup");
+    const eff = await getEffectiveConfig();
+    return { url: eff.haUrl, token: eff.haToken, managedByAddon: eff.managedByAddon };
   } catch {
     // DB unavailable (e.g. unit tests): fall back to env
+    return { url: HA_URL, token: HA_TOKEN, managedByAddon: IS_ADDON };
   }
-  return { url, token, managedByAddon: IS_ADDON };
 }
 
 export interface HaStateEntry {

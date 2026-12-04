@@ -1,11 +1,20 @@
 import { Bot } from "grammy";
 import type { MyContext } from "@/types";
 import { commands } from "@/handlers";
-import { ADMIN_ID, BOT_TOKEN, HA_TOKEN, HA_URL, BOT_MODE, PORT, WEBHOOK_URL, DATABASE_PROVIDER, DATABASE_URL, APP_VERSION } from "@/env";
-import { getAllUsers } from "@/db";
-import { checkConnection } from "@/homeassistant";
+import { BOT_MODE, PORT, WEBHOOK_URL, DATABASE_PROVIDER, DATABASE_URL, APP_VERSION } from "@/env";
+import { getAllUsers, ensureAdminUser } from "@/db";
+import { fetchHaVersion } from "@/shared/giltza";
+import { getEffectiveConfig } from "@/shared/setup";
 import { startExpiryCron } from "@/expiry";
 import { i18n } from "@/i18n";
+
+// Effective config: explicit operator config (env vars / add-on options)
+// wins; the SQLite config table (first-run wizard) fills the gaps.
+const effective = await getEffectiveConfig();
+const BOT_TOKEN = effective.botToken;
+const ADMIN_ID = effective.adminId ?? 0;
+const HA_URL = effective.haUrl;
+const HA_TOKEN = effective.haToken;
 
 console.log("=".repeat(50));
 console.log("🔑 Giltza — Starting up...");
@@ -24,6 +33,7 @@ if (BOT_MODE === "webhook") {
   console.log(`   PORT: ${PORT}`);
 }
 console.log(`   ADMIN_ID: ${ADMIN_ID || "not set"}`);
+console.log(`   TELEGRAM: ${effective.telegramEnabled ? (BOT_TOKEN ? "enabled" : "enabled but token missing") : "disabled --- web-only mode"}`);
 
 if (!HA_TOKEN) {
   console.warn("⚠️  HA_TOKEN is missing — Home Assistant functions will not work");
@@ -33,6 +43,7 @@ if (!HA_TOKEN) {
 
 try {
   const userCount = (await getAllUsers()).length;
+  if (effective.adminId) await ensureAdminUser(effective.adminId);
   console.log(`🗄️  — ${userCount} registered user(s)`);
 } catch (e) {
   console.error("❌ Error opening database:", e);
@@ -42,7 +53,10 @@ try {
 // ── Home Assistant connection test ──
 
 if (HA_TOKEN) {
-  checkConnection().then((r) => {
+  fetchHaVersion(HA_URL, HA_TOKEN).then((version) => {
+    const r = version
+      ? { success: true as const }
+      : { success: false as const, error: "unreachable or invalid token" };
     if (r.success) {
       console.log(`🔌 Home Assistant: ✅ connection OK`);
     } else {
@@ -55,8 +69,8 @@ if (HA_TOKEN) {
 
 // ── Bot init (skip if missing token) ──
 
-if (!BOT_TOKEN) {
-  console.warn("⚠️  BOT_TOKEN not configured — bot disabled. Configure it in Settings → Add-ons → Giltza → Configuration");
+if (!effective.telegramEnabled || !BOT_TOKEN) {
+  console.warn(effective.telegramEnabled ? "BOT_TOKEN not configured --- bot disabled. Set it in the add-on Configuration tab or run the web setup wizard." : "Telegram disabled (web-only mode) --- bot will not start. The web console works the same.");
 } else {
   const bot = new Bot<MyContext>(BOT_TOKEN);
 

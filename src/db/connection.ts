@@ -227,17 +227,9 @@ async function init() {
 
   const adminId = Number(ADMIN_ID);
   if (adminId) {
-    const rows = await _db.select().from(users).where(eq(users.telegramId, adminId)).limit(1);
-    if (rows.length === 0) {
-      await _db.insert(users).values({
-        telegramId: adminId,
-        firstName: "Admin",
-        permissionStatus: "allowed",
-        languageCode: "en",
-        createdAt: nowSql,
-        updatedAt: nowSql,
-      });
-    }
+    const { ensureAdminUser } = await import("./users");
+    // Pass the open handle: getDb() would wait for this init to finish.
+    await ensureAdminUser(adminId, _db);
   }
 
   console.log(`🗄️  Database: ${prov} — ${url}`);

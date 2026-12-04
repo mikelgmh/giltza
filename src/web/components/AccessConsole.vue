@@ -3,6 +3,8 @@ import { computed, onMounted, ref } from "vue";
 import qrcode from "qrcode-generator";
 import DeviceRow, { type Device } from "./DeviceRow.vue";
 import Icon from "./Icon.vue";
+import SetupWizard from "./SetupWizard.vue";
+import type { SetupValues } from "@/shared/setup";
 import { apiUrl, guestUrl } from "../lib/api";
 import { useI18n } from "../lib/i18n";
 import { formatExpiryLabel } from "../lib/expiry-label";
@@ -168,6 +170,29 @@ async function loadStatus(): Promise<void> {
   status.value = await api<StatusInfo>("/api/giltza/status");
 }
 
+interface SetupState {
+  complete: boolean;
+  missing: string[];
+  values: SetupValues;
+}
+
+const setupStatus = ref<SetupState | null>(null);
+const showWizard = computed(() => !!setupStatus.value && !setupStatus.value.complete);
+
+/** First-run wizard state: on failure keep the console as-is (never block). */
+async function loadSetup(): Promise<void> {
+  try {
+    setupStatus.value = await api<SetupState>("/api/giltza/setup");
+  } catch {
+    setupStatus.value = null;
+  }
+}
+
+function onSetupDone(): void {
+  if (setupStatus.value) setupStatus.value.complete = true;
+  void loadStatus().catch(() => {});
+}
+
 onMounted(async () => {
   try {
     await Promise.all([loadDevices(), loadGuests(), loadActivity(), loadStatus()]);
@@ -177,6 +202,7 @@ onMounted(async () => {
   } finally {
     loaded.value = true;
   }
+  void loadSetup();
 });
 
 function guestActive(g: Guest): boolean {
@@ -1101,5 +1127,6 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
       <Icon name="check" :size="16" />{{ notice
       }}<button type="button" :aria-label="t('c.toast.close')" @click="notice = ''"><Icon name="x" :size="15" /></button>
     </div>
+    <SetupWizard v-if="showWizard && setupStatus" :initial="setupStatus.values" @done="onSetupDone" />
   </main>
 </template>

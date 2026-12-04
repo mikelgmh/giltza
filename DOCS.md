@@ -7,6 +7,9 @@ Telegram bot + web UI for controlled home access through Home Assistant.
 1. You create a Telegram bot via [@BotFather](https://t.me/botfather) and paste
    the token in the add-on **Configuration** tab, together with your Telegram
    numeric user ID (`admin_id` — ask [@userinfobot](https://t.me/userinfobot)).
+   Alternatively, open the web UI on a fresh install and complete the
+   first-run wizard (see below) — no Configuration tab needed. The bot itself
+   is optional: you can run web-only and skip Telegram entirely.
 2. The add-on talks to Home Assistant through the internal Supervisor API —
    no Long-Lived Access Token needed when running as an add-on.
 3. As admin you manage **users** (Telegram), **entities** (locks, buttons,
@@ -26,6 +29,36 @@ Telegram bot + web UI for controlled home access through Home Assistant.
 | `external_url` | Public base URL for guest links, e.g. `https://puertas.example.com`. Empty = links use the current page URL (only works inside HA) |
 
 The SQLite database lives in `/data` and survives add-on updates and backups.
+
+## First-run setup wizard (no Configuration tab needed)
+
+On a fresh install, opening the web UI shows a blocking setup wizard when
+the configuration is incomplete. It guides you through:
+
+1. **Telegram (optional)** — paste the bot token, test it (shows `@username`),
+   or press **Web only** to skip. Skipping stores `telegram_enabled=0`;
+   without a bot there are no Telegram notifications or commands, but the web
+   console works exactly the same. You can add a token later.
+2. **Administrator** — your numeric Telegram user ID (`@userinfobot`).
+3. **Home Assistant** (standalone only; the add-on is Supervisor-managed) —
+   URL plus token, tested live against `<haUrl>/api/config`.
+4. **Public URL (optional)** — base URL for shareable guest links.
+
+Setup is complete once a valid admin ID exists (plus HA URL/token outside
+the add-on). The bot token never blocks completion.
+
+Precedence: an explicit value in the environment or in the add-on
+**Configuration** tab always wins; the SQLite `config` table (`bot_token`,
+`telegram_enabled`, `admin_id`, `ha_url`, `ha_token`, `external_url`) only
+fills in the gaps. If the Configuration tab has values, those override what
+the wizard saved.
+
+Every field is validated before anything is stored (all-or-nothing), and
+saving reports `restartNeeded: true`: restart the add-on (the wizard offers
+a restart button) or your server so the bot picks the new token/admin up.
+Outside the add-on the restart endpoint answers `manual_restart` — restart
+by hand. Tokens are never returned by the API (`botTokenSet`/`haTokenSet`
+booleans only) and never logged.
 
 ## Public guest links (optional)
 

@@ -47,6 +47,31 @@ export const WEBHOOK_URL = process.env.WEBHOOK_URL ?? "";
 export const DATABASE_PROVIDER = process.env.DATABASE_PROVIDER ?? "sqlite";
 export const DATABASE_URL = defaultDbUrl();
 export const SESSION_SECRET = process.env.SESSION_SECRET ?? "change-me-in-production";
+export const SUPERVISOR_TOKEN = process.env.SUPERVISOR_TOKEN ?? "";
+
+/** Where an explicit (env/options) value came from. */
+export type ExplicitSource = "env" | "options" | "none";
+
+export interface ExplicitEntry {
+  value: string;
+  source: ExplicitSource;
+}
+
+/**
+ * Read one explicit operator value, distinguishing environment variable
+ * (`env`) from add-on options file (`options`). Mirrors how the module
+ * constants above are resolved, without the implicit Supervisor defaults
+ * (those are applied by `@/shared/setup` so they can be tracked separately).
+ */
+export function explicitEntry(envKey: string, optKey?: string): ExplicitEntry {
+  const ev = process.env[envKey];
+  if (typeof ev === "string" && ev.trim() !== "") return { value: ev, source: "env" };
+  if (optKey) {
+    const ov = addonStr(optKey);
+    if (ov) return { value: ov, source: "options" };
+  }
+  return { value: "", source: "none" };
+}
 /** Public base URL for shareable guest links (e.g. https://puertas.example.com). Empty = not configured. */
 export const EXTERNAL_URL = (process.env.EXTERNAL_URL ?? addonStr("external_url")).replace(/\/+$/, "");
 export const IS_ADDON = isAddon();
@@ -54,6 +79,6 @@ export const INGRESS_URL = process.env.INGRESS_URL ?? "";
 export const INGRESS_ENTRY = process.env.INGRESS_ENTRY ?? "";
 /** Add-on version (must match config.yaml). Printed at startup and served
  * by /api/giltza/status so you can confirm which build is running. */
-export const APP_VERSION = "1.0.8";
+export const APP_VERSION = "1.1.0";
 
 // Validation is done in bot.ts (entry point) to allow tests to import env.ts without process.exit

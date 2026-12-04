@@ -120,3 +120,26 @@ export async function getUserLanguage(id: number): Promise<string> {
   const user = await getUser(id);
   return user?.language_code ?? "en";
 }
+
+/**
+ * Insert the admin user if missing (same row `connection.ts` seeds at
+ * startup). No-op for invalid ids or when the user already exists.
+ *
+ * `db` is optional: `connection.ts` passes its already-open handle during
+ * init to avoid re-entering `getDb()` (which waits for init to finish).
+ */
+export async function ensureAdminUser(id: number, db?: Awaited<ReturnType<typeof getDb>>): Promise<void> {
+  if (!Number.isInteger(id) || id <= 0) return;
+  const client = db ?? (await getDb());
+  const rows = await client.select().from(users).where(eq(users.telegramId, id)).limit(1);
+  if (rows.length === 0) {
+    await client.insert(users).values({
+      telegramId: id,
+      firstName: "Admin",
+      permissionStatus: "allowed",
+      languageCode: "en",
+      createdAt: nowSql,
+      updatedAt: nowSql,
+    });
+  }
+}
