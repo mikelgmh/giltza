@@ -1,6 +1,6 @@
 import { sql, eq } from "drizzle-orm";
 import type { Dialect, NowSql } from "./types";
-import { DATABASE_PROVIDER, DATABASE_URL, ADMIN_ID } from "@/env";
+import { DATABASE_PROVIDER, DATABASE_URL } from "@/env";
 
 type DrizzleDb = Awaited<ReturnType<typeof createDb>>;
 
@@ -8,11 +8,8 @@ let _db: DrizzleDb | undefined;
 let _sqliteHandle: { close(): void } | null = null;
 let _pgPool: { end(): Promise<unknown> } | null = null;
 export let provider: Dialect;
-export let users: any;
 export let entitiesTable: any;
-export let userEntitiesTable: any;
 export let configTable: any;
-export let pinsTable: any;
 export let accessLogTable: any;
 export let guestsTable: any;
 export let guestEntitiesTable: any;
@@ -39,10 +36,35 @@ async function createDb(prov: Dialect, url: string) {
 async function loadSchema(prov: Dialect) {
   if (prov === "postgres") {
     const mod = await import("./schema-pg");
-    return { users: mod.users, entities: mod.entities, userEntities: mod.userEntities, config: mod.config, pins: mod.pins, accessLog: mod.accessLog, guests: mod.guests, guestEntities: mod.guestEntities, guestDevices: mod.guestDevices };
+    return { entities: mod.entities, config: mod.config, accessLog: mod.accessLog, guests: mod.guests, guestEntities: mod.guestEntities, guestDevices: mod.guestDevices };
   }
   const mod = await import("./schema-sqlite");
-  return { users: mod.users, entities: mod.entities, userEntities: mod.userEntities, config: mod.config, pins: mod.pins, accessLog: mod.accessLog, guests: mod.guests, guestEntities: mod.guestEntities, guestDevices: mod.guestDevices };
+  return { entities: mod.entities, config: mod.config, accessLog: mod.accessLog, guests: mod.guests, guestEntities: mod.guestEntities, guestDevices: mod.guestDevices };
+}
+
+/** Tables dropped on boot (guest-links-only rewrite keeps no per-user tables). */
+export const LEGACY_TABLES = ["users", "user_entities", "pins"] as const;
+/** `config` keys with no meaning left (orphans are deleted on boot). */
+export const LEGACY_CONFIG_KEYS = ["bot_token", "telegram_enabled", "admin_id"] as const;
+
+/** Drop legacy tables and orphan config keys. Runs on every boot. */
+export async function runLegacyCleanup(handle?: any): Promise<void> {
+  const db = handle ?? (await getDb());
+  if (provider === "sqlite") {
+    for (const t of LEGACY_TABLES) {
+      try { db.run(sql.raw(`DROP TABLE IF EXISTS ${t}`)); } catch {}
+    }
+    for (const k of LEGACY_CONFIG_KEYS) {
+      try { db.run(sql`DELETE FROM config WHERE key = ${k}`); } catch {}
+    }
+  } else {
+    for (const t of LEGACY_TABLES) {
+      try { await db.execute(sql.raw(`DROP TABLE IF EXISTS ${t}`)); } catch {}
+    }
+    for (const k of LEGACY_CONFIG_KEYS) {
+      try { await db.execute(sql`DELETE FROM config WHERE key = ${k}`); } catch {}
+    }
+  }
 }
 
 async function init() {
@@ -52,11 +74,8 @@ async function init() {
   provider = prov;
   _db = await createDb(prov, url);
   const schema = await loadSchema(prov);
-  users = schema.users;
   entitiesTable = schema.entities;
-  userEntitiesTable = schema.userEntities;
   configTable = schema.config;
-  pinsTable = schema.pins;
   accessLogTable = schema.accessLog;
   guestsTable = schema.guests;
   guestEntitiesTable = schema.guestEntities;
@@ -69,18 +88,6 @@ async function init() {
   }
 
   if (prov === "sqlite") {
-    _db.run(sql`CREATE TABLE IF NOT EXISTS users (
-      telegram_id INTEGER PRIMARY KEY,
-      first_name TEXT,
-      username TEXT,
-      permission_status TEXT NOT NULL DEFAULT 'pending',
-      access_expires_at TEXT,
-      can_portal INTEGER NOT NULL DEFAULT 1,
-      can_casa INTEGER NOT NULL DEFAULT 1,
-      language_code TEXT NOT NULL DEFAULT 'es',
-      created_at TEXT NOT NULL DEFAULT (datetime('now')),
-      updated_at TEXT NOT NULL DEFAULT (datetime('now'))
-    )`);
     _db.run(sql`CREATE TABLE IF NOT EXISTS entities (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       name TEXT NOT NULL,
@@ -89,20 +96,9 @@ async function init() {
       service TEXT NOT NULL,
       created_at TEXT NOT NULL DEFAULT (datetime('now'))
     )`);
-    _db.run(sql`CREATE TABLE IF NOT EXISTS user_entities (
-      user_id INTEGER NOT NULL,
-      entity_id INTEGER NOT NULL,
-      PRIMARY KEY (user_id, entity_id)
-    )`);
     _db.run(sql`CREATE TABLE IF NOT EXISTS config (
       key TEXT PRIMARY KEY,
       value TEXT NOT NULL
-    )`);
-    _db.run(sql`CREATE TABLE IF NOT EXISTS pins (
-      user_id INTEGER NOT NULL UNIQUE,
-      pin_hash TEXT NOT NULL,
-      label TEXT,
-      created_at TEXT NOT NULL DEFAULT (datetime('now'))
     )`);
     _db.run(sql`CREATE TABLE IF NOT EXISTS access_log (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -139,22 +135,11 @@ async function init() {
       created_at TEXT NOT NULL DEFAULT (datetime('now')),
       UNIQUE(guest_slug, device_hash)
     )`);
-    try { _db.run(sql`ALTER TABLE users ADD COLUMN language_code TEXT NOT NULL DEFAULT 'es'`); } catch {}
     try { _db.run(sql`ALTER TABLE access_log ADD COLUMN guest_slug TEXT NULL`); } catch {}
     try { _db.run(sql`ALTER TABLE guests ADD COLUMN expiry_preset TEXT NULL`); } catch {}
+    // Legacy cleanup: dropped tables and orphan config keys.
+    try { await runLegacyCleanup(_db); } catch {}
   } else {
-    await _db.execute(sql`CREATE TABLE IF NOT EXISTS users (
-      telegram_id INTEGER PRIMARY KEY,
-      first_name TEXT,
-      username TEXT,
-      permission_status TEXT NOT NULL DEFAULT 'pending',
-      access_expires_at TEXT,
-      can_portal INTEGER NOT NULL DEFAULT 1,
-      can_casa INTEGER NOT NULL DEFAULT 1,
-      language_code TEXT NOT NULL DEFAULT 'es',
-      created_at TEXT NOT NULL DEFAULT TO_CHAR(NOW(), 'YYYY-MM-DD HH24:MI:SS'),
-      updated_at TEXT NOT NULL DEFAULT TO_CHAR(NOW(), 'YYYY-MM-DD HH24:MI:SS')
-    )`);
     await _db.execute(sql`CREATE TABLE IF NOT EXISTS entities (
       id SERIAL PRIMARY KEY,
       name TEXT NOT NULL,
@@ -163,20 +148,9 @@ async function init() {
       service TEXT NOT NULL,
       created_at TEXT NOT NULL DEFAULT TO_CHAR(NOW(), 'YYYY-MM-DD HH24:MI:SS')
     )`);
-    await _db.execute(sql`CREATE TABLE IF NOT EXISTS user_entities (
-      user_id INTEGER NOT NULL,
-      entity_id INTEGER NOT NULL,
-      PRIMARY KEY (user_id, entity_id)
-    )`);
     await _db.execute(sql`CREATE TABLE IF NOT EXISTS config (
       key TEXT PRIMARY KEY,
       value TEXT NOT NULL
-    )`);
-    await _db.execute(sql`CREATE TABLE IF NOT EXISTS pins (
-      user_id INTEGER NOT NULL UNIQUE,
-      pin_hash TEXT NOT NULL,
-      label TEXT,
-      created_at TEXT NOT NULL DEFAULT TO_CHAR(NOW(), 'YYYY-MM-DD HH24:MI:SS')
     )`);
     await _db.execute(sql`CREATE TABLE IF NOT EXISTS access_log (
       id SERIAL PRIMARY KEY,
@@ -215,6 +189,7 @@ async function init() {
     )`);
     try { await _db.execute(sql`ALTER TABLE access_log ADD COLUMN IF NOT EXISTS guest_slug TEXT NULL`); } catch {}
     try { await _db.execute(sql`ALTER TABLE guests ADD COLUMN IF NOT EXISTS expiry_preset TEXT NULL`); } catch {}
+    try { await runLegacyCleanup(_db); } catch {}
   }
 
   // Note: no default entities are seeded. The admin links real devices
@@ -225,11 +200,23 @@ async function init() {
     await _db.insert(configTable).values({ key: "receive_requests", value: "0" });
   }
 
-  const adminId = Number(ADMIN_ID);
-  if (adminId) {
-    const { ensureAdminUser } = await import("./users");
-    // Pass the open handle: getDb() would wait for this init to finish.
-    await ensureAdminUser(adminId, _db);
+  // First boot: persist a safe session secret when the operator set none.
+  // (Direct handle access: getDb()/config helpers would deadlock mid-init.)
+  try {
+    const rows = await _db.select().from(configTable).where(eq(configTable.key, "session_secret")).limit(1);
+    const current = rows.length ? String(rows[0].value ?? "").trim() : "";
+    if (!current) {
+      const { randomBytes } = await import("crypto");
+      const fresh = randomBytes(32).toString("hex");
+      if (rows.length === 0) {
+        await _db.insert(configTable).values({ key: "session_secret", value: fresh });
+      } else {
+        await _db.update(configTable).set({ value: fresh }).where(eq(configTable.key, "session_secret"));
+      }
+      console.log("🔑 Generated a new session secret (stored in the database).");
+    }
+  } catch {
+    // best effort: login falls back to SESSION_SECRET at request time
   }
 
   console.log(`🗄️  Database: ${prov} — ${url}`);
@@ -277,5 +264,4 @@ export async function closeDb(): Promise<void> {
   _db = undefined;
   _ready = Promise.resolve();
 }
-
 

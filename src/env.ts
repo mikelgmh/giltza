@@ -30,23 +30,24 @@ function defaultDbUrl(): string {
     try {
       if (!existsSync("/data")) mkdirSync("/data", { recursive: true });
     } catch {
-      // best effort; bun:sqlite will surface a clear error if it fails
+      // best effort: bun:sqlite will surface a clear error if it fails
     }
     return "/data/bot.sqlite";
   }
   return "bot.sqlite";
 }
 
-export const ADMIN_ID = parseInt(process.env.ADMIN_ID ?? addonStr("admin_id"), 10);
-export const BOT_TOKEN = process.env.BOT_TOKEN ?? addonStr("bot_token");
 export const HA_URL = process.env.HA_URL ?? (isAddon() ? "http://supervisor/core" : "");
 export const HA_TOKEN = process.env.HA_TOKEN ?? process.env.SUPERVISOR_TOKEN ?? "";
-export const BOT_MODE = process.env.BOT_MODE ?? "polling";
-export const PORT = process.env.PORT ?? addonStr("port", "8099");
-export const WEBHOOK_URL = process.env.WEBHOOK_URL ?? "";
 export const DATABASE_PROVIDER = process.env.DATABASE_PROVIDER ?? "sqlite";
 export const DATABASE_URL = defaultDbUrl();
-export const SESSION_SECRET = process.env.SESSION_SECRET ?? "change-me-in-production";
+/**
+ * Static secret from the environment. Empty when unset so the server can
+ * fall back to the persisted `session_secret` row in the DB (generated on
+ * first boot — see `ensureSessionSecret` in `@/shared/auth`). The literal
+ * default `"change-me-in-production"` is no longer used anywhere.
+ */
+export const SESSION_SECRET = process.env.SESSION_SECRET ?? "";
 export const SUPERVISOR_TOKEN = process.env.SUPERVISOR_TOKEN ?? "";
 
 /** Where an explicit (env/options) value came from. */
@@ -79,6 +80,6 @@ export const INGRESS_URL = process.env.INGRESS_URL ?? "";
 export const INGRESS_ENTRY = process.env.INGRESS_ENTRY ?? "";
 /** Add-on version (must match config.yaml). Printed at startup and served
  * by /api/giltza/status so you can confirm which build is running. */
-export const APP_VERSION = "1.1.0";
+export const APP_VERSION = "2.0.0";
 
-// Validation is done in bot.ts (entry point) to allow tests to import env.ts without process.exit
+// Validation is done in src/cron.ts (entry point) to allow tests to import env.ts without process.exit

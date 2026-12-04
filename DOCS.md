@@ -1,30 +1,47 @@
 # Giltza
 
-Telegram bot + web UI for controlled home access through Home Assistant.
+Web UI for controlled home access through Home Assistant, based 100% on
+guest links (`/guest/<slug>`).
 
 ## How it works
 
-1. You create a Telegram bot via [@BotFather](https://t.me/botfather) and paste
-   the token in the add-on **Configuration** tab, together with your Telegram
-   numeric user ID (`admin_id` — ask [@userinfobot](https://t.me/userinfobot)).
-   Alternatively, open the web UI on a fresh install and complete the
-   first-run wizard (see below) — no Configuration tab needed. The bot itself
-   is optional: you can run web-only and skip Telegram entirely.
-2. The add-on talks to Home Assistant through the internal Supervisor API —
-   no Long-Lived Access Token needed when running as an add-on.
-3. As admin you manage **users** (Telegram), **entities** (locks, buttons,
-   switches, covers…) and **PINs** from the Telegram `/menu` or from the
-   built-in web panel (open the add-on and click **Open Web UI**, served via
-   Ingress — no extra port or password required).
-4. Guests open doors with the Telegram bot or with their PIN on the web page.
-   Every access is written to the **access log**.
+1. The add-on talks to Home Assistant through the internal Supervisor API —
+   no Long-Lived Access Token needed when running as an add-on. Outside the
+   add-on, open the web UI on a fresh install and complete the first-run
+   wizard (see below) with your HA URL + token.
+2. As admin you manage **guest links** (who enters, through which doors,
+   until when) and **devices** (locks, buttons, switches, covers…) from the
+   built-in web console (open the add-on and click **Open Web UI**, served
+   via Ingress — no extra port or password required).
+3. Guests open doors with their personal link. Every access is written to
+   the **access log**.
+
+## Admin access
+
+- **Add-on:** open via Ingress. The Supervisor authenticates your HA user
+  before proxying, so no login is needed (header alone from outside is
+  rejected — see `admin-auth.ts`).
+- **Standalone:** sign in on the console itself with your Home Assistant
+  URL + long-lived token (`POST /api/giltza/auth/login`). The server
+  validates the credential live against `GET {haUrl}/api/config` and answers
+  with an HttpOnly `session` cookie (signed with `SESSION_SECRET`, 12 h).
+  When the websocket check (`auth/current_user` → `is_admin`) can run,
+  non-admin HA users are rejected with 403; when it cannot run (no WS
+  support on that path), any valid HA token is accepted — the REST API
+  alone cannot tell admins apart. The console shows a notice in that case
+  (`c.auth.unrestricted`). Treat a HA token like an admin password.
+- **Dev only:** with `ALLOW_DEV_ADMIN=1` (and no `SUPERVISOR_TOKEN`) the
+  console skips the login check for local browsing. Never set it in
+  production.
+
+`SESSION_SECRET`: set it in the environment to keep sessions valid across
+database resets. When empty, a safe random secret is generated on first
+boot and stored in the database (`session_secret` config row).
 
 ## Configuration
 
 | Option    | Description                                              |
 |-----------|----------------------------------------------------------|
-| `admin_id`  | Your Telegram numeric user ID (admin)                  |
-| `bot_token` | Telegram bot token from @BotFather                     |
 | `port`      | Internal web server port (default `8099`, rarely changed) |
 | `external_url` | Public base URL for guest links, e.g. `https://puertas.example.com`. Empty = links use the current page URL (only works inside HA) |
 
@@ -32,35 +49,29 @@ The SQLite database lives in `/data` and survives add-on updates and backups.
 
 ## First-run setup wizard (no Configuration tab needed)
 
-On a fresh install, opening the web UI shows a blocking setup wizard when
-the configuration is incomplete. It guides you through:
+On a fresh install, opening the web UI shows a setup wizard when
+Home Assistant is not configured yet:
 
-1. **Telegram (optional)** — paste the bot token, test it (shows `@username`),
-   or press **Web only** to skip. Skipping stores `telegram_enabled=0`;
-   without a bot there are no Telegram notifications or commands, but the web
-   console works exactly the same. You can add a token later.
-2. **Administrator** — your numeric Telegram user ID (`@userinfobot`).
-3. **Home Assistant** (standalone only; the add-on is Supervisor-managed) —
-   URL plus token, tested live against `<haUrl>/api/config`.
-4. **Public URL (optional)** — base URL for shareable guest links.
+1. **Home Assistant** (standalone only; the add-on is Supervisor-managed) —
+   URL plus token, tested live against `<haUrl>/api/config`. Saving also
+   defines your future admin login (same URL + token).
+2. **Public URL (optional)** — base URL for shareable guest links.
 
-Setup is complete once a valid admin ID exists (plus HA URL/token outside
-the add-on). The bot token never blocks completion.
+In the add-on the wizard is a single optional step (public URL).
+Setup is complete once HA is configured; the public URL stays optional.
 
 Precedence: an explicit value in the environment or in the add-on
-**Configuration** tab always wins; the SQLite `config` table (`bot_token`,
-`telegram_enabled`, `admin_id`, `ha_url`, `ha_token`, `external_url`) only
-fills in the gaps. If the Configuration tab has values, those override what
-the wizard saved.
+**Configuration** tab always wins; the SQLite `config` table (`ha_url`,
+`ha_token`, `external_url`) only fills in the gaps. If the Configuration
+tab has values, those override what the wizard saved.
 
 Every field is validated before anything is stored (all-or-nothing), and
 saving reports `restartNeeded: true`: restart the add-on (the wizard offers
-a restart button) or your server so the bot picks the new token/admin up.
-Outside the add-on the restart endpoint answers `manual_restart` — restart
-by hand. Tokens are never returned by the API (`botTokenSet`/`haTokenSet`
-booleans only) and never logged.
+a restart button) or your server to be safe. Outside the add-on the restart
+endpoint answers `manual_restart` — restart by hand. Tokens are never
+returned by the API (`haTokenSet` boolean only) and never logged.
 
-## Public guest links (optional)
+## Public guest links
 
 Guest links (`/guest/<slug>`) work anywhere the web UI is reachable. Inside
 Home Assistant they use the ingress URL, which guests cannot open. To share
@@ -89,11 +100,23 @@ Security notes:
   port does not grant admin access.
 - Prefer HTTPS (Cloudflare Tunnel gives it to you for free).
 
+## Telegram migration note (v1.2)
+
+Telegram is gone: no bot, no `users`/`user_entities`/`pins` tables, no PINs,
+no per-Telegram-user permissions. On boot, existing databases are cleaned
+automatically — the three tables are dropped (`DROP TABLE IF EXISTS`) and
+the orphan `config` keys (`bot_token`, `telegram_enabled`, `admin_id`) are
+deleted. There is no data migration: Telegram users have no guest-link
+equivalent, so re-create access as guest links from the console. The
+guest `access_log` history is kept. Old `bot_token`/`admin_id` add-on
+options are ignored; remove them from your Configuration (current
+`config.yaml` only documents `port` and `external_url`).
+
 ## Notes
 
-- The bot works in polling mode; nothing needs to be exposed to the internet
-  for Telegram to work.
 - The web panel is only reachable through Home Assistant Ingress
   (authenticated with your HA login).
 - To run outside Home Assistant, use the Docker Compose setup described in
   the README with the documented environment variables.
+- A background cron (`src/cron.ts`, started by `run.sh` next to the web
+  server) deactivates guest links past their `expires_at` every 60 s.

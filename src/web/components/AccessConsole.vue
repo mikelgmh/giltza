@@ -63,9 +63,10 @@ interface DiscoverCandidate {
 
 type ExpiryPreset = "24h" | "today22" | "7d" | "permanent" | "custom";
 type Filter = "all" | "active" | "revoked";
-type View = "accesos" | "dispositivos" | "actividad";
+type View = "accesos" | "dispositivos" | "actividad" | "ajustes";
 
 const { t, lang, toggleLang } = useI18n();
+const logoUrl = computed(() => apiUrl("/giltza.svg"));
 
 const today = () => new Date().toLocaleDateString("en-CA");
 const tomorrow = () => {
@@ -177,7 +178,7 @@ interface SetupState {
 }
 
 const setupStatus = ref<SetupState | null>(null);
-const showWizard = computed(() => !!setupStatus.value && !setupStatus.value.complete);
+const showWizard = computed(() => authState.value === "ok" && !!setupStatus.value && !setupStatus.value.complete);
 
 /** First-run wizard state: on failure keep the console as-is (never block). */
 async function loadSetup(): Promise<void> {
@@ -188,21 +189,208 @@ async function loadSetup(): Promise<void> {
   }
 }
 
-function onSetupDone(): void {
-  if (setupStatus.value) setupStatus.value.complete = true;
-  void loadStatus().catch(() => {});
+/* ── Ajustes en línea (edición directa, sin asistente) ── */
+
+const setHaUrl = ref("");
+const setHaToken = ref("");
+const setExtUrl = ref("");
+const setHaVersion = ref("");
+const setHaTesting = ref(false);
+const setSaving = ref(false);
+const setSaved = ref(false);
+const setRestart = ref<"idle" | "working" | "requested" | "manual" | "error">("idle");
+const setRestartError = ref("");
+const setErr = ref<Record<string, string>>({});
+
+function settingsIsHttpUrl(raw: string): boolean {
+  try {
+    const u = new URL(raw.trim());
+    return u.protocol === "http:" || u.protocol === "https:";
+  } catch {
+    return false;
+  }
 }
 
-onMounted(async () => {
+/** Rellena el formulario de ajustes con los valores efectivos actuales. */
+function prefillSettings(): void {
+  const v = setupStatus.value?.values;
+  if (!v) return;
+  setHaUrl.value = v.haUrl;
+  setHaToken.value = "";
+  setExtUrl.value = v.externalUrl;
+  setHaVersion.value = "";
+  setErr.value = {};
+}
+
+function clearSettingsError(field: string): void {
+  if (setErr.value[field]) {
+    const { [field]: _drop, ...rest } = setErr.value;
+    setErr.value = rest;
+  }
+}
+
+const setHaUrlOk = computed(() => settingsIsHttpUrl(setHaUrl.value));
+const setExtOk = computed(() => setExtUrl.value.trim() === "" || settingsIsHttpUrl(setExtUrl.value));
+const settingsAddon = computed(() => setupStatus.value?.values.managedByAddon === true);
+const storedHaToken = computed(() => setupStatus.value?.values.haTokenSet === true);
+
+const settingsDirty = computed(() => {
+  const v = setupStatus.value?.values;
+  if (!v) return false;
+  if (!v.managedByAddon && (setHaUrl.value.trim() !== v.haUrl || setHaToken.value.trim() !== "")) return true;
+  return setExtUrl.value.trim() !== v.externalUrl;
+});
+
+function validateSettings(): boolean {
+  const next: Record<string, string> = {};
+  if (!settingsAddon.value) {
+    if (!setHaUrlOk.value) next.haUrl = t("c.setup.err.haUrl");
+    if (setHaToken.value.trim() === "" && !storedHaToken.value) next.haToken = t("c.setup.err.haToken");
+  }
+  if (!setExtOk.value) next.externalUrl = t("c.setup.err.extUrl");
+  setErr.value = next;
+  return Object.keys(next).length === 0;
+}
+
+async function testSettingsHa(): Promise<void> {
+  setHaVersion.value = "";
+  if (!validateSettings()) return;
+  setHaTesting.value = true;
+  try {
+    const body: Record<string, unknown> = { haUrl: setHaUrl.value.trim(), dryRun: true };
+    if (setHaToken.value.trim()) body.haToken = setHaToken.value;
+    const r = await api<{ haVersion?: string }>("/api/giltza/setup", { method: "PUT", body: JSON.stringify(body) });
+    if (r.haVersion) setHaVersion.value = r.haVersion;
+  } catch (e) {
+    notice.value = t("c.setup.saveError", { error: errorText(e) });
+  } finally {
+    setHaTesting.value = false;
+  }
+}
+
+async function saveSettings(): Promise<void> {
+  if (!validateSettings()) return;
+  const v = setupStatus.value?.values;
+  if (!v) return;
+  const body: Record<string, unknown> = {};
+  if (!v.managedByAddon) {
+    if (setHaUrl.value.trim() !== v.haUrl) body.haUrl = setHaUrl.value.trim();
+    if (setHaToken.value.trim()) body.haToken = setHaToken.value;
+  }
+  if (setExtUrl.value.trim() !== v.externalUrl) body.externalUrl = setExtUrl.value.trim();
+  if (Object.keys(body).length === 0) return;
+  setSaving.value = true;
+  try {
+    const r = await api<{ haVersion?: string }>("/api/giltza/setup", { method: "PUT", body: JSON.stringify(body) });
+    if (r.haVersion) setHaVersion.value = r.haVersion;
+    setSaved.value = true;
+    setRestart.value = "idle";
+    await loadSetup();
+    prefillSettings();
+    setHaToken.value = "";
+    notice.value = "";
+  } catch (e) {
+    const err = e as Error & { code?: string; field?: string };
+    if (err.field) {
+      setErr.value = { ...setErr.value, [err.field]: t("c.setup.saveError", { error: errorText(e) }) };
+    } else {
+      notice.value = t("c.setup.saveError", { error: errorText(e) });
+    }
+  } finally {
+    setSaving.value = false;
+  }
+}
+
+async function restartFromSettings(): Promise<void> {
+  setRestart.value = "working";
+  setRestartError.value = "";
+  try {
+    await api("/api/giltza/setup/restart", { method: "POST" });
+    setRestart.value = "requested";
+  } catch (e) {
+    const err = e as Error & { code?: string };
+    if (err?.code === "manual_restart") {
+      setRestart.value = "manual";
+    } else {
+      setRestart.value = "error";
+      setRestartError.value = errorText(e);
+    }
+  }
+}
+
+/* ── Standalone admin login (Home Assistant) ── */
+
+type AuthState = "checking" | "login" | "ok";
+
+const authState = ref<AuthState>("checking");
+const loginHaUrl = ref("");
+const loginHaToken = ref("");
+const loginBusy = ref(false);
+const loginUnrestricted = ref(false);
+
+async function checkAuth(): Promise<boolean> {
+  try {
+    const s = await api<{ admin: boolean }>("/api/giltza/auth/status");
+    return s.admin === true;
+  } catch {
+    return false;
+  }
+}
+
+async function doLogin(): Promise<void> {
+  notice.value = "";
+  loginBusy.value = true;
+  try {
+    const r = await api<{ ok: boolean; adminRestricted?: boolean }>("/api/giltza/auth/login", {
+      method: "POST",
+      body: JSON.stringify({ haUrl: loginHaUrl.value.trim(), haToken: loginHaToken.value }),
+    });
+    loginUnrestricted.value = r.adminRestricted === true;
+    loginHaToken.value = "";
+    authState.value = "ok";
+    await loadSetup();
+    await loadAll();
+  } catch (e) {
+    notice.value = t("c.setup.saveError", { error: errorText(e) });
+  } finally {
+    loginBusy.value = false;
+  }
+}
+
+async function loadAll(): Promise<void> {
   try {
     await Promise.all([loadDevices(), loadGuests(), loadActivity(), loadStatus()]);
+    loadingError.value = false;
   } catch {
     loadingError.value = true;
     notice.value = t("c.n.loadError");
   } finally {
     loaded.value = true;
   }
-  void loadSetup();
+}
+
+function onSetupDone(): void {
+  if (setupStatus.value) setupStatus.value.complete = true;
+  void loadStatus().catch(() => {});
+  void loadSetup().then(() => prefillSettings());
+}
+
+onMounted(async () => {
+  await loadSetup();
+  prefillSettings();
+  const admin = await checkAuth();
+  if (admin) {
+    authState.value = "ok";
+    await loadAll();
+  } else if (setupStatus.value && !setupStatus.value.complete) {
+    // Fresh standalone install: the wizard is public, but saving needs a
+    // session — stay on the login gate until the HA login succeeds.
+    loginHaUrl.value = setupStatus.value.values.haUrl ?? "";
+    authState.value = "login";
+  } else {
+    loginHaUrl.value = setupStatus.value?.values.haUrl ?? "";
+    authState.value = "login";
+  }
 });
 
 function guestActive(g: Guest): boolean {
@@ -506,6 +694,15 @@ function setViewAndTop(next: View) {
   view.value = next;
   showForm.value = false;
   editingSlug.value = null;
+  if (next === "ajustes") {
+    setSaved.value = false;
+    setRestart.value = "idle";
+    setRestartError.value = "";
+    void (async () => {
+      await loadSetup();
+      prefillSettings();
+    })();
+  }
   window.scrollTo({ top: 0, behavior: "smooth" });
 }
 
@@ -580,22 +777,26 @@ const navItems: Array<{ id: View; labelKey: string; icon: string }> = [
   { id: "accesos", labelKey: "c.nav.access", icon: "users" },
   { id: "dispositivos", labelKey: "c.nav.devices", icon: "lock-keyhole" },
   { id: "actividad", labelKey: "c.nav.activity", icon: "activity" },
+  { id: "ajustes", labelKey: "c.nav.settings", icon: "settings" },
 ];
 
 const titles = computed<Record<View, string>>(() => ({
   accesos: t("c.title.access"),
   dispositivos: t("c.title.devices"),
   actividad: t("c.title.activity"),
+  ajustes: t("c.title.settings"),
 }));
 const descriptions = computed<Record<View, string>>(() => ({
   accesos: t("c.desc.access"),
   dispositivos: t("c.desc.devices"),
   actividad: t("c.desc.activity"),
+  ajustes: t("c.desc.settings"),
 }));
 const eyebrows = computed<Record<View, string>>(() => ({
   accesos: t("c.eyebrow.access"),
   dispositivos: t("c.nav.devices").toUpperCase(),
   actividad: t("c.nav.activity").toUpperCase(),
+  ajustes: t("c.nav.settings").toUpperCase(),
 }));
 
 const activeCount = computed(() =>
@@ -693,16 +894,69 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
 
 <template>
   <main class="shell">
+    <template v-if="authState === 'checking'">
+      <section class="workspace">
+        <div class="content">
+          <div class="empty-state">{{ t("c.n.loading") }}</div>
+        </div>
+      </section>
+    </template>
+    <template v-else-if="authState === 'login'">
+      <section class="workspace">
+        <div class="content">
+          <div class="view-panel login-panel">
+            <div class="view-panel-intro">
+              <span class="lock-icon"><Icon name="key-round" :size="18" /></span>
+              <div>
+                <h2>{{ t("c.auth.title") }}</h2>
+                <p>{{ t("c.auth.sub") }}</p>
+              </div>
+            </div>
+            <div class="login-body">
+              <label class="login-field">{{ t("c.setup.haUrlLabel") }}
+                <input
+                  v-model="loginHaUrl"
+                  type="url"
+                  autocomplete="off"
+                  spellcheck="false"
+                  :placeholder="t('c.setup.haUrlPh')"
+                />
+              </label>
+              <label class="login-field">{{ t("c.setup.haTokenLabel") }}
+                <input
+                  v-model="loginHaToken"
+                  type="password"
+                  autocomplete="off"
+                  :placeholder="t('c.setup.haTokenPh')"
+                  @keyup.enter="doLogin"
+                />
+              </label>
+              <p v-if="loginUnrestricted" class="login-note">
+                <Icon name="shield-check" :size="14" /> {{ t("c.auth.unrestricted") }}
+              </p>
+              <p v-if="notice" class="login-error" role="alert"><Icon name="x" :size="14" /> {{ notice }}</p>
+              <div class="login-actions">
+                <button
+                  type="button"
+                  class="primary-button"
+                  :disabled="loginBusy || !loginHaUrl.trim() || !loginHaToken.trim()"
+                  @click="doLogin"
+                >
+                  <Icon name="key-round" :size="15" />
+                  {{ loginBusy ? t("c.auth.loggingIn") : t("c.auth.login") }}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+    </template>
+    <template v-else>
     <aside class="sidebar">
       <button class="brand" type="button" :aria-label="t('c.brand.home')" @click="setViewAndTop('accesos')">
-        <span class="brand-mark"><Icon name="key-round" :size="19" :stroke-width="2.1" /></span>
+        <img class="brand-logo" :src="logoUrl" alt="giltza" width="32" height="32" />
         <span>giltza<span class="brand-dot">.</span></span>
       </button>
-      <div class="home-switch">
-        <span class="home-glyph">H</span>
-        <span><strong>{{ t("c.home") }}</strong><small>Home Assistant</small></span>
-        <Icon name="chevron-down" :size="15" />
-      </div>
       <div class="side-label">{{ t("c.space") }}</div>
       <nav class="nav-list" aria-label="Navegación principal">
         <button
@@ -732,7 +986,6 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
       <header class="topbar">
         <div class="crumb">{{ t("c.home") }} <span>/</span> <strong>{{ titles[view] }}</strong></div>
         <div class="top-actions">
-          <span class="secure-label"><Icon name="shield-check" :size="15" /> {{ t("c.secure") }}</span>
           <button class="text-button" type="button" :title="t('c.lang.switch')" @click="toggleLang">
             {{ lang === "es" ? "EN" : "ES" }}
           </button>
@@ -1093,6 +1346,125 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
           <div v-else class="empty-state">{{ loaded ? t("c.act.empty") : t("c.n.loading") }}</div>
           <p class="schedule-hint">{{ t("c.act.demo") }}</p>
         </section>
+
+        <section v-if="view === 'ajustes'" class="view-panel">
+          <div class="view-panel-intro">
+            <span class="lock-icon"><Icon name="settings" :size="18" /></span>
+            <div>
+              <h2>{{ t("c.set.title") }}</h2>
+              <p>{{ t("c.set.sub") }}</p>
+            </div>
+          </div>
+          <div class="login-body">
+            <div v-if="settingsAddon" class="setting-static">
+              <span class="lock-icon"><Icon name="link-2" :size="16" /></span>
+              <div>
+                <strong>{{ t("c.set.ha") }}</strong>
+                <p>{{ t("c.set.auto") }}</p>
+              </div>
+            </div>
+            <template v-else>
+              <label class="login-field">{{ t("c.setup.haUrlLabel") }}
+                <input
+                  v-model="setHaUrl"
+                  type="url"
+                  autocomplete="off"
+                  spellcheck="false"
+                  :placeholder="t('c.setup.haUrlPh')"
+                  @input="clearSettingsError('haUrl')"
+                />
+              </label>
+              <p v-if="setErr.haUrl" class="login-error" role="alert">
+                <Icon name="x" :size="14" /> {{ setErr.haUrl }}
+              </p>
+              <label class="login-field">{{ t("c.setup.haTokenLabel") }}
+                <input
+                  v-model="setHaToken"
+                  type="password"
+                  autocomplete="off"
+                  :placeholder="storedHaToken ? '••••••••' : t('c.setup.haTokenPh')"
+                  @input="clearSettingsError('haToken')"
+                />
+              </label>
+              <p v-if="setErr.haToken" class="login-error" role="alert">
+                <Icon name="x" :size="14" /> {{ setErr.haToken }}
+              </p>
+              <div class="settings-test">
+                <button
+                  type="button"
+                  class="subtle-button"
+                  :disabled="!setHaUrlOk || (setHaToken.trim() === '' && !storedHaToken) || setHaTesting"
+                  @click="testSettingsHa"
+                >
+                  <Icon name="activity" :size="14" />
+                  {{ setHaTesting ? t("c.setup.haTesting") : t("c.setup.haTest") }}
+                </button>
+                <span v-if="setHaVersion" class="login-ok">
+                  <Icon name="check" :size="14" /> {{ t("c.setup.haOk", { version: setHaVersion }) }}
+                </span>
+              </div>
+            </template>
+            <label class="login-field">{{ t("c.setup.extLabel") }}
+              <input
+                v-model="setExtUrl"
+                type="url"
+                autocomplete="off"
+                spellcheck="false"
+                :placeholder="t('c.setup.extPh')"
+                @input="clearSettingsError('externalUrl')"
+              />
+            </label>
+            <p v-if="setErr.externalUrl" class="login-error" role="alert">
+              <Icon name="x" :size="14" /> {{ setErr.externalUrl }}
+            </p>
+            <div v-if="setupStatus && !setupStatus.values.managedByAddon" class="setting-static">
+              <span class="lock-icon"><Icon name="key-round" :size="16" /></span>
+              <div>
+                <strong>{{ t("c.set.session") }}</strong>
+                <p>{{ t("c.set.sessionLogin") }}</p>
+              </div>
+            </div>
+            <p class="login-note">
+              <Icon name="link-2" :size="14" /> {{ t("c.set.note") }}
+            </p>
+            <div class="login-actions">
+              <button
+                type="button"
+                class="primary-button"
+                :disabled="!settingsDirty || setSaving"
+                @click="saveSettings"
+              >
+                <Icon name="check" :size="15" />
+                {{ setSaving ? t("c.setup.saving") : t("c.setup.save") }}
+              </button>
+            </div>
+            <div v-if="setSaved" class="restart-block">
+              <p class="login-note">
+                <Icon name="refresh-cw" :size="14" /> {{ t("c.set.restartNote") }}
+              </p>
+              <div class="login-actions">
+                <button
+                  v-if="setRestart === 'idle' || setRestart === 'error'"
+                  type="button"
+                  class="subtle-button"
+                  :disabled="setRestart === 'working'"
+                  @click="restartFromSettings"
+                >
+                  <Icon name="refresh-cw" :size="15" />
+                  {{ t("c.setup.restart") }}
+                </button>
+                <span v-if="setRestart === 'working'" class="login-note">{{ t("c.setup.restarting") }}</span>
+                <span v-if="setRestart === 'requested'" class="login-ok">
+                  <Icon name="check" :size="14" /> {{ t("c.setup.restarting") }}
+                </span>
+                <span v-if="setRestart === 'manual'" class="login-note">{{ t("c.setup.restartManual") }}</span>
+                <span v-if="setRestart === 'error'" class="login-error" role="alert">
+                  <Icon name="x" :size="14" /> {{ setRestartError }}
+                </span>
+              </div>
+            </div>
+          </div>
+        </section>
         <footer class="disclaimer">
           <Icon name="shield-check" :size="16" />
           <span><strong>{{ t("c.disclaimer.strong") }}</strong> {{ t("c.disclaimer.text") }}<span v-if="status?.appVersion"> · v{{ status.appVersion }}</span></span>
@@ -1127,6 +1499,7 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
       <Icon name="check" :size="16" />{{ notice
       }}<button type="button" :aria-label="t('c.toast.close')" @click="notice = ''"><Icon name="x" :size="15" /></button>
     </div>
-    <SetupWizard v-if="showWizard && setupStatus" :initial="setupStatus.values" @done="onSetupDone" />
+    <SetupWizard v-if="showWizard && setupStatus" :initial="setupStatus.values" :dismissible="false" @done="onSetupDone" />
+    </template>
   </main>
 </template>

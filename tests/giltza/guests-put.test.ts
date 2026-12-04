@@ -6,7 +6,6 @@ const TEST_DB = "test.sqlite";
 
 process.env.DATABASE_PROVIDER = "sqlite";
 process.env.DATABASE_URL = TEST_DB;
-process.env.ADMIN_ID = "999999";
 
 if (existsSync(TEST_DB)) {
   try { unlinkSync(TEST_DB); } catch {}
@@ -27,9 +26,8 @@ afterAll(async () => {
 type Cookies = { get: (name: string) => { value: string } | undefined };
 
 async function adminCookies(): Promise<Cookies> {
-  const { createSession } = await import("@/shared/auth");
-  const { SESSION_SECRET, ADMIN_ID } = await import("@/env");
-  const token = createSession(ADMIN_ID, SESSION_SECRET);
+  const { createAdminSession } = await import("@/shared/auth");
+  const token = await createAdminSession();
   return { get: (name: string) => (name === "session" ? { value: token } : undefined) };
 }
 

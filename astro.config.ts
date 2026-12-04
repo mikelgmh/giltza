@@ -1,11 +1,11 @@
 import { defineConfig } from "astro/config";
 import vue from "@astrojs/vue";
-import bun from "@wyattjoh/astro-bun-adapter";
+import node from "@astrojs/node";
 import tailwindcss from "@tailwindcss/vite";
 
 export default defineConfig({
   output: "server",
-  adapter: bun(),
+  adapter: node({ mode: "standalone" }),
   integrations: [vue()],
   srcDir: "src/web",
   publicDir: "src/web/public",

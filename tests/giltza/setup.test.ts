@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeAll, afterAll, afterEach, mock } from "bun:test";
+import { describe, it, expect, afterAll, afterEach, mock } from "bun:test";
 import { unlinkSync, existsSync } from "fs";
 
 // Same DB file as the rest of the suite (process-wide singleton connection).
@@ -6,15 +6,26 @@ const TEST_DB = "test.sqlite";
 
 process.env.DATABASE_PROVIDER = "sqlite";
 process.env.DATABASE_URL = TEST_DB;
-process.env.ADMIN_ID = "999999";
+
+// Isolate from other test files sharing this process: HA env vars would leak
+// into the effective config (explicitEntry reads them live).
+const savedHaUrl = process.env.HA_URL;
+const savedHaToken = process.env.HA_TOKEN;
+delete process.env.HA_URL;
+delete process.env.HA_TOKEN;
+const savedSessionSecret = process.env.SESSION_SECRET;
+delete process.env.SESSION_SECRET;
 
 if (existsSync(TEST_DB)) {
   try { unlinkSync(TEST_DB); } catch {}
 }
 
 afterAll(async () => {
+  if (savedHaUrl === undefined) delete process.env.HA_URL; else process.env.HA_URL = savedHaUrl;
+  if (savedHaToken === undefined) delete process.env.HA_TOKEN; else process.env.HA_TOKEN = savedHaToken;
+  if (savedSessionSecret === undefined) delete process.env.SESSION_SECRET; else process.env.SESSION_SECRET = savedSessionSecret;
   const { setConfig } = await import("@/db");
-  for (const k of ["bot_token", "telegram_enabled", "admin_id", "ha_url", "ha_token", "external_url"]) {
+  for (const k of ["ha_url", "ha_token", "external_url"]) {
     try { await setConfig(k, ""); } catch {}
   }
   const { closeDb } = await import("@/db/connection");
@@ -35,9 +46,8 @@ afterEach(() => {
 type Cookies = { get: (name: string) => { value: string } | undefined };
 
 async function adminCookies(): Promise<Cookies> {
-  const { createSession } = await import("@/shared/auth");
-  const { SESSION_SECRET, ADMIN_ID } = await import("@/env");
-  const token = createSession(ADMIN_ID, SESSION_SECRET);
+  const { createAdminSession } = await import("@/shared/auth");
+  const token = await createAdminSession();
   return { get: (name: string) => (name === "session" ? { value: token } : undefined) };
 }
 
@@ -45,18 +55,12 @@ const noCookies: Cookies = { get: () => undefined };
 
 function explicit(over: Record<string, string> = {}) {
   return {
-    botToken: "",
-    botTokenSource: "none" as const,
-    adminId: "",
-    adminIdSource: "none" as const,
     haUrl: "",
     haUrlSource: "none" as const,
     haToken: "",
     haTokenSource: "none" as const,
     externalUrl: "",
     externalUrlSource: "none" as const,
-    telegramEnabled: "",
-    telegramEnabledSource: "none" as const,
     managedByAddon: false,
     ...over,
   };
@@ -64,77 +68,58 @@ function explicit(over: Record<string, string> = {}) {
 
 async function clearSetupKeys() {
   const { setConfig } = await import("@/db");
-  for (const k of ["bot_token", "telegram_enabled", "admin_id", "ha_url", "ha_token", "external_url"]) {
+  for (const k of ["ha_url", "ha_token", "external_url"]) {
     await setConfig(k, "");
   }
 }
 
 describe("validateSetupInput", () => {
-  it("accepts telegramEnabled:false alone (web-only skip)", async () => {
-    const { validateSetupInput } = await import("@/shared/setup");
-    const r = validateSetupInput({ telegramEnabled: false });
-    expect(r.ok).toBe(true);
-    if (r.ok) expect(r.value.telegramEnabled).toBe(false);
-  });
-
-  it("accepts a full body and normalizes externalUrl", async () => {
+  it("accepts haUrl + haToken and normalizes externalUrl", async () => {
     const { validateSetupInput } = await import("@/shared/setup");
     const r = validateSetupInput({
-      botToken: "  123:ABC  ",
-      adminId: "12345",
       haUrl: "https://ha.test:8123/",
       haToken: "tok",
       externalUrl: "https://puertas.example.com///",
     });
     expect(r.ok).toBe(true);
     if (r.ok) {
-      expect(r.value.botToken).toBe("123:ABC");
-      expect(r.value.adminId).toBe(12345);
       expect(r.value.haUrl).toBe("https://ha.test:8123");
+      expect(r.value.haToken).toBe("tok");
       expect(r.value.externalUrl).toBe("https://puertas.example.com");
     }
   });
 
-  it("rejects non-numeric or non-positive adminId", async () => {
+  it("rejects unknown fields and empty updates", async () => {
     const { validateSetupInput } = await import("@/shared/setup");
-    for (const adminId of ["abc", "", 0, -5, "   ", {}]) {
-      const r = validateSetupInput({ adminId });
-      expect(r.ok).toBe(false);
-    }
-  });
-
-  it("rejects invalid URLs and empty updates", async () => {
-    const { validateSetupInput } = await import("@/shared/setup");
+    // Unknown fields (bot-era or otherwise) → "Nothing to update".
+    expect(validateSetupInput({ botToken: "123:ABC" }).ok).toBe(false);
+    expect(validateSetupInput({ adminId: "123" }).ok).toBe(false);
+    expect(validateSetupInput({ language: "es" }).ok).toBe(false);
     expect(validateSetupInput({}).ok).toBe(false);
     expect(validateSetupInput(null).ok).toBe(false);
     expect(validateSetupInput({ haUrl: "not-a-url" }).ok).toBe(false);
     expect(validateSetupInput({ externalUrl: "ftp://x" }).ok).toBe(false);
-    expect(validateSetupInput({ telegramEnabled: "yes" }).ok).toBe(false);
-    expect(validateSetupInput({ botToken: "   " }).ok).toBe(false);
+    expect(validateSetupInput({ haToken: "   " }).ok).toBe(false);
   });
 });
 
-describe("computeSetupStatus (Telegram optional)", () => {
-  it("is complete with adminId only (bot token never required)", async () => {
+describe("computeSetupStatus (guest-links only)", () => {
+  it("is complete in the add-on without any HA values", async () => {
     const { computeSetupStatus } = await import("@/shared/setup");
     expect(
-      computeSetupStatus({ adminId: 123, haUrl: "http://supervisor/core", haToken: "t", managedByAddon: true }),
+      computeSetupStatus({ haUrl: "", haToken: "", managedByAddon: true }),
     ).toEqual({ complete: true, missing: [] });
-  });
-
-  it("reports missing adminId", async () => {
-    const { computeSetupStatus } = await import("@/shared/setup");
-    expect(
-      computeSetupStatus({ adminId: null, haUrl: "http://supervisor/core", haToken: "t", managedByAddon: true }),
-    ).toEqual({ complete: false, missing: ["adminId"] });
   });
 
   it("requires HA url+token outside the add-on", async () => {
     const { computeSetupStatus } = await import("@/shared/setup");
-    expect(computeSetupStatus({ adminId: 1, haUrl: "", haToken: "", managedByAddon: false })).toEqual({
+    expect(computeSetupStatus({ haUrl: "", haToken: "", managedByAddon: false })).toEqual({
       complete: false,
       missing: ["haUrl", "haToken"],
     });
+    expect(
+      computeSetupStatus({ haUrl: "https://ha.test", haToken: "t", managedByAddon: false }),
+    ).toEqual({ complete: true, missing: [] });
   });
 });
 
@@ -143,70 +128,35 @@ describe("getEffectiveConfig", () => {
     const { setConfig } = await import("@/db");
     const { getEffectiveConfig } = await import("@/shared/setup");
     await clearSetupKeys();
-    await setConfig("admin_id", "424242");
     await setConfig("ha_url", "https://ha.test");
     const eff = await getEffectiveConfig(explicit());
-    expect(eff.adminId).toBe(424242);
     expect(eff.haUrl).toBe("https://ha.test");
-    expect(eff.botToken).toBe("");
-    expect(eff.sources.adminId).toBe("db");
+    expect(eff.haToken).toBe("");
     expect(eff.sources.haUrl).toBe("db");
-    expect(eff.sources.botToken).toBe("none");
-    expect(eff.telegramEnabled).toBe(true);
+    expect(eff.sources.haToken).toBe("none");
   });
 
   it("explicit values win over DB", async () => {
     const { setConfig } = await import("@/db");
     const { getEffectiveConfig } = await import("@/shared/setup");
     await clearSetupKeys();
-    await setConfig("admin_id", "111");
-    const eff = await getEffectiveConfig(explicit({ adminId: "222", adminIdSource: "env" }));
-    expect(eff.adminId).toBe(222);
-    expect(eff.sources.adminId).toBe("env");
+    await setConfig("ha_url", "https://db.test");
+    const eff = await getEffectiveConfig(explicit({ haUrl: "https://env.test", haUrlSource: "env" }));
+    expect(eff.haUrl).toBe("https://env.test");
+    expect(eff.sources.haUrl).toBe("env");
   });
 
-  it("invalid adminId resolves to null", async () => {
-    const { setConfig } = await import("@/db");
+  it("applies the Supervisor default URL in add-on mode", async () => {
     const { getEffectiveConfig } = await import("@/shared/setup");
     await clearSetupKeys();
-    await setConfig("admin_id", "not-a-number");
-    expect((await getEffectiveConfig(explicit())).adminId).toBeNull();
-  });
-
-  it("telegram flag: explicit token enables, DB can disable", async () => {
-    const { setConfig } = await import("@/db");
-    const { getEffectiveConfig } = await import("@/shared/setup");
-    await clearSetupKeys();
-    expect((await getEffectiveConfig(explicit())).telegramEnabled).toBe(true);
-    await setConfig("telegram_enabled", "0");
-    const disabled = await getEffectiveConfig(explicit());
-    expect(disabled.telegramEnabled).toBe(false);
-    expect(disabled.sources.telegramEnabled).toBe("db");
-    await setConfig("telegram_enabled", "1");
-    const withToken = await getEffectiveConfig(explicit({ botToken: "tok", botTokenSource: "options" }));
-    expect(withToken.telegramEnabled).toBe(true);
+    const eff = await getEffectiveConfig(explicit({ managedByAddon: true }));
+    expect(eff.haUrl).toBe("http://supervisor/core");
+    expect(eff.sources.haUrl).toBe("env");
   });
 });
 
 describe("probes", () => {
-  it("probeBotToken returns the username on success", async () => {
-    const { probeBotToken } = await import("@/shared/setup");
-    globalThis.fetch = mock(async () =>
-      new Response(JSON.stringify({ ok: true, result: { username: "giltza_bot" } }), { status: 200 }),
-    );
-    const r = await probeBotToken("123:ABC");
-    expect(r).toEqual({ ok: true, username: "giltza_bot" });
-  });
-
-  it("probeBotToken fails on Telegram rejection or network error", async () => {
-    const { probeBotToken } = await import("@/shared/setup");
-    globalThis.fetch = mock(async () => new Response("Unauthorized", { status: 401 }));
-    expect((await probeBotToken("bad")).ok).toBe(false);
-    globalThis.fetch = mock(async () => { throw new Error("boom"); });
-    expect((await probeBotToken("123:ABC")).ok).toBe(false);
-  });
-
-  it("probeHa requires a version string", async () => {
+  it("probeHa returns the version on success", async () => {
     const { probeHa } = await import("@/shared/setup");
     globalThis.fetch = mock(async () => new Response(JSON.stringify({ version: "2026.1.0" }), { status: 200 }));
     expect(await probeHa("https://ha.test", "tok")).toEqual({ ok: true, version: "2026.1.0" });
@@ -215,17 +165,45 @@ describe("probes", () => {
     globalThis.fetch = mock(async () => new Response("Unauthorized", { status: 401 }));
     expect((await probeHa("https://ha.test", "tok")).ok).toBe(false);
   });
+
+  it("probeHaAdmin maps the injected admin check", async () => {
+    const { probeHaAdmin } = await import("@/shared/setup");
+    globalThis.fetch = mock(async () => new Response(JSON.stringify({ version: "2026.1.0" }), { status: 200 }));
+    expect(await probeHaAdmin("https://ha.test", "tok", async () => true)).toEqual({ ok: true, isAdmin: true });
+    expect(await probeHaAdmin("https://ha.test", "tok", async () => false)).toEqual({ ok: true, isAdmin: false });
+    expect(await probeHaAdmin("https://ha.test", "tok", async () => null)).toEqual({ ok: true, isAdmin: null });
+    globalThis.fetch = mock(async () => new Response("Unauthorized", { status: 401 }));
+    expect((await probeHaAdmin("https://ha.test", "bad", async () => true)).ok).toBe(false);
+  });
 });
 
 describe("GET /api/giltza/setup", () => {
-  it("returns 403 without admin auth", async () => {
+  it("is public while setup is incomplete (fresh install shows the wizard)", async () => {
     const { GET } = await import("@/web/pages/api/giltza/setup");
+    await clearSetupKeys();
+    const request = new Request("http://localhost/api/giltza/setup");
+    const res = (await GET({ request, cookies: noCookies } as any)) as Response;
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as any;
+    expect(body.complete).toBe(false);
+    expect(body.missing).toContain("haUrl");
+    expect(typeof body.values.haUrl).toBe("string");
+    expect(typeof body.values.haTokenSet).toBe("boolean");
+    expect(body.values.haToken).toBeUndefined();
+  });
+
+  it("returns 403 without admin auth once setup is complete", async () => {
+    const { GET } = await import("@/web/pages/api/giltza/setup");
+    const { setConfig } = await import("@/db");
+    await clearSetupKeys();
+    await setConfig("ha_url", "https://ha.test");
+    await setConfig("ha_token", "tok");
     const request = new Request("http://localhost/api/giltza/setup");
     const res = (await GET({ request, cookies: noCookies } as any)) as Response;
     expect(res.status).toBe(403);
   });
 
-  it("returns 200 with the setup shape (no secrets)", async () => {
+  it("returns 200 with the setup shape when logged in (no secrets)", async () => {
     const { GET } = await import("@/web/pages/api/giltza/setup");
     const cookies = await adminCookies();
     const request = new Request("http://localhost/api/giltza/setup");
@@ -234,13 +212,12 @@ describe("GET /api/giltza/setup", () => {
     const body = (await res.json()) as any;
     expect(typeof body.complete).toBe("boolean");
     expect(Array.isArray(body.missing)).toBe(true);
-    expect(typeof body.values.botTokenSet).toBe("boolean");
-    expect(typeof body.values.telegramEnabled).toBe("boolean");
-    expect(typeof body.values.adminId).toBe("string");
+    expect(typeof body.values.haUrl).toBe("string");
     expect(typeof body.values.haTokenSet).toBe("boolean");
     expect(typeof body.values.managedByAddon).toBe("boolean");
-    expect(body.values.botToken).toBeUndefined();
     expect(body.values.haToken).toBeUndefined();
+    expect(body.values.botToken).toBeUndefined();
+    expect(body.values.adminId).toBeUndefined();
   });
 });
 
@@ -249,62 +226,47 @@ describe("PUT /api/giltza/setup", () => {
     const { PUT } = await import("@/web/pages/api/giltza/setup");
     const request = new Request("http://localhost/api/giltza/setup", {
       method: "PUT",
-      body: JSON.stringify({ adminId: "123" }),
+      body: JSON.stringify({ haUrl: "https://ha.test" }),
     });
     const res = (await PUT({ request, cookies: noCookies } as any)) as Response;
     expect(res.status).toBe(403);
   });
 
-  it("returns 400 invalid_body for a non-numeric adminId and saves nothing", async () => {
+  it("returns 400 invalid_body for a bad haUrl and saves nothing", async () => {
     const { PUT } = await import("@/web/pages/api/giltza/setup");
     const { getConfig } = await import("@/db");
     await clearSetupKeys();
     const cookies = await adminCookies();
     const request = new Request("http://localhost/api/giltza/setup", {
       method: "PUT",
-      body: JSON.stringify({ adminId: "abc" }),
+      body: JSON.stringify({ haUrl: "not-a-url" }),
     });
     const res = (await PUT({ request, cookies } as any)) as Response;
     expect(res.status).toBe(400);
     const body = (await res.json()) as any;
     expect(body.code).toBe("invalid_body");
-    expect(await getConfig("admin_id")).toBe("");
-  });
-
-  it("rejects botToken together with telegramEnabled:false", async () => {
-    const { PUT } = await import("@/web/pages/api/giltza/setup");
-    const cookies = await adminCookies();
-    const request = new Request("http://localhost/api/giltza/setup", {
-      method: "PUT",
-      body: JSON.stringify({ telegramEnabled: false, botToken: "123:ABC" }),
-    });
-    const res = (await PUT({ request, cookies } as any)) as Response;
-    expect(res.status).toBe(400);
-    expect(((await res.json()) as any).code).toBe("invalid_body");
+    expect(await getConfig("ha_url")).toBe("");
   });
 
   it("dryRun validates without saving", async () => {
     const { PUT } = await import("@/web/pages/api/giltza/setup");
     const { getConfig } = await import("@/db");
     await clearSetupKeys();
-    globalThis.fetch = mock(async (url: any) => {
-      if (String(url).startsWith("https://api.telegram.org")) {
-        return new Response(JSON.stringify({ ok: true, result: { username: "giltza_bot" } }), { status: 200 });
-      }
-      throw new Error("unexpected fetch to " + String(url));
-    });
+    globalThis.fetch = mock(async () =>
+      new Response(JSON.stringify({ version: "2026.1.0" }), { status: 200 }),
+    );
     const cookies = await adminCookies();
     const request = new Request("http://localhost/api/giltza/setup", {
       method: "PUT",
-      body: JSON.stringify({ botToken: "123:ABC", dryRun: true }),
+      body: JSON.stringify({ haUrl: "https://ha.test", haToken: "tok", dryRun: true }),
     });
     const res = (await PUT({ request, cookies } as any)) as Response;
     expect(res.status).toBe(200);
-    expect(((await res.json()) as any).botUsername).toBe("giltza_bot");
-    expect(await getConfig("bot_token")).toBe("");
+    expect(((await res.json()) as any).haVersion).toBe("2026.1.0");
+    expect(await getConfig("ha_url")).toBe("");
   });
 
-  it("saves a web-only setup (skip Telegram) and reports complete", async () => {
+  it("saves HA + public URL and reports complete", async () => {
     const { PUT } = await import("@/web/pages/api/giltza/setup");
     const { getConfig } = await import("@/db");
     await clearSetupKeys();
@@ -312,16 +274,15 @@ describe("PUT /api/giltza/setup", () => {
       if (String(url).includes("/api/config")) {
         return new Response(JSON.stringify({ version: "2026.1.0" }), { status: 200 });
       }
-      throw new Error("unexpected fetch (Telegram must not be probed on skip): " + String(url));
+      throw new Error("unexpected fetch: " + String(url));
     });
     const cookies = await adminCookies();
     const request = new Request("http://localhost/api/giltza/setup", {
       method: "PUT",
       body: JSON.stringify({
-        telegramEnabled: false,
-        adminId: "12345",
         haUrl: "https://ha.test",
         haToken: "tok",
+        externalUrl: "https://puertas.example.com/",
       }),
     });
     const res = (await PUT({ request, cookies } as any)) as Response;
@@ -330,9 +291,8 @@ describe("PUT /api/giltza/setup", () => {
     expect(body.complete).toBe(true);
     expect(body.missing).toEqual([]);
     expect(body.restartNeeded).toBe(true);
-    expect(await getConfig("telegram_enabled")).toBe("0");
-    expect(await getConfig("admin_id")).toBe("12345");
     expect(await getConfig("ha_url")).toBe("https://ha.test");
+    expect(await getConfig("external_url")).toBe("https://puertas.example.com");
     await clearSetupKeys();
   });
 });

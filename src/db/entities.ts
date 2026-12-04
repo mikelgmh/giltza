@@ -39,8 +39,7 @@ export async function updateEntityName(id: number, name: string): Promise<void> 
 
 export async function deleteEntity(id: number): Promise<void> {
   const db = await getDb();
-  const { userEntitiesTable, guestEntitiesTable } = await import("./connection");
-  await db.delete(userEntitiesTable).where(eq(userEntitiesTable.entityId, id));
+  const { guestEntitiesTable } = await import("./connection");
   await db.delete(guestEntitiesTable).where(eq(guestEntitiesTable.entityId, id));
   await db.delete(entitiesTable).where(eq(entitiesTable.id, id));
 }

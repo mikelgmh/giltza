@@ -11,7 +11,7 @@ COPY src/ src/
 COPY scripts/ scripts/
 COPY package.json bun.lock ./
 RUN bun install --frozen-lockfile
-RUN bun x astro build && bun scripts/fix-manifest.mjs
+RUN bun x astro build
 
 FROM base
 COPY --from=deps /app/node_modules ./node_modules
@@ -22,5 +22,5 @@ COPY config.yaml run.sh ./
 RUN chmod +x run.sh
 
 # In add-on mode, SUPERVISOR_TOKEN replaces HA_TOKEN
-# Use run.sh to start both web and bot
+# Use run.sh to start web + expiry cron
 CMD ["bash", "run.sh"]

@@ -1,5 +1,5 @@
-import { desc, eq } from "drizzle-orm";
-import { getDb, accessLogTable, users } from "./connection";
+import { desc } from "drizzle-orm";
+import { getDb, accessLogTable } from "./connection";
 
 export interface AccessLogRow {
   id: number;
@@ -36,23 +36,10 @@ export async function getRecentLogs(limit: number = 50): Promise<AccessLogRow[]>
   return await db.select().from(accessLogTable).orderBy(desc(accessLogTable.createdAt)).limit(limit);
 }
 
-export async function getRecentLogsWithUsers(limit: number = 50) {
-  const db = await getDb();
-  return await db
-    .select({
-      id: accessLogTable.id,
-      userId: accessLogTable.userId,
-      pinHash: accessLogTable.pinHash,
-      entityId: accessLogTable.entityId,
-      success: accessLogTable.success,
-      ip: accessLogTable.ip,
-      guestSlug: accessLogTable.guestSlug,
-      createdAt: accessLogTable.createdAt,
-      firstName: users.firstName,
-      username: users.username,
-    })
-    .from(accessLogTable)
-    .leftJoin(users, eq(accessLogTable.userId, users.telegramId))
-    .orderBy(desc(accessLogTable.createdAt))
-    .limit(limit);
+/**
+ * Recent log entries. Guest-links only: names are resolved from `guests`
+ * by the caller (see the activity endpoint).
+ */
+export async function getRecentLogsWithUsers(limit: number = 50): Promise<AccessLogRow[]> {
+  return getRecentLogs(limit);
 }
