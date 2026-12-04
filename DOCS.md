@@ -44,7 +44,13 @@ Security notes:
 
 - Guest endpoints are public by design: opening a door needs the
   unguessable link `slug` **plus** the device key bound on first visit.
-  Failed attempts are rate-limited and logged.
+  Only the first browser to open a link can bind it; the admin sees the
+  binding status when editing the guest and can unlink it to allow a
+  fresh first bind. Failed attempts are rate-limited and logged.
+- The admin console (`/`) is only served through Home Assistant Ingress.
+  Direct hits get a neutral public landing instead: with exactly one
+  stored guest key the browser jumps straight to that guest page, with
+  several it lists them to choose from.
 - Admin endpoints additionally require the request to arrive from the
   Supervisor ingress proxy (header alone is not enough), so exposing the
   port does not grant admin access.

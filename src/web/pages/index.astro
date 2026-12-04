@@ -1,8 +1,104 @@
 ---
 import LlaveLayout from "../layouts/LlaveLayout.astro";
 import AccessConsole from "../components/AccessConsole.vue";
+import { IS_ADDON } from "@/env";
+import { shouldServeConsole } from "../lib/landing";
+import keyRound from "lucide-static/icons/key-round.svg?raw";
+import shieldCheck from "lucide-static/icons/shield-check.svg?raw";
+
+const ingressPath = Astro.request.headers.get("X-Ingress-Path") || "";
+const serveConsole = shouldServeConsole({ isAddon: IS_ADDON, ingressPath });
+const lang = Astro.cookies.get("lang")?.value === "en" ? "en" : "es";
+const copy = {
+  es: {
+    title: "Acceso de invitados",
+    lead: "Usa tu enlace personal para abrir tus puertas.",
+    none: "No hay ningún acceso guardado en este navegador. Pide tu enlace personal al administrador.",
+    choose: "Tus accesos:",
+  },
+  en: {
+    title: "Guest access",
+    lead: "Use your personal link to open your doors.",
+    none: "No saved access in this browser. Ask the administrator for your personal link.",
+    choose: "Your passes:",
+  },
+}[lang];
 ---
 
 <LlaveLayout>
-  <AccessConsole client:load />
+  {serveConsole ? (
+    <AccessConsole client:load />
+  ) : (
+    <main class="guest-page">
+      <header class="guest-header">
+        <a class="brand" href="/"><span class="brand-mark" set:html={keyRound} /><span>llave<span class="brand-dot">.</span></span></a>
+        <span class="secure-label"><span set:html={shieldCheck} /> {copy.title}</span>
+      </header>
+      <section class="guest-content">
+        <div class="guest-home-label"><span class="live-dot" /> {copy.title}</div>
+        <h1>{copy.title}</h1>
+        <p class="guest-lead">{copy.lead}</p>
+        <div id="saved-links" class="guest-card" hidden>
+          <div class="guest-card-head">
+            <span><strong>{copy.choose}</strong></span>
+          </div>
+          <div id="saved-links-list"></div>
+        </div>
+        <p id="no-links" class="guest-note" hidden>{copy.none}</p>
+      </section>
+      <script>
+        (function () {
+          function slugs() {
+            var out = [];
+            try {
+              for (var i = 0; i < localStorage.length; i++) {
+                var k = localStorage.key(i);
+                if (k && k.indexOf("llave.device.") === 0 && localStorage.getItem(k)) {
+                  out.push(k.slice("llave.device.".length));
+                }
+              }
+            } catch (e) {}
+            return out;
+          }
+          function friendly(slug, fallback) {
+            return fetch("/api/llave/guests/" + encodeURIComponent(slug) + "/access", { cache: "no-store" })
+              .then(function (r) { return r.ok ? r.json() : null; })
+              .then(function (d) { return (d && d.guestName) || fallback; })
+              .catch(function () { return fallback; });
+          }
+          var found = slugs();
+          if (found.length === 1) {
+            window.location.replace("/guest/" + encodeURIComponent(found[0]));
+            return;
+          }
+          var none = document.getElementById("no-links");
+          var box = document.getElementById("saved-links");
+          var list = document.getElementById("saved-links-list");
+          if (found.length > 1 && box && list) {
+            box.hidden = false;
+            found.forEach(function (slug) {
+              var a = document.createElement("a");
+              a.className = "guest-link-item";
+              a.textContent = slug;
+              a.href = "/guest/" + encodeURIComponent(slug);
+              friendly(slug, slug).then(function (name) { a.textContent = name; });
+              list.appendChild(a);
+            });
+          } else if (none) {
+            none.hidden = false;
+          }
+        })();
+      </script>
+      <style>
+        #saved-links-list { display: flex; flex-direction: column; gap: 10px; margin-top: 14px; }
+        .guest-link-item {
+          display: flex; align-items: center; justify-content: space-between;
+          padding: 12px 14px; border: 1px solid var(--border); border-radius: 6px;
+          color: var(--foreground); text-decoration: none; font-size: 12px; font-weight: 600;
+        }
+        .guest-link-item:hover { background: var(--secondary); }
+        .guest-link-item::after { content: "→"; color: var(--muted-foreground); }
+      </style>
+    </main>
+  )}
 </LlaveLayout>
