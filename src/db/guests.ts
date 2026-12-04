@@ -200,11 +200,12 @@ export async function deleteGuest(slug: string): Promise<void> {
 
 /**
  * Rotates a guest link: mints a fresh unique slug and moves the grants
- * (`guest_entities`) and the device bindings (`guest_devices`) to it, so
- * the currently bound browser keeps working. The `access_log` history is
- * deliberately left pointing at the old slug (audit trail). Updates
- * `updated_at` on the guest row. Returns the guest under its new slug,
- * or `null` when `oldSlug` does not exist.
+ * (`guest_entities`) to it. Device bindings are intentionally NOT moved:
+ * the browser key lives under the old slug in localStorage, so a moved
+ * binding could never match again. The new link binds once on its first
+ * visit. The `access_log` history is deliberately left pointing at the old
+ * slug (audit trail). Updates `updated_at` on the guest row. Returns the
+ * guest under its new slug, or `null` when `oldSlug` does not exist.
  */
 export async function regenerateGuestSlug(oldSlug: string): Promise<Guest | null> {
   const db = await getDb();
@@ -224,10 +225,11 @@ export async function regenerateGuestSlug(oldSlug: string): Promise<Guest | null
     .update(guestEntitiesTable)
     .set({ guestSlug: newSlug })
     .where(eq(guestEntitiesTable.guestSlug, oldSlug));
-  await db
-    .update(guestDevicesTable)
-    .set({ guestSlug: newSlug })
-    .where(eq(guestDevicesTable.guestSlug, oldSlug));
+  // Device bindings are NOT carried over on purpose: the browser key lives
+  // under the old slug in localStorage, so a moved binding could never match
+  // again and the new link would look "already linked" forever. The new link
+  // binds once on its first visit instead.
+  await db.delete(guestDevicesTable).where(eq(guestDevicesTable.guestSlug, oldSlug));
   return getGuestBySlug(newSlug);
 }
 

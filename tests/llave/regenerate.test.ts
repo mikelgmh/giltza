@@ -78,10 +78,12 @@ describe("regenerateGuestSlug (db)", () => {
     const ents = await db.getGuestEntities(rotated!.slug);
     expect(ents.map((e) => e.id).sort()).toEqual([doorA.id, doorB.id].sort());
 
-    // …and the binding was kept (the current guest stays linked).
-    expect(await db.isDeviceRegistered(rotated!.slug, "regen-device-key-1")).toBe(true);
-    expect(await db.isDeviceRegistered(guest.slug, "regen-device-key-1")).toBe(false);
-    expect(await db.countGuestDevices(rotated!.slug)).toBe(1);
+    // …but bindings are dropped on purpose: the browser key lives under the
+    // old slug, so a moved binding could never match again. The new link
+    // binds once on its first visit instead.
+    expect(await db.countGuestDevices(rotated!.slug)).toBe(0);
+    expect(await db.isDeviceRegistered(rotated!.slug, "regen-device-key-1")).toBe(false);
+    expect(await db.countGuestDevices(guest.slug)).toBe(0);
 
     // The audit history stays on the old slug on purpose.
     const logs = await db.getRecentLogs(50);
@@ -110,7 +112,7 @@ describe("POST /api/llave/guests/[slug]/regenerate", () => {
     cookies = await adminCookies();
   });
 
-  it("rotates the link, keeps grants and returns the full guest", async () => {
+  it("rotates the link, keeps grants, drops bindings and returns the full guest", async () => {
     const guest = await db.createGuest({ name: "API Regen" });
     const door = await db.createEntity("API Regen Door", "lock.api_regen_door", "lock", "open");
     await db.grantGuestEntity(guest.slug, door.id);
@@ -123,7 +125,9 @@ describe("POST /api/llave/guests/[slug]/regenerate", () => {
     expect(body.valid).toBe(true);
     expect(body.entities.map((e: any) => e.id)).toEqual([door.id]);
     expect(await db.getGuestBySlug(guest.slug)).toBeNull();
-    expect(await db.isDeviceRegistered(body.slug, "api-regen-key")).toBe(true);
+    // Fresh link = fresh first bind.
+    expect(await db.countGuestDevices(body.slug)).toBe(0);
+    expect(await db.isDeviceRegistered(body.slug, "api-regen-key")).toBe(false);
   });
 
   it("returns 404 for an unknown slug", async () => {

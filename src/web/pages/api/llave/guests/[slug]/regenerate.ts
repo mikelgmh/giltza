@@ -4,9 +4,10 @@ import { isFromHa, getAdminUserId } from "@/shared/admin-auth";
 import { json } from "@/shared/llave";
 
 /**
- * Admin: rotates a guest link. Mints a fresh unique slug, moves the grants
- * and keeps the device bindings (the current guest browser stays linked),
- * bumps `updated_at` and returns the full guest (same shape as PUT).
+ * Admin: rotates a guest link. Mints a fresh unique slug and moves the
+ * grants to it; device bindings are dropped so the new link binds once on
+ * its first visit. Bumps `updated_at` and returns the full guest (same
+ * shape as PUT).
  */
 export const POST: APIRoute = async ({ request, cookies, params, clientAddress }) => {
   if (!(await isFromHa(request, clientAddress)) && !(await getAdminUserId(request, cookies, clientAddress))) {
