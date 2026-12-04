@@ -14,15 +14,15 @@ async function current() {
   };
 }
 
-export const GET: APIRoute = async ({ request, cookies }) => {
-  if (!isFromHa(request) && !getAdminUserId(request, cookies)) {
+export const GET: APIRoute = async ({ request, cookies, clientAddress }) => {
+  if (!(await isFromHa(request, clientAddress)) && !(await getAdminUserId(request, cookies, clientAddress))) {
     return json({ error: "Forbidden" }, 403);
   }
   return json(await current());
 };
 
-export const PUT: APIRoute = async ({ request, cookies }) => {
-  if (!isFromHa(request) && !getAdminUserId(request, cookies)) {
+export const PUT: APIRoute = async ({ request, cookies, clientAddress }) => {
+  if (!(await isFromHa(request, clientAddress)) && !(await getAdminUserId(request, cookies, clientAddress))) {
     return json({ error: "Forbidden" }, 403);
   }
   if (IS_ADDON) {

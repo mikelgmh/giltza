@@ -4,12 +4,16 @@ import { getDb, guestEntitiesTable } from "@/db/connection";
 import { isFromHa, getAdminUserId } from "@/shared/admin-auth";
 import { resolveHaConfig, fetchHaStates, json } from "@/shared/llave";
 
-function requireAdmin(request: Request, cookies: { get: (name: string) => { value: string } | undefined }): boolean {
-  return isFromHa(request) || !!getAdminUserId(request, cookies);
+async function requireAdmin(
+  request: Request,
+  cookies: { get: (name: string) => { value: string } | undefined },
+  clientAddress?: string,
+): Promise<boolean> {
+  return (await isFromHa(request, clientAddress)) || !!(await getAdminUserId(request, cookies, clientAddress));
 }
 
-export const GET: APIRoute = async ({ request, cookies }) => {
-  if (!requireAdmin(request, cookies)) {
+export const GET: APIRoute = async ({ request, cookies, clientAddress }) => {
+  if (!(await requireAdmin(request, cookies, clientAddress))) {
     return json({ error: "Forbidden", code: "forbidden" }, 403);
   }
 
@@ -37,8 +41,8 @@ export const GET: APIRoute = async ({ request, cookies }) => {
   );
 };
 
-export const POST: APIRoute = async ({ request, cookies }) => {
-  if (!requireAdmin(request, cookies)) {
+export const POST: APIRoute = async ({ request, cookies, clientAddress }) => {
+  if (!(await requireAdmin(request, cookies, clientAddress))) {
     return json({ error: "Forbidden", code: "forbidden" }, 403);
   }
 

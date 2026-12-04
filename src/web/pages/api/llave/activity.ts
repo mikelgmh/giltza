@@ -3,8 +3,8 @@ import { getRecentLogsWithUsers, listGuests } from "@/db";
 import { isFromHa, getAdminUserId } from "@/shared/admin-auth";
 import { json } from "@/shared/llave";
 
-export const GET: APIRoute = async ({ request, cookies }) => {
-  if (!isFromHa(request) && !getAdminUserId(request, cookies)) {
+export const GET: APIRoute = async ({ request, cookies, clientAddress }) => {
+  if (!(await isFromHa(request, clientAddress)) && !(await getAdminUserId(request, cookies, clientAddress))) {
     return json({ error: "Forbidden" }, 403);
   }
 

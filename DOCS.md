@@ -23,8 +23,32 @@ Telegram bot + web UI for controlled home access through Home Assistant.
 | `admin_id`  | Your Telegram numeric user ID (admin)                  |
 | `bot_token` | Telegram bot token from @BotFather                     |
 | `port`      | Internal web server port (default `8099`, rarely changed) |
+| `external_url` | Public base URL for guest links, e.g. `https://puertas.example.com`. Empty = links use the current page URL (only works inside HA) |
 
 The SQLite database lives in `/data` and survives add-on updates and backups.
+
+## Public guest links (optional)
+
+Guest links (`/guest/<slug>`) work anywhere the web UI is reachable. Inside
+Home Assistant they use the ingress URL, which guests cannot open. To share
+links publicly:
+
+1. Make the add-on port reachable: **Configuration → Network** shows
+   `8099/tcp`; keep it mapped (or set your own host port).
+2. Point a reverse proxy or Cloudflare Tunnel at `http://<ha-host>:8099`
+   (e.g. `https://puertas.example.com` → `http://192.168.1.10:8099`).
+3. Set `external_url` in the add-on Configuration to that public URL
+   (no trailing slash). The console will then copy absolute public links.
+
+Security notes:
+
+- Guest endpoints are public by design: opening a door needs the
+  unguessable link `slug` **plus** the device key bound on first visit.
+  Failed attempts are rate-limited and logged.
+- Admin endpoints additionally require the request to arrive from the
+  Supervisor ingress proxy (header alone is not enough), so exposing the
+  port does not grant admin access.
+- Prefer HTTPS (Cloudflare Tunnel gives it to you for free).
 
 ## Notes
 

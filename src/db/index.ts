@@ -9,6 +9,8 @@ export {
   getGuestBySlug,
   listGuests,
   setGuestActive,
+  updateGuest,
+  setGuestEntities,
   deleteGuest,
   grantGuestEntity,
   revokeGuestEntity,
@@ -20,5 +22,5 @@ export {
   generateGuestSlug,
   isGuestAccessValid,
 } from "./guests";
-export type { Guest, GuestSchedule, GuestScheduleMode, GuestExpiryPreset, GuestEntityInfo, GuestDevice, CreateGuestParams } from "./guests";
+export type { Guest, GuestSchedule, GuestScheduleMode, GuestExpiryPreset, GuestEntityInfo, GuestDevice, CreateGuestParams, UpdateGuestPatch } from "./guests";
 

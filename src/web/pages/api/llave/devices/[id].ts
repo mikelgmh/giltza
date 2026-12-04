@@ -3,8 +3,8 @@ import { deleteEntity } from "@/db";
 import { isFromHa, getAdminUserId } from "@/shared/admin-auth";
 import { json } from "@/shared/llave";
 
-export const DELETE: APIRoute = async ({ request, cookies, params }) => {
-  if (!isFromHa(request) && !getAdminUserId(request, cookies)) {
+export const DELETE: APIRoute = async ({ request, cookies, params, clientAddress }) => {
+  if (!(await isFromHa(request, clientAddress)) && !(await getAdminUserId(request, cookies, clientAddress))) {
     return json({ error: "Forbidden", code: "forbidden" }, 403);
   }
 

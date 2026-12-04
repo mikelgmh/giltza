@@ -20,7 +20,10 @@ export function apiUrl(path: string): string {
   return `${ingressBase()}${p}`;
 }
 
-/** Absolute shareable URL for a guest link (includes origin + ingress prefix). */
-export function guestUrl(slug: string): string {
+/** Absolute shareable URL for a guest link.
+ * Uses `externalBase` (the public URL from /api/llave/status) when set,
+ * otherwise falls back to the current origin + ingress prefix (HA-only). */
+export function guestUrl(slug: string, externalBase?: string | null): string {
+  if (externalBase) return `${externalBase}/guest/${slug}`;
   return `${window.location.origin}${apiUrl(`/guest/${slug}`)}`;
 }

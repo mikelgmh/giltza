@@ -8,3 +8,6 @@ configuration:
   port:
     name: Web server port
     description: Internal port for the web UI (Ingress). Change only if it conflicts.
+  external_url:
+    name: Public base URL
+    description: Public URL for guest links, e.g. https://puertas.example.com (via reverse proxy or Cloudflare Tunnel). Empty = links use the current page URL.

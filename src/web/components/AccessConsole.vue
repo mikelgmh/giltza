@@ -46,6 +46,7 @@ interface ActivityItem {
 interface StatusInfo {
   haConnected: boolean;
   haVersion: string | null;
+  externalUrl: string | null;
   counts: { guests: number; activeGuests: number; devices: number; todayAccesses: number };
 }
 interface DiscoverCandidate {
@@ -80,6 +81,8 @@ const loadingError = ref(false);
 const query = ref("");
 const filter = ref<Filter>("all");
 const showForm = ref(false);
+const editingSlug = ref<string | null>(null);
+const isEditing = computed(() => editingSlug.value !== null);
 const name = ref("");
 const relation = ref("Visita");
 const expires = ref<ExpiryPreset>("24h");
@@ -213,11 +216,44 @@ function expiryPresetForCustom(): string {
   return formatDbDatetime(new Date(Date.now() + 365 * 24 * 60 * 60 * 1000));
 }
 
-async function createPerson() {
-  if (!name.value.trim()) return;
+function resetForm(): void {
+  name.value = "";
+  relation.value = "Visita";
+  expires.value = "24h";
+  schedule.value = initialSchedule();
+  selectedDevices.value = devices.value.length > 0 ? [devices.value[0]!.id] : [];
+  editingSlug.value = null;
+}
+
+function openCreate(): void {
+  if (showForm.value && !isEditing.value) {
+    showForm.value = false;
+    return;
+  }
+  resetForm();
+  showForm.value = true;
+}
+
+function openEdit(person: Guest): void {
+  name.value = person.name;
+  relation.value = person.relation;
+  expires.value = (person.expiryPreset ?? "permanent") as ExpiryPreset;
+  selectedDevices.value = person.entities.map((e) => e.id);
+  schedule.value = person.schedule ? { ...initialSchedule(), ...person.schedule } : initialSchedule();
+  editingSlug.value = person.slug;
+  showForm.value = true;
+}
+
+function cancelForm(): void {
+  showForm.value = false;
+  editingSlug.value = null;
+}
+
+function validateForm(): boolean {
+  if (!name.value.trim()) return false;
   if (selectedDevices.value.length === 0) {
     notice.value = t("c.n.needDevice");
-    return;
+    return false;
   }
   if (
     expires.value === "custom" &&
@@ -226,12 +262,17 @@ async function createPerson() {
       new Date(`${schedule.value.startDate}T${schedule.value.startTime}`)
   ) {
     notice.value = t("c.n.badRange");
-    return;
+    return false;
   }
   if (expires.value === "custom" && ["weekdays", "custom"].includes(schedule.value.mode) && schedule.value.days.length === 0) {
     notice.value = t("c.n.needDays");
-    return;
+    return false;
   }
+  return true;
+}
+
+async function createPerson() {
+  if (!validateForm()) return;
   try {
     const created = await api<Guest>("/api/llave/guests", {
       method: "POST",
@@ -258,6 +299,43 @@ async function createPerson() {
   }
 }
 
+async function updatePerson() {
+  const slug = editingSlug.value;
+  if (!slug || !validateForm()) return;
+  try {
+    const updated = await api<Guest>(`/api/llave/guests/${slug}`, {
+      method: "PUT",
+      body: JSON.stringify({
+        name: name.value.trim(),
+        relation: relation.value,
+        expiryPreset: expires.value,
+        ...(expires.value === "custom" ? { expiresAt: expiryPresetForCustom() } : {}),
+        schedule: expires.value === "custom" ? { ...schedule.value, days: [...schedule.value.days] } : null,
+        entityIds: [...selectedDevices.value],
+      }),
+    });
+    guests.value = guests.value.map((g) => (g.slug === slug ? updated : g));
+    try {
+      await loadStatus();
+    } catch {
+      /* counts refresh is best-effort. */
+    }
+    const displayName = updated.name;
+    cancelForm();
+    notice.value = t("c.n.updated", { name: displayName });
+  } catch (e) {
+    notice.value = t("c.n.updateError", { error: errorText(e) });
+  }
+}
+
+async function savePerson() {
+  if (isEditing.value) {
+    await updatePerson();
+  } else {
+    await createPerson();
+  }
+}
+
 async function togglePerson(slug: string) {
   const target = guests.value.find((g) => g.slug === slug);
   if (!target) return;
@@ -280,7 +358,7 @@ async function togglePerson(slug: string) {
 }
 
 async function copyLink(slug: string) {
-  const url = guestUrl(slug);
+  const url = guestUrl(slug, status.value?.externalUrl ?? null);
   try {
     await navigator.clipboard.writeText(url);
     copied.value = slug;
@@ -295,6 +373,7 @@ async function copyLink(slug: string) {
 function setViewAndTop(next: View) {
   view.value = next;
   showForm.value = false;
+  editingSlug.value = null;
   window.scrollTo({ top: 0, behavior: "smooth" });
 }
 
@@ -526,7 +605,7 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
             <h1>{{ titles[view] }}</h1>
             <p>{{ descriptions[view] }}</p>
           </div>
-          <button v-if="view === 'accesos'" class="primary-button" type="button" @click="showForm = !showForm">
+          <button v-if="view === 'accesos'" class="primary-button" type="button" @click="openCreate">
             <Icon name="plus" :size="17" /> {{ t("c.newAccess") }}
           </button>
         </div>
@@ -573,15 +652,15 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
                 <h2>{{ t("c.people.title") }}</h2>
                 <p>{{ t("c.people.sub") }}</p>
               </div>
-              <button class="subtle-button" type="button" @click="showForm = !showForm"><Icon name="plus" :size="16" /> {{ t("c.addPerson") }}</button>
+              <button class="subtle-button" type="button" @click="openCreate"><Icon name="plus" :size="16" /> {{ t("c.addPerson") }}</button>
             </div>
             <div v-if="showForm" class="create-panel">
               <div class="create-heading">
                 <div>
-                  <strong>{{ t("c.form.title") }}</strong>
-                  <p>{{ t("c.form.sub") }}</p>
+                  <strong>{{ isEditing ? t("c.form.editTitle") : t("c.form.title") }}</strong>
+                  <p>{{ isEditing ? t("c.form.editSub") : t("c.form.sub") }}</p>
                 </div>
-                <button class="close-button" type="button" :aria-label="t('c.form.close')" @click="showForm = false"><Icon name="x" :size="18" /></button>
+                <button class="close-button" type="button" :aria-label="t('c.form.close')" @click="cancelForm"><Icon name="x" :size="18" /></button>
               </div>
               <div class="form-grid">
                 <label>{{ t("c.form.name") }}<input v-model="name" autofocus :placeholder="t('c.form.namePh')" /></label>
@@ -668,8 +747,8 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
               </div>
               <div class="create-footer">
                 <span><Icon name="shield-check" :size="15" /> {{ t("c.form.revokeNote") }}</span>
-                <button class="primary-button" type="button" :disabled="!name.trim()" @click="createPerson">
-                  {{ t("c.form.create") }} <Icon name="arrow-up-right" :size="15" />
+                <button class="primary-button" type="button" :disabled="!name.trim()" @click="savePerson">
+                  {{ isEditing ? t("c.form.update") : t("c.form.create") }} <Icon name="arrow-up-right" :size="15" />
                 </button>
               </div>
             </div>
@@ -709,6 +788,15 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
                   <span :class="guestActive(person) ? 'status-pill' : 'status-pill revoked'"><span /> {{ guestActive(person) ? t("c.status.active") : t("c.status.revoked") }}</span>
                 </div>
                 <div class="row-actions">
+                  <button
+                    class="more-action"
+                    type="button"
+                    :aria-label="t('c.person.edit', { name: person.name })"
+                    :title="t('c.person.edit', { name: person.name })"
+                    @click="openEdit(person)"
+                  >
+                    <Icon name="pencil" :size="16" />
+                  </button>
                   <button class="link-action" type="button" title="Copiar enlace" @click="copyLink(person.slug)">
                     <Icon name="link-2" :size="15" /><span>{{ copied === person.slug ? t("c.row.copied") : t("c.row.link") }}</span>
                   </button>

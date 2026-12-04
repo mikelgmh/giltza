@@ -12,6 +12,12 @@ startup: application
 boot: auto
 # Required for http://supervisor/core API access with SUPERVISOR_TOKEN
 homeassistant_api: true
+# Publish 8099 so the web UI can be reached directly (reverse proxy /
+# Cloudflare Tunnel for public guest links). Admin APIs additionally
+# require the request to come from the Supervisor (see admin-auth.ts),
+# so a forged X-Ingress-Path from outside is rejected.
+ports:
+  8099/tcp: 8099
 ingress: true
 ingress_port: 8099
 panel_icon: "mdi:lock-open"
@@ -20,7 +26,9 @@ options:
   admin_id: ""
   bot_token: ""
   port: 8099
+  external_url: ""
 schema:
   admin_id: str
   bot_token: password
   port: port
+  external_url: str

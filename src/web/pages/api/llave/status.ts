@@ -3,13 +3,14 @@ import { listGuests, getAllEntities, getRecentLogs, isGuestAccessValid } from "@
 import { checkConnection } from "@/homeassistant";
 import { isFromHa, getAdminUserId } from "@/shared/admin-auth";
 import { resolveHaConfig, fetchHaVersion, json } from "@/shared/llave";
+import { EXTERNAL_URL } from "@/env";
 
 function utcToday(): string {
   return new Date().toISOString().slice(0, 10); // "YYYY-MM-DD"
 }
 
-export const GET: APIRoute = async ({ request, cookies }) => {
-  if (!isFromHa(request) && !getAdminUserId(request, cookies)) {
+export const GET: APIRoute = async ({ request, cookies, clientAddress }) => {
+  if (!(await isFromHa(request, clientAddress)) && !(await getAdminUserId(request, cookies, clientAddress))) {
     return json({ error: "Forbidden" }, 403);
   }
 
@@ -35,6 +36,7 @@ export const GET: APIRoute = async ({ request, cookies }) => {
   return json({
     haConnected,
     haVersion,
+    externalUrl: EXTERNAL_URL || null,
     counts: {
       guests: guests.length,
       activeGuests,

@@ -8,3 +8,6 @@ configuration:
   port:
     name: Puerto del servidor web
     description: Puerto interno de la interfaz web (Ingress). Cámbialo solo si hay conflicto.
+  external_url:
+    name: URL pública base
+    description: URL pública para los enlaces de invitado, p. ej. https://puertas.example.com (vía reverse proxy o Cloudflare Tunnel). Vacío = los enlaces usan la URL de la página actual.

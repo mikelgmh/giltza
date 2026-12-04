@@ -158,6 +158,39 @@ export async function setGuestActive(slug: string, active: boolean): Promise<voi
     .where(eq(guestsTable.slug, slug));
 }
 
+export interface UpdateGuestPatch {
+  name?: string;
+  relation?: string;
+  expiresAt?: string | null;
+  expiresLabel?: string | null;
+  expiryPreset?: GuestExpiryPreset | null;
+  schedule?: GuestSchedule | null;
+  active?: boolean | number;
+}
+
+export async function updateGuest(slug: string, patch: UpdateGuestPatch): Promise<void> {
+  const db = await getDb();
+  const set: Record<string, unknown> = {};
+  if (patch.name !== undefined) set.name = patch.name;
+  if (patch.relation !== undefined) set.relation = patch.relation;
+  if (patch.expiresAt !== undefined) set.expiresAt = patch.expiresAt;
+  if (patch.expiresLabel !== undefined) set.expiresLabel = patch.expiresLabel;
+  if (patch.expiryPreset !== undefined) set.expiryPreset = patch.expiryPreset;
+  if (patch.schedule !== undefined) set.schedule = patch.schedule ? JSON.stringify(patch.schedule) : null;
+  if (patch.active !== undefined) set.active = patch.active ? 1 : 0;
+  if (Object.keys(set).length === 0) return;
+  set.updatedAt = nowSql;
+  await db.update(guestsTable).set(set).where(eq(guestsTable.slug, slug));
+}
+
+export async function setGuestEntities(guestSlug: string, entityIds: number[]): Promise<void> {
+  const db = await getDb();
+  await db.delete(guestEntitiesTable).where(eq(guestEntitiesTable.guestSlug, guestSlug));
+  if (entityIds.length > 0) {
+    await db.insert(guestEntitiesTable).values(entityIds.map((entityId) => ({ guestSlug, entityId })));
+  }
+}
+
 export async function deleteGuest(slug: string): Promise<void> {
   const db = await getDb();
   await db.delete(guestDevicesTable).where(eq(guestDevicesTable.guestSlug, slug));

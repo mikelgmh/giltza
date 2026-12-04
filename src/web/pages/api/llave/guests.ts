@@ -16,8 +16,8 @@ import {
 
 const PRESETS: ExpiryPreset[] = ["24h", "today22", "7d", "permanent", "custom"];
 
-export const GET: APIRoute = async ({ request, cookies }) => {
-  if (!isFromHa(request) && !getAdminUserId(request, cookies)) {
+export const GET: APIRoute = async ({ request, cookies, clientAddress }) => {
+  if (!(await isFromHa(request, clientAddress)) && !(await getAdminUserId(request, cookies, clientAddress))) {
     return json({ error: "Forbidden", code: "forbidden" }, 403);
   }
 
@@ -33,8 +33,8 @@ export const GET: APIRoute = async ({ request, cookies }) => {
   return json(result);
 };
 
-export const POST: APIRoute = async ({ request, cookies }) => {
-  if (!isFromHa(request) && !getAdminUserId(request, cookies)) {
+export const POST: APIRoute = async ({ request, cookies, clientAddress }) => {
+  if (!(await isFromHa(request, clientAddress)) && !(await getAdminUserId(request, cookies, clientAddress))) {
     return json({ error: "Forbidden", code: "forbidden" }, 403);
   }
 

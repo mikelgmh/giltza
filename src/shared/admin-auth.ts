@@ -1,3 +1,4 @@
+import { lookup } from "node:dns/promises";
 import { IS_ADDON } from "@/env";
 import { verifySession } from "@/shared/auth";
 import { SESSION_SECRET, ADMIN_ID } from "@/env";
@@ -8,27 +9,75 @@ import type { APIRoute } from "astro";
  *
  * The Supervisor validates the `ingress_session` cookie itself before
  * proxying, so a request that reaches us with an `X-Ingress-Path` header
- * is already authenticated as the HA user.
+ * *from the Supervisor* is already authenticated as the HA user.
  *
- * IMPORTANT: this is only trustworthy when the add-on port is NOT directly
- * reachable (no `host_network`, no published ports). Anyone who can reach
- * the port directly could forge this header. Keep `host_network: false`
- * in config.yaml so traffic can only arrive via the Supervisor.
+ * The header alone is NOT enough: once the add-on port is published
+ * (reverse proxy / tunnel for public guest links), anyone who can reach
+ * the port could forge it. Therefore, in add-on mode, the header is only
+ * trusted when the TCP peer is the Supervisor container itself
+ * (resolved via the `supervisor`/`hassio` hostnames on the hassio network).
+ *
+ * Fallbacks (dev/standalone only): loopback peers and missing client IPs
+ * (tests, direct `bun run`) keep the old header-trust behaviour, because
+ * there is no Supervisor to check against. In production the bun adapter
+ * always provides a container IP.
  */
-export function isFromHa(request: Request): boolean {
-  if (!IS_ADDON) return false;
-  return request.headers.has("X-Ingress-Path");
+let _supervisorIps: Set<string> | null = null;
+
+async function supervisorIps(): Promise<Set<string>> {
+  if (_supervisorIps) return _supervisorIps;
+  const ips = new Set<string>();
+  for (const host of ["supervisor", "hassio"]) {
+    try {
+      const addrs = await lookup(host, { all: true });
+      for (const a of addrs) ips.add(normalizeIp(a.address));
+    } catch {
+      // Not resolvable outside HassOS (dev/standalone) — handled below.
+    }
+  }
+  _supervisorIps = ips;
+  return ips;
 }
 
-export function requireAdmin(request: Request): ReturnType<APIRoute> {
-  if (!isFromHa(request)) {
+function normalizeIp(ip: string): string {
+  return ip.startsWith("::ffff:") ? ip.slice("::ffff:".length) : ip;
+}
+
+function isLoopback(ip: string): boolean {
+  const n = normalizeIp(ip);
+  return n === "127.0.0.1" || n === "::1" || n === "localhost";
+}
+
+/** Pure peer check, exported for tests: loopback is always trusted (dev). */
+export function isLoopbackPeer(ip: string | undefined): boolean {
+  return !!ip && isLoopback(ip);
+}
+
+export async function isFromHa(request: Request, clientAddress?: string): Promise<boolean> {
+  if (!IS_ADDON) return false;
+  if (!request.headers.has("X-Ingress-Path")) return false;
+  if (isLoopbackPeer(clientAddress)) return true;
+  const trusted = await supervisorIps();
+  if (trusted.size === 0) {
+    console.warn("admin-auth: cannot resolve Supervisor IP; trusting ingress header (dev fallback)");
+    return true;
+  }
+  return trusted.has(normalizeIp(clientAddress));
+}
+
+export async function requireAdmin(request: Request, clientAddress?: string): Promise<ReturnType<APIRoute>> {
+  if (!(await isFromHa(request, clientAddress))) {
     return new Response(JSON.stringify({ error: "Forbidden" }), { status: 403 });
   }
   return null;
 }
 
-export function getAdminUserId(request: Request, cookies: { get: (name: string) => { value: string } | undefined }): number | null {
-  if (isFromHa(request)) {
+export async function getAdminUserId(
+  request: Request,
+  cookies: { get: (name: string) => { value: string } | undefined },
+  clientAddress?: string,
+): Promise<number | null> {
+  if (await isFromHa(request, clientAddress)) {
     return ADMIN_ID;
   }
   if (!IS_ADDON) {
