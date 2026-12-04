@@ -174,6 +174,8 @@
   "g.unknown": "Estado desconocido",
   "g.open": "Abrir puerta",
   "g.opening": "Abriendo…",
+  "g.slide": "Desliza para abrir",
+  "g.openedBtn": "Abierta",
   "g.opened": "Puerta abierta.",
   "g.openFail": "No se pudo abrir: {error}",
   "g.paired": "Este dispositivo está vinculado",

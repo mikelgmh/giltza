@@ -116,6 +116,75 @@ const localizedExpiryLabel = computed(() =>
     : "",
 );
 
+/** Per-entity unlock widget state: idle button → armed slider → opened pause. */
+const sliderState = ref<Record<string, "idle" | "armed" | "opened">>({});
+const slideX = ref<Record<string, number>>({});
+const sliding = ref<Record<string, boolean>>({});
+const sliderTrack = ref<Record<string, HTMLElement | null>>({});
+const openedTimer = ref<Record<string, number | undefined>>({});
+
+function sliderMode(entityId: string): "idle" | "armed" | "opened" {
+  return sliderState.value[entityId] ?? "idle";
+}
+
+function armSlider(entityId: string): void {
+  window.clearTimeout(openedTimer.value[entityId]);
+  sliderState.value = { ...sliderState.value, [entityId]: "armed" };
+  slideX.value = { ...slideX.value, [entityId]: 0 };
+}
+
+function maxSlide(entityId: string): number {
+  const track = sliderTrack.value[entityId];
+  if (!track) return 0;
+  const knob = track.querySelector<HTMLElement>(".slide-knob");
+  const knobW = knob ? knob.offsetWidth : 52;
+  return Math.max(0, track.clientWidth - knobW - 8);
+}
+
+function slideStart(entityId: string, e: PointerEvent): void {
+  if (sliderMode(entityId) !== "armed") return;
+  sliding.value = { ...sliding.value, [entityId]: true };
+  (e.target as HTMLElement).setPointerCapture?.(e.pointerId);
+  const track = sliderTrack.value[entityId];
+  track?.setAttribute("data-start", String(e.clientX - (slideX.value[entityId] ?? 0)));
+}
+
+function slideMove(entityId: string, e: PointerEvent): void {
+  if (!sliding.value[entityId]) return;
+  const track = sliderTrack.value[entityId];
+  const start = Number(track?.getAttribute("data-start") ?? "0");
+  const max = maxSlide(entityId);
+  const x = Math.min(Math.max(e.clientX - start, 0), max);
+  slideX.value = { ...slideX.value, [entityId]: x };
+}
+
+async function slideEnd(entityId: string): Promise<void> {
+  if (!sliding.value[entityId]) return;
+  sliding.value = { ...sliding.value, [entityId]: false };
+  const max = maxSlide(entityId);
+  const x = slideX.value[entityId] ?? 0;
+  if (max > 0 && x >= max * 0.9) {
+    await slideConfirmed(entityId);
+  } else {
+    slideX.value = { ...slideX.value, [entityId]: 0 };
+  }
+}
+
+async function slideConfirmed(entityId: string): Promise<void> {
+  const ok = await unlock(entityId);
+  if (ok) {
+    sliderState.value = { ...sliderState.value, [entityId]: "opened" };
+    window.clearTimeout(openedTimer.value[entityId]);
+    openedTimer.value[entityId] = window.setTimeout(() => {
+      sliderState.value = { ...sliderState.value, [entityId]: "idle" };
+      slideX.value = { ...slideX.value, [entityId]: 0 };
+    }, 3000);
+  } else {
+    sliderState.value = { ...sliderState.value, [entityId]: "idle" };
+    slideX.value = { ...slideX.value, [entityId]: 0 };
+  }
+}
+
 onMounted(async () => {
   const slug = props.slug || slugFromLocation();
   deviceKey.value = getDeviceKey(slug);
@@ -169,7 +238,7 @@ async function linkDevice() {
   }
 }
 
-async function unlock(entityId: string) {
+async function unlock(entityId: string): Promise<boolean> {
   opening.value = { ...opening.value, [entityId]: true };
   openMessage.value = "";
   try {
@@ -191,8 +260,10 @@ async function unlock(entityId: string) {
       throw err;
     }
     openMessage.value = t("g.opened");
+    return true;
   } catch (e) {
     openMessage.value = t("g.openFail", { error: errorText(e) });
+    return false;
   } finally {
     opening.value = { ...opening.value, [entityId]: false };
   }
@@ -260,12 +331,35 @@ function stateLabel(state: string): string {
             <span class="guest-ready"><span class="live-dot" /> {{ stateLabel(entity.state) }}</span>
           </div>
           <button
+            v-if="sliderMode(entity.entity_id) === 'idle'"
             class="unlock-button"
             type="button"
             :disabled="!!opening[entity.entity_id] || (!info.deviceRegistered && !linkDone)"
-            @click="unlock(entity.entity_id)"
+            @click="armSlider(entity.entity_id)"
           >
-            <Icon name="door-open" :size="17" /> {{ opening[entity.entity_id] ? t("g.opening") : t("g.open") }}
+            <Icon name="door-open" :size="17" /> {{ t("g.open") }}
+          </button>
+          <div
+            v-else-if="sliderMode(entity.entity_id) === 'armed'"
+            :ref="(el) => { sliderTrack[entity.entity_id] = el as HTMLElement | null }"
+            class="slide-track"
+            :class="{ sliding: !!sliding[entity.entity_id] }"
+          >
+            <div class="slide-fill" :style="{ width: `${(slideX[entity.entity_id] ?? 0) + 52}px` }"></div>
+            <span class="slide-label">{{ t("g.slide") }}</span>
+            <div
+              class="slide-knob"
+              :style="{ transform: `translateX(${slideX[entity.entity_id] ?? 0}px)` }"
+              @pointerdown="(e) => slideStart(entity.entity_id, e)"
+              @pointermove="(e) => slideMove(entity.entity_id, e)"
+              @pointerup="() => slideEnd(entity.entity_id)"
+              @pointercancel="() => slideEnd(entity.entity_id)"
+            >
+              <Icon name="door-open" :size="18" />
+            </div>
+          </div>
+          <button v-else class="unlock-button" type="button" disabled>
+            <Icon name="check" :size="17" /> {{ t("g.openedBtn") }}
           </button>
           <div class="guest-expiry"><Icon name="clock-3" :size="14" /><span>{{ localizedExpiryLabel }}</span></div>
         </div>
