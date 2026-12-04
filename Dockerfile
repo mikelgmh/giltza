@@ -11,7 +11,7 @@ COPY src/ src/
 COPY scripts/ scripts/
 COPY package.json bun.lock ./
 RUN bun install --frozen-lockfile
-RUN bun x astro build && bun scripts/fix-manifest.mjs
+RUN bun x astro build
 
 FROM base
 COPY --from=deps /app/node_modules ./node_modules
