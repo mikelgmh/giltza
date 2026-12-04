@@ -29,5 +29,13 @@ export default defineConfig({
         "@": "/src",
       },
     },
+    server: {
+      // DB files change on every request (WAL mode); without this, Vite
+      // treats them as source changes and restarts the dev server in a loop
+      // (killing in-flight transforms → hydration 504s in the browser).
+      watch: {
+        ignored: ["**/*.sqlite*", "**/dist/**", "**/.astro/**", "**/coverage/**"],
+      },
+    },
   },
 });
