@@ -52,5 +52,8 @@ export const EXTERNAL_URL = (process.env.EXTERNAL_URL ?? addonStr("external_url"
 export const IS_ADDON = isAddon();
 export const INGRESS_URL = process.env.INGRESS_URL ?? "";
 export const INGRESS_ENTRY = process.env.INGRESS_ENTRY ?? "";
+/** Add-on version (must match config.yaml). Printed at startup and served
+ * by /api/llave/status so you can confirm which build is running. */
+export const APP_VERSION = "1.0.8";
 
 // Validation is done in bot.ts (entry point) to allow tests to import env.ts without process.exit

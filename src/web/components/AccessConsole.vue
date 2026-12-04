@@ -47,6 +47,7 @@ interface ActivityItem {
 interface StatusInfo {
   haConnected: boolean;
   haVersion: string | null;
+  appVersion: string | null;
   externalUrl: string | null;
   counts: { guests: number; activeGuests: number; devices: number; todayAccesses: number };
 }
@@ -1068,7 +1069,7 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
         </section>
         <footer class="disclaimer">
           <Icon name="shield-check" :size="16" />
-          <span><strong>{{ t("c.disclaimer.strong") }}</strong> {{ t("c.disclaimer.text") }}</span>
+          <span><strong>{{ t("c.disclaimer.strong") }}</strong> {{ t("c.disclaimer.text") }}<span v-if="status?.appVersion"> · v{{ status.appVersion }}</span></span>
           <button
             type="button"
             :aria-label="t('c.disclaimer.more')"

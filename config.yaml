@@ -1,5 +1,5 @@
 name: "Giltza"
-version: "1.0.7"
+version: "1.0.8"
 slug: home_unlock
 description: "Giltza — Telegram bot + web UI for home access control"
 arch:

@@ -1,7 +1,7 @@
 import { Bot } from "grammy";
 import type { MyContext } from "@/types";
 import { commands } from "@/handlers";
-import { ADMIN_ID, BOT_TOKEN, HA_TOKEN, HA_URL, BOT_MODE, PORT, WEBHOOK_URL, DATABASE_PROVIDER, DATABASE_URL } from "@/env";
+import { ADMIN_ID, BOT_TOKEN, HA_TOKEN, HA_URL, BOT_MODE, PORT, WEBHOOK_URL, DATABASE_PROVIDER, DATABASE_URL, APP_VERSION } from "@/env";
 import { getAllUsers } from "@/db";
 import { checkConnection } from "@/homeassistant";
 import { startExpiryCron } from "@/expiry";
@@ -9,6 +9,7 @@ import { i18n } from "@/i18n";
 
 console.log("=".repeat(50));
 console.log("🏠 HomePassBot — Starting up...");
+console.log(`📌 Version: ${APP_VERSION}`);
 console.log("=".repeat(50));
 
 console.log(`📋 Environment variables:`);

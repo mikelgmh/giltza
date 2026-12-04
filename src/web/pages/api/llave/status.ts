@@ -3,7 +3,7 @@ import { listGuests, getAllEntities, getRecentLogs, isGuestAccessValid } from "@
 import { checkConnection } from "@/homeassistant";
 import { isFromHa, getAdminUserId } from "@/shared/admin-auth";
 import { resolveHaConfig, fetchHaVersion, json } from "@/shared/llave";
-import { EXTERNAL_URL } from "@/env";
+import { EXTERNAL_URL, APP_VERSION } from "@/env";
 
 function utcToday(): string {
   return new Date().toISOString().slice(0, 10); // "YYYY-MM-DD"
@@ -36,6 +36,7 @@ export const GET: APIRoute = async ({ request, cookies, clientAddress }) => {
   return json({
     haConnected,
     haVersion,
+    appVersion: APP_VERSION,
     externalUrl: EXTERNAL_URL || null,
     counts: {
       guests: guests.length,
