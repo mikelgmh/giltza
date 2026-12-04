@@ -75,8 +75,8 @@ docker compose --profile pg down
 ### Manual build
 
 ```bash
-docker build -t homepassbot .
-docker run --env-file .env -v bot-data:/app/data homepassbot
+docker build -t giltza .
+docker run --env-file .env -v bot-data:/app/data giltza
 ```
 
 ---

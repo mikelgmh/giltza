@@ -1,5 +1,5 @@
 {
-  "name": "homepassbot",
+  "name": "giltza",
   "module": "src/bot.ts",
   "type": "module",
   "scripts": {

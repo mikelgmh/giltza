@@ -1,5 +1,5 @@
 {
-  "name": "Home Unlock addon dev",
+  "name": "Giltza addon dev",
   "image": "ghcr.io/home-assistant/devcontainer:5-apps",
   "initializeCommand": "docker pull ghcr.io/home-assistant/devcontainer:5-apps",
   "overrideCommand": false,

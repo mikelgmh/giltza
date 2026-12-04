@@ -8,7 +8,7 @@ import { startExpiryCron } from "@/expiry";
 import { i18n } from "@/i18n";
 
 console.log("=".repeat(50));
-console.log("🏠 HomePassBot — Starting up...");
+console.log("🔑 Giltza — Starting up...");
 console.log(`📌 Version: ${APP_VERSION}`);
 console.log("=".repeat(50));
 
@@ -56,7 +56,7 @@ if (HA_TOKEN) {
 // ── Bot init (skip if missing token) ──
 
 if (!BOT_TOKEN) {
-  console.warn("⚠️  BOT_TOKEN not configured — bot disabled. Configure it in Settings → Add-ons → Home Unlock → Configuration");
+  console.warn("⚠️  BOT_TOKEN not configured — bot disabled. Configure it in Settings → Add-ons → Giltza → Configuration");
 } else {
   const bot = new Bot<MyContext>(BOT_TOKEN);
 
