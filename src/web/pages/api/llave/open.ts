@@ -11,6 +11,7 @@ import {
   validateOpenBody,
   resolveHaConfig,
   callHaAction,
+  haActionCode,
   openRateLimiter,
   getClientIp,
   json,
@@ -93,9 +94,9 @@ export const POST: APIRoute = async ({ request }) => {
   } catch {}
 
   if (!result.success) {
-    const msg = result.error ?? "HA error";
-    const code = msg.startsWith("Fetch error") || msg.includes("HA_URL") ? "ha_unreachable" : "ha_error";
-    return json({ ...result, code }, 500);
+    // Server-side trace (no secrets): the add-on log shows what failed.
+    console.error(`llave open failed: ${entity.domain}/${entity.service} ${entity_id}: ${result.error}`);
+    return json({ ...result, code: haActionCode(result) }, 500);
   }
   return json(result, 200);
 };

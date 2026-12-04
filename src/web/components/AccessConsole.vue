@@ -301,7 +301,7 @@ function validateForm(): boolean {
 async function createPerson() {
   if (!validateForm()) return;
   try {
-    const created = await api<Guest>("/api/llave/guests", {
+    await api<Guest>("/api/llave/guests", {
       method: "POST",
       body: JSON.stringify({
         name: name.value.trim(),
@@ -312,13 +312,13 @@ async function createPerson() {
         entityIds: [...selectedDevices.value],
       }),
     });
-    guests.value = [created, ...guests.value];
+    await loadGuests();
     try {
       await loadStatus();
     } catch {
       /* counts refresh is best-effort. */
     }
-    name.value = "";
+    resetForm();
     showForm.value = false;
     notice.value = t("c.n.created");
   } catch (e) {
@@ -341,7 +341,7 @@ async function updatePerson() {
         entityIds: [...selectedDevices.value],
       }),
     });
-    guests.value = guests.value.map((g) => (g.slug === slug ? updated : g));
+    await loadGuests();
     try {
       await loadStatus();
     } catch {
@@ -352,6 +352,24 @@ async function updatePerson() {
     notice.value = t("c.n.updated", { name: displayName });
   } catch (e) {
     notice.value = t("c.n.updateError", { error: errorText(e) });
+  }
+}
+
+async function deletePerson(slug: string) {
+  const target = guests.value.find((g) => g.slug === slug);
+  if (!target) return;
+  if (!window.confirm(t("c.person.deleteConfirm", { name: target.name }))) return;
+  try {
+    await api(`/api/llave/guests/${slug}`, { method: "DELETE" });
+    await loadGuests();
+    try {
+      await loadStatus();
+    } catch {
+      /* counts refresh is best-effort. */
+    }
+    notice.value = t("c.n.deleted", { name: target.name });
+  } catch (e) {
+    notice.value = t("c.n.deleteError", { error: errorText(e) });
   }
 }
 
@@ -853,6 +871,15 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
                   >
                     <Icon v-if="Boolean(person.active)" name="shield-off" :size="16" />
                     <Icon v-else name="check" :size="16" />
+                  </button>
+                  <button
+                    class="more-action"
+                    type="button"
+                    :aria-label="t('c.person.delete', { name: person.name })"
+                    :title="t('c.person.delete', { name: person.name })"
+                    @click="deletePerson(person.slug)"
+                  >
+                    <Icon name="trash-2" :size="16" />
                   </button>
                 </div>
               </div>

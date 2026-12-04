@@ -199,7 +199,8 @@ export async function callHaAction(
   entityId: string,
   domain: string,
   service: string,
-): Promise<{ success: boolean; error?: string }> {
+  timeoutMs = 30_000,
+): Promise<{ success: boolean; error?: string; timedOut?: boolean }> {
   if (!url) return { success: false, error: "HA_URL is not set" };
   try {
     const res = await fetch(`${url}/api/services/${domain}/${service}`, {
@@ -209,14 +210,25 @@ export async function callHaAction(
         "Content-Type": "application/json",
       },
       body: JSON.stringify({ entity_id: entityId }),
-      signal: AbortSignal.timeout(15_000),
+      signal: AbortSignal.timeout(timeoutMs),
     });
     if (res.ok) return { success: true };
     const body = await res.text().catch(() => "");
     return { success: false, error: `HTTP ${res.status}: ${body.slice(0, 200)}` };
   } catch (e) {
-    return { success: false, error: `Fetch error: ${(e as Error).message || e}` };
+    const msg = (e as Error)?.message || String(e);
+    const timedOut = /timed out|timeout|aborted/i.test(msg);
+    return { success: false, error: `Fetch error: ${msg}`, timedOut };
   }
+}
+
+/** Map a failed HA action to a stable API error code. */
+export function haActionCode(result: { success: boolean; error?: string; timedOut?: boolean }): string {
+  if (result.success) return "ok";
+  const msg = result.error ?? "";
+  if (result.timedOut || /timed out|timeout/i.test(msg)) return "ha_timeout";
+  if (msg.startsWith("Fetch error") || msg.includes("HA_URL")) return "ha_unreachable";
+  return "ha_error";
 }
 
 // ── Misc ──

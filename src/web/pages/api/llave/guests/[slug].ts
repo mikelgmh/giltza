@@ -6,6 +6,7 @@ import {
   setGuestEntities,
   getGuestEntities,
   getEntity,
+  deleteGuest,
   isGuestAccessValid,
 } from "@/db";
 import { isFromHa, getAdminUserId } from "@/shared/admin-auth";
