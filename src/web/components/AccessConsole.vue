@@ -63,7 +63,7 @@ interface DiscoverCandidate {
 
 type ExpiryPreset = "24h" | "today22" | "7d" | "permanent" | "custom";
 type Filter = "all" | "active" | "revoked";
-type View = "accesos" | "dispositivos" | "actividad";
+type View = "accesos" | "dispositivos" | "actividad" | "ajustes";
 
 const { t, lang, toggleLang } = useI18n();
 
@@ -178,6 +178,7 @@ interface SetupState {
 
 const setupStatus = ref<SetupState | null>(null);
 const showWizard = computed(() => !!setupStatus.value && !setupStatus.value.complete);
+const setupForceOpen = ref(false);
 
 /** First-run wizard state: on failure keep the console as-is (never block). */
 async function loadSetup(): Promise<void> {
@@ -190,7 +191,17 @@ async function loadSetup(): Promise<void> {
 
 function onSetupDone(): void {
   if (setupStatus.value) setupStatus.value.complete = true;
+  setupForceOpen.value = false;
   void loadStatus().catch(() => {});
+}
+
+function openSetup(): void {
+  setupForceOpen.value = true;
+  void loadSetup().catch(() => {});
+}
+
+function closeSetup(): void {
+  setupForceOpen.value = false;
 }
 
 onMounted(async () => {
@@ -506,6 +517,7 @@ function setViewAndTop(next: View) {
   view.value = next;
   showForm.value = false;
   editingSlug.value = null;
+  if (next === "ajustes") void loadSetup().catch(() => {});
   window.scrollTo({ top: 0, behavior: "smooth" });
 }
 
@@ -580,22 +592,26 @@ const navItems: Array<{ id: View; labelKey: string; icon: string }> = [
   { id: "accesos", labelKey: "c.nav.access", icon: "users" },
   { id: "dispositivos", labelKey: "c.nav.devices", icon: "lock-keyhole" },
   { id: "actividad", labelKey: "c.nav.activity", icon: "activity" },
+  { id: "ajustes", labelKey: "c.nav.settings", icon: "settings" },
 ];
 
 const titles = computed<Record<View, string>>(() => ({
   accesos: t("c.title.access"),
   dispositivos: t("c.title.devices"),
   actividad: t("c.title.activity"),
+  ajustes: t("c.title.settings"),
 }));
 const descriptions = computed<Record<View, string>>(() => ({
   accesos: t("c.desc.access"),
   dispositivos: t("c.desc.devices"),
   actividad: t("c.desc.activity"),
+  ajustes: t("c.desc.settings"),
 }));
 const eyebrows = computed<Record<View, string>>(() => ({
   accesos: t("c.eyebrow.access"),
   dispositivos: t("c.nav.devices").toUpperCase(),
   actividad: t("c.nav.activity").toUpperCase(),
+  ajustes: t("c.nav.settings").toUpperCase(),
 }));
 
 const activeCount = computed(() =>
@@ -1093,6 +1109,38 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
           <div v-else class="empty-state">{{ loaded ? t("c.act.empty") : t("c.n.loading") }}</div>
           <p class="schedule-hint">{{ t("c.act.demo") }}</p>
         </section>
+
+        <section v-if="view === 'ajustes'" class="view-panel">
+          <div class="view-panel-intro">
+            <span class="lock-icon"><Icon name="settings" :size="18" /></span>
+            <div>
+              <h2>{{ t("c.set.title") }}</h2>
+              <p>{{ t("c.set.sub") }}</p>
+            </div>
+            <button class="primary-button discover-button" type="button" @click="openSetup">
+              <Icon name="key-round" :size="16" /> {{ t("c.set.open") }}
+            </button>
+          </div>
+          <div class="event-list">
+            <article class="event-row">
+              <span class="event-icon"><Icon name="send" :size="17" /></span>
+              <span class="event-copy"><strong>{{ t("c.set.bot") }}</strong><small>{{ setupStatus?.values.telegramEnabled ? t("c.set.on") : t("c.set.off") }}</small></span>
+            </article>
+            <article class="event-row">
+              <span class="event-icon"><Icon name="users" :size="17" /></span>
+              <span class="event-copy"><strong>{{ t("c.set.admin") }}</strong><small>{{ setupStatus?.values.adminId || t("c.set.notSet") }}</small></span>
+            </article>
+            <article class="event-row">
+              <span class="event-icon"><Icon name="link-2" :size="17" /></span>
+              <span class="event-copy"><strong>{{ t("c.set.ha") }}</strong><small>{{ setupStatus?.values.managedByAddon ? t("c.set.auto") : (setupStatus?.values.haUrl || t("c.set.notSet")) }}</small></span>
+            </article>
+            <article class="event-row">
+              <span class="event-icon"><Icon name="external-link" :size="17" /></span>
+              <span class="event-copy"><strong>{{ t("c.set.publicUrl") }}</strong><small>{{ setupStatus?.values.externalUrl || t("c.set.notSet") }}</small></span>
+            </article>
+          </div>
+          <p class="schedule-hint">{{ t("c.set.note") }}</p>
+        </section>
         <footer class="disclaimer">
           <Icon name="shield-check" :size="16" />
           <span><strong>{{ t("c.disclaimer.strong") }}</strong> {{ t("c.disclaimer.text") }}<span v-if="status?.appVersion"> · v{{ status.appVersion }}</span></span>
@@ -1127,6 +1175,6 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
       <Icon name="check" :size="16" />{{ notice
       }}<button type="button" :aria-label="t('c.toast.close')" @click="notice = ''"><Icon name="x" :size="15" /></button>
     </div>
-    <SetupWizard v-if="showWizard && setupStatus" :initial="setupStatus.values" @done="onSetupDone" />
+    <SetupWizard v-if="(showWizard || setupForceOpen) && setupStatus" :initial="setupStatus.values" :dismissible="setupForceOpen" @done="onSetupDone" @close="closeSetup" />
   </main>
 </template>

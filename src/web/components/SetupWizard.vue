@@ -4,8 +4,8 @@ import { apiUrl } from "../lib/api";
 import { useI18n } from "../lib/i18n";
 import type { SetupValues } from "@/shared/setup";
 
-const props = defineProps<{ initial: SetupValues }>();
-const emit = defineEmits<{ done: [] }>();
+const props = defineProps<{ initial: SetupValues; dismissible?: boolean }>();
+const emit = defineEmits<{ done: []; close: [] }>();
 
 const { t } = useI18n();
 
@@ -170,6 +170,9 @@ async function restart(): Promise<void> {
 <template>
   <div class="setup-overlay" role="dialog" aria-modal="true" :aria-label="t('c.setup.title')">
     <div class="setup-card">
+      <button v-if="dismissible" type="button" class="close-button setup-close" :aria-label="t('c.setup.close')" @click="emit('close')">
+        <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+      </button>
       <template v-if="!saved">
         <p class="setup-eyebrow">{{ t("c.setup.stepOf", { n: stepIdx + 1, total: steps.length }) }}</p>
         <h2>{{ t("c.setup.title") }}</h2>
@@ -317,6 +320,7 @@ async function restart(): Promise<void> {
   backdrop-filter: blur(6px);
 }
 .setup-card {
+  position: relative;
   width: min(34rem, 100%);
   max-height: min(90vh, 52rem);
   overflow: auto;
@@ -325,6 +329,11 @@ async function restart(): Promise<void> {
   border-radius: 1rem;
   padding: 1.5rem;
   box-shadow: 0 24px 64px rgb(0 0 0 / 0.35);
+}
+.setup-card .setup-close {
+  position: absolute;
+  top: 0.75rem;
+  right: 0.75rem;
 }
 .setup-eyebrow {
   font-size: 0.75rem;

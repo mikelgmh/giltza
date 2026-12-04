@@ -18,6 +18,8 @@ import plus from "lucide-static/icons/plus.svg?raw";
 import qrCode from "lucide-static/icons/qr-code.svg?raw";
 import refreshCw from "lucide-static/icons/refresh-cw.svg?raw";
 import search from "lucide-static/icons/search.svg?raw";
+import send from "lucide-static/icons/send.svg?raw";
+import settings from "lucide-static/icons/settings.svg?raw";
 import shieldCheck from "lucide-static/icons/shield-check.svg?raw";
 import shieldOff from "lucide-static/icons/shield-off.svg?raw";
 import trash2 from "lucide-static/icons/trash-2.svg?raw";
@@ -48,6 +50,8 @@ const sources: Record<string, string> = {
   "qr-code": qrCode,
   "refresh-cw": refreshCw,
   search,
+  send,
+  settings,
   "shield-check": shieldCheck,
   "shield-off": shieldOff,
   "trash-2": trash2,
