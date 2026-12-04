@@ -60,33 +60,37 @@ const copy = {
             } catch (e) {}
             return out;
           }
-          function friendly(slug, fallback) {
+          function info(slug) {
             return fetch("/api/llave/guests/" + encodeURIComponent(slug) + "/access", { cache: "no-store" })
               .then(function (r) { return r.ok ? r.json() : null; })
-              .then(function (d) { return (d && d.guestName) || fallback; })
-              .catch(function () { return fallback; });
+              .then(function (d) {
+                if (!d || !d.valid || !d.active) return null;
+                return { slug: slug, name: d.guestName || slug };
+              })
+              .catch(function () { return null; });
           }
-          var found = slugs();
-          if (found.length === 1) {
-            window.location.replace("/guest/" + encodeURIComponent(found[0]));
-            return;
-          }
-          var none = document.getElementById("no-links");
-          var box = document.getElementById("saved-links");
-          var list = document.getElementById("saved-links-list");
-          if (found.length > 1 && box && list) {
-            box.hidden = false;
-            found.forEach(function (slug) {
-              var a = document.createElement("a");
-              a.className = "guest-link-item";
-              a.textContent = slug;
-              a.href = "/guest/" + encodeURIComponent(slug);
-              friendly(slug, slug).then(function (name) { a.textContent = name; });
-              list.appendChild(a);
-            });
-          } else if (none) {
-            none.hidden = false;
-          }
+          Promise.all(slugs().map(info)).then(function (rows) {
+            var alive = rows.filter(function (r) { return !!r; });
+            var none = document.getElementById("no-links");
+            var box = document.getElementById("saved-links");
+            var list = document.getElementById("saved-links-list");
+            if (alive.length === 1) {
+              window.location.replace("/guest/" + encodeURIComponent(alive[0].slug));
+              return;
+            }
+            if (alive.length > 1 && box && list) {
+              box.hidden = false;
+              alive.forEach(function (item) {
+                var a = document.createElement("a");
+                a.className = "guest-link-item";
+                a.textContent = item.name;
+                a.href = "/guest/" + encodeURIComponent(item.slug);
+                list.appendChild(a);
+              });
+            } else if (none) {
+              none.hidden = false;
+            }
+          });
         })();
       </script>
       <style>
