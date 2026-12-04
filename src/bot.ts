@@ -1,7 +1,7 @@
 import { Bot } from "grammy";
 import type { MyContext } from "@/types";
 import { commands } from "@/handlers";
-import { ADMIN_ID, BOT_TOKEN, HA_TOKEN, HA_URL, BOT_MODE, PORT, WEBHOOK_URL } from "@/env";
+import { ADMIN_ID, BOT_TOKEN, HA_TOKEN, HA_URL, BOT_MODE, PORT, WEBHOOK_URL, DATABASE_PROVIDER, DATABASE_URL } from "@/env";
 import { getAllUsers } from "@/db";
 import { checkConnection } from "@/homeassistant";
 import { startExpiryCron } from "@/expiry";
@@ -16,8 +16,8 @@ console.log(`   BOT_TOKEN: ${BOT_TOKEN ? `✅ configured (${BOT_TOKEN.slice(0, 8
 console.log(`   HA_TOKEN: ${HA_TOKEN ? `✅ configured (${HA_TOKEN.slice(0, 8)}...)` : "❌ MISSING"}`);
 console.log(`   HA_URL: ${HA_URL || "⚠️  not set"}`);
 console.log(`   BOT_MODE: ${BOT_MODE}`);
-console.log(`   DATABASE_PROVIDER: ${process.env.DATABASE_PROVIDER || "sqlite"}`);
-console.log(`   DATABASE_URL: ${process.env.DATABASE_URL || "bot.sqlite"}`);
+console.log(`   DATABASE_PROVIDER: ${DATABASE_PROVIDER}`);
+console.log(`   DATABASE_URL: ${DATABASE_URL}`);
 if (BOT_MODE === "webhook") {
   console.log(`   WEBHOOK_URL: ${WEBHOOK_URL || "❌ MISSING"}`);
   console.log(`   PORT: ${PORT}`);
