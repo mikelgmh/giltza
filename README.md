@@ -1,7 +1,7 @@
 # 🏠 Giltza
 
-[![Test](https://github.com/mikelgmh/homepassbot/actions/workflows/test.yml/badge.svg)](https://github.com/mikelgmh/homepassbot/actions/workflows/test.yml)
-[![codecov](https://codecov.io/gh/mikelgmh/homepassbot/branch/main/graph/badge.svg)](https://codecov.io/gh/mikelgmh/homepassbot)
+[![Test](https://github.com/mikelgmh/giltza/actions/workflows/test.yml/badge.svg)](https://github.com/mikelgmh/giltza/actions/workflows/test.yml)
+[![codecov](https://codecov.io/gh/mikelgmh/giltza/branch/main/graph/badge.svg)](https://codecov.io/gh/mikelgmh/giltza)
 
 **A Telegram bot to manage home access via Home Assistant, with dynamic entities, multilingual support, and Docker deployment.**
 
@@ -31,8 +31,8 @@
 ### 1. Clone and configure
 
 ```bash
-git clone https://github.com/your-username/homepassbot.git
-cd homepassbot
+git clone https://github.com/mikelgmh/giltza.git
+cd giltza
 cp .env.example .env
 # Edit .env with your token, URL, and admin ID
 ```
