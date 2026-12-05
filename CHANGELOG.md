@@ -1,3 +1,10 @@
+# [2.6.0](https://github.com/mikelgmh/giltza/compare/v2.5.0...v2.6.0) (2026-12-05)
+
+
+### Features
+
+* **guest:** explain why location prompt never appears on ios ([9b35127](https://github.com/mikelgmh/giltza/commit/9b3512768e4668a02798dd6ef22d759d0ef6f09a))
+
 # [2.5.0](https://github.com/mikelgmh/giltza/compare/v2.4.0...v2.5.0) (2026-12-05)
 
 
