@@ -1,3 +1,10 @@
+## [2.3.3](https://github.com/mikelgmh/giltza/compare/v2.3.2...v2.3.3) (2026-12-05)
+
+
+### Bug Fixes
+
+* **guest:** reload table after toggle and regenerate so row state updates ([3030d97](https://github.com/mikelgmh/giltza/commit/3030d97fdcd49bbac187560a31ceb8228cb66758))
+
 ## [2.3.2](https://github.com/mikelgmh/giltza/compare/v2.3.1...v2.3.2) (2026-12-05)
 
 
