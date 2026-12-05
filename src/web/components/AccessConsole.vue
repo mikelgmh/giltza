@@ -741,11 +741,13 @@ async function togglePerson(slug: string) {
   closeMenu();
   const next = !Boolean(target.active);
   try {
-    const updated = await api<Guest>(`/api/giltza/guests/${slug}`, {
+    await api<Guest>(`/api/giltza/guests/${slug}`, {
       method: "PATCH",
       body: JSON.stringify({ active: next }),
     });
-    guests.value = guests.value.map((g) => (g.slug === slug ? updated : g));
+    // El PATCH devuelve el guest sin `valid`/`entities`: recargar la tabla
+    // para que el estilo revocado y los chips se actualicen sin recargar.
+    await loadGuests();
     try {
       await loadStatus();
     } catch {
@@ -819,7 +821,9 @@ async function regenerateLink(slug: string) {
         const rotated = await api<Guest>(`/api/giltza/guests/${encodeURIComponent(slug)}/regenerate`, {
           method: "POST",
         });
-        guests.value = guests.value.map((g) => (g.slug === slug ? rotated : g));
+        // El regenerate devuelve el guest sin `valid`/`entities`: recargar
+        // para no dejar la fila a medias hasta el próximo reload.
+        await loadGuests();
         if (editingSlug.value === slug) {
           editingSlug.value = rotated.slug;
           void refreshBindInfo(rotated.slug);
