@@ -1,3 +1,10 @@
+## [2.12.3](https://github.com/mikelgmh/giltza/compare/v2.12.2...v2.12.3) (2026-12-05)
+
+
+### Bug Fixes
+
+* **security:** close auth gaps, harden sessions, cookies, limits and container ([ea0d406](https://github.com/mikelgmh/giltza/commit/ea0d40608450f7af880c518dd9d0e2c523d36980))
+
 ## [2.12.2](https://github.com/mikelgmh/giltza/compare/v2.12.1...v2.12.2) (2026-12-05)
 
 
