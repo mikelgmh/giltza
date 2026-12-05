@@ -560,7 +560,6 @@ const geoAlert = ref(false);
       </div>
     </div>
     <footer class="guest-footer">
-      <span><Icon name="shield-check" :size="14" /> {{ t("g.privacy") }}</span>
       <span>
         <button
           type="button"
@@ -571,7 +570,9 @@ const geoAlert = ref(false);
         >
           {{ lang === "es" ? "EN" : "ES" }}
         </button>
-        <span>Powered by <strong>giltza.</strong></span>
+      </span>
+      <span>
+        <span>Powered by <a href="https://github.com/mikelgmh/giltza" target="_blank" rel="noopener"><strong>giltza.</strong></a></span>
       </span>
     </footer>
   </main>
