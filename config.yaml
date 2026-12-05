@@ -20,7 +20,7 @@ ports:
   8099/tcp: 8099
 ingress: true
 ingress_port: 8099
-panel_icon: "mdi:lock-open"
+panel_icon: "mdi:shield-key"
 panel_title: "Giltza"
 options:
   port: 8099
