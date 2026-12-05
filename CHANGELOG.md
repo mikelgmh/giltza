@@ -1,3 +1,10 @@
+# [2.8.0](https://github.com/mikelgmh/giltza/compare/v2.7.1...v2.8.0) (2026-12-05)
+
+
+### Features
+
+* **guest:** guide ios users to enable location services ([f4a1321](https://github.com/mikelgmh/giltza/commit/f4a1321d371c986ec3ac46cb85f28950c5b85a27))
+
 ## [2.7.1](https://github.com/mikelgmh/giltza/compare/v2.7.0...v2.7.1) (2026-12-05)
 
 
