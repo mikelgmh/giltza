@@ -1,3 +1,11 @@
+# [2.14.0](https://github.com/mikelgmh/giltza/compare/v2.13.0...v2.14.0) (2026-12-05)
+
+
+### Features
+
+* **health:** public reachability check with banner in home and settings ([5e8a916](https://github.com/mikelgmh/giltza/commit/5e8a916bf0d43ec5c6b6851d9e5a3ae33c4f058b))
+* **settings:** suggest observed reverse proxy for trusted proxies ([c35b9a1](https://github.com/mikelgmh/giltza/commit/c35b9a16a3a3efafbf394303d57b02d6873025e6))
+
 # [2.13.0](https://github.com/mikelgmh/giltza/compare/v2.12.4...v2.13.0) (2026-12-05)
 
 
