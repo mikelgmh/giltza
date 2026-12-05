@@ -24,7 +24,5 @@ panel_icon: "mdi:shield-key"
 panel_title: "Giltza"
 options:
   port: 8099
-  trusted_proxies: ""
 schema:
   port: port
-  trusted_proxies: str?

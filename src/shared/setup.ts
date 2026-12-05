@@ -1,4 +1,5 @@
 import { IS_ADDON, explicitEntry } from "@/env";
+import { normalizeTrustedProxies } from "./trusted-proxies";
 
 export type ConfigSource = "env" | "options" | "db" | "none";
 
@@ -16,10 +17,11 @@ export interface EffectiveConfig {
   haUrl: string;
   haToken: string;
   externalUrl: string;
+  trustedProxies: string;
   /** True once the operator saved through the wizard or Ajustes (even skipping the URL). */
   setupSeen: boolean;
   managedByAddon: boolean;
-  sources: Record<"haUrl" | "haToken" | "externalUrl", ConfigSource>;
+  sources: Record<"haUrl" | "haToken" | "externalUrl" | "trustedProxies", ConfigSource>;
 }
 
 /** Explicit operator config (environment variables), as resolved today. */
@@ -58,13 +60,14 @@ export async function getEffectiveConfig(
   let db: Record<string, string | null> = {};
   try {
     const { getConfig } = await import("@/db/config");
-    const [haUrl, haToken, externalUrl, setupSeen] = await Promise.all([
+    const [haUrl, haToken, externalUrl, trustedProxies, setupSeen] = await Promise.all([
       getConfig("ha_url"),
       getConfig("ha_token"),
       getConfig("external_url"),
+      getConfig("trusted_proxies"),
       getConfig("setup_seen"),
     ]);
-    db = { ha_url: haUrl, ha_token: haToken, external_url: externalUrl, setup_seen: setupSeen };
+    db = { ha_url: haUrl, ha_token: haToken, external_url: externalUrl, trusted_proxies: trustedProxies, setup_seen: setupSeen };
   } catch {
     db = {};
   }
@@ -85,17 +88,20 @@ export async function getEffectiveConfig(
   const haTokenSource: ConfigSource = haT.fromDb ? "db" : explicit.haTokenSource === "none" ? "none" : explicit.haTokenSource;
 
   const externalUrl = extRaw.value.replace(/\/+$/, "");
+  const trustRaw = (db.trusted_proxies ?? "").trim();
 
   return {
     haUrl,
     haToken,
     externalUrl,
+    trustedProxies: trustRaw,
     setupSeen: (db.setup_seen ?? null) === "1",
     managedByAddon: explicit.managedByAddon,
     sources: {
       haUrl: haUrlSource,
       haToken: haTokenSource,
       externalUrl: extRaw.fromDb ? "db" : explicit.externalUrlSource === "none" ? "none" : explicit.externalUrlSource,
+      trustedProxies: trustRaw ? "db" : "none",
     },
   };
 }
@@ -110,6 +116,7 @@ export interface SetupValues {
   haUrl: string;
   haTokenSet: boolean;
   externalUrl: string;
+  trustedProxies: string;
   managedByAddon: boolean;
 }
 
@@ -142,6 +149,7 @@ export interface SetupInput {
   haUrl?: string;
   haToken?: string;
   externalUrl?: string;
+  trustedProxies?: string;
 }
 
 export interface SetupFieldError {
@@ -175,7 +183,7 @@ export function validateSetupInput(
   const b = body as Record<string, unknown>;
   const errors: SetupFieldError[] = [];
   const value: SetupInput = {};
-  const provided = ["haUrl", "haToken", "externalUrl"].filter(
+  const provided = ["haUrl", "haToken", "externalUrl", "trustedProxies"].filter(
     (k) => b[k] !== undefined,
   );
   if (provided.length === 0) {
@@ -203,6 +211,18 @@ export function validateSetupInput(
       errors.push({ field: "externalUrl", message: "externalUrl must be a valid http(s) URL or empty" });
     } else {
       value.externalUrl = normalizeExternalUrl(b.externalUrl);
+    }
+  }
+  if (b.trustedProxies !== undefined) {
+    if (typeof b.trustedProxies !== "string") {
+      errors.push({ field: "trustedProxies", message: "trustedProxies must be a string" });
+    } else {
+      const normalized = normalizeTrustedProxies(b.trustedProxies);
+      if (normalized === null) {
+        errors.push({ field: "trustedProxies", message: "trustedProxies must be comma-separated IPs/hostnames or empty" });
+      } else {
+        value.trustedProxies = normalized;
+      }
     }
   }
   if (errors.length > 0) return { ok: false, errors };

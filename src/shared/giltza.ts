@@ -1,18 +1,5 @@
 import { HA_URL, HA_TOKEN, IS_ADDON } from "@/env";
 import { createRateLimiter } from "./rate-limit";
-import { readFileSync } from "node:fs";
-
-/** Add-on options file value (add-on mode only; env vars win when set). */
-function addonTrustedProxies(): string {
-  try {
-    if (!process.env.SUPERVISOR_TOKEN) return "";
-    const opts = JSON.parse(readFileSync("/data/options.json", "utf-8")) as Record<string, unknown>;
-    const v = opts["trusted_proxies"];
-    return typeof v === "string" ? v : "";
-  } catch {
-    return "";
-  }
-}
 
 // ── Expiry presets (server-side calculation for POST /api/giltza/guests) ──
 
@@ -267,18 +254,57 @@ export function haActionCode(result: { success: boolean; error?: string; timedOu
 export const openRateLimiter = createRateLimiter(5, 60_000);
 
 /** Socket peers we expect to be a reverse proxy (comma-separated IPs).
- * Env var first; in add-on mode it can also come from the add-on options
- * (`trusted_proxies`), since add-on users cannot set env vars. */
-function trustedProxies(): Set<string> {
-  const fromEnv = process.env.TRUSTED_PROXIES ?? "";
-  const raw = fromEnv.trim() !== "" ? fromEnv : addonTrustedProxies();
+ *
+ * Precedence: `TRUSTED_PROXIES` env wins when set (instant, no restart);
+ * otherwise the value saved in Ajustes / wizard (DB `trusted_proxies`,
+ * applied instantly on save). Add-on users cannot set env vars, so the
+ * app settings are their only knob — nothing lives in config.yaml.
+ */
+function parseTrustedProxies(raw: string): Set<string> {
   return new Set(
     raw
       .split(",")
-      .map((s) => s.trim())
+      .map((s) => s.trim().toLowerCase())
       .filter(Boolean)
       .map((s) => (s.startsWith("::ffff:") ? s.slice("::ffff:".length) : s)),
   );
+}
+
+function staticTrustedProxies(): Set<string> {
+  // Leído en cada llamada (no cacheado al importar): barato y respeta
+  // cambios de process.env en tests y despliegues.
+  return parseTrustedProxies(process.env.TRUSTED_PROXIES ?? "");
+}
+
+let dbTrustedProxies: Set<string> | null = null;
+let refreshingTrustedProxies: Promise<void> | null = null;
+
+/** Reload the DB-backed set (called after every setup save). */
+export async function refreshTrustedProxies(): Promise<void> {
+  try {
+    const { getConfig } = await import("@/db/config");
+    const v = await getConfig("trusted_proxies");
+    dbTrustedProxies = parseTrustedProxies(v ?? "");
+  } catch {
+    /* keep the previous set; a later request retries. */
+  }
+}
+
+/** Ensure the DB set is loaded at least once (no-op afterwards). */
+export function ensureTrustedProxies(): Promise<void> {
+  if (dbTrustedProxies) return Promise.resolve();
+  if (!refreshingTrustedProxies) {
+    refreshingTrustedProxies = refreshTrustedProxies().finally(() => {
+      refreshingTrustedProxies = null;
+    });
+  }
+  return refreshingTrustedProxies;
+}
+
+function trustedProxies(): Set<string> {
+  const env = staticTrustedProxies();
+  if (env.size > 0) return env;
+  return dbTrustedProxies ?? new Set<string>();
 }
 
 function normalizeIp(ip: string): string {

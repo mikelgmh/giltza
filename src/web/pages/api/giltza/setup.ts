@@ -20,6 +20,7 @@ async function values(): Promise<{ complete: boolean; missing: string[]; values:
       haUrl: eff.haUrl,
       haTokenSet: !!eff.haToken,
       externalUrl: eff.externalUrl,
+      trustedProxies: eff.trustedProxies,
       managedByAddon: eff.managedByAddon,
     },
   };
@@ -101,9 +102,20 @@ export const PUT: APIRoute = async ({ request, cookies, clientAddress }) => {
   if (value.externalUrl !== undefined) {
     await setConfig("external_url", value.externalUrl);
   }
+  if (value.trustedProxies !== undefined) {
+    await setConfig("trusted_proxies", value.trustedProxies);
+  }
   // Any successful save (wizard or Ajustes, even with an empty URL) counts
   // as "operator went through setup": the first-run wizard won't nag again.
   await setConfig("setup_seen", "1");
+
+  // Trusted proxies apply instantly (no restart): refresh the in-memory set.
+  try {
+    const { refreshTrustedProxies } = await import("@/shared/giltza");
+    await refreshTrustedProxies();
+  } catch {
+    /* best effort: next request lazy-loads it. */
+  }
 
   const after = await values();
   return json({ ...after, ...(haVersion ? { haVersion } : {}) });

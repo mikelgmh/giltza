@@ -9,6 +9,7 @@ import { apiUrl, guestUrl } from "../lib/api";
 import { useI18n } from "../lib/i18n";
 import { formatExpiryLabel } from "../lib/expiry-label";
 import { isStrongGuestPassword } from "@/shared/guest-password";
+import { isValidTrustedProxies } from "@/shared/trusted-proxies";
 import GeoMapPicker from "./GeoMapPicker.vue";
 
 type ScheduleMode = "once" | "daily" | "weekdays" | "custom";
@@ -269,6 +270,7 @@ async function loadSetup(): Promise<void> {
 /* ── Ajustes en línea (solo URL pública; la conexión HA vive en el asistente) ── */
 
 const setExtUrl = ref("");
+const setTrustedProxies = ref("");
 const setSaving = ref(false);
 const setErr = ref<Record<string, string>>({});
 
@@ -286,6 +288,7 @@ function prefillSettings(): void {
   const v = setupStatus.value?.values;
   if (!v) return;
   setExtUrl.value = v.externalUrl;
+  setTrustedProxies.value = v.trustedProxies;
   setErr.value = {};
 }
 
@@ -298,15 +301,18 @@ function clearSettingsError(field: string): void {
 
 const setExtOk = computed(() => setExtUrl.value.trim() === "" || settingsIsHttpUrl(setExtUrl.value));
 
+const setTrustOk = computed(() => isValidTrustedProxies(setTrustedProxies.value));
+
 const settingsDirty = computed(() => {
   const v = setupStatus.value?.values;
   if (!v) return false;
-  return setExtUrl.value.trim() !== v.externalUrl;
+  return setExtUrl.value.trim() !== v.externalUrl || setTrustedProxies.value.trim() !== v.trustedProxies;
 });
 
 function validateSettings(): boolean {
   const next: Record<string, string> = {};
   if (!setExtOk.value) next.externalUrl = t("c.setup.err.extUrl");
+  if (!setTrustOk.value) next.trustedProxies = t("c.setup.err.trustedProxies");
   setErr.value = next;
   return Object.keys(next).length === 0;
 }
@@ -317,6 +323,7 @@ async function saveSettings(): Promise<void> {
   if (!v) return;
   const body: Record<string, unknown> = {};
   if (setExtUrl.value.trim() !== v.externalUrl) body.externalUrl = setExtUrl.value.trim();
+  if (setTrustedProxies.value.trim() !== v.trustedProxies) body.trustedProxies = setTrustedProxies.value.trim();
   if (Object.keys(body).length === 0) return;
   setSaving.value = true;
   try {
@@ -1753,6 +1760,22 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
             </label>
             <p v-if="setErr.externalUrl" class="login-error" role="alert">
               <Icon name="x" :size="14" /> {{ setErr.externalUrl }}
+            </p>
+            <label class="login-field">{{ t("c.setup.trustLabel") }}
+              <input
+                v-model="setTrustedProxies"
+                type="text"
+                autocomplete="off"
+                spellcheck="false"
+                :placeholder="t('c.setup.trustPh')"
+                @input="clearSettingsError('trustedProxies')"
+              />
+            </label>
+            <p v-if="setErr.trustedProxies" class="login-error" role="alert">
+              <Icon name="x" :size="14" /> {{ setErr.trustedProxies }}
+            </p>
+            <p class="login-note">
+              <Icon name="link-2" :size="14" /> {{ t("c.set.trustNote") }}
             </p>
             <div class="setting-static">
               <span class="lock-icon"><Icon name="key-round" :size="16" /></span>

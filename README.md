@@ -141,7 +141,7 @@ docker run --env-file .env -v bot-data:/app/data giltza
 | `DATABASE_PROVIDER` | ❌ | `sqlite` | `sqlite` or `postgres` |
 | `DATABASE_URL` | ❌ | `bot.sqlite` | Connection string |
 | `DB_PASSWORD` | ❌* | — (no default) | PostgreSQL password. Required for the `pg` compose profile / postgres provider; generate with `openssl rand -base64 32`. Empty or `changeme` fails fast at boot |
-| `TRUSTED_PROXIES` | ❌ | — (loopback only) | Comma-separated proxy IPs trusted for `X-Forwarded-For` (rate limiting). Needed when the proxy runs on another host |
+| `TRUSTED_PROXIES` | ❌ | — (loopback only) | Comma-separated proxy IPs trusted for `X-Forwarded-For` (rate limiting). Needed when the proxy runs on another host. Env wins if set; otherwise set it in the web console (Ajustes / setup wizard), no restart needed |
 | `EXTERNAL_URL` | ❌ | — | Public base URL for shareable guest links |
 | `PORT` | ❌ | `8099` | HTTP port for the web console |
 

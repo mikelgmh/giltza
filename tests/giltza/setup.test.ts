@@ -25,7 +25,7 @@ afterAll(async () => {
   if (savedHaToken === undefined) delete process.env.HA_TOKEN; else process.env.HA_TOKEN = savedHaToken;
   if (savedSessionSecret === undefined) delete process.env.SESSION_SECRET; else process.env.SESSION_SECRET = savedSessionSecret;
   const { setConfig } = await import("@/db");
-  for (const k of ["ha_url", "ha_token", "external_url", "setup_seen"]) {
+  for (const k of ["ha_url", "ha_token", "external_url", "trusted_proxies", "setup_seen"]) {
     try { await setConfig(k, ""); } catch {}
   }
   const { closeDb } = await import("@/db/connection");
@@ -68,7 +68,7 @@ function explicit(over: Record<string, string> = {}) {
 
 async function clearSetupKeys() {
   const { setConfig } = await import("@/db");
-  for (const k of ["ha_url", "ha_token", "external_url", "setup_seen"]) {
+  for (const k of ["ha_url", "ha_token", "external_url", "trusted_proxies", "setup_seen"]) {
     await setConfig(k, "");
   }
 }
@@ -100,6 +100,17 @@ describe("validateSetupInput", () => {
     expect(validateSetupInput({ haUrl: "not-a-url" }).ok).toBe(false);
     expect(validateSetupInput({ externalUrl: "ftp://x" }).ok).toBe(false);
     expect(validateSetupInput({ haToken: "   " }).ok).toBe(false);
+  });
+
+  it("accepts and normalizes trustedProxies, rejects garbage", async () => {
+    const { validateSetupInput } = await import("@/shared/setup");
+    const ok = validateSetupInput({ trustedProxies: " 172.30.33.5, proxy.lan " });
+    expect(ok.ok).toBe(true);
+    if (ok.ok) expect(ok.value.trustedProxies).toBe("172.30.33.5, proxy.lan");
+    expect(validateSetupInput({ trustedProxies: "" }).ok).toBe(true);
+    expect(validateSetupInput({ trustedProxies: "1.2.3.4,,5.6.7.8" }).ok).toBe(false);
+    expect(validateSetupInput({ trustedProxies: "evil host" }).ok).toBe(false);
+    expect(validateSetupInput({ trustedProxies: 42 as any }).ok).toBe(false);
   });
 });
 
@@ -307,6 +318,35 @@ describe("PUT /api/giltza/setup", () => {
     expect(body.restartNeeded).toBeUndefined();
     expect(await getConfig("ha_url")).toBe("https://ha.test");
     expect(await getConfig("external_url")).toBe("https://puertas.example.com");
+    await clearSetupKeys();
+  });
+
+  it("saves trustedProxies and reports them back, applying instantly", async () => {
+    const { PUT, GET } = await import("@/web/pages/api/giltza/setup");
+    const { getConfig } = await import("@/db");
+    const { getClientIp } = await import("@/shared/giltza");
+    await clearSetupKeys();
+    const cookies = await adminCookies();
+    const request = new Request("http://localhost/api/giltza/setup", {
+      method: "PUT",
+      body: JSON.stringify({ trustedProxies: "10.9.9.9, proxy.lan" }),
+    });
+    const res = (await PUT({ request, cookies } as any)) as Response;
+    expect(res.status).toBe(200);
+    expect(await getConfig("trusted_proxies")).toBe("10.9.9.9, proxy.lan");
+    const getRes = (await GET({ request: new Request("http://localhost/api/giltza/setup"), cookies } as any)) as Response;
+    const body = (await getRes.json()) as any;
+    expect(body.values.trustedProxies).toBe("10.9.9.9, proxy.lan");
+    // In-memory limiter set must have picked it up without a restart.
+    const fwd = new Request("http://localhost/api/x", { headers: { "x-forwarded-for": "1.2.3.4" } });
+    expect(getClientIp(fwd, "10.9.9.9")).toBe("1.2.3.4");
+    expect(getClientIp(fwd, "10.9.9.8")).toBe("10.9.9.8");
+    // Restore + refresh the in-memory set for the rest of the suite.
+    const resetReq = new Request("http://localhost/api/giltza/setup", {
+      method: "PUT",
+      body: JSON.stringify({ trustedProxies: "" }),
+    });
+    expect(((await PUT({ request: resetReq, cookies } as any)) as Response).status).toBe(200);
     await clearSetupKeys();
   });
 

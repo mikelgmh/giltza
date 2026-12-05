@@ -16,6 +16,7 @@ import {
   callHaAction,
   haActionCode,
   openRateLimiter,
+  ensureTrustedProxies,
   getClientIp,
   json,
 } from "@/shared/giltza";
@@ -23,6 +24,7 @@ import {
 // PUBLIC endpoint (no admin auth): the guest link itself is the credential,
 // bound to a registered device key.
 export const POST: APIRoute = async ({ request, clientAddress }) => {
+  await ensureTrustedProxies();
   const ip = getClientIp(request, clientAddress);
 
   const limited = openRateLimiter.check(ip);

@@ -3,6 +3,7 @@ import { computed, ref } from "vue";
 import { apiUrl } from "../lib/api";
 import { useI18n } from "../lib/i18n";
 import Icon from "./Icon.vue";
+import { isValidTrustedProxies } from "@/shared/trusted-proxies";
 import type { SetupValues } from "@/shared/setup";
 
 const props = defineProps<{ initial: SetupValues; dismissible?: boolean }>();
@@ -30,6 +31,8 @@ const haVersion = ref("");
 const haTesting = ref(false);
 // Step 2: public URL
 const externalUrl = ref(props.initial.externalUrl);
+// Step 2b: trusted proxies (same web step, optional)
+const trustedProxies = ref(props.initial.trustedProxies);
 
 const error = ref("");
 const saving = ref(false);
@@ -92,10 +95,11 @@ function isHttpUrl(raw: string): boolean {
 const haUrlOk = computed(() => isHttpUrl(haUrl.value));
 const haTokenOk = computed(() => haToken.value.trim() !== "");
 const extOk = computed(() => externalUrl.value.trim() === "" || isHttpUrl(externalUrl.value));
+const trustOk = computed(() => isValidTrustedProxies(trustedProxies.value));
 
 function stepValid(s: Step): boolean {
   if (s === "ha") return haUrlOk.value && haTokenOk.value;
-  return extOk.value;
+  return extOk.value && trustOk.value;
 }
 
 /** Validate the current step for a Next/Save attempt; fills `fieldErrors`. */
@@ -105,8 +109,9 @@ function validateStep(s: Step): boolean {
     if (!haUrlOk.value) next.haUrl = t("c.setup.err.haUrl");
     if (!haTokenOk.value) next.haToken = t("c.setup.err.haToken");
   }
-  if (s === "web" && !extOk.value) {
-    next.externalUrl = t("c.setup.err.extUrl");
+  if (s === "web") {
+    if (!extOk.value) next.externalUrl = t("c.setup.err.extUrl");
+    if (!trustOk.value) next.trustedProxies = t("c.setup.err.trustedProxies");
   }
   fieldErrors.value = next;
   error.value = "";
@@ -163,6 +168,7 @@ const canSave = computed(
   () =>
     (props.initial.managedByAddon || (haUrlOk.value && haTokenOk.value)) &&
     extOk.value &&
+    trustOk.value &&
     !saving.value &&
     !saved.value,
 );
@@ -187,6 +193,7 @@ async function save(): Promise<void> {
     // would 400 with "Nothing to update" and the wizard could never finish
     // without a URL. Saving empty == explicitly leaving it unset.
     if (body.externalUrl === undefined) body.externalUrl = externalUrl.value.trim();
+    if (trustedProxies.value.trim() !== props.initial.trustedProxies) body.trustedProxies = trustedProxies.value.trim();
     const r = await api<{ haVersion?: string }>("/api/giltza/setup", {
       method: "PUT",
       body: JSON.stringify(body),
@@ -211,13 +218,15 @@ async function save(): Promise<void> {
 async function skip(): Promise<void> {
   externalUrl.value = "";
   clearFieldError("externalUrl");
+  trustedProxies.value = "";
+  clearFieldError("trustedProxies");
   await save();
 }
 
 /** Which input fields belong to each step (to jump to server-reported errors). */
 function stepFields(s: Step): string[] {
   if (s === "ha") return ["haUrl", "haToken"];
-  return ["externalUrl"];
+  return ["externalUrl", "trustedProxies"];
 }
 </script>
 
@@ -324,6 +333,20 @@ function stepFields(s: Step): string[] {
           </label>
           <p v-if="fieldErrors.externalUrl" class="setup-error" role="alert">
             <Icon name="x" :size="14" /> {{ fieldErrors.externalUrl }}
+          </p>
+          <label class="setup-field">{{ t("c.setup.trustLabel") }}
+            <input
+              v-model="trustedProxies"
+              type="text"
+              autocomplete="off"
+              spellcheck="false"
+              :placeholder="t('c.setup.trustPh')"
+              :aria-invalid="trustedProxies.trim() !== '' && !trustOk ? 'true' : undefined"
+              @input="clearFieldError('trustedProxies')"
+            />
+          </label>
+          <p v-if="fieldErrors.trustedProxies" class="setup-error" role="alert">
+            <Icon name="x" :size="14" /> {{ fieldErrors.trustedProxies }}
           </p>
           <p class="setup-hint">{{ t("c.setup.extHow") }}</p>
         </section>

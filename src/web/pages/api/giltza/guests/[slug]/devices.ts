@@ -8,7 +8,7 @@ import {
   getGuestPasswordHash,
   verifyGuestPassword,
 } from "@/db";
-import { getClientIp, json } from "@/shared/giltza";
+import { ensureTrustedProxies, getClientIp, json } from "@/shared/giltza";
 import { parseUserAgent } from "@/shared/user-agent";
 import { isFromHa, getAdminUserId } from "@/shared/admin-auth";
 import { createRateLimiter } from "@/shared/rate-limit";
@@ -90,6 +90,7 @@ export const DELETE: APIRoute = async ({ params, request, cookies, clientAddress
  * El admin puede desvincular desde la consola.
  */
 export const POST: APIRoute = async ({ params, request, clientAddress }) => {
+  await ensureTrustedProxies();
   const ip = getClientIp(request, clientAddress);
   const limited = limiter.check(`guest-device:${ip}`);
   if (!limited.allowed) {
