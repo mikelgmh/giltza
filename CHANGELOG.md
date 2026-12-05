@@ -1,3 +1,10 @@
+## [2.17.2](https://github.com/mikelgmh/giltza/compare/v2.17.1...v2.17.2) (2026-12-05)
+
+
+### Bug Fixes
+
+* **guest:** disable open button with countdown after rate limit ([199eba0](https://github.com/mikelgmh/giltza/commit/199eba04a1a1020a56224b8030d9ee77067ca701))
+
 ## [2.17.1](https://github.com/mikelgmh/giltza/compare/v2.17.0...v2.17.1) (2026-12-05)
 
 
