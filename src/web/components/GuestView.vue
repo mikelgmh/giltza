@@ -301,7 +301,7 @@ function getPosition(): Promise<{ lat: number; lng: number }> {
       reject(new Error("no geolocation"));
       return;
     }
-    const timer = window.setTimeout(() => reject(new Error("timeout")), 9000);
+    const timer = window.setTimeout(() => reject(new Error("timeout")), 21000);
     navigator.geolocation.getCurrentPosition(
       (pos) => {
         window.clearTimeout(timer);
@@ -311,7 +311,7 @@ function getPosition(): Promise<{ lat: number; lng: number }> {
         window.clearTimeout(timer);
         reject(err instanceof Error ? err : new Error(String(err)));
       },
-      { enableHighAccuracy: true, timeout: 8000, maximumAge: 60000 },
+      { enableHighAccuracy: true, timeout: 20000, maximumAge: 60000 },
     );
   });
 }
@@ -463,7 +463,7 @@ const geoAlert = ref(false);
           <Icon v-else-if="geoStatus === 'granted'" name="check" :size="15" />
           <Icon v-else-if="geoStatus === 'denied'" name="x" :size="15" />
           <Icon v-else name="map-pin" :size="14" />
-          <span>{{ t("g.geo.notice", { n: info.geoRadiusM ?? 100 }) }}<template v-if="geoStatus === 'granted'"> {{ t("g.geo.granted") }}</template><template v-if="geoStatus === 'denied'"> {{ geoDeniedReason === "insecure" ? t("g.geo.insecure") : geoDeniedReason === 1 ? t("g.geo.blocked") : t("g.geo.denied") }}</template></span>
+          <span>{{ t("g.geo.notice", { n: info.geoRadiusM ?? 100 }) }}<template v-if="geoStatus === 'granted'"> {{ t("g.geo.granted") }}</template><template v-if="geoStatus === 'denied'"> {{ geoDeniedReason === "insecure" ? t("g.geo.insecure") : geoDeniedReason === 1 ? t("g.geo.blocked") : geoDeniedReason === 3 ? t("g.geo.timeout") : t("g.geo.denied") }}</template></span>
           <button v-if="geoStatus === 'denied'" class="text-button" type="button" @click="requestGeo()">{{ t("g.geo.retry") }}</button>
         </div>
         <div v-if="showLinkWarning" class="guest-card">

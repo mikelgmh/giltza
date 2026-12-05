@@ -149,6 +149,7 @@
   "g.geo.granted": "Permiso de ubicación concedido.",
   "g.geo.insecure": "Esta página debe abrirse por HTTPS para pedir tu ubicación. Si la abriste dentro de otra app (p. ej. WhatsApp), ábrela en Safari.",
   "g.geo.blocked": "El permiso está bloqueado para este sitio: no volverá a preguntar. Actívalo en Safari (botón aA → Ajustes del sitio web → Ubicación → Permitir) o en Ajustes → Safari → Localización.",
+  "g.geo.timeout": "Tardó demasiado en localizarte (puede ser la cobertura GPS en interiores). Pulsa Reintentar al aire libre o cerca de una ventana.",
   "g.geo.outsideTitle": "No estás en la ubicación permitida",
   "g.geo.outsideBody": "Acércate al punto de acceso e inténtalo de nuevo.",
   "g.geo.ok": "Entendido",

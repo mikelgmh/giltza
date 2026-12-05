@@ -149,6 +149,7 @@
   "g.geo.granted": "Location permission granted.",
   "g.geo.insecure": "This page must be opened over HTTPS to ask for your location. If you opened it inside another app (e.g. WhatsApp), open it in Safari.",
   "g.geo.blocked": "Permission is blocked for this site: it won't ask again. Enable it in Safari (aA button → Website Settings → Location → Allow) or in Settings → Safari → Location.",
+  "g.geo.timeout": "Taking too long to locate you (may be indoor GPS coverage). Tap Retry outdoors or near a window.",
   "g.geo.outsideTitle": "You are not in the allowed location",
   "g.geo.outsideBody": "Move closer to the access point and try again.",
   "g.geo.ok": "Got it",
