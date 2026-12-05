@@ -1,5 +1,6 @@
 {
   "name": "giltza",
+  "version": "2.2.1",
   "module": "src/cron.ts",
   "type": "module",
   "scripts": {
@@ -15,7 +16,8 @@
     "db:generate": "drizzle-kit generate",
     "db:push": "drizzle-kit push",
     "db:migrate": "drizzle-kit migrate",
-    "db:studio": "drizzle-kit studio"
+    "db:studio": "drizzle-kit studio",
+    "release": "semantic-release"
   },
   "dependencies": {
     "@astrojs/node": "^11.1.15",
@@ -35,11 +37,16 @@
     "vue": "^3.5.47"
   },
   "devDependencies": {
+    "@semantic-release/changelog": "^7.0.0",
+    "@semantic-release/exec": "^7.1.0",
+    "@semantic-release/git": "^11.0.1",
+    "@semantic-release/github": "^12.0.11",
     "@types/bun": "^1.4.5",
     "@types/luxon": "^3.7.6",
     "@types/pg": "^8.23.1",
     "bun-types": "^1.4.5",
-    "drizzle-kit": "^0.31.11"
+    "drizzle-kit": "^0.31.11",
+    "semantic-release": "^25.0.9"
   },
   "overrides": {
     "esbuild": "0.28.2"

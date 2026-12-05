@@ -1,0 +1,17 @@
+# Commit template — English only, Conventional Commits.
+# Type: feat, fix, docs, test, chore, refactor, ci, perf
+# Scopes: web, api, db, i18n, cron, docker, deps, ci
+#
+# <type>(<scope>): <short imperative summary in English, max ~72 chars>
+#
+# Examples:
+#   feat(web): add device unbind button to access console
+#   fix(api): reject forged ingress headers from outside the supervisor
+#
+# Body (optional): explain WHAT and WHY, in English.
+#
+# Releases are automated: push to `main` runs semantic-release, which
+# derives the version bump from these commit types (feat -> minor,
+# fix/perf -> patch, BREAKING CHANGE -> major). Never bump the version
+# by hand (package.json, src/env.ts APP_VERSION, config.yaml) and never
+# commit with a `release:` prefix — the bot owns those commits.

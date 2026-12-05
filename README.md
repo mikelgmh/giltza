@@ -205,6 +205,19 @@ bun run dev:cron      # Expiry cron with watch mode
 bun run db:studio     # Browse database with Drizzle Studio
 ```
 
+See [CONTRIBUTING.md](CONTRIBUTING.md) for branches, Conventional Commits,
+and how to run tests/build.
+
+## 🔖 Releases (automated)
+
+Pushes to `main` run `semantic-release`: the version is derived from
+Conventional Commit messages (`feat:` → minor, `fix:` → patch), and
+`package.json`, `src/env.ts` (`APP_VERSION`), `config.yaml`, and
+`CHANGELOG.md` are bumped and tagged automatically. Never bump the version
+by hand — just write proper commit messages. Details in
+[CONTRIBUTING.md](CONTRIBUTING.md) (including the one-time GitHub
+workflow-permissions setup).
+
 ## Project structure
 
 ```
