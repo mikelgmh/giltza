@@ -1,3 +1,10 @@
+## [2.7.1](https://github.com/mikelgmh/giltza/compare/v2.7.0...v2.7.1) (2026-12-05)
+
+
+### Bug Fixes
+
+* **guest:** longer gps timeout and distinct timeout message on ios ([5cf3a1a](https://github.com/mikelgmh/giltza/commit/5cf3a1a73da24a4a3cc354442ce66f295cffb0f9))
+
 # [2.7.0](https://github.com/mikelgmh/giltza/compare/v2.6.0...v2.7.0) (2026-12-05)
 
 
