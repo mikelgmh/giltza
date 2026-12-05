@@ -1,3 +1,10 @@
+# [2.4.0](https://github.com/mikelgmh/giltza/compare/v2.3.4...v2.4.0) (2026-12-05)
+
+
+### Features
+
+* **guest:** request geolocation on load with status banner and gated open button ([1c2e79c](https://github.com/mikelgmh/giltza/commit/1c2e79cea396715df0f36c8379bc4f631c13e162))
+
 ## [2.3.4](https://github.com/mikelgmh/giltza/compare/v2.3.3...v2.3.4) (2026-12-05)
 
 
