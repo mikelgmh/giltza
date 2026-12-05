@@ -1,3 +1,10 @@
+## [2.12.4](https://github.com/mikelgmh/giltza/compare/v2.12.3...v2.12.4) (2026-12-05)
+
+
+### Bug Fixes
+
+* **security:** read trusted proxies from add-on options too ([448489c](https://github.com/mikelgmh/giltza/commit/448489ce53feed418a75eb52798c2fb11e590101))
+
 ## [2.12.3](https://github.com/mikelgmh/giltza/compare/v2.12.2...v2.12.3) (2026-12-05)
 
 
