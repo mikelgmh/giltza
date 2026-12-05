@@ -1,3 +1,10 @@
+## [2.3.1](https://github.com/mikelgmh/giltza/compare/v2.3.0...v2.3.1) (2026-12-05)
+
+
+### Bug Fixes
+
+* **guest:** keep revoked row actions fully opaque and clickable ([c91a536](https://github.com/mikelgmh/giltza/commit/c91a53638d9e06a08efadc8c630150fd136337f8))
+
 # [2.3.0](https://github.com/mikelgmh/giltza/compare/v2.2.1...v2.3.0) (2026-12-05)
 
 

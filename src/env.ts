@@ -80,6 +80,6 @@ export const INGRESS_URL = process.env.INGRESS_URL ?? "";
 export const INGRESS_ENTRY = process.env.INGRESS_ENTRY ?? "";
 /** Add-on version (must match config.yaml). Printed at startup and served
  * by /api/giltza/status so you can confirm which build is running. */
-export const APP_VERSION = "2.3.0";
+export const APP_VERSION = "2.3.1";
 
 // Validation is done in src/cron.ts (entry point) to allow tests to import env.ts without process.exit
