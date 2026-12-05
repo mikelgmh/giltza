@@ -1,7 +1,8 @@
 import { and, asc, eq } from "drizzle-orm";
-import { createHash } from "node:crypto";
+import { createHash, randomBytes, scryptSync, timingSafeEqual } from "node:crypto";
 import { getDb, entitiesTable, guestsTable, guestDevicesTable, guestEntitiesTable, nowSql } from "./connection";
 import { logAccess } from "./access-log";
+import { isStrongGuestPassword } from "@/shared/guest-password";
 
 export type GuestScheduleMode = "once" | "daily" | "weekdays" | "custom";
 
@@ -26,6 +27,12 @@ export interface Guest {
   expiryPreset: GuestExpiryPreset | null;
   schedule: GuestSchedule | null;
   active: number;
+  allowMultiDevice: number;
+  hasPassword: boolean;
+  geoLat: number | null;
+  geoLng: number | null;
+  geoRadiusM: number | null;
+  hasGeo: boolean;
   createdAt: string;
   updatedAt: string;
 }
@@ -54,6 +61,11 @@ export interface CreateGuestParams {
   expiryPreset?: GuestExpiryPreset | null;
   schedule?: GuestSchedule | null;
   active?: boolean | number;
+  allowMultiDevice?: boolean | number;
+  passwordHash?: string | null;
+  geoLat?: number | null;
+  geoLng?: number | null;
+  geoRadiusM?: number | null;
 }
 
 function parseSchedule(raw: unknown): GuestSchedule | null {
@@ -71,6 +83,18 @@ function parseSchedule(raw: unknown): GuestSchedule | null {
 }
 
 function rowToGuest(row: any): Guest {
+  const allowRaw = row.allowMultiDevice ?? row.allow_multi_device ?? 0;
+  const hashRaw = row.passwordHash ?? row.password_hash ?? null;
+  const geoLatRaw = row.geoLat ?? row.geo_lat ?? null;
+  const geoLngRaw = row.geoLng ?? row.geo_lng ?? null;
+  const geoRadiusRaw = row.geoRadiusM ?? row.geo_radius_m ?? null;
+  const geoLat = typeof geoLatRaw === "number" ? geoLatRaw : geoLatRaw != null ? Number(geoLatRaw) : null;
+  const geoLng = typeof geoLngRaw === "number" ? geoLngRaw : geoLngRaw != null ? Number(geoLngRaw) : null;
+  const geoRadiusM = geoRadiusRaw != null ? Number(geoRadiusRaw) : null;
+  const geoOk =
+    typeof geoLat === "number" && Number.isFinite(geoLat) &&
+    typeof geoLng === "number" && Number.isFinite(geoLng) &&
+    typeof geoRadiusM === "number" && Number.isFinite(geoRadiusM);
   return {
     slug: row.slug,
     name: row.name,
@@ -80,6 +104,12 @@ function rowToGuest(row: any): Guest {
     expiryPreset: (row.expiryPreset ?? null) as GuestExpiryPreset | null,
     schedule: parseSchedule(row.schedule),
     active: row.active,
+    allowMultiDevice: allowRaw ? 1 : 0,
+    hasPassword: typeof hashRaw === "string" && hashRaw.length > 0,
+    geoLat: geoOk ? geoLat : null,
+    geoLng: geoOk ? geoLng : null,
+    geoRadiusM: geoOk ? geoRadiusM : null,
+    hasGeo: geoOk,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
   };
@@ -106,6 +136,58 @@ export function hashDeviceKey(deviceKey: string): string {
   return createHash("sha256").update(deviceKey).digest("hex");
 }
 
+// ── Multi-device password (scrypt, nunca plaintext) ──
+
+export function hashGuestPassword(password: string): string {
+  if (!isStrongGuestPassword(password)) throw new Error("weak password");
+  const salt = randomBytes(16);
+  const hash = scryptSync(password, salt, 32, { N: 16384, r: 8, p: 1 });
+  return `scrypt$16384$8$1$${salt.toString("hex")}$${hash.toString("hex")}`;
+}
+
+export function verifyGuestPassword(password: string, stored: string | null | undefined): boolean {
+  try {
+    if (!password || !stored || typeof stored !== "string") return false;
+    const parts = stored.split("$");
+    if (parts.length !== 6 || parts[0] !== "scrypt") return false;
+    const N = Number(parts[1]);
+    const r = Number(parts[2]);
+    const p = Number(parts[3]);
+    const salt = Buffer.from(parts[4] ?? "", "hex");
+    const expected = Buffer.from(parts[5] ?? "", "hex");
+    if (!salt.length || !expected.length) return false;
+    const actual = scryptSync(password, salt, expected.length, { N, r, p });
+    if (actual.length !== expected.length) return false;
+    return timingSafeEqual(actual, expected);
+  } catch {
+    return false;
+  }
+}
+
+export async function getGuestPasswordHash(slug: string): Promise<string | null> {
+  const db = await getDb();
+  const rows = await db.select().from(guestsTable).where(eq(guestsTable.slug, slug)).limit(1);
+  if (!rows.length) return null;
+  const raw = (rows[0] as any).passwordHash ?? (rows[0] as any).password_hash ?? null;
+  return typeof raw === "string" && raw.length > 0 ? raw : null;
+}
+
+export async function setGuestPasswordHash(slug: string, hash: string | null): Promise<void> {
+  const db = await getDb();
+  await db
+    .update(guestsTable)
+    .set({ passwordHash: hash, updatedAt: nowSql })
+    .where(eq(guestsTable.slug, slug));
+}
+
+export async function setGuestMultiDevice(slug: string, allow: boolean): Promise<void> {
+  const db = await getDb();
+  await db
+    .update(guestsTable)
+    .set({ allowMultiDevice: allow ? 1 : 0, updatedAt: nowSql })
+    .where(eq(guestsTable.slug, slug));
+}
+
 export async function createGuest(params: CreateGuestParams): Promise<Guest> {
   const db = await getDb();
   let slug = generateGuestSlug(params.name);
@@ -121,6 +203,11 @@ export async function createGuest(params: CreateGuestParams): Promise<Guest> {
   const expiryPreset = params.expiryPreset ?? null;
   const schedule = params.schedule ? JSON.stringify(params.schedule) : null;
   const active = params.active === undefined ? 1 : params.active ? 1 : 0;
+  const allowMultiDevice = params.allowMultiDevice ? 1 : 0;
+  const passwordHash = params.passwordHash ?? null;
+  const geoLat = params.geoLat ?? null;
+  const geoLng = params.geoLng ?? null;
+  const geoRadiusM = params.geoRadiusM ?? null;
   await db.insert(guestsTable).values({
     slug,
     name: params.name,
@@ -130,6 +217,11 @@ export async function createGuest(params: CreateGuestParams): Promise<Guest> {
     expiryPreset,
     schedule,
     active,
+    allowMultiDevice,
+    passwordHash,
+    geoLat,
+    geoLng,
+    geoRadiusM,
     createdAt: nowSql,
     updatedAt: nowSql,
   });
@@ -166,6 +258,11 @@ export interface UpdateGuestPatch {
   expiryPreset?: GuestExpiryPreset | null;
   schedule?: GuestSchedule | null;
   active?: boolean | number;
+  allowMultiDevice?: boolean | number;
+  passwordHash?: string | null;
+  geoLat?: number | null;
+  geoLng?: number | null;
+  geoRadiusM?: number | null;
 }
 
 export async function updateGuest(slug: string, patch: UpdateGuestPatch): Promise<void> {
@@ -178,6 +275,11 @@ export async function updateGuest(slug: string, patch: UpdateGuestPatch): Promis
   if (patch.expiryPreset !== undefined) set.expiryPreset = patch.expiryPreset;
   if (patch.schedule !== undefined) set.schedule = patch.schedule ? JSON.stringify(patch.schedule) : null;
   if (patch.active !== undefined) set.active = patch.active ? 1 : 0;
+  if (patch.allowMultiDevice !== undefined) set.allowMultiDevice = patch.allowMultiDevice ? 1 : 0;
+  if (patch.passwordHash !== undefined) set.passwordHash = patch.passwordHash;
+  if (patch.geoLat !== undefined) set.geoLat = patch.geoLat;
+  if (patch.geoLng !== undefined) set.geoLng = patch.geoLng;
+  if (patch.geoRadiusM !== undefined) set.geoRadiusM = patch.geoRadiusM;
   if (Object.keys(set).length === 0) return;
   set.updatedAt = nowSql;
   await db.update(guestsTable).set(set).where(eq(guestsTable.slug, slug));

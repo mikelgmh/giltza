@@ -21,5 +21,10 @@ export {
   logGuestAccess,
   generateGuestSlug,
   isGuestAccessValid,
+  hashGuestPassword,
+  verifyGuestPassword,
+  getGuestPasswordHash,
+  setGuestPasswordHash,
+  setGuestMultiDevice,
 } from "./guests";
 export type { Guest, GuestSchedule, GuestScheduleMode, GuestExpiryPreset, GuestEntityInfo, GuestDevice, CreateGuestParams, UpdateGuestPatch } from "./guests";

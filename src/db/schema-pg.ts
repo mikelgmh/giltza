@@ -1,4 +1,4 @@
-import { pgTable, text, integer, serial, primaryKey, unique } from "drizzle-orm/pg-core";
+import { pgTable, text, integer, real, serial, primaryKey, unique } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
 
 export const entities = pgTable("entities", {
@@ -35,6 +35,11 @@ export const guests = pgTable("guests", {
   expiryPreset: text("expiry_preset"),
   schedule: text("schedule"),
   active: integer("active").notNull().default(1),
+  allowMultiDevice: integer("allow_multi_device").notNull().default(0),
+  passwordHash: text("password_hash"),
+  geoLat: real("geo_lat"),
+  geoLng: real("geo_lng"),
+  geoRadiusM: integer("geo_radius_m"),
   createdAt: text("created_at").notNull().default(sql`TO_CHAR(NOW(), 'YYYY-MM-DD HH24:MI:SS')`),
   updatedAt: text("updated_at").notNull().default(sql`TO_CHAR(NOW(), 'YYYY-MM-DD HH24:MI:SS')`),
 });

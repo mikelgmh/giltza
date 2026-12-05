@@ -119,6 +119,11 @@ async function init() {
       expiry_preset TEXT NULL,
       schedule TEXT NULL,
       active INTEGER NOT NULL DEFAULT 1,
+      allow_multi_device INTEGER NOT NULL DEFAULT 0,
+      password_hash TEXT NULL,
+      geo_lat REAL NULL,
+      geo_lng REAL NULL,
+      geo_radius_m INTEGER NULL,
       created_at TEXT NOT NULL DEFAULT (datetime('now')),
       updated_at TEXT NOT NULL DEFAULT (datetime('now'))
     )`);
@@ -137,6 +142,11 @@ async function init() {
     )`);
     try { _db.run(sql`ALTER TABLE access_log ADD COLUMN guest_slug TEXT NULL`); } catch {}
     try { _db.run(sql`ALTER TABLE guests ADD COLUMN expiry_preset TEXT NULL`); } catch {}
+    try { _db.run(sql`ALTER TABLE guests ADD COLUMN allow_multi_device INTEGER NOT NULL DEFAULT 0`); } catch {}
+    try { _db.run(sql`ALTER TABLE guests ADD COLUMN password_hash TEXT NULL`); } catch {}
+    try { _db.run(sql`ALTER TABLE guests ADD COLUMN geo_lat REAL NULL`); } catch {}
+    try { _db.run(sql`ALTER TABLE guests ADD COLUMN geo_lng REAL NULL`); } catch {}
+    try { _db.run(sql`ALTER TABLE guests ADD COLUMN geo_radius_m INTEGER NULL`); } catch {}
     // Legacy cleanup: dropped tables and orphan config keys.
     try { await runLegacyCleanup(_db); } catch {}
   } else {
@@ -171,6 +181,11 @@ async function init() {
       expiry_preset TEXT NULL,
       schedule TEXT NULL,
       active INTEGER NOT NULL DEFAULT 1,
+      allow_multi_device INTEGER NOT NULL DEFAULT 0,
+      password_hash TEXT NULL,
+      geo_lat REAL NULL,
+      geo_lng REAL NULL,
+      geo_radius_m INTEGER NULL,
       created_at TEXT NOT NULL DEFAULT TO_CHAR(NOW(), 'YYYY-MM-DD HH24:MI:SS'),
       updated_at TEXT NOT NULL DEFAULT TO_CHAR(NOW(), 'YYYY-MM-DD HH24:MI:SS')
     )`);
@@ -189,6 +204,11 @@ async function init() {
     )`);
     try { await _db.execute(sql`ALTER TABLE access_log ADD COLUMN IF NOT EXISTS guest_slug TEXT NULL`); } catch {}
     try { await _db.execute(sql`ALTER TABLE guests ADD COLUMN IF NOT EXISTS expiry_preset TEXT NULL`); } catch {}
+    try { await _db.execute(sql`ALTER TABLE guests ADD COLUMN IF NOT EXISTS allow_multi_device INTEGER NOT NULL DEFAULT 0`); } catch {}
+    try { await _db.execute(sql`ALTER TABLE guests ADD COLUMN IF NOT EXISTS password_hash TEXT NULL`); } catch {}
+    try { await _db.execute(sql`ALTER TABLE guests ADD COLUMN IF NOT EXISTS geo_lat REAL NULL`); } catch {}
+    try { await _db.execute(sql`ALTER TABLE guests ADD COLUMN IF NOT EXISTS geo_lng REAL NULL`); } catch {}
+    try { await _db.execute(sql`ALTER TABLE guests ADD COLUMN IF NOT EXISTS geo_radius_m INTEGER NULL`); } catch {}
     try { await runLegacyCleanup(_db); } catch {}
   }
 

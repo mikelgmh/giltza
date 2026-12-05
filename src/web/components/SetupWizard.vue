@@ -447,10 +447,10 @@ function stepFields(s: Step): string[] {
   padding: 0.35rem 0.7rem 0.35rem 0.35rem;
   border-radius: 999px;
   border: 1px solid var(--border, #D8E1E8);
-  background: #f9fbfa;
+  background: #F3F7FA;
 }
 .setup-steps li svg {
-  color: #85908b;
+  color: #7A8A99;
 }
 .setup-step-num {
   display: inline-grid;
@@ -522,14 +522,14 @@ function stepFields(s: Step): string[] {
   display: flex;
   flex-direction: column;
   gap: 5px;
-  color: #65736d;
+  color: #4A5A6E;
   font-weight: 600;
   font-size: 11px;
 }
 .setup-field input {
   height: 38px;
   padding: 0 10px;
-  border: 1px solid #dfe6e1;
+  border: 1px solid #D8E1E8;
   border-radius: 6px;
   background: #fff;
   color: #34433d;
@@ -543,8 +543,8 @@ function stepFields(s: Step): string[] {
   background: #fffafa;
 }
 .setup-field input:disabled {
-  background: #f4f6f4;
-  color: #85908b;
+  background: #EFF3F6;
+  color: #7A8A99;
 }
 .setup-hint {
   margin: 0;
@@ -560,8 +560,8 @@ function stepFields(s: Step): string[] {
   font-size: 12px;
   padding: 0.6rem 0.75rem;
   border-radius: 6px;
-  background: #CFEAE0;
-  color: #131B2B;
+  background: #E8EDF1;
+  color: #2F4A63;
   display: flex;
   align-items: center;
   gap: 0.4rem;
@@ -609,7 +609,7 @@ function stepFields(s: Step): string[] {
   cursor: not-allowed;
 }
 .lock-icon-ok {
-  background: #CFEAE0;
+  background: #E8EDF1;
   color: #2F4A63;
 }
 .panel-spacer {

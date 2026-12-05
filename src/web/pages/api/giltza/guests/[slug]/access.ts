@@ -5,6 +5,7 @@ import {
   isDeviceRegistered,
   countGuestDevices,
   isGuestAccessValid,
+  getGuestPasswordHash,
 } from "@/db";
 import { resolveHaConfig, fetchHaStates, json } from "@/shared/giltza";
 
@@ -33,6 +34,12 @@ export const GET: APIRoute = async ({ params, request }) => {
 
   const grants = await getGuestEntities(slug);
   const boundDevices = await countGuestDevices(slug);
+  const allowMulti = Boolean((guest as any).allowMultiDevice);
+  const passwordHash = await getGuestPasswordHash(slug);
+  const needsPassword = boundDevices > 0 && allowMulti && Boolean(passwordHash);
+  const hasGeo = Boolean((guest as any).hasGeo);
+  const geoRadiusM =
+    typeof (guest as any).geoRadiusM === "number" ? (guest as any).geoRadiusM : null;
 
   // Live lock state (graceful: 'unknown' when HA is unreachable)
   const { url: haUrl, token } = await resolveHaConfig();
@@ -52,8 +59,17 @@ export const GET: APIRoute = async ({ params, request }) => {
     schedule: guest.schedule,
     valid: isGuestAccessValid(guest, new Date()),
     active: Boolean(guest.active),
-    // First bind wins: linkable only while NO device is bound yet.
-    linkable: boundDevices === 0,
+    // First bind wins salvo multi-device con contraseña: linkable si no hay
+    // bindings o si el acceso permite multi (el POST verificará la password).
+    allowMultiDevice: allowMulti,
+    hasPassword: Boolean(passwordHash),
+    needsPassword,
+    linkable: boundDevices === 0 || allowMulti,
+    // Geofencing: el invitado solo sabe si hay restricción + radio aproximado,
+    // nunca el punto exacto (vive solo en el servidor / consola admin).
+    hasGeo,
+    geoRestricted: hasGeo,
+    geoRadiusM,
     deviceRegistered: deviceKey
       ? await isDeviceRegistered(slug, deviceKey)
       : false,

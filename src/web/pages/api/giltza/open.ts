@@ -41,7 +41,7 @@ export const POST: APIRoute = async ({ request }) => {
   if (!parsed.ok) {
     return json({ error: parsed.error, code: "invalid_body" }, 400);
   }
-  const { slug, deviceKey, entity_id } = parsed.value;
+  const { slug, deviceKey, entity_id, lat, lng } = parsed.value;
 
   const fail = async (status: number, error: string, code: string) => {
     try {
@@ -73,6 +73,24 @@ export const POST: APIRoute = async ({ request }) => {
 
   if (!(await isDeviceRegistered(slug, deviceKey))) {
     return fail(403, "Device not registered", "device_not_registered");
+  }
+
+  // Geofencing: si el acceso tiene geo, exigir coords y verificar con geolib.
+  {
+    const g = guest as any;
+    if (g.hasGeo) {
+      const cLat = Number(g.geoLat);
+      const cLng = Number(g.geoLng);
+      const radius = Number(g.geoRadiusM);
+      if (lat === undefined || lat === null || lng === undefined || lng === null) {
+        return fail(403, "Location required", "outside_area");
+      }
+      const { isWithinGeo } = await import("@/shared/geo");
+      const ok = isWithinGeo({ lat: cLat, lng: cLng }, { lat, lng }, radius);
+      if (!ok) {
+        return fail(403, "Outside allowed area", "outside_area");
+      }
+    }
   }
 
   const entities = await getAllEntities();

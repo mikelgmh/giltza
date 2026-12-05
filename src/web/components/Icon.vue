@@ -13,6 +13,7 @@ import externalLink from "lucide-static/icons/external-link.svg?raw";
 import keyRound from "lucide-static/icons/key-round.svg?raw";
 import link2 from "lucide-static/icons/link-2.svg?raw";
 import lockKeyhole from "lucide-static/icons/lock-keyhole.svg?raw";
+import mapPin from "lucide-static/icons/map-pin.svg?raw";
 import pencil from "lucide-static/icons/pencil.svg?raw";
 import plus from "lucide-static/icons/plus.svg?raw";
 import qrCode from "lucide-static/icons/qr-code.svg?raw";
@@ -45,6 +46,7 @@ const sources: Record<string, string> = {
   "key-round": keyRound,
   "link-2": link2,
   "lock-keyhole": lockKeyhole,
+  "map-pin": mapPin,
   pencil,
   plus,
   "qr-code": qrCode,

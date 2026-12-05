@@ -8,6 +8,8 @@ import type { SetupValues } from "@/shared/setup";
 import { apiUrl, guestUrl } from "../lib/api";
 import { useI18n } from "../lib/i18n";
 import { formatExpiryLabel } from "../lib/expiry-label";
+import { isStrongGuestPassword } from "@/shared/guest-password";
+import GeoMapPicker from "./GeoMapPicker.vue";
 
 type ScheduleMode = "once" | "daily" | "weekdays" | "custom";
 interface Schedule {
@@ -35,6 +37,12 @@ interface Guest {
   schedule: Schedule | null;
   active: number | boolean;
   valid: boolean;
+  allowMultiDevice?: number | boolean;
+  hasPassword?: boolean;
+  geoLat?: number | null;
+  geoLng?: number | null;
+  geoRadiusM?: number | null;
+  hasGeo?: boolean;
   entities: GuestEntity[];
 }
 interface ActivityItem {
@@ -94,8 +102,46 @@ const relation = ref("Visita");
 const expires = ref<ExpiryPreset>("24h");
 const selectedDevices = ref<number[]>([]);
 const schedule = ref<Schedule>(initialSchedule());
+const allowMulti = ref(false);
+const multiPassword = ref("");
+const multiPasswordConfirm = ref("");
+const showMultiPw = ref(false);
+const formErrs = ref<Record<string, string>>({});
+function clearFormErr(field: string): void {
+  if (formErrs.value[field]) {
+    const { [field]: _drop, ...rest } = formErrs.value;
+    formErrs.value = rest;
+  }
+}
+const geoEnabled = ref(false);
+const geoLat = ref("");
+const geoLng = ref("");
+const geoRadius = ref("100");
+/** Punto numérico para el mapa (null = sin fijar: el mapa muestra vista general). */
+const geoPickerLat = computed(() => {
+  const v = Number(geoLat.value);
+  return geoLat.value !== "" && Number.isFinite(v) ? v : null;
+});
+const geoPickerLng = computed(() => {
+  const v = Number(geoLng.value);
+  return geoLng.value !== "" && Number.isFinite(v) ? v : null;
+});
+const geoPickerRadius = computed(() => {
+  const v = Number(geoRadius.value);
+  return Number.isFinite(v) && v > 0 ? v : 100;
+});
 const notice = ref("");
 const qrSlug = ref<string | null>(null);
+interface ConfirmDialog {
+  title: string;
+  body: string;
+  confirmLabel: string;
+  danger?: boolean;
+  run: () => Promise<void>;
+}
+const confirmDialog = ref<ConfirmDialog | null>(null);
+const confirmBusy = ref(false);
+const openMenuSlug = ref<string | null>(null);
 const view = ref<View>("accesos");
 const showDevicePicker = ref(false);
 const deviceSearch = ref("");
@@ -383,6 +429,13 @@ function expiryPresetForCustom(): string {
   return formatDbDatetime(new Date(Date.now() + 365 * 24 * 60 * 60 * 1000));
 }
 
+function resetGeo(): void {
+  geoEnabled.value = false;
+  geoLat.value = "";
+  geoLng.value = "";
+  geoRadius.value = "100";
+}
+
 function resetForm(): void {
   name.value = "";
   relation.value = "Visita";
@@ -390,6 +443,12 @@ function resetForm(): void {
   schedule.value = initialSchedule();
   selectedDevices.value = devices.value.length > 0 ? [devices.value[0]!.id] : [];
   editingSlug.value = null;
+  allowMulti.value = false;
+  multiPassword.value = "";
+  multiPasswordConfirm.value = "";
+  showMultiPw.value = false;
+  formErrs.value = {};
+  resetGeo();
 }
 
 function openCreate(): void {
@@ -402,6 +461,7 @@ function openCreate(): void {
 }
 
 function openEdit(person: Guest): void {
+  closeMenu();
   name.value = person.name;
   relation.value = person.relation;
   expires.value = (person.expiryPreset ?? "permanent") as ExpiryPreset;
@@ -409,6 +469,21 @@ function openEdit(person: Guest): void {
   schedule.value = person.schedule ? { ...initialSchedule(), ...person.schedule } : initialSchedule();
   editingSlug.value = person.slug;
   bindInfo.value = null;
+  allowMulti.value = Boolean(person.allowMultiDevice);
+  multiPassword.value = "";
+  multiPasswordConfirm.value = "";
+  showMultiPw.value = false;
+  if (person.hasGeo && typeof person.geoLat === "number" && typeof person.geoLng === "number") {
+    geoEnabled.value = true;
+    geoLat.value = String(person.geoLat);
+    geoLng.value = String(person.geoLng);
+    geoRadius.value = String(person.geoRadiusM ?? 100);
+  } else {
+    geoEnabled.value = false;
+    geoLat.value = "";
+    geoLng.value = "";
+    geoRadius.value = "100";
+  }
   showForm.value = true;
   void refreshBindInfo(person.slug);
 }
@@ -423,30 +498,114 @@ async function refreshBindInfo(slug: string): Promise<void> {
   }
 }
 
+function closeConfirm(): void {
+  if (confirmBusy.value) return;
+  confirmDialog.value = null;
+}
+
+async function runConfirm(): Promise<void> {
+  const current = confirmDialog.value;
+  if (!current || confirmBusy.value) return;
+  confirmBusy.value = true;
+  try {
+    await current.run();
+  } finally {
+    confirmBusy.value = false;
+    confirmDialog.value = null;
+  }
+}
+
+function toggleMenu(slug: string): void {
+  openMenuSlug.value = openMenuSlug.value === slug ? null : slug;
+}
+
+function closeMenu(): void {
+  openMenuSlug.value = null;
+}
+
 async function unlinkDevice(): Promise<void> {
   const slug = editingSlug.value;
-  if (!slug) return;
-  if (!window.confirm(t("c.form.unlinkConfirm", { name: name.value.trim() }))) return;
-  try {
-    await api(`/api/giltza/guests/${encodeURIComponent(slug)}/devices`, { method: "DELETE" });
-    await refreshBindInfo(slug);
-    notice.value = t("c.n.deviceUnbound");
-  } catch (e) {
-    notice.value = t("c.n.unlinkError", { error: errorText(e) });
-  }
+  if (!slug || confirmDialog.value) return;
+  const displayName = name.value.trim() || t("c.people.title");
+  confirmDialog.value = {
+    title: t("c.confirm.unlinkTitle"),
+    body: t("c.form.unlinkConfirm", { name: displayName }),
+    confirmLabel: t("c.confirm.unlinkAction"),
+    run: async () => {
+      try {
+        await api(`/api/giltza/guests/${encodeURIComponent(slug)}/devices`, { method: "DELETE" });
+        await refreshBindInfo(slug);
+        notice.value = t("c.n.deviceUnbound");
+      } catch (e) {
+        notice.value = t("c.n.unlinkError", { error: errorText(e) });
+      }
+    },
+  };
 }
 
 function cancelForm(): void {
   showForm.value = false;
   editingSlug.value = null;
   bindInfo.value = null;
+  allowMulti.value = false;
+  multiPassword.value = "";
+  multiPasswordConfirm.value = "";
+  showMultiPw.value = false;
+  formErrs.value = {};
+  resetGeo();
+}
+
+const multiPasswordNeedsValue = computed(() => {
+  if (!allowMulti.value) return false;
+  if (!isEditing.value) return true;
+  const person = guests.value.find((g) => g.slug === editingSlug.value);
+  // Si edita y ya tenía multi+password, la contraseña es opcional (vacío = conservar).
+  if (person && Boolean(person.allowMultiDevice) && person.hasPassword) return false;
+  return true;
+});
+
+function geoValues(): { lat: number; lng: number; r: number } | null {
+  const lat = Number(geoLat.value);
+  const lng = Number(geoLng.value);
+  const r = Number(geoRadius.value);
+  if (
+    !Number.isFinite(lat) || lat < -90 || lat > 90 ||
+    !Number.isFinite(lng) || lng < -180 || lng > 180 ||
+    !Number.isFinite(r) || r < 10 || r > 5000
+  ) {
+    return null;
+  }
+  return { lat, lng, r };
+}
+
+// Mapa (mapcn-vue): click/drag mueve el marcador; el círculo muestra el radio.
+function onGeoPick(p: { lat: number; lng: number }): void {
+  geoLat.value = String(p.lat);
+  geoLng.value = String(p.lng);
 }
 
 function validateForm(): boolean {
+  formErrs.value = {};
   if (!name.value.trim()) return false;
   if (selectedDevices.value.length === 0) {
     notice.value = t("c.n.needDevice");
     return false;
+  }
+  if (geoEnabled.value && !geoValues()) {
+    notice.value = t("c.n.badGeo");
+    return false;
+  }
+  if (allowMulti.value) {
+    if (multiPasswordNeedsValue.value || multiPassword.value !== "" || multiPasswordConfirm.value !== "") {
+      if (!isStrongGuestPassword(multiPassword.value)) {
+        formErrs.value = { ...formErrs.value, password: t("c.n.weakPassword") };
+        return false;
+      }
+      if (multiPassword.value !== multiPasswordConfirm.value) {
+        formErrs.value = { ...formErrs.value, passwordConfirm: t("c.n.passwordMismatch") };
+        return false;
+      }
+    }
   }
   if (
     expires.value === "custom" &&
@@ -467,6 +626,7 @@ function validateForm(): boolean {
 async function createPerson() {
   if (!validateForm()) return;
   try {
+    const geo = geoEnabled.value ? geoValues() : null;
     await api<Guest>("/api/giltza/guests", {
       method: "POST",
       body: JSON.stringify({
@@ -476,6 +636,11 @@ async function createPerson() {
         ...(expires.value === "custom" ? { expiresAt: expiryPresetForCustom() } : {}),
         schedule: expires.value === "custom" ? { ...schedule.value, days: [...schedule.value.days] } : null,
         entityIds: [...selectedDevices.value],
+        allowMultiDevice: allowMulti.value,
+        ...(allowMulti.value ? { password: multiPassword.value } : {}),
+        ...(geo
+          ? { geoLat: geo.lat, geoLng: geo.lng, geoRadiusM: geo.r }
+          : {}),
       }),
     });
     await loadGuests();
@@ -496,16 +661,31 @@ async function updatePerson() {
   const slug = editingSlug.value;
   if (!slug || !validateForm()) return;
   try {
+    const body: Record<string, unknown> = {
+      name: name.value.trim(),
+      relation: relation.value,
+      expiryPreset: expires.value,
+      ...(expires.value === "custom" ? { expiresAt: expiryPresetForCustom() } : {}),
+      schedule: expires.value === "custom" ? { ...schedule.value, days: [...schedule.value.days] } : null,
+      entityIds: [...selectedDevices.value],
+      allowMultiDevice: allowMulti.value,
+    };
+    if (allowMulti.value && multiPassword.value !== "") {
+      body.password = multiPassword.value;
+    }
+    const geo = geoEnabled.value ? geoValues() : null;
+    if (geo) {
+      body.geoLat = geo.lat;
+      body.geoLng = geo.lng;
+      body.geoRadiusM = geo.r;
+    } else {
+      body.geoLat = null;
+      body.geoLng = null;
+      body.geoRadiusM = null;
+    }
     const updated = await api<Guest>(`/api/giltza/guests/${slug}`, {
       method: "PUT",
-      body: JSON.stringify({
-        name: name.value.trim(),
-        relation: relation.value,
-        expiryPreset: expires.value,
-        ...(expires.value === "custom" ? { expiresAt: expiryPresetForCustom() } : {}),
-        schedule: expires.value === "custom" ? { ...schedule.value, days: [...schedule.value.days] } : null,
-        entityIds: [...selectedDevices.value],
-      }),
+      body: JSON.stringify(body),
     });
     await loadGuests();
     try {
@@ -523,20 +703,28 @@ async function updatePerson() {
 
 async function deletePerson(slug: string) {
   const target = guests.value.find((g) => g.slug === slug);
-  if (!target) return;
-  if (!window.confirm(t("c.person.deleteConfirm", { name: target.name }))) return;
-  try {
-    await api(`/api/giltza/guests/${slug}`, { method: "DELETE" });
-    await loadGuests();
-    try {
-      await loadStatus();
-    } catch {
-      /* counts refresh is best-effort. */
-    }
-    notice.value = t("c.n.deleted", { name: target.name });
-  } catch (e) {
-    notice.value = t("c.n.deleteError", { error: errorText(e) });
-  }
+  if (!target || confirmDialog.value) return;
+  closeMenu();
+  confirmDialog.value = {
+    title: t("c.confirm.deleteTitle"),
+    body: t("c.person.deleteConfirm", { name: target.name }),
+    confirmLabel: t("c.confirm.deleteAction"),
+    danger: true,
+    run: async () => {
+      try {
+        await api(`/api/giltza/guests/${slug}`, { method: "DELETE" });
+        await loadGuests();
+        try {
+          await loadStatus();
+        } catch {
+          /* counts refresh is best-effort. */
+        }
+        notice.value = t("c.n.deleted", { name: target.name });
+      } catch (e) {
+        notice.value = t("c.n.deleteError", { error: errorText(e) });
+      }
+    },
+  };
 }
 
 async function savePerson() {
@@ -550,6 +738,7 @@ async function savePerson() {
 async function togglePerson(slug: string) {
   const target = guests.value.find((g) => g.slug === slug);
   if (!target) return;
+  closeMenu();
   const next = !Boolean(target.active);
   try {
     const updated = await api<Guest>(`/api/giltza/guests/${slug}`, {
@@ -579,6 +768,7 @@ async function copyLinkText(url: string): Promise<boolean> {
 }
 
 async function copyLink(slug: string) {
+  closeMenu();
   const url = guestUrl(slug, status.value?.externalUrl ?? null);
   if (await copyLinkText(url)) notice.value = t("c.n.linkCopied");
 }
@@ -603,6 +793,7 @@ const qrSvg = computed(() => {
 });
 
 function openQr(slug: string): void {
+  closeMenu();
   qrSlug.value = slug;
 }
 
@@ -617,27 +808,34 @@ async function copyQrLink(): Promise<void> {
 
 async function regenerateLink(slug: string) {
   const target = guests.value.find((g) => g.slug === slug);
-  if (!target) return;
-  if (!window.confirm(t("c.row.regenerateConfirm", { name: target.name }))) return;
-  try {
-    const rotated = await api<Guest>(`/api/giltza/guests/${encodeURIComponent(slug)}/regenerate`, {
-      method: "POST",
-    });
-    guests.value = guests.value.map((g) => (g.slug === slug ? rotated : g));
-    if (editingSlug.value === slug) {
-      editingSlug.value = rotated.slug;
-      void refreshBindInfo(rotated.slug);
-    }
-    try {
-      await loadStatus();
-    } catch {
-      /* counts refresh is best-effort. */
-    }
-    const url = guestUrl(rotated.slug, status.value?.externalUrl ?? null);
-    if (await copyLinkText(url)) notice.value = t("c.n.linkRegenerated");
-  } catch (e) {
-    notice.value = t("c.n.regenerateError", { error: errorText(e) });
-  }
+  if (!target || confirmDialog.value) return;
+  closeMenu();
+  confirmDialog.value = {
+    title: t("c.confirm.regenerateTitle"),
+    body: t("c.row.regenerateConfirm", { name: target.name }),
+    confirmLabel: t("c.confirm.regenerateAction"),
+    run: async () => {
+      try {
+        const rotated = await api<Guest>(`/api/giltza/guests/${encodeURIComponent(slug)}/regenerate`, {
+          method: "POST",
+        });
+        guests.value = guests.value.map((g) => (g.slug === slug ? rotated : g));
+        if (editingSlug.value === slug) {
+          editingSlug.value = rotated.slug;
+          void refreshBindInfo(rotated.slug);
+        }
+        try {
+          await loadStatus();
+        } catch {
+          /* counts refresh is best-effort. */
+        }
+        const url = guestUrl(rotated.slug, status.value?.externalUrl ?? null);
+        if (await copyLinkText(url)) notice.value = t("c.n.linkRegenerated");
+      } catch (e) {
+        notice.value = t("c.n.regenerateError", { error: errorText(e) });
+      }
+    },
+  };
 }
 
 function setViewAndTop(next: View) {
@@ -690,15 +888,23 @@ async function addDevice(candidate: DiscoverCandidate) {  try {
 }
 
 async function removeDevice(device: Device) {
-  if (!window.confirm(t("c.dev.removeConfirm", { name: device.name }))) return;
-  try {
-    await api(`/api/giltza/devices/${device.id}`, { method: "DELETE" });
-    selectedDevices.value = selectedDevices.value.filter((id) => id !== device.id);
-    await Promise.all([loadDevices(), loadGuests()]);
-    notice.value = t("c.n.deviceRemoved", { name: device.name });
-  } catch (e) {
-    notice.value = t("c.n.removeError", { error: errorText(e) });
-  }
+  if (confirmDialog.value) return;
+  confirmDialog.value = {
+    title: t("c.confirm.removeTitle"),
+    body: t("c.dev.removeConfirm", { name: device.name }),
+    confirmLabel: t("c.confirm.removeAction"),
+    danger: true,
+    run: async () => {
+      try {
+        await api(`/api/giltza/devices/${device.id}`, { method: "DELETE" });
+        selectedDevices.value = selectedDevices.value.filter((id) => id !== device.id);
+        await Promise.all([loadDevices(), loadGuests()]);
+        notice.value = t("c.n.deviceRemoved", { name: device.name });
+      } catch (e) {
+        notice.value = t("c.n.removeError", { error: errorText(e) });
+      }
+    },
+  };
 }
 
 async function renameDevice(device: Device, name: string) {
@@ -1045,6 +1251,79 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
                   </div>
                   <small class="field-hint">{{ t("c.form.devicesHint") }}</small>
                 </fieldset>
+                <fieldset class="device-permission-field">
+                  <legend>{{ t("c.form.multiTitle") }}</legend>
+                  <label class="device-choice">
+                    <input v-model="allowMulti" type="checkbox" @change="formErrs = {}" />
+                    <span
+                      ><strong>{{ t("c.form.multiLabel") }}</strong
+                      ><small>{{ t("c.form.multiHint") }}</small></span
+                    >
+                  </label>
+                  <div v-if="allowMulti" class="multi-pw-grid">
+                    <label>{{ t("c.form.pw") }}
+                      <input
+                        v-model="multiPassword"
+                        :type="showMultiPw ? 'text' : 'password'"
+                        autocomplete="new-password"
+                        :placeholder="t('c.form.pwPh')"
+                        :aria-invalid="formErrs.password ? 'true' : undefined"
+                        :class="formErrs.password ? 'input-error' : ''"
+                        @input="clearFormErr('password')"
+                      />
+                    </label>
+                    <label>{{ t("c.form.pwConfirm") }}
+                      <input
+                        v-model="multiPasswordConfirm"
+                        :type="showMultiPw ? 'text' : 'password'"
+                        autocomplete="new-password"
+                        :placeholder="t('c.form.pwConfirmPh')"
+                        :aria-invalid="formErrs.passwordConfirm ? 'true' : undefined"
+                        :class="formErrs.passwordConfirm ? 'input-error' : ''"
+                        @input="clearFormErr('passwordConfirm')"
+                      />
+                    </label>
+                    <p v-if="formErrs.password" class="field-error" role="alert">{{ formErrs.password }}</p>
+                    <p v-if="formErrs.passwordConfirm" class="field-error" role="alert">{{ formErrs.passwordConfirm }}</p>
+                    <label class="device-choice multi-show">
+                      <input v-model="showMultiPw" type="checkbox" />
+                      <span><small>{{ t("c.form.pwShow") }}</small></span>
+                    </label>
+                    <small class="field-hint">{{ t("c.form.pwHint") }}</small>
+                  </div>
+                </fieldset>
+                <fieldset class="device-permission-field">
+                  <legend>{{ t("c.form.geoTitle") }}</legend>
+                  <label class="device-choice">
+                    <input v-model="geoEnabled" type="checkbox" />
+                    <span
+                      ><strong>{{ t("c.form.geoLabel") }}</strong
+                      ><small>{{ t("c.form.geoHint") }}</small></span
+                    >
+                  </label>
+                  <div v-if="geoEnabled" class="geo-grid">
+                    <p class="geo-warn"><Icon name="shield-check" :size="14" /> {{ t("c.form.geoWarn") }}</p>
+                    <GeoMapPicker
+                      :lat="geoPickerLat"
+                      :lng="geoPickerLng"
+                      :radius="geoPickerRadius"
+                      @move="onGeoPick"
+                    />
+                    <p class="field-hint">{{ t("c.form.geoPickHint") }}</p>
+                    <div class="geo-inputs">
+                      <label>{{ t("c.form.geoLat") }}
+                        <input v-model="geoLat" type="number" step="any" placeholder="40.4168" />
+                      </label>
+                      <label>{{ t("c.form.geoLng") }}
+                        <input v-model="geoLng" type="number" step="any" placeholder="-3.7038" />
+                      </label>
+                      <label>{{ t("c.form.geoRadius") }}
+                        <input v-model="geoRadius" type="number" min="10" max="5000" step="1" />
+                      </label>
+                    </div>
+                    <small class="field-hint">{{ t("c.form.geoRadiusHint") }}</small>
+                  </div>
+                </fieldset>
               </div>
               <div v-if="expires === 'custom'" class="schedule-panel">
                 <div class="schedule-heading"><strong>{{ t("c.sch.title") }}</strong><span>{{ t("c.sch.sub") }}</span></div>
@@ -1096,8 +1375,10 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
                 <div class="schedule-heading">
                   <strong>{{ t("c.form.bound") }}</strong>
                   <span v-if="bindInfo && bindInfo.count > 0">{{
-                    t("c.form.boundSince", { date: bindInfo.firstBoundAt ?? "—" })
-                  }}</span>
+                    bindInfo.count === 1
+                      ? t("c.form.boundCount.one")
+                      : t("c.form.boundCount.many", { n: bindInfo.count })
+                  }} · {{ t("c.form.boundSince", { date: bindInfo.firstBoundAt ?? "—" }) }}</span>
                   <span v-else>{{ t("c.form.notBound") }}</span>
                 </div>
                 <button
@@ -1170,43 +1451,61 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
                   >
                     <Icon name="link-2" :size="16" />
                   </button>
-                  <button
-                    class="more-action"
-                    type="button"
-                    :aria-label="t('c.row.qr', { name: person.name })"
-                    :title="t('c.row.qr', { name: person.name })"
-                    @click="openQr(person.slug)"
-                  >
-                    <Icon name="qr-code" :size="16" />
-                  </button>
-                  <button
-                    class="more-action"
-                    type="button"
-                    :aria-label="t('c.row.regenerate', { name: person.name })"
-                    :title="t('c.row.regenerate', { name: person.name })"
-                    @click="regenerateLink(person.slug)"
-                  >
-                    <Icon name="refresh-cw" :size="16" />
-                  </button>
-                  <button
-                    class="more-action"
-                    type="button"
-                    :aria-label="Boolean(person.active) ? t('c.row.revoke', { name: person.name }) : t('c.row.restore', { name: person.name })"
-                    :title="Boolean(person.active) ? t('c.row.revoke', { name: person.name }) : t('c.row.restore', { name: person.name })"
-                    @click="togglePerson(person.slug)"
-                  >
-                    <Icon v-if="Boolean(person.active)" name="shield-off" :size="16" />
-                    <Icon v-else name="check" :size="16" />
-                  </button>
-                  <button
-                    class="more-action"
-                    type="button"
-                    :aria-label="t('c.person.delete', { name: person.name })"
-                    :title="t('c.person.delete', { name: person.name })"
-                    @click="deletePerson(person.slug)"
-                  >
-                    <Icon name="trash-2" :size="16" />
-                  </button>
+                  <div class="menu-wrap">
+                    <button
+                      class="more-action"
+                      type="button"
+                      :aria-label="t('c.row.menu', { name: person.name })"
+                      :title="t('c.row.menu', { name: person.name })"
+                      :aria-expanded="openMenuSlug === person.slug ? 'true' : 'false'"
+                      aria-haspopup="menu"
+                      @click="toggleMenu(person.slug)"
+                    >
+                      <Icon name="ellipsis" :size="16" />
+                    </button>
+                    <div
+                      v-if="openMenuSlug === person.slug"
+                      class="row-menu"
+                      role="menu"
+                      @keydown.escape="closeMenu"
+                    >
+                      <button
+                        class="menu-item"
+                        type="button"
+                        role="menuitem"
+                        @click="openQr(person.slug)"
+                      >
+                        <Icon name="qr-code" :size="15" /> {{ t("c.menu.qr") }}
+                      </button>
+                      <button
+                        class="menu-item"
+                        type="button"
+                        role="menuitem"
+                        @click="regenerateLink(person.slug)"
+                      >
+                        <Icon name="refresh-cw" :size="15" /> {{ t("c.menu.regenerate") }}
+                      </button>
+                      <button
+                        class="menu-item"
+                        type="button"
+                        role="menuitem"
+                        @click="togglePerson(person.slug)"
+                      >
+                        <Icon v-if="Boolean(person.active)" name="shield-off" :size="15" />
+                        <Icon v-else name="check" :size="15" />
+                        {{ Boolean(person.active) ? t("c.menu.revoke") : t("c.menu.restore") }}
+                      </button>
+                      <div class="menu-separator" />
+                      <button
+                        class="menu-item danger"
+                        type="button"
+                        role="menuitem"
+                        @click="deletePerson(person.slug)"
+                      >
+                        <Icon name="trash-2" :size="15" /> {{ t("c.menu.delete") }}
+                      </button>
+                    </div>
+                  </div>
                 </div>
               </div>
               <div v-if="loaded && visibleGuests.length === 0" class="empty-state">{{ guests.length === 0 && !query ? t("c.empty.none") : t("c.empty") }}</div>
@@ -1397,6 +1696,29 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
         </div>
       </div>
     </div>
+    <div v-if="confirmDialog" class="qr-overlay confirm-overlay" @click.self="closeConfirm" @keydown.escape="closeConfirm">
+      <div class="qr-dialog confirm-dialog" role="alertdialog" aria-modal="true" :aria-label="confirmDialog.title">
+        <div class="qr-heading">
+          <div>
+            <strong>{{ confirmDialog.title }}</strong>
+            <p>{{ confirmDialog.body }}</p>
+          </div>
+          <button class="close-button" type="button" :aria-label="t('c.qr.close')" :disabled="confirmBusy" @click="closeConfirm"><Icon name="x" :size="18" /></button>
+        </div>
+        <div class="qr-actions confirm-actions">
+          <button class="subtle-button" type="button" :disabled="confirmBusy" @click="closeConfirm">{{ t("c.confirm.cancel") }}</button>
+          <button
+            :class="confirmDialog.danger ? 'danger-button' : 'primary-button'"
+            type="button"
+            :disabled="confirmBusy"
+            @click="runConfirm"
+          >
+            {{ confirmBusy ? t("c.setup.saving") : confirmDialog.confirmLabel }}
+          </button>
+        </div>
+      </div>
+    </div>
+    <div v-if="openMenuSlug" class="menu-backdrop" @click="closeMenu" />
     <div v-if="notice" role="status" class="toast">
       <Icon name="check" :size="16" />{{ notice
       }}<button type="button" :aria-label="t('c.toast.close')" @click="notice = ''"><Icon name="x" :size="15" /></button>

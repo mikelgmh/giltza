@@ -74,6 +74,8 @@ export interface OpenBody {
   slug: string;
   deviceKey: string;
   entity_id: string;
+  lat?: number | null;
+  lng?: number | null;
 }
 
 export function validateOpenBody(
@@ -94,7 +96,17 @@ export function validateOpenBody(
   if (!slug) return { ok: false, error: "slug required" };
   if (!deviceKey) return { ok: false, error: "deviceKey required" };
   if (!entity_id) return { ok: false, error: "entity_id required" };
-  return { ok: true, value: { slug, deviceKey, entity_id } };
+  let lat: number | null | undefined;
+  let lng: number | null | undefined;
+  if (b.lat !== undefined && b.lat !== null) {
+    lat = Number(b.lat);
+    if (!Number.isFinite(lat)) return { ok: false, error: "lat invalid" };
+  }
+  if (b.lng !== undefined && b.lng !== null) {
+    lng = Number(b.lng);
+    if (!Number.isFinite(lng)) return { ok: false, error: "lng invalid" };
+  }
+  return { ok: true, value: { slug, deviceKey, entity_id, lat, lng } };
 }
 
 // ── Guest expiry scan (used by the cron; schedules are evaluated per-request) ──

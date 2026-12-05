@@ -1,4 +1,4 @@
-import { sqliteTable, text, integer, primaryKey, unique } from "drizzle-orm/sqlite-core";
+import { sqliteTable, text, integer, real, primaryKey, unique } from "drizzle-orm/sqlite-core";
 import { sql } from "drizzle-orm";
 
 export const entities = sqliteTable("entities", {
@@ -35,6 +35,11 @@ export const guests = sqliteTable("guests", {
   expiryPreset: text("expiry_preset"),
   schedule: text("schedule"),
   active: integer("active").notNull().default(1),
+  allowMultiDevice: integer("allow_multi_device").notNull().default(0),
+  passwordHash: text("password_hash"),
+  geoLat: real("geo_lat"),
+  geoLng: real("geo_lng"),
+  geoRadiusM: integer("geo_radius_m"),
   createdAt: text("created_at").notNull().default(sql`(datetime('now'))`),
   updatedAt: text("updated_at").notNull().default(sql`(datetime('now'))`),
 });

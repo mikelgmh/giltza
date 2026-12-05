@@ -8,9 +8,13 @@ import {
   getEntity,
   deleteGuest,
   isGuestAccessValid,
+  getGuestPasswordHash,
+  hashGuestPassword,
 } from "@/db";
 import { isFromHa, getAdminUserId } from "@/shared/admin-auth";
 import { computeGuestExpiry, json, type ExpiryPreset } from "@/shared/giltza";
+import { isStrongGuestPassword } from "@/shared/guest-password";
+import { isValidGeo } from "@/shared/geo";
 
 const PRESETS: ExpiryPreset[] = ["24h", "today22", "7d", "permanent", "custom"];
 
@@ -72,7 +76,10 @@ export const PUT: APIRoute = async ({ request, cookies, params, clientAddress })
   const hasSchedule = body?.schedule !== undefined;
   const hasEntityIds = body?.entityIds !== undefined;
   const hasActive = body?.active !== undefined;
-  if (!hasName && !hasRelation && !hasPreset && !hasSchedule && !hasEntityIds && !hasActive) {
+  const hasMulti = body?.allowMultiDevice !== undefined;
+  const hasPassword = body?.password !== undefined;
+  const hasGeo = body?.geoLat !== undefined || body?.geoLng !== undefined || body?.geoRadiusM !== undefined;
+  if (!hasName && !hasRelation && !hasPreset && !hasSchedule && !hasEntityIds && !hasActive && !hasMulti && !hasPassword && !hasGeo) {
     return json({ error: "Nothing to update", code: "invalid_body" }, 400);
   }
 
@@ -145,6 +152,81 @@ export const PUT: APIRoute = async ({ request, cookies, params, clientAddress })
       return json({ error: "active (boolean) required", code: "invalid_body" }, 400);
     }
     (patch as any).active = body.active;
+  }
+
+  // Multi-device + password: activar exige password fuerte salvo que ya tenga hash.
+  // Desactivar limpia el hash y mantiene los devices vinculados.
+  if (hasMulti) {
+    if (typeof body.allowMultiDevice !== "boolean") {
+      return json({ error: "allowMultiDevice must be boolean", code: "invalid_body" }, 400);
+    }
+    (patch as any).allowMultiDevice = body.allowMultiDevice;
+    if (body.allowMultiDevice === false) {
+      (patch as any).passwordHash = null;
+    }
+  }
+  if (hasPassword) {
+    const pw = typeof body.password === "string" ? body.password : "";
+    if (pw === "") {
+      // Vacío = conservar hash actual (edición sin cambio de contraseña).
+      // Si se está activando multi sin hash previo, es error (se valida abajo).
+    } else {
+      if (!isStrongGuestPassword(pw)) {
+        return json({ error: "password must be 8+ chars with upper, lower, number and symbol", code: "weak_password" }, 400);
+      }
+      try {
+        (patch as any).passwordHash = hashGuestPassword(pw);
+      } catch {
+        return json({ error: "weak password", code: "weak_password" }, 400);
+      }
+    }
+  }
+  // Si el resultado final es multi=true, debe quedar un hash (existente o nuevo).
+  {
+    const effectiveMulti =
+      (patch as any).allowMultiDevice !== undefined
+        ? Boolean((patch as any).allowMultiDevice)
+        : Boolean(existing.allowMultiDevice);
+    if (effectiveMulti) {
+      const newHash = (patch as any).passwordHash as string | null | undefined;
+      if (newHash === null) {
+        return json({ error: "password required when multi-device is enabled", code: "weak_password" }, 400);
+      }
+      if (newHash === undefined) {
+        const currentHash = await getGuestPasswordHash(slug);
+        if (!currentHash) {
+          return json({ error: "password required when multi-device is enabled", code: "weak_password" }, 400);
+        }
+      }
+    }
+  }
+
+  // Geofencing: null en las 3 = desactivar; si alguna es número, las 3 deben ser válidas
+  // (mezclando con los valores existentes cuando el body trae solo parte).
+  if (hasGeo) {
+    const effLat = body.geoLat !== undefined ? body.geoLat : (existing as any).geoLat;
+    const effLng = body.geoLng !== undefined ? body.geoLng : (existing as any).geoLng;
+    const effR = body.geoRadiusM !== undefined ? body.geoRadiusM : (existing as any).geoRadiusM;
+    const allNull = effLat === null && effLng === null && effR === null;
+    const anyNull = effLat === null || effLng === null || effR === null;
+    if (anyNull && !allNull) {
+      return json({ error: "geo requires lat, lng and radius", code: "invalid_body" }, 400);
+    }
+    if (allNull) {
+      (patch as any).geoLat = null;
+      (patch as any).geoLng = null;
+      (patch as any).geoRadiusM = null;
+    } else {
+      const lat = Number(effLat);
+      const lng = Number(effLng);
+      const r = Number(effR);
+      if (!isValidGeo(lat, lng, r)) {
+        return json({ error: "invalid geo (lat -90..90, lng -180..180, radius 10..5000)", code: "invalid_body" }, 400);
+      }
+      (patch as any).geoLat = lat;
+      (patch as any).geoLng = lng;
+      (patch as any).geoRadiusM = r;
+    }
   }
 
   await updateGuest(slug, patch as any);

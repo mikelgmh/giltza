@@ -36,6 +36,11 @@ interface AccessInfo {
   active: boolean;
   linkable: boolean;
   deviceRegistered: boolean;
+  allowMultiDevice?: boolean;
+  needsPassword?: boolean;
+  hasGeo?: boolean;
+  geoRestricted?: boolean;
+  geoRadiusM?: number | null;
 }
 
 const loading = ref(true);
@@ -45,6 +50,7 @@ const deviceKey = ref("");
 const linking = ref(false);
 const linkDone = ref(false);
 const linkError = ref("");
+const multiPassword = ref("");
 const opening = ref<Record<string, boolean>>({});
 const openMessage = ref("");
 
@@ -211,23 +217,37 @@ const showContent = computed(
   () => !loading.value && !notFound.value && info.value !== null && info.value.active && info.value.valid,
 );
 const showLinkWarning = computed(
-  () => showContent.value && info.value!.linkable && !info.value!.deviceRegistered && !linkDone.value,
+  () =>
+    showContent.value &&
+    info.value!.linkable &&
+    !info.value!.deviceRegistered &&
+    !linkDone.value &&
+    !info.value!.needsPassword,
+);
+const showMultiLink = computed(
+  () =>
+    showContent.value &&
+    info.value!.linkable &&
+    !info.value!.deviceRegistered &&
+    !linkDone.value &&
+    Boolean(info.value!.needsPassword),
 );
 const showTaken = computed(
   () => showContent.value && !info.value!.linkable && !info.value!.deviceRegistered && !linkDone.value,
 );
 
-async function linkDevice() {
+async function linkDevice(password?: string) {
   linking.value = true;
   linkError.value = "";
   try {
     const res = await fetch(apiUrl(`/api/giltza/guests/${encodeURIComponent(slug.value)}/devices`), {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ deviceKey: deviceKey.value }),
+      body: JSON.stringify({ deviceKey: deviceKey.value, ...(password ? { password } : {}) }),
     });
     if (!res.ok) throw codedError(await res.text().catch(() => ""), `HTTP ${res.status}`);
     linkDone.value = true;
+    multiPassword.value = "";
     await fetchAccess(slug.value, deviceKey.value);
   } catch (e) {
     const code = (e as Error & { code?: string })?.code;
@@ -235,6 +255,8 @@ async function linkDevice() {
       // Lost the race: someone else bound first — refresh to taken state.
       linkError.value = "";
       await fetchAccess(slug.value, deviceKey.value);
+    } else if (code === "invalid_password" || code === "password_required") {
+      linkError.value = t("g.multi.fail", { error: errorText(e) });
     } else {
       linkError.value = t("g.unlinked.fail", { error: errorText(e) });
     }
@@ -243,14 +265,50 @@ async function linkDevice() {
   }
 }
 
+function getPosition(): Promise<{ lat: number; lng: number }> {
+  return new Promise((resolve, reject) => {
+    if (!("geolocation" in navigator)) {
+      reject(new Error("no geolocation"));
+      return;
+    }
+    const timer = window.setTimeout(() => reject(new Error("timeout")), 9000);
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        window.clearTimeout(timer);
+        resolve({ lat: pos.coords.latitude, lng: pos.coords.longitude });
+      },
+      (err) => {
+        window.clearTimeout(timer);
+        reject(err instanceof Error ? err : new Error(String(err)));
+      },
+      { enableHighAccuracy: true, timeout: 8000, maximumAge: 60000 },
+    );
+  });
+}
+
 async function unlock(entityId: string): Promise<boolean> {
   opening.value = { ...opening.value, [entityId]: true };
   openMessage.value = "";
   try {
+    // Geofencing: solo el open pide ubicación (nunca el linkDevice).
+    let coords: { lat: number; lng: number } | null = null;
+    if (info.value?.hasGeo) {
+      try {
+        coords = await getPosition();
+      } catch {
+        openMessage.value = t("g.geo.denied");
+        return false;
+      }
+    }
     const res = await fetch(apiUrl("/api/giltza/open"), {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ slug: slug.value, deviceKey: deviceKey.value, entity_id: entityId }),
+      body: JSON.stringify({
+        slug: slug.value,
+        deviceKey: deviceKey.value,
+        entity_id: entityId,
+        ...(coords ? { lat: coords.lat, lng: coords.lng } : {}),
+      }),
     });
     const body = await res.json().catch(() => ({}));
     if (!res.ok) {
@@ -319,13 +377,36 @@ function stateLabel(state: string): string {
         <div class="guest-home-label"><span class="live-dot" /> {{ t("g.home") }}</div>
         <h1>{{ t("g.hello", { name: info.guestName }) }}</h1>
         <p class="guest-lead">{{ t("g.lead") }}</p>
+        <div v-if="info.hasGeo" class="guest-geo">
+          <Icon name="map-pin" :size="14" />
+          <span>{{ t("g.geo.notice", { n: info.geoRadiusM ?? 100 }) }}</span>
+        </div>
         <div v-if="showLinkWarning" class="guest-card">
           <div class="guest-card-head">
             <span class="guest-icon denied"><Icon name="shield-check" :size="21" /></span>
             <span><strong>{{ t("g.unlinked.title") }}</strong><small>{{ t("g.unlinked.body") }}</small></span>
           </div>
-          <button class="unlock-button" type="button" :disabled="linking" @click="linkDevice">
+          <button class="unlock-button" type="button" :disabled="linking" @click="linkDevice()">
             <Icon name="key-round" :size="17" /> {{ linking ? t("g.pairing") : t("g.unlinked.link") }}
+          </button>
+          <div v-if="linkError" class="guest-expiry"><span>{{ linkError }}</span></div>
+        </div>
+        <div v-if="showMultiLink" class="guest-card">
+          <div class="guest-card-head">
+            <span class="guest-icon"><Icon name="key-round" :size="21" /></span>
+            <span><strong>{{ t("g.multi.title") }}</strong><small>{{ t("g.multi.body") }}</small></span>
+          </div>
+          <label class="guest-pw-field">{{ t("g.multi.pwLabel") }}
+            <input
+              v-model="multiPassword"
+              type="password"
+              autocomplete="current-password"
+              :placeholder="t('g.multi.pwPh')"
+              @keyup.enter="linkDevice(multiPassword)"
+            />
+          </label>
+          <button class="unlock-button" type="button" :disabled="linking || !multiPassword" @click="linkDevice(multiPassword)">
+            <Icon name="key-round" :size="17" /> {{ linking ? t("g.pairing") : t("g.multi.link") }}
           </button>
           <div v-if="linkError" class="guest-expiry"><span>{{ linkError }}</span></div>
         </div>

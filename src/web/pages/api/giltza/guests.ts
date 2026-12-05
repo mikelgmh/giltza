@@ -6,6 +6,7 @@ import {
   grantGuestEntity,
   getEntity,
   isGuestAccessValid,
+  hashGuestPassword,
 } from "@/db";
 import { isFromHa, getAdminUserId } from "@/shared/admin-auth";
 import {
@@ -13,6 +14,8 @@ import {
   json,
   type ExpiryPreset,
 } from "@/shared/giltza";
+import { isStrongGuestPassword } from "@/shared/guest-password";
+import { isValidGeo } from "@/shared/geo";
 
 const PRESETS: ExpiryPreset[] = ["24h", "today22", "7d", "permanent", "custom"];
 
@@ -77,6 +80,41 @@ export const POST: APIRoute = async ({ request, cookies, clientAddress }) => {
     }
   }
 
+  const allowMultiDevice = body?.allowMultiDevice === true;
+  let passwordHash: string | null = null;
+  if (allowMultiDevice) {
+    const password = typeof body?.password === "string" ? body.password : "";
+    if (!isStrongGuestPassword(password)) {
+      return json({ error: "password must be 8+ chars with upper, lower, number and symbol", code: "weak_password" }, 400);
+    }
+    try {
+      passwordHash = hashGuestPassword(password);
+    } catch {
+      return json({ error: "weak password", code: "weak_password" }, 400);
+    }
+  }
+
+  // Geofencing opcional: si viene alguna geo-* deben venir las 3 y ser válidas.
+  const hasGeoKeys =
+    body?.geoLat !== undefined || body?.geoLng !== undefined || body?.geoRadiusM !== undefined;
+  let geoLat: number | null = null;
+  let geoLng: number | null = null;
+  let geoRadiusM: number | null = null;
+  if (hasGeoKeys) {
+    const rawLat = body?.geoLat ?? null;
+    const rawLng = body?.geoLng ?? null;
+    const rawR = body?.geoRadiusM ?? null;
+    if (rawLat === null || rawLng === null || rawR === null) {
+      return json({ error: "geo requires lat, lng and radius", code: "invalid_body" }, 400);
+    }
+    geoLat = Number(rawLat);
+    geoLng = Number(rawLng);
+    geoRadiusM = Number(rawR);
+    if (!isValidGeo(geoLat, geoLng, geoRadiusM)) {
+      return json({ error: "invalid geo (lat -90..90, lng -180..180, radius 10..5000)", code: "invalid_body" }, 400);
+    }
+  }
+
   const guest = await createGuest({
     name,
     relation,
@@ -84,6 +122,11 @@ export const POST: APIRoute = async ({ request, cookies, clientAddress }) => {
     expiresLabel: expiry.expiresLabel,
     expiryPreset: preset,
     schedule,
+    allowMultiDevice,
+    passwordHash,
+    geoLat,
+    geoLng,
+    geoRadiusM,
   });
   for (const id of entityIds) {
     await grantGuestEntity(guest.slug, id);

@@ -5,12 +5,16 @@ import {
   countGuestDevices,
   isDeviceRegistered,
   unlinkGuestDevices,
+  getGuestPasswordHash,
+  verifyGuestPassword,
 } from "@/db";
 import { getClientIp, json } from "@/shared/giltza";
 import { isFromHa, getAdminUserId } from "@/shared/admin-auth";
 import { createRateLimiter } from "@/shared/rate-limit";
 
 const limiter = createRateLimiter(20, 60_000);
+// Anti fuerza bruta para la contraseña multi-device: 10 intentos / 10 min por IP+slug.
+const passwordLimiter = createRateLimiter(10, 10 * 60_000);
 
 /** Admin: how many devices are bound (+ when the first bind happened). No hashes exposed. */
 export const GET: APIRoute = async ({ params, request, cookies, clientAddress }) => {
@@ -58,10 +62,11 @@ export const DELETE: APIRoute = async ({ params, request, cookies, clientAddress
  * registering its `deviceKey`. The key itself is the secret — only its
  * SHA-256 hash is stored, never the raw value alongside other data.
  *
- * Single binding: the FIRST device wins. Re-posting the same key is
- * idempotent (success); a different key once bound gets 409 so the link
- * cannot be shared to more devices. The admin can unlink from the console
- * to allow a fresh first bind.
+ * Single binding por defecto: el PRIMER device gana. Re-postear la misma key
+ * es idempotente (success); otra key con 1+ bindings da 409 salvo que el
+ * acceso tenga multi-device con contraseña y esta sea correcta, en cuyo caso
+ * se permite un número ilimitado de devices (cada uno con password).
+ * El admin puede desvincular desde la consola.
  */
 export const POST: APIRoute = async ({ params, request }) => {
   const ip = getClientIp(request);
@@ -103,8 +108,31 @@ export const POST: APIRoute = async ({ params, request }) => {
   if (await isDeviceRegistered(slug, raw)) {
     return json({ success: true, already: true }, 200);
   }
-  if ((await countGuestDevices(slug)) >= 1) {
-    return json({ error: "This access is already linked to another device", code: "device_already_registered" }, 409);
+  const bound = await countGuestDevices(slug);
+  if (bound >= 1) {
+    const allowMulti = Boolean((guest as any).allowMultiDevice);
+    const storedHash = await getGuestPasswordHash(slug);
+    if (!(allowMulti && storedHash)) {
+      return json({ error: "This access is already linked to another device", code: "device_already_registered" }, 409);
+    }
+    // Multi-device con password: rate-limit específico anti fuerza bruta.
+    const pwLimited = passwordLimiter.check(`guest-pw:${ip}:${slug}`);
+    if (!pwLimited.allowed) {
+      return json(
+        { error: "Too many attempts", code: "rate_limited", retryAfter: pwLimited.retryAfter },
+        429,
+      );
+    }
+    const password =
+      typeof (body as Record<string, unknown> | null)?.password === "string"
+        ? ((body as Record<string, string>).password as string)
+        : "";
+    if (!password) {
+      return json({ error: "password required", code: "password_required" }, 403);
+    }
+    if (!verifyGuestPassword(password, storedHash)) {
+      return json({ error: "Invalid password", code: "invalid_password" }, 403);
+    }
   }
 
   await registerDevice(slug, raw);
