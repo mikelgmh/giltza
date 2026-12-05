@@ -1,3 +1,10 @@
+# [2.5.0](https://github.com/mikelgmh/giltza/compare/v2.4.0...v2.5.0) (2026-12-05)
+
+
+### Features
+
+* **guest:** show outside-area dialog after slide when server rejects location ([b5a0161](https://github.com/mikelgmh/giltza/commit/b5a016117f30a20fa4513ad2d91b892af915c108))
+
 # [2.4.0](https://github.com/mikelgmh/giltza/compare/v2.3.4...v2.4.0) (2026-12-05)
 
 
