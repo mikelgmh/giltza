@@ -1,3 +1,10 @@
+# [2.12.0](https://github.com/mikelgmh/giltza/compare/v2.11.0...v2.12.0) (2026-12-05)
+
+
+### Features
+
+* **access:** per-entity usage limits with backend enforcement ([ddb6712](https://github.com/mikelgmh/giltza/commit/ddb67126e4e6af2e7becefef41459222e52ea14e))
+
 # [2.11.0](https://github.com/mikelgmh/giltza/compare/v2.10.0...v2.11.0) (2026-12-05)
 
 
