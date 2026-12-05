@@ -373,7 +373,12 @@ async function unlock(entityId: string): Promise<boolean> {
     openMessage.value = t("g.opened");
     return true;
   } catch (e) {
-    openMessage.value = t("g.openFail", { error: errorText(e) });
+    const code = (e as Error & { code?: string })?.code;
+    if (code === "outside_area") {
+      geoAlert.value = true;
+    } else {
+      openMessage.value = t("g.openFail", { error: errorText(e) });
+    }
     return false;
   } finally {
     opening.value = { ...opening.value, [entityId]: false };
@@ -391,6 +396,9 @@ function stateLabel(state: string): string {
 const showEntities = computed(
   () => showContent.value && info.value !== null && (info.value.deviceRegistered || linkDone.value),
 );
+
+/** Aviso de fuera de área tras deslizar: nunca revela dónde hay que estar. */
+const geoAlert = ref(false);
 </script>
 
 <template>
@@ -517,6 +525,20 @@ const showEntities = computed(
         </div>
       </template>
     </section>
+    <div v-if="geoAlert" class="qr-overlay" @click.self="geoAlert = false">
+      <div class="qr-dialog" role="alertdialog" aria-modal="true" :aria-label="t('g.geo.outsideTitle')">
+        <div class="qr-heading">
+          <div>
+            <strong>{{ t("g.geo.outsideTitle") }}</strong>
+            <p>{{ t("g.geo.outsideBody") }}</p>
+          </div>
+          <button class="close-button" type="button" :aria-label="t('g.geo.ok')" @click="geoAlert = false"><Icon name="x" :size="18" /></button>
+        </div>
+        <div class="qr-actions">
+          <button class="primary-button" type="button" @click="geoAlert = false">{{ t("g.geo.ok") }}</button>
+        </div>
+      </div>
+    </div>
     <footer class="guest-footer">
       <span><Icon name="shield-check" :size="14" /> {{ t("g.privacy") }}</span>
       <span>
