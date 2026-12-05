@@ -320,15 +320,35 @@ function getPosition(): Promise<{ lat: number; lng: number }> {
  *  apertura queda deshabilitado hasta tener permiso. */
 const geoStatus = ref<"idle" | "loading" | "granted" | "denied">("idle");
 const geoCoords = ref<{ lat: number; lng: number } | null>(null);
+/** Por qué falló: 'insecure' (sin HTTPS no hay prompt), 1 = bloqueado en el
+ *  sitio/navegador, 2 = no disponible, 3 = timeout. */
+const geoDeniedReason = ref<"insecure" | 1 | 2 | 3 | "error" | null>(null);
+
+function isSecureGeoContext(): boolean {
+  if (typeof window === "undefined") return false;
+  if (window.isSecureContext) return true;
+  const host = window.location.hostname;
+  return host === "localhost" || host === "127.0.0.1" || host.endsWith(".localhost");
+}
 
 async function requestGeo(): Promise<void> {
   if (!info.value?.hasGeo || geoStatus.value === "loading") return;
+  if (!("geolocation" in navigator) || !isSecureGeoContext()) {
+    // iOS/Safari ni muestra el prompt fuera de HTTPS: indicarlo directamente.
+    geoCoords.value = null;
+    geoDeniedReason.value = "insecure";
+    geoStatus.value = "denied";
+    return;
+  }
   geoStatus.value = "loading";
+  geoDeniedReason.value = null;
   try {
     geoCoords.value = await getPosition();
     geoStatus.value = "granted";
-  } catch {
+  } catch (e) {
+    const code = (e as { code?: unknown })?.code;
     geoCoords.value = null;
+    geoDeniedReason.value = code === 1 || code === 2 || code === 3 ? code : "error";
     geoStatus.value = "denied";
   }
 }
@@ -443,7 +463,7 @@ const geoAlert = ref(false);
           <Icon v-else-if="geoStatus === 'granted'" name="check" :size="15" />
           <Icon v-else-if="geoStatus === 'denied'" name="x" :size="15" />
           <Icon v-else name="map-pin" :size="14" />
-          <span>{{ t("g.geo.notice", { n: info.geoRadiusM ?? 100 }) }}<template v-if="geoStatus === 'granted'"> {{ t("g.geo.granted") }}</template><template v-if="geoStatus === 'denied'"> {{ t("g.geo.denied") }}</template></span>
+          <span>{{ t("g.geo.notice", { n: info.geoRadiusM ?? 100 }) }}<template v-if="geoStatus === 'granted'"> {{ t("g.geo.granted") }}</template><template v-if="geoStatus === 'denied'"> {{ geoDeniedReason === "insecure" ? t("g.geo.insecure") : geoDeniedReason === 1 ? t("g.geo.blocked") : t("g.geo.denied") }}</template></span>
           <button v-if="geoStatus === 'denied'" class="text-button" type="button" @click="requestGeo()">{{ t("g.geo.retry") }}</button>
         </div>
         <div v-if="showLinkWarning" class="guest-card">

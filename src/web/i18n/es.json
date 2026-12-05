@@ -147,6 +147,8 @@
   "c.n.badGeo": "Activa la ubicación con latitud, longitud y radio válidos (radio 10–5000 m).",
   "g.geo.notice": "Este acceso pide tu ubicación al abrir (solo se permite a {n} m).",
   "g.geo.granted": "Permiso de ubicación concedido.",
+  "g.geo.insecure": "Esta página debe abrirse por HTTPS para pedir tu ubicación. Si la abriste dentro de otra app (p. ej. WhatsApp), ábrela en Safari.",
+  "g.geo.blocked": "El permiso está bloqueado para este sitio: no volverá a preguntar. Actívalo en Safari (botón aA → Ajustes del sitio web → Ubicación → Permitir) o en Ajustes → Safari → Localización.",
   "g.geo.outsideTitle": "No estás en la ubicación permitida",
   "g.geo.outsideBody": "Acércate al punto de acceso e inténtalo de nuevo.",
   "g.geo.ok": "Entendido",

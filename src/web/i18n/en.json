@@ -147,6 +147,8 @@
   "c.n.badGeo": "Enable location with valid latitude, longitude and radius (radius 10–5000 m).",
   "g.geo.notice": "This access asks for your location when opening (allowed within {n} m).",
   "g.geo.granted": "Location permission granted.",
+  "g.geo.insecure": "This page must be opened over HTTPS to ask for your location. If you opened it inside another app (e.g. WhatsApp), open it in Safari.",
+  "g.geo.blocked": "Permission is blocked for this site: it won't ask again. Enable it in Safari (aA button → Website Settings → Location → Allow) or in Settings → Safari → Location.",
   "g.geo.outsideTitle": "You are not in the allowed location",
   "g.geo.outsideBody": "Move closer to the access point and try again.",
   "g.geo.ok": "Got it",
