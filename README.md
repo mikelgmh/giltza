@@ -2,6 +2,40 @@
 
 **A web console to manage home access via Home Assistant, with guest links, schedules, multi-device passwords, usage limits, geofencing, multilingual support, and Docker deployment.**
 
+## Contents
+
+- [✨ Features](#features)
+  - [Personal access links](#personal-access-links)
+  - [Device binding](#device-binding)
+  - [Usage limits](#usage-limits)
+  - [Geofencing](#geofencing)
+  - [Guest page](#guest-page)
+  - [Admin console](#admin-console)
+  - [Platform](#platform)
+- [📋 Prerequisites](#prerequisites)
+- [🏠 Install as a Home Assistant add-on](#install-as-a-home-assistant-add-on)
+- [🚀 Quick start (local)](#quick-start-local)
+- [🐳 Docker](#docker)
+  - [SQLite (default)](#sqlite-default)
+  - [PostgreSQL](#postgresql)
+  - [Manual build](#manual-build)
+- [🔧 Environment variables](#environment-variables)
+- [🌍 Exposing the console publicly](#exposing-the-console-publicly)
+- [🔒 Security](#security)
+  - [What protects you](#what-protects-you)
+  - [Known limitations and risks](#known-limitations-and-risks)
+  - [Best practices](#best-practices)
+- [🗄️ Database](#database)
+  - [SQLite](#sqlite)
+  - [PostgreSQL](#postgresql-1)
+  - [Drizzle commands](#drizzle-commands)
+- [🌐 Multilingual](#multilingual)
+- [🧹 Cleaning up](#cleaning-up)
+- [🛠️ Development](#development)
+- [🔖 Releases (automated)](#releases-automated)
+- [Project structure](#project-structure)
+- [📄 License](#license)
+
 ---
 
 ## ✨ Features
@@ -133,10 +167,16 @@ docker run --env-file .env -v bot-data:/app/data giltza
 
 ## 🔧 Environment variables
 
+> **Add-on installs don't need any of this for authentication.**
+> When installed as a Home Assistant add-on, sign-in and permissions go
+> through Home Assistant itself (Supervisor-managed): `HA_URL` and `HA_TOKEN`
+> are provided by the Supervisor and must **not** be set. The variables below
+> are for **standalone** installs (local / Docker) only.
+
 | Variable | Required | Default | Description |
 |----------|----------|---------|-------------|
-| `HA_URL` | ✅ | — | Home Assistant URL (e.g. `https://home.example.com`) |
-| `HA_TOKEN` | ✅* | — | Home Assistant Long-Lived Access Token (*not needed in the add-on: Supervisor-managed) |
+| `HA_URL` | Standalone only | — | Home Assistant URL (e.g. `https://home.example.com`). Not needed as an add-on (Supervisor-managed) |
+| `HA_TOKEN` | Standalone only | — | Home Assistant Long-Lived Access Token. Not needed as an add-on (Supervisor-managed) |
 | `SESSION_SECRET` | ❌ | (generated + stored in DB) | Static secret to sign standalone admin sessions |
 | `DATABASE_PROVIDER` | ❌ | `sqlite` | `sqlite` or `postgres` |
 | `DATABASE_URL` | ❌ | `bot.sqlite` | Connection string |
