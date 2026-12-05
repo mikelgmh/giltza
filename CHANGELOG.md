@@ -1,3 +1,10 @@
+# [2.9.0](https://github.com/mikelgmh/giltza/compare/v2.8.1...v2.9.0) (2026-12-05)
+
+
+### Features
+
+* **admin:** move access form to dialog, list linked devices with browser ip os ([f258cc6](https://github.com/mikelgmh/giltza/commit/f258cc6726aaacbb6a5822a6703e68108a4e5c4c))
+
 ## [2.8.1](https://github.com/mikelgmh/giltza/compare/v2.8.0...v2.8.1) (2026-12-05)
 
 
