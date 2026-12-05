@@ -1,3 +1,10 @@
+## [2.17.3](https://github.com/mikelgmh/giltza/compare/v2.17.2...v2.17.3) (2026-12-05)
+
+
+### Bug Fixes
+
+* **guest:** show spinner in slider knob while opening ([74920d9](https://github.com/mikelgmh/giltza/commit/74920d97e33d256433129466b85b6cb300ee73c2))
+
 ## [2.17.2](https://github.com/mikelgmh/giltza/compare/v2.17.1...v2.17.2) (2026-12-05)
 
 
