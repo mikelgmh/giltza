@@ -1,3 +1,10 @@
+# [2.11.0](https://github.com/mikelgmh/giltza/compare/v2.10.0...v2.11.0) (2026-12-05)
+
+
+### Features
+
+* **i18n:** default to English with Spanish only for es browser locales ([556466c](https://github.com/mikelgmh/giltza/commit/556466ca43e12b33542f90ee3ad7fd7f2d1e5372))
+
 # [2.10.0](https://github.com/mikelgmh/giltza/compare/v2.9.2...v2.10.0) (2026-12-05)
 
 
