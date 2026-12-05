@@ -175,15 +175,21 @@ function maxSlide(entityId: string): number {
 }
 
 function slideStart(entityId: string, e: PointerEvent): void {
-  if (sliderMode(entityId) !== "armed") return;
+  if (sliderMode(entityId) !== "armed" || !!opening.value[entityId]) return;
   sliding.value = { ...sliding.value, [entityId]: true };
-  (e.target as HTMLElement).setPointerCapture?.(e.pointerId);
+  // Synthetic dispatches (tests) have no active pointer: never let capture
+  // break the gesture — sliding is already armed above.
+  try {
+    (e.target as HTMLElement).setPointerCapture?.(e.pointerId);
+  } catch {
+    /* no active pointer (synthetic event): continue without capture. */
+  }
   const track = sliderTrack.value[entityId];
   track?.setAttribute("data-start", String(e.clientX - (slideX.value[entityId] ?? 0)));
 }
 
 function slideMove(entityId: string, e: PointerEvent): void {
-  if (!sliding.value[entityId]) return;
+  if (!sliding.value[entityId] || !!opening.value[entityId]) return;
   const track = sliderTrack.value[entityId];
   const start = Number(track?.getAttribute("data-start") ?? "0");
   const max = maxSlide(entityId);
@@ -194,6 +200,7 @@ function slideMove(entityId: string, e: PointerEvent): void {
 async function slideEnd(entityId: string): Promise<void> {
   if (!sliding.value[entityId]) return;
   sliding.value = { ...sliding.value, [entityId]: false };
+  if (!!opening.value[entityId]) return;
   const max = maxSlide(entityId);
   const x = slideX.value[entityId] ?? 0;
   if (max > 0 && x >= max * 0.9) {
@@ -644,13 +651,15 @@ const geoAlert = ref(false);
             <span class="slide-label">{{ t("g.slide") }}</span>
             <div
               class="slide-knob"
+              :class="{ busy: !!opening[entity.entity_id] }"
               :style="{ transform: `translateX(${slideX[entity.entity_id] ?? 0}px)` }"
               @pointerdown="(e) => slideStart(entity.entity_id, e)"
               @pointermove="(e) => slideMove(entity.entity_id, e)"
               @pointerup="() => slideEnd(entity.entity_id)"
               @pointercancel="() => slideEnd(entity.entity_id)"
             >
-              <Icon name="door-open" :size="18" />
+              <span v-if="!!opening[entity.entity_id]" class="slide-spinner" aria-hidden="true" />
+              <Icon v-else name="door-open" :size="18" />
             </div>
           </div>
           <button v-else class="unlock-button" type="button" disabled>
