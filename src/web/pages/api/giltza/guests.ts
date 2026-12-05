@@ -3,10 +3,12 @@ import {
   listGuests,
   createGuest,
   getGuestEntities,
-  grantGuestEntity,
+  setGuestEntities,
   getEntity,
   isGuestAccessValid,
   hashGuestPassword,
+  normalizeEntityGrants,
+  validateEntityLimits,
 } from "@/db";
 import { isFromHa, getAdminUserId } from "@/shared/admin-auth";
 import {
@@ -80,6 +82,22 @@ export const POST: APIRoute = async ({ request, cookies, clientAddress }) => {
     }
   }
 
+  // Optional per-entity use limits: { entityLimits: { "<id>": maxUses | null } }
+  // (null / missing key = unlimited). See normalizeEntityGrants docs.
+  const limitsParsed = validateEntityLimits(body?.entityLimits);
+  if (!limitsParsed.ok) {
+    return json({ error: "entityLimits must map entity ids to integer >= 1 or null", code: "invalid_body" }, 400);
+  }
+  for (const [idRaw, maxUses] of Object.entries(limitsParsed.limits)) {
+    const id = Number(idRaw);
+    if (!entityIds.includes(id)) {
+      return json({ error: `entityLimits id ${id} is not granted`, code: "invalid_body" }, 400);
+    }
+    if (maxUses !== null && (!Number.isInteger(maxUses) || maxUses < 1)) {
+      return json({ error: "entityLimits values must be integer >= 1 or null", code: "invalid_body" }, 400);
+    }
+  }
+
   const allowMultiDevice = body?.allowMultiDevice === true;
   let passwordHash: string | null = null;
   if (allowMultiDevice) {
@@ -128,9 +146,7 @@ export const POST: APIRoute = async ({ request, cookies, clientAddress }) => {
     geoLng,
     geoRadiusM,
   });
-  for (const id of entityIds) {
-    await grantGuestEntity(guest.slug, id);
-  }
+  await setGuestEntities(guest.slug, normalizeEntityGrants(entityIds, limitsParsed.limits));
 
   return json({ ...guest, valid: isGuestAccessValid(guest), entities: await getGuestEntities(guest.slug) }, 201);
 };

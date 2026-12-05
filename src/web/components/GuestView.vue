@@ -14,6 +14,9 @@ interface GuestEntity {
   name: string;
   entity_id: string;
   state: string;
+  maxUses?: number | null;
+  uses?: number;
+  remaining?: number | null;
 }
 
 interface GuestSchedule {
@@ -144,7 +147,13 @@ function sliderMode(entityId: string): "idle" | "armed" | "opened" {
   return sliderState.value[entityId] ?? "idle";
 }
 
+function findEntity(entityId: string): GuestEntity | undefined {
+  return info.value?.entities.find((e) => e.entity_id === entityId);
+}
+
 function armSlider(entityId: string): void {
+  const ent = findEntity(entityId);
+  if (ent && isExhausted(ent)) return;
   window.clearTimeout(openedTimer.value[entityId]);
   sliderState.value = { ...sliderState.value, [entityId]: "armed" };
   slideX.value = { ...slideX.value, [entityId]: 0 };
@@ -423,11 +432,23 @@ async function unlock(entityId: string): Promise<boolean> {
       throw err;
     }
     openMessage.value = t("g.opened");
+    try {
+      await fetchAccess(slug.value, deviceKey.value);
+    } catch {
+      /* counter refresh is best-effort. */
+    }
     return true;
   } catch (e) {
     const code = (e as Error & { code?: string })?.code;
     if (code === "outside_area") {
       geoAlert.value = true;
+    } else if (code === "entity_exhausted") {
+      try {
+        await fetchAccess(slug.value, deviceKey.value);
+      } catch {
+        /* refresh is best-effort. */
+      }
+      openMessage.value = errorText(e);
     } else {
       openMessage.value = t("g.openFail", { error: errorText(e) });
     }
@@ -435,6 +456,15 @@ async function unlock(entityId: string): Promise<boolean> {
   } finally {
     opening.value = { ...opening.value, [entityId]: false };
   }
+}
+
+function isExhausted(entity: GuestEntity): boolean {
+  return typeof entity.maxUses === "number" && (entity.uses ?? 0) >= entity.maxUses;
+}
+
+function exhaustedText(entity: GuestEntity): string {
+  const used = entity.uses ?? 0;
+  return t("g.exhausted", { used, max: entity.maxUses ?? 0 });
 }
 
 function stateLabel(state: string): string {
@@ -529,17 +559,18 @@ const geoAlert = ref(false);
             <span class="guest-icon"><Icon name="door-open" :size="21" /></span>
             <span><strong>{{ entity.name }}</strong><span class="guest-ready"><span class="live-dot" /> {{ stateLabel(entity.state) }}</span></span>
           </div>
+          <div v-if="isExhausted(entity)" class="guest-expiry"><span>{{ exhaustedText(entity) }}</span></div>
           <button
             v-if="sliderMode(entity.entity_id) === 'idle'"
             class="unlock-button"
             type="button"
-            :disabled="!!opening[entity.entity_id] || (!info.deviceRegistered && !linkDone) || (info.hasGeo && geoStatus !== 'granted')"
+            :disabled="!!opening[entity.entity_id] || (!info.deviceRegistered && !linkDone) || (info.hasGeo && geoStatus !== 'granted') || isExhausted(entity)"
             @click="armSlider(entity.entity_id)"
           >
             <Icon name="door-open" :size="17" /> {{ t("g.open") }}
           </button>
           <div
-            v-else-if="sliderMode(entity.entity_id) === 'armed'"
+            v-else-if="sliderMode(entity.entity_id) === 'armed' && !isExhausted(entity)"
             :ref="(el) => { sliderTrack[entity.entity_id] = el as HTMLElement | null }"
             class="slide-track"
             :class="{ sliding: !!sliding[entity.entity_id] }"

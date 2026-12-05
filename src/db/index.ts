@@ -8,6 +8,12 @@ export {
   setGuestActive,
   updateGuest,
   setGuestEntities,
+  setGuestEntityLimits,
+  getGuestEntityGrant,
+  isGrantExhausted,
+  incrementGuestEntityUses,
+  normalizeEntityGrants,
+  validateEntityLimits,
   deleteGuest,
   regenerateGuestSlug,
   grantGuestEntity,
@@ -27,4 +33,4 @@ export {
   setGuestPasswordHash,
   setGuestMultiDevice,
 } from "./guests";
-export type { Guest, GuestSchedule, GuestScheduleMode, GuestExpiryPreset, GuestEntityInfo, GuestDevice, CreateGuestParams, UpdateGuestPatch, RegisterDeviceOpts } from "./guests";
+export type { Guest, GuestSchedule, GuestScheduleMode, GuestExpiryPreset, GuestEntityInfo, GuestEntityGrant, GuestDevice, CreateGuestParams, UpdateGuestPatch, RegisterDeviceOpts } from "./guests";

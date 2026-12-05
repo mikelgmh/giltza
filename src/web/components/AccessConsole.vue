@@ -26,6 +26,9 @@ interface GuestEntity {
   entityId: string;
   domain: string;
   service: string;
+  maxUses?: number | null;
+  uses?: number;
+  remaining?: number | null;
 }
 interface Guest {
   slug: string;
@@ -110,6 +113,8 @@ const name = ref("");
 const relation = ref("Visita");
 const expires = ref<ExpiryPreset>("24h");
 const selectedDevices = ref<number[]>([]);
+/** Optional per-device use limit: "" = unlimited, otherwise integer >= 1. */
+const entityLimits = ref<Record<number, string>>({});
 const schedule = ref<Schedule>(initialSchedule());
 const allowMulti = ref(false);
 const multiPassword = ref("");
@@ -460,6 +465,7 @@ function resetForm(): void {
   expires.value = "24h";
   schedule.value = initialSchedule();
   selectedDevices.value = devices.value.length > 0 ? [devices.value[0]!.id] : [];
+  entityLimits.value = {};
   editingSlug.value = null;
   allowMulti.value = false;
   multiPassword.value = "";
@@ -486,6 +492,12 @@ function openEdit(person: Guest): void {
   selectedDevices.value = person.entities.map((e) => e.id);
   schedule.value = person.schedule ? { ...initialSchedule(), ...person.schedule } : initialSchedule();
   editingSlug.value = person.slug;
+  entityLimits.value = {};
+  for (const e of person.entities) {
+    if (typeof e.maxUses === "number" && Number.isInteger(e.maxUses) && e.maxUses >= 1) {
+      entityLimits.value[e.id] = String(e.maxUses);
+    }
+  }
   bindInfo.value = null;
   allowMulti.value = Boolean(person.allowMultiDevice);
   multiPassword.value = "";
@@ -570,6 +582,7 @@ async function unlinkDevice(): Promise<void> {
 
 function cancelForm(): void {
   showForm.value = false;
+  entityLimits.value = {};
   editingSlug.value = null;
   bindInfo.value = null;
   allowMulti.value = false;
@@ -609,12 +622,30 @@ function onGeoPick(p: { lat: number; lng: number }): void {
   geoLng.value = String(p.lng);
 }
 
+/** entityLimits payload: { id: maxUses } omitting unlimited entries. Null = explicit unlimited. */
+function entityLimitsPayload(): Record<number, number | null> {
+  const out: Record<number, number | null> = {};
+  for (const id of selectedDevices.value) {
+    const raw = (entityLimits.value[id] ?? "").trim();
+    if (raw === "") continue;
+    out[id] = Number(raw);
+  }
+  return out;
+}
+
 function validateForm(): boolean {
   formErrs.value = {};
   if (!name.value.trim()) return false;
   if (selectedDevices.value.length === 0) {
     notice.value = t("c.n.needDevice");
     return false;
+  }
+  for (const id of selectedDevices.value) {
+    const raw = (entityLimits.value[id] ?? "").trim();
+    if (raw !== "" && (!/^\d+$/.test(raw) || Number(raw) < 1)) {
+      notice.value = t("c.n.badLimit");
+      return false;
+    }
   }
   if (geoEnabled.value && !geoValues()) {
     notice.value = t("c.n.badGeo");
@@ -661,6 +692,7 @@ async function createPerson() {
         ...(expires.value === "custom" ? { expiresAt: expiryPresetForCustom() } : {}),
         schedule: expires.value === "custom" ? { ...schedule.value, days: [...schedule.value.days] } : null,
         entityIds: [...selectedDevices.value],
+        entityLimits: entityLimitsPayload(),
         allowMultiDevice: allowMulti.value,
         ...(allowMulti.value ? { password: multiPassword.value } : {}),
         ...(geo
@@ -693,6 +725,7 @@ async function updatePerson() {
       ...(expires.value === "custom" ? { expiresAt: expiryPresetForCustom() } : {}),
       schedule: expires.value === "custom" ? { ...schedule.value, days: [...schedule.value.days] } : null,
       entityIds: [...selectedDevices.value],
+      entityLimits: entityLimitsPayload(),
       allowMultiDevice: allowMulti.value,
     };
     if (allowMulti.value && multiPassword.value !== "") {
@@ -1261,24 +1294,38 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
                 <fieldset class="device-permission-field">
                   <legend>{{ t("c.form.devices") }}</legend>
                   <div class="device-choice-list">
-                    <label v-for="device in devices" :key="device.id" class="device-choice">
-                      <input
-                        type="checkbox"
-                        :checked="selectedDevices.includes(device.id)"
-                        @change="
-                          (e) => {
-                            const checked = (e.target as HTMLInputElement).checked;
-                            selectedDevices = checked
-                              ? [...selectedDevices, device.id]
-                              : selectedDevices.filter((id) => id !== device.id);
-                          }
-                        "
-                      />
-                      <span
-                        ><strong>{{ device.name }}</strong
-                        ><small :title="device.entity_id">{{ device.domain }}</small></span
-                      >
-                    </label>
+                    <div v-for="device in devices" :key="device.id" class="device-choice-wrap">
+                      <label class="device-choice">
+                        <input
+                          type="checkbox"
+                          :checked="selectedDevices.includes(device.id)"
+                          @change="
+                            (e) => {
+                              const checked = (e.target as HTMLInputElement).checked;
+                              selectedDevices = checked
+                                ? [...selectedDevices, device.id]
+                                : selectedDevices.filter((id) => id !== device.id);
+                              if (!checked) delete entityLimits[device.id];
+                            }
+                          "
+                        />
+                        <span
+                          ><strong>{{ device.name }}</strong
+                          ><small :title="device.entity_id">{{ device.domain }}</small></span
+                        >
+                      </label>
+                      <label v-if="selectedDevices.includes(device.id)" class="limit-field">
+                        {{ t("c.form.limitLabel") }}
+                        <input
+                          v-model="entityLimits[device.id]"
+                          type="number"
+                          min="1"
+                          step="1"
+                          :placeholder="t('c.form.limitPh')"
+                          :aria-label="t('c.form.limitLabel')"
+                        />
+                      </label>
+                    </div>
                   </div>
                   <small class="field-hint">{{ t("c.form.devicesHint") }}</small>
                 </fieldset>

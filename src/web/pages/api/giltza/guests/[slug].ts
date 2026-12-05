@@ -4,12 +4,15 @@ import {
   setGuestActive,
   updateGuest,
   setGuestEntities,
+  setGuestEntityLimits,
   getGuestEntities,
   getEntity,
   deleteGuest,
   isGuestAccessValid,
   getGuestPasswordHash,
   hashGuestPassword,
+  normalizeEntityGrants,
+  validateEntityLimits,
 } from "@/db";
 import { isFromHa, getAdminUserId } from "@/shared/admin-auth";
 import { computeGuestExpiry, json, type ExpiryPreset } from "@/shared/giltza";
@@ -75,11 +78,12 @@ export const PUT: APIRoute = async ({ request, cookies, params, clientAddress })
   const hasPreset = body?.expiryPreset !== undefined;
   const hasSchedule = body?.schedule !== undefined;
   const hasEntityIds = body?.entityIds !== undefined;
+  const hasEntityLimits = body?.entityLimits !== undefined;
   const hasActive = body?.active !== undefined;
   const hasMulti = body?.allowMultiDevice !== undefined;
   const hasPassword = body?.password !== undefined;
   const hasGeo = body?.geoLat !== undefined || body?.geoLng !== undefined || body?.geoRadiusM !== undefined;
-  if (!hasName && !hasRelation && !hasPreset && !hasSchedule && !hasEntityIds && !hasActive && !hasMulti && !hasPassword && !hasGeo) {
+  if (!hasName && !hasRelation && !hasPreset && !hasSchedule && !hasEntityIds && !hasEntityLimits && !hasActive && !hasMulti && !hasPassword && !hasGeo) {
     return json({ error: "Nothing to update", code: "invalid_body" }, 400);
   }
 
@@ -132,6 +136,7 @@ export const PUT: APIRoute = async ({ request, cookies, params, clientAddress })
     (patch as any).schedule = null;
   }
 
+  let entityLimits: Record<number, number | null> = {};
   if (hasEntityIds) {
     if (!Array.isArray(body.entityIds)) {
       return json({ error: "entityIds must be an array of integer ids", code: "invalid_body" }, 400);
@@ -139,6 +144,33 @@ export const PUT: APIRoute = async ({ request, cookies, params, clientAddress })
     for (const id of body.entityIds) {
       if (!Number.isInteger(id)) {
         return json({ error: "entityIds must be integer ids", code: "invalid_body" }, 400);
+      }
+      const entity = await getEntity(id);
+      if (!entity) {
+        return json({ error: `Entity ${id} not found`, code: "not_found" }, 400);
+      }
+    }
+  }
+  if (hasEntityLimits) {
+    const parsed = validateEntityLimits(body.entityLimits);
+    if (!parsed.ok) {
+      return json({ error: "entityLimits must map entity ids to integer >= 1 or null", code: "invalid_body" }, 400);
+    }
+    entityLimits = parsed.limits;
+    for (const [idRaw, maxUses] of Object.entries(entityLimits)) {
+      const id = Number(idRaw);
+      if (maxUses !== null && (!Number.isInteger(maxUses) || maxUses < 1)) {
+        return json({ error: "entityLimits values must be integer >= 1 or null", code: "invalid_body" }, 400);
+      }
+      if (hasEntityIds) {
+        if (!(body.entityIds as number[]).includes(id)) {
+          return json({ error: `entityLimits id ${id} is not granted`, code: "invalid_body" }, 400);
+        }
+      } else {
+        const grants = await getGuestEntities(slug);
+        if (!grants.some((g) => g.id === id)) {
+          return json({ error: `entityLimits id ${id} is not granted`, code: "invalid_body" }, 400);
+        }
       }
       const entity = await getEntity(id);
       if (!entity) {
@@ -231,7 +263,11 @@ export const PUT: APIRoute = async ({ request, cookies, params, clientAddress })
 
   await updateGuest(slug, patch as any);
   if (hasEntityIds) {
-    await setGuestEntities(slug, body.entityIds as number[]);
+    // Full grant replacement: preserves `uses` for kept entities, resets to 0
+    // for newly added ones; removed entities lose their counter.
+    await setGuestEntities(slug, normalizeEntityGrants(body.entityIds as number[], entityLimits));
+  } else if (hasEntityLimits) {
+    await setGuestEntityLimits(slug, entityLimits);
   }
 
   const updated = await getGuestBySlug(slug);

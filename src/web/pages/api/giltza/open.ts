@@ -2,6 +2,9 @@ import type { APIRoute } from "astro";
 import {
   getGuestBySlug,
   getGuestEntities,
+  getGuestEntityGrant,
+  isGrantExhausted,
+  incrementGuestEntityUses,
   getAllEntities,
   isDeviceRegistered,
   isGuestAccessValid,
@@ -67,8 +70,13 @@ export const POST: APIRoute = async ({ request }) => {
   }
 
   const grants = await getGuestEntities(slug);
-  if (!grants.some((g) => g.entityId === entity_id)) {
+  const grant = grants.find((g) => g.entityId === entity_id);
+  if (!grant) {
     return fail(403, "Entity not granted to this guest", "entity_not_granted");
+  }
+  // Per-entity use limit: never trigger HA when exhausted (check BEFORE acting).
+  if (isGrantExhausted({ maxUses: grant.maxUses, uses: grant.uses })) {
+    return fail(403, "Entity usage limit reached", "entity_exhausted");
   }
 
   if (!(await isDeviceRegistered(slug, deviceKey))) {
@@ -106,10 +114,24 @@ export const POST: APIRoute = async ({ request }) => {
     } catch {}
     return json({ error: "HA token is not set", code: "ha_token_missing" }, 500);
   }
+  // Re-check the counter right before acting (covers races between check and HA call).
+  const fresh = await getGuestEntityGrant(slug, entity.id);
+  if (!fresh) {
+    return fail(403, "Entity not granted to this guest", "entity_not_granted");
+  }
+  if (isGrantExhausted(fresh)) {
+    return fail(403, "Entity usage limit reached", "entity_exhausted");
+  }
+
   const result = await callHaAction(url, token, entity_id, entity.domain, entity.service);
   try {
     await logGuestAccess({ guestSlug: slug, entityId: entity_id, success: result.success, ip });
   } catch {}
+  if (result.success) {
+    try {
+      await incrementGuestEntityUses(slug, entity.id);
+    } catch {}
+  }
 
   if (!result.success) {
     // Server-side trace (no secrets): the add-on log shows what failed.

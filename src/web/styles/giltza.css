@@ -98,6 +98,10 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .device-choice-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 8px; }
 .form-grid .device-choice { min-height: 48px; flex-direction: row; align-items: center; gap: 9px; padding: 8px 10px; background: #fff; border: 1px solid var(--border); border-radius: 6px; cursor: pointer; }
 .form-grid .device-choice input { width: 15px; height: 15px; flex: 0 0 auto; margin: 0; accent-color: var(--primary); }
+.device-choice-wrap { display: flex; flex-direction: column; gap: 6px; padding: 8px 10px; background: #fff; border: 1px solid var(--border); border-radius: 6px; }
+.device-choice-wrap .device-choice { min-height: 0; padding: 0; background: transparent; border: 0; }
+.limit-field { display: flex; align-items: center; gap: 8px; color: var(--muted-foreground); font-size: 10px; font-weight: 400; }
+.limit-field input { width: 90px; height: 30px; padding: 0 8px; border: 1px solid #dfe6e1; border-radius: 5px; background: #fff; color: #34433d; font-size: 11px; }
 .device-choice span { display: flex; min-width: 0; flex-direction: column; gap: 2px; }
 .device-choice strong { overflow: hidden; color: var(--foreground); font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
 .multi-pw-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 10px; }

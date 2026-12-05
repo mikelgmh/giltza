@@ -130,6 +130,8 @@ async function init() {
     _db.run(sql`CREATE TABLE IF NOT EXISTS guest_entities (
       guest_slug TEXT NOT NULL,
       entity_id INTEGER NOT NULL,
+      max_uses INTEGER NULL,
+      uses INTEGER NOT NULL DEFAULT 0,
       PRIMARY KEY (guest_slug, entity_id)
     )`);
     _db.run(sql`CREATE TABLE IF NOT EXISTS guest_devices (
@@ -151,6 +153,8 @@ async function init() {
     try { _db.run(sql`ALTER TABLE guests ADD COLUMN geo_radius_m INTEGER NULL`); } catch {}
     try { _db.run(sql`ALTER TABLE guest_devices ADD COLUMN ip TEXT NULL`); } catch {}
     try { _db.run(sql`ALTER TABLE guest_devices ADD COLUMN user_agent TEXT NULL`); } catch {}
+    try { _db.run(sql`ALTER TABLE guest_entities ADD COLUMN max_uses INTEGER NULL`); } catch {}
+    try { _db.run(sql`ALTER TABLE guest_entities ADD COLUMN uses INTEGER NOT NULL DEFAULT 0`); } catch {}
     // Legacy cleanup: dropped tables and orphan config keys.
     try { await runLegacyCleanup(_db); } catch {}
   } else {
@@ -196,6 +200,8 @@ async function init() {
     await _db.execute(sql`CREATE TABLE IF NOT EXISTS guest_entities (
       guest_slug TEXT NOT NULL,
       entity_id INTEGER NOT NULL,
+      max_uses INTEGER NULL,
+      uses INTEGER NOT NULL DEFAULT 0,
       PRIMARY KEY (guest_slug, entity_id)
     )`);
     await _db.execute(sql`CREATE TABLE IF NOT EXISTS guest_devices (
@@ -217,6 +223,8 @@ async function init() {
     try { await _db.execute(sql`ALTER TABLE guests ADD COLUMN IF NOT EXISTS geo_radius_m INTEGER NULL`); } catch {}
     try { await _db.execute(sql`ALTER TABLE guest_devices ADD COLUMN IF NOT EXISTS ip TEXT NULL`); } catch {}
     try { await _db.execute(sql`ALTER TABLE guest_devices ADD COLUMN IF NOT EXISTS user_agent TEXT NULL`); } catch {}
+    try { await _db.execute(sql`ALTER TABLE guest_entities ADD COLUMN IF NOT EXISTS max_uses INTEGER NULL`); } catch {}
+    try { await _db.execute(sql`ALTER TABLE guest_entities ADD COLUMN IF NOT EXISTS uses INTEGER NOT NULL DEFAULT 0`); } catch {}
     try { await runLegacyCleanup(_db); } catch {}
   }
 

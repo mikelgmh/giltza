@@ -43,6 +43,64 @@ export interface GuestEntityInfo {
   entityId: string;
   domain: string;
   service: string;
+  /** NULL = unlimited */
+  maxUses: number | null;
+  uses: number;
+  /** NULL = unlimited */
+  remaining: number | null;
+}
+
+/**
+ * Per-entity usage limits contract (documented for POST/PUT /api/giltza/guests):
+ * - `entityIds: number[]` keeps working as before and means "unlimited" for
+ *   every granted entity (backwards compatible).
+ * - Optional `entityLimits: Record<entityId, maxUses | null>` overrides the
+ *   limit per entity: integer >= 1 = capped, null (or missing key) = unlimited.
+ *   Keys must reference an id present in `entityIds` (POST) or in the final
+ *   grant set (PUT). Anything else is rejected with 400 `invalid_body`.
+ */
+export interface GuestEntityGrant {
+  entityId: number;
+  maxUses?: number | null;
+}
+
+export function normalizeEntityGrants(
+  entityIds: number[],
+  entityLimits?: Record<string | number, number | null> | null,
+): GuestEntityGrant[] {
+  return entityIds.map((entityId) => ({
+    entityId,
+    maxUses: entityLimits?.[entityId] ?? null,
+  }));
+}
+
+export function validateEntityLimits(
+  value: unknown,
+): { ok: true; limits: Record<number, number | null> } | { ok: false } {
+  if (value === undefined) return { ok: true, limits: {} };
+  if (!value || typeof value !== "object" || Array.isArray(value)) return { ok: false };
+  const limits: Record<number, number | null> = {};
+  for (const [rawKey, rawVal] of Object.entries(value as Record<string, unknown>)) {
+    if (!/^\d+$/.test(rawKey)) return { ok: false };
+    const id = Number(rawKey);
+    if (!Number.isInteger(id)) return { ok: false };
+    if (rawVal !== null && (!Number.isInteger(rawVal) || (rawVal as number) < 1)) {
+      return { ok: false };
+    }
+    limits[id] = rawVal as number | null;
+  }
+  return { ok: true, limits };
+}
+
+function toMaxUsesOrNull(v: unknown): number | null {
+  if (v === null || v === undefined) return null;
+  const n = Number(v);
+  return Number.isInteger(n) ? n : null;
+}
+
+function toUsesCount(v: unknown): number {
+  const n = Number(v);
+  return Number.isInteger(n) && n >= 0 ? n : 0;
 }
 
 export interface GuestDevice {
@@ -293,11 +351,55 @@ export async function updateGuest(slug: string, patch: UpdateGuestPatch): Promis
   await db.update(guestsTable).set(set).where(eq(guestsTable.slug, slug));
 }
 
-export async function setGuestEntities(guestSlug: string, entityIds: number[]): Promise<void> {
+export async function setGuestEntities(
+  guestSlug: string,
+  entityIds: number[] | GuestEntityGrant[],
+): Promise<void> {
   const db = await getDb();
+  const grants: GuestEntityGrant[] = Array.isArray(entityIds) && entityIds.length > 0 && typeof entityIds[0] === "object"
+    ? (entityIds as GuestEntityGrant[])
+    : (entityIds as number[]).map((entityId) =>
+        typeof entityId === "object"
+          ? (entityId as GuestEntityGrant)
+          : { entityId: entityId as number, maxUses: null },
+      );
+  // Preserve current `uses` counters for entities that stay granted; entities
+  // removed from the grant set lose their counter (fresh 0 if re-granted).
+  let previousUses = new Map<number, number>();
+  try {
+    const prev = await db
+      .select({ entityId: guestEntitiesTable.entityId, uses: guestEntitiesTable.uses })
+      .from(guestEntitiesTable)
+      .where(eq(guestEntitiesTable.guestSlug, guestSlug));
+    previousUses = new Map(prev.map((r: any) => [Number(r.entityId), toUsesCount(r.uses)]));
+  } catch {
+    previousUses = new Map();
+  }
   await db.delete(guestEntitiesTable).where(eq(guestEntitiesTable.guestSlug, guestSlug));
-  if (entityIds.length > 0) {
-    await db.insert(guestEntitiesTable).values(entityIds.map((entityId) => ({ guestSlug, entityId })));
+  if (grants.length > 0) {
+    await db.insert(guestEntitiesTable).values(
+      grants.map((g) => ({
+        guestSlug,
+        entityId: g.entityId,
+        maxUses: g.maxUses ?? null,
+        uses: previousUses.get(g.entityId) ?? 0,
+      })),
+    );
+  }
+}
+
+/** Update only the per-entity limits, preserving grants and `uses` counters. */
+export async function setGuestEntityLimits(
+  guestSlug: string,
+  limits: Record<number, number | null>,
+): Promise<void> {
+  const db = await getDb();
+  for (const [idRaw, maxUses] of Object.entries(limits)) {
+    const entityId = Number(idRaw);
+    await db
+      .update(guestEntitiesTable)
+      .set({ maxUses: maxUses ?? null })
+      .where(and(eq(guestEntitiesTable.guestSlug, guestSlug), eq(guestEntitiesTable.entityId, entityId)));
   }
 }
 
@@ -343,7 +445,11 @@ export async function regenerateGuestSlug(oldSlug: string): Promise<Guest | null
   return getGuestBySlug(newSlug);
 }
 
-export async function grantGuestEntity(guestSlug: string, entityId: number): Promise<void> {
+export async function grantGuestEntity(
+  guestSlug: string,
+  entityId: number,
+  maxUses: number | null = null,
+): Promise<void> {
   const db = await getDb();
   const existing = await db
     .select()
@@ -351,7 +457,12 @@ export async function grantGuestEntity(guestSlug: string, entityId: number): Pro
     .where(and(eq(guestEntitiesTable.guestSlug, guestSlug), eq(guestEntitiesTable.entityId, entityId)))
     .limit(1);
   if (existing.length === 0) {
-    await db.insert(guestEntitiesTable).values({ guestSlug, entityId });
+    await db.insert(guestEntitiesTable).values({ guestSlug, entityId, maxUses: maxUses ?? null, uses: 0 });
+  } else if (maxUses !== undefined) {
+    await db
+      .update(guestEntitiesTable)
+      .set({ maxUses: maxUses ?? null })
+      .where(and(eq(guestEntitiesTable.guestSlug, guestSlug), eq(guestEntitiesTable.entityId, entityId)));
   }
 }
 
@@ -371,11 +482,68 @@ export async function getGuestEntities(guestSlug: string): Promise<GuestEntityIn
       entityId: entitiesTable.entityId,
       domain: entitiesTable.domain,
       service: entitiesTable.service,
+      maxUses: guestEntitiesTable.maxUses,
+      uses: guestEntitiesTable.uses,
     })
     .from(guestEntitiesTable)
     .innerJoin(entitiesTable, eq(guestEntitiesTable.entityId, entitiesTable.id))
     .where(eq(guestEntitiesTable.guestSlug, guestSlug));
-  return rows;
+  return rows.map((r: any) => {
+    const maxUses = toMaxUsesOrNull(r.maxUses ?? r.max_uses);
+    const uses = toUsesCount(r.uses);
+    return {
+      id: r.id,
+      name: r.name,
+      entityId: r.entityId,
+      domain: r.domain,
+      service: r.service,
+      maxUses,
+      uses,
+      remaining: maxUses === null ? null : Math.max(0, maxUses - uses),
+    };
+  });
+}
+
+/** Raw grant row (by internal entity id) with counters, or null if not granted. */
+export async function getGuestEntityGrant(
+  guestSlug: string,
+  entityDbId: number,
+): Promise<{ maxUses: number | null; uses: number } | null> {
+  const db = await getDb();
+  const rows = await db
+    .select({ maxUses: guestEntitiesTable.maxUses, uses: guestEntitiesTable.uses })
+    .from(guestEntitiesTable)
+    .where(and(eq(guestEntitiesTable.guestSlug, guestSlug), eq(guestEntitiesTable.entityId, entityDbId)))
+    .limit(1);
+  if (!rows.length) return null;
+  const maxUses = toMaxUsesOrNull((rows[0] as any).maxUses);
+  const uses = toUsesCount((rows[0] as any).uses);
+  return { maxUses, uses };
+}
+
+export function isGrantExhausted(grant: { maxUses: number | null; uses: number } | null): boolean {
+  if (!grant || grant.maxUses === null) return false;
+  return grant.uses >= grant.maxUses;
+}
+
+/** Atomically-ish increment the `uses` counter (call only after a successful open). */
+export async function incrementGuestEntityUses(guestSlug: string, entityDbId: number): Promise<void> {
+  const db = await getDb();
+  const { sql } = await import("drizzle-orm");
+  try {
+    await db
+      .update(guestEntitiesTable)
+      .set({ uses: sql`${guestEntitiesTable.uses} + 1` })
+      .where(and(eq(guestEntitiesTable.guestSlug, guestSlug), eq(guestEntitiesTable.entityId, entityDbId)));
+  } catch {
+    // Fallback for drivers without SQL expressions in SET: read + write.
+    const current = await getGuestEntityGrant(guestSlug, entityDbId);
+    if (!current) return;
+    await db
+      .update(guestEntitiesTable)
+      .set({ uses: current.uses + 1 })
+      .where(and(eq(guestEntitiesTable.guestSlug, guestSlug), eq(guestEntitiesTable.entityId, entityDbId)));
+  }
 }
 
 export async function registerDevice(
