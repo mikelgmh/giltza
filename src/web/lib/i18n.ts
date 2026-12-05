@@ -9,15 +9,15 @@ const dicts: Record<Lang, Record<string, string>> = { es, en };
 /**
  * Pure resolver for the initial language (tested in `tests/giltza/`):
  * explicit `lang` cookie wins; otherwise the browser language decides
- * (`en*` → English, anything else → Spanish).
+ * (`es*` → Spanish, anything else → English, the default).
  */
 export function resolveInitialLang(
   cookie: string | null | undefined,
   navigatorLang: string | null | undefined,
 ): Lang {
   if (cookie === "en" || cookie === "es") return cookie;
-  if (typeof navigatorLang === "string" && navigatorLang.toLowerCase().startsWith("en")) return "en";
-  return "es";
+  if (typeof navigatorLang === "string" && navigatorLang.toLowerCase().startsWith("es")) return "es";
+  return "en";
 }
 
 function readCookieLang(): string | null {
@@ -41,12 +41,12 @@ function initialLang(): Lang {
   try {
     return resolveInitialLang(readCookieLang(), readNavigatorLang());
   } catch {
-    return "es"; /* non-DOM environment: fall through to the default. */
+    return "en"; /* non-DOM environment: fall through to the default. */
   }
 }
 
 // Module-level: shared across every component using the composable.
-const lang = ref<Lang>(typeof document !== "undefined" ? initialLang() : "es");
+const lang = ref<Lang>(typeof document !== "undefined" ? initialLang() : "en");
 
 try {
   if (typeof document !== "undefined") document.documentElement.lang = lang.value;
@@ -64,12 +64,12 @@ function interpolate(template: string, vars?: Record<string, string | number>): 
 
 /**
  * Minimal reactive i18n (no external deps). Language comes from the `lang`
- * cookie (`es` default) and can be toggled from the UI; `t()` falls back
- * to Spanish and then to the key itself.
+ * cookie (`en` default) and can be toggled from the UI; `t()` falls back
+ * to English and then to the key itself.
  */
 export function useI18n() {
   const t = (key: string, vars?: Record<string, string | number>): string => {
-    const template = dicts[lang.value]?.[key] ?? dicts.es[key] ?? key;
+    const template = dicts[lang.value]?.[key] ?? dicts.en[key] ?? key;
     return interpolate(template, vars);
   };
   const setLang = (next: Lang): void => {
