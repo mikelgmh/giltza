@@ -77,7 +77,12 @@ function getDeviceKey(slug: string): string {
 }
 
 async function fetchAccess(slug: string, key: string): Promise<void> {
-  const res = await fetch(apiUrl(`/api/giltza/guests/${encodeURIComponent(slug)}/access?deviceKey=${encodeURIComponent(key)}`));
+  // The device key travels in a header, never in the URL (server access logs
+  // and browser history must not see it). The server still accepts the legacy
+  // `?deviceKey=` query for older cached clients.
+  const res = await fetch(apiUrl(`/api/giltza/guests/${encodeURIComponent(slug)}/access`), {
+    headers: { "X-Device-Key": key },
+  });
   if (res.status === 404) {
     notFound.value = true;
     return;
@@ -304,23 +309,27 @@ onBeforeUnmount(() => {
   window.clearInterval(linkCooldownTimer);
 });
 
-function getPosition(): Promise<{ lat: number; lng: number }> {
+function getPosition(timeoutMs = 20000): Promise<{ lat: number; lng: number; accuracy: number | null }> {
   return new Promise((resolve, reject) => {
     if (!("geolocation" in navigator)) {
       reject(new Error("no geolocation"));
       return;
     }
-    const timer = window.setTimeout(() => reject(new Error("timeout")), 21000);
+    const timer = window.setTimeout(() => reject(new Error("timeout")), timeoutMs + 1000);
     navigator.geolocation.getCurrentPosition(
       (pos) => {
         window.clearTimeout(timer);
-        resolve({ lat: pos.coords.latitude, lng: pos.coords.longitude });
+        const accuracy =
+          typeof pos.coords.accuracy === "number" && Number.isFinite(pos.coords.accuracy)
+            ? pos.coords.accuracy
+            : null;
+        resolve({ lat: pos.coords.latitude, lng: pos.coords.longitude, accuracy });
       },
       (err) => {
         window.clearTimeout(timer);
         reject(err instanceof Error ? err : new Error(String(err)));
       },
-      { enableHighAccuracy: true, timeout: 20000, maximumAge: 60000 },
+      { enableHighAccuracy: true, timeout: timeoutMs, maximumAge: 60000 },
     );
   });
 }
@@ -328,7 +337,7 @@ function getPosition(): Promise<{ lat: number; lng: number }> {
 /** Ubicación pedida al cargar la página (no al abrir): el botón de
  *  apertura queda deshabilitado hasta tener permiso. */
 const geoStatus = ref<"idle" | "loading" | "granted" | "denied">("idle");
-const geoCoords = ref<{ lat: number; lng: number } | null>(null);
+const geoCoords = ref<{ lat: number; lng: number; accuracy: number | null } | null>(null);
 /** Por qué falló: 'insecure' (sin HTTPS no hay prompt), 1 = bloqueado en el
  *  sitio/navegador, 2 = no disponible, 3 = timeout. */
 const geoDeniedReason = ref<"insecure" | 1 | 2 | 3 | "error" | null>(null);
@@ -398,16 +407,23 @@ async function unlock(entityId: string): Promise<boolean> {
   opening.value = { ...opening.value, [entityId]: true };
   openMessage.value = "";
   try {
-    // Geofencing: la ubicación se pide al cargar (requestGeo); aquí solo se
-    // reutilizan las coords. Sin permiso no se puede abrir (el backend
-    // también lo comprueba).
-    let coords: { lat: number; lng: number } | null = null;
+    // Geofencing: la ubicación se pide al cargar (requestGeo); al abrir se
+    // intenta además una lectura fresca (10 s) y se reutilizan las coords
+    // cargadas solo si la fresca falla. Sin permiso no se puede abrir (el
+    // backend también lo comprueba). La precisión (accuracy) se envía para
+    // que el servidor descarte lecturas absurdas.
+    let coords: { lat: number; lng: number; accuracy: number | null } | null = null;
     if (info.value?.hasGeo) {
-      if (!geoCoords.value) {
-        openMessage.value = t("g.geo.denied");
-        return false;
+      try {
+        coords = await getPosition(10000);
+        geoCoords.value = coords;
+      } catch {
+        if (!geoCoords.value) {
+          openMessage.value = t("g.geo.denied");
+          return false;
+        }
+        coords = geoCoords.value;
       }
-      coords = geoCoords.value;
     }
     const res = await fetch(apiUrl("/api/giltza/open"), {
       method: "POST",
@@ -416,7 +432,9 @@ async function unlock(entityId: string): Promise<boolean> {
         slug: slug.value,
         deviceKey: deviceKey.value,
         entity_id: entityId,
-        ...(coords ? { lat: coords.lat, lng: coords.lng } : {}),
+        ...(coords
+          ? { lat: coords.lat, lng: coords.lng, ...(coords.accuracy !== null ? { accuracy: coords.accuracy } : {}) }
+          : {}),
       }),
     });
     const body = await res.json().catch(() => ({}));

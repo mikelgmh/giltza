@@ -24,6 +24,16 @@ export function startExpiryCron(intervalMs = 60_000) {
 // Standalone process (`bun run src/cron.ts` from run.sh next to the web
 // server): guest-link expiry only, no bot involved.
 if (import.meta.main) {
+  // M6: loud fail-fast when the dev admin bypass is armed in production.
+  // (The bypass itself is additionally hard-disabled in code when
+  // NODE_ENV=production — see `devBypass` in `@/shared/admin-auth`.)
+  if (process.env.ALLOW_DEV_ADMIN === "1" && process.env.NODE_ENV === "production") {
+    console.error(
+      "FATAL: ALLOW_DEV_ADMIN=1 is set while NODE_ENV=production. Unset it — " +
+        "the dev admin bypass is disabled in production and the console would be unreachable.",
+    );
+    process.exit(1);
+  }
   console.log(`🔑 Giltza cron — v${APP_VERSION}`);
   startExpiryCron();
 }

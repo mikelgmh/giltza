@@ -3,12 +3,25 @@ import { SESSION_COOKIE } from "@/shared/auth";
 import { json } from "@/shared/giltza";
 
 /** POST /api/giltza/auth/logout — clears the standalone admin session. */
-export const POST: APIRoute = async () => {
+export const POST: APIRoute = async ({ request }) => {
+  // Mirror the `Secure` attribute used at login (a `Secure` cookie can only
+  // be cleared by a `Secure` Set-Cookie). Best-effort HTTPS detection: the
+  // request URL protocol or `X-Forwarded-Proto` from the reverse proxy.
+  let secure = false;
+  try {
+    if (request && new URL(request.url).protocol === "https:") secure = true;
+  } catch {
+    /* ignore */
+  }
+  if (!secure) {
+    const proto = request?.headers.get("x-forwarded-proto")?.split(",")[0]?.trim().toLowerCase();
+    secure = proto === "https";
+  }
   return new Response(JSON.stringify({ ok: true }), {
     status: 200,
     headers: {
       "Content-Type": "application/json",
-      "Set-Cookie": `${SESSION_COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0`,
+      "Set-Cookie": `${SESSION_COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0${secure ? "; Secure" : ""}`,
     },
   });
 };

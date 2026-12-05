@@ -34,3 +34,16 @@ export function haversineM(a: GeoPoint, b: GeoPoint): number {
 export function isWithinGeo(center: GeoPoint, point: GeoPoint, radiusM: number): boolean {
   return isPointWithinRadius(toGeolib(point), toGeolib(center), radiusM);
 }
+
+/**
+ * Reject absurdly imprecise fixes (mock locations / dead GPS), not ordinary
+ * indoor drift: a fix is only rejected when its claimed accuracy is far worse
+ * than the allowed radius (`max(1000m, 5×radius)`). Lenient on purpose —
+ * geofencing still does not stop a determined spoofer (see README), this just
+ * filters garbage fixes instead of actuating on them.
+ */
+export function isAccuracySufficient(radiusM: number, accuracy: number | null | undefined): boolean {
+  if (accuracy === null || accuracy === undefined) return true; // no claim → nothing to judge
+  if (!Number.isFinite(accuracy) || accuracy < 0) return true; // garbage → ignore, don't hard-fail
+  return accuracy <= Math.max(1000, radiusM * 5);
+}

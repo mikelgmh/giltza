@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { isFromHa, isLoopbackPeer } from "@/shared/admin-auth";
+import { isFromHa, isLoopbackPeer, isSameOriginRequest } from "@/shared/admin-auth";
 
 function reqWithIngress(): Request {
   return new Request("http://localhost/api/giltza/status", {
@@ -26,5 +26,26 @@ describe("admin-auth", () => {
   test("modo no-addon: la cabecera sola no autentica", async () => {
     // En tests no hay SUPERVISOR_TOKEN → IS_ADDON es false.
     expect(await isFromHa(reqWithIngress(), "127.0.0.1")).toBe(false);
+  });
+
+  test("isSameOriginRequest: permite mismo origen, curl y EXTERNAL_URL; bloquea cross-site", () => {
+    const same = new Request("http://casa.local:8099/api/giltza/guests", {
+      method: "POST",
+      headers: { Origin: "http://casa.local:8099" },
+    });
+    expect(isSameOriginRequest(same)).toBe(true);
+    const evil = new Request("http://casa.local:8099/api/giltza/guests", {
+      method: "POST",
+      headers: { Origin: "https://evil.example" },
+    });
+    expect(isSameOriginRequest(evil)).toBe(false);
+    // Sin Origin/Referer (curl, clientes no-navegador): se permite.
+    expect(isSameOriginRequest(new Request("http://casa.local:8099/api/giltza/guests", { method: "POST" }))).toBe(true);
+    // Referer válido también vale.
+    const ref = new Request("http://casa.local:8099/api/giltza/guests", {
+      method: "POST",
+      headers: { Referer: "http://casa.local:8099/console" },
+    });
+    expect(isSameOriginRequest(ref)).toBe(true);
   });
 });

@@ -1,5 +1,5 @@
 import { lookup } from "node:dns/promises";
-import { IS_ADDON } from "@/env";
+import { IS_ADDON, EXTERNAL_URL } from "@/env";
 import { SESSION_COOKIE, verifyAdminSession } from "@/shared/auth";
 import type { APIRoute } from "astro";
 
@@ -7,10 +7,25 @@ import type { APIRoute } from "astro";
  * DEV ONLY backdoor (never set this in production): when the add-on is NOT
  * running AND `ALLOW_DEV_ADMIN=1` is exported, every request counts as admin.
  * Lets you browse the real console locally (`ALLOW_DEV_ADMIN=1 bun run dev:web`)
- * without logging in. Ignored entirely in add-on mode.
+ * without logging in. Ignored entirely in add-on mode, and FORCIBLY DISABLED
+ * when `NODE_ENV=production` (a loud fatal is logged once and access is
+ * denied — fail closed rather than fail open).
  */
+let _devBypassWarned = false;
+
 function devBypass(): boolean {
-  return !IS_ADDON && process.env.ALLOW_DEV_ADMIN === "1";
+  if (IS_ADDON || process.env.ALLOW_DEV_ADMIN !== "1") return false;
+  if (process.env.NODE_ENV === "production") {
+    if (!_devBypassWarned) {
+      _devBypassWarned = true;
+      console.error(
+        "FATAL: ALLOW_DEV_ADMIN=1 is set while NODE_ENV=production. " +
+          "The dev admin bypass is DISABLED in production — unset ALLOW_DEV_ADMIN to silence this.",
+      );
+    }
+    return false;
+  }
+  return true;
 }
 
 /**
@@ -62,15 +77,64 @@ export function isLoopbackPeer(ip: string | undefined): boolean {
   return !!ip && isLoopback(ip);
 }
 
+/**
+ * Same-origin check for session-cookie-authenticated state changes (CSRF).
+ *
+ * `SameSite=Lax` already blocks cross-site POST cookies in modern browsers;
+ * this is the second layer for legacy browsers and edge cases: when the
+ * browser sends an `Origin` (fetch/form POSTs) or `Referer`, its host must
+ * match the server we reached (`Host` header, which the victim's browser sets
+ * from the URL) or the configured public `EXTERNAL_URL`. Requests with
+ * neither header (curl, non-browser API clients) are allowed through.
+ *
+ * `X-Forwarded-Host` is deliberately NOT trusted here: unlike `Host`, it can
+ * be set by browser `fetch`, so an attacker could forge a match. Operators
+ * behind a reverse proxy must preserve `Host` (see README); `EXTERNAL_URL`
+ * covers proxies that rewrite it to an internal name.
+ */
+export function isSameOriginRequest(request: Request): boolean {
+  const origin = request.headers.get("origin");
+  const referer = request.headers.get("referer");
+  const source = origin || referer;
+  if (!source) return true;
+  let sourceHost: string;
+  try {
+    sourceHost = new URL(source).host.toLowerCase();
+  } catch {
+    return false;
+  }
+  const candidates = new Set<string>();
+  // The server we reached: `request.url` host (set by the framework from the
+  // incoming request line/Host) plus the raw `Host` header when present.
+  try {
+    candidates.add(new URL(request.url).host.toLowerCase());
+  } catch {
+    return false; // unparseable request URL: deny
+  }
+  const host = request.headers.get("host")?.trim().toLowerCase();
+  if (host) candidates.add(host);
+  try {
+    if (EXTERNAL_URL) candidates.add(new URL(EXTERNAL_URL).host.toLowerCase());
+  } catch {
+    /* misconfigured EXTERNAL_URL: ignore for this check */
+  }
+  return candidates.has(sourceHost);
+}
+
 export async function isFromHa(request: Request, clientAddress?: string): Promise<boolean> {
   if (devBypass()) return true;
   if (!IS_ADDON) return false;
   if (!request.headers.has("X-Ingress-Path")) return false;
   if (isLoopbackPeer(clientAddress)) return true;
+  if (!clientAddress) return false;
   const trusted = await supervisorIps();
   if (trusted.size === 0) {
-    console.warn("admin-auth: cannot resolve Supervisor IP; trusting ingress header (dev fallback)");
-    return true;
+    // Fail CLOSED in add-on mode: if the Supervisor IPs cannot be resolved,
+    // the ingress header proves nothing (anyone reaching the published port
+    // could forge it). Deny instead of trusting. The header-trust fallback
+    // only ever applies to non-add-on/dev, which returns earlier above.
+    console.warn("admin-auth: cannot resolve Supervisor IP; denying ingress auth (fail-closed)");
+    return false;
   }
   return trusted.has(normalizeIp(clientAddress));
 }

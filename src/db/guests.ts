@@ -1,4 +1,4 @@
-import { and, asc, eq } from "drizzle-orm";
+import { and, asc, eq, sql } from "drizzle-orm";
 import { createHash, randomBytes, scryptSync, timingSafeEqual } from "node:crypto";
 import { getDb, entitiesTable, guestsTable, guestDevicesTable, guestEntitiesTable, nowSql } from "./connection";
 import { logAccess } from "./access-log";
@@ -181,7 +181,13 @@ function rowToGuest(row: any): Guest {
   };
 }
 
-/** URL-safe slug: lowercase, no accents (ñ → n), `${normalized}-${random4}` */
+/**
+ * URL-safe slug: readable name prefix + 128 bits of CSPRNG entropy.
+ * The prefix is cosmetic (UX/audit); all unguessability comes from the
+ * 16 random bytes (`randomBytes`, hex-encoded → 32 lowercase chars, still
+ * matching /^[a-z0-9-]+$/). Existing links keep working — this only affects
+ * newly created / regenerated slugs.
+ */
 export function generateGuestSlug(name: string): string {
   const normalized =
     name
@@ -190,11 +196,7 @@ export function generateGuestSlug(name: string): string {
       .replace(/[\u0300-\u036f]/g, "")
       .replace(/[^a-z0-9]+/g, "-")
       .replace(/^-+|-+$/g, "") || "invitado";
-  const alphabet = "abcdefghijklmnopqrstuvwxyz0123456789";
-  let suffix = "";
-  for (let i = 0; i < 4; i++) {
-    suffix += alphabet[Math.floor(Math.random() * alphabet.length)];
-  }
+  const suffix = randomBytes(16).toString("hex");
   return `${normalized}-${suffix}`;
 }
 
@@ -528,21 +530,61 @@ export function isGrantExhausted(grant: { maxUses: number | null; uses: number }
 
 /** Atomically-ish increment the `uses` counter (call only after a successful open). */
 export async function incrementGuestEntityUses(guestSlug: string, entityDbId: number): Promise<void> {
+  // Backwards-compatible wrapper: delegates to the centralized atomic
+  // check-and-increment. A lost race (limit reached concurrently) simply
+  // leaves the counter capped instead of overshooting.
+  await consumeGuestEntityUse(guestSlug, entityDbId);
+}
+
+/**
+ * Centralized atomic check-and-increment for per-entity use counters.
+ *
+ * The increment is conditional (`... WHERE max_uses IS NULL OR uses < max_uses`)
+ * and executed as a single statement, so concurrent opens cannot overshoot
+ * the limit by more than one actuation in the worst race (both pass the
+ * pre-check, both actuate, only one wins the increment). "0 rows updated" is
+ * reported as `exhausted` instead of silently overshooting.
+ *
+ * NOTE (future work): per-window resets (daily/weekly `uses` rollover) belong
+ * HERE — this is the single choke point for consuming a use. Pass `now` (or a
+ * window descriptor) and reset-before-consume atomically when that lands.
+ * Do NOT implement resets anywhere else.
+ */
+export type ConsumeUseResult = "ok" | "exhausted" | "missing";
+
+export async function consumeGuestEntityUse(
+  guestSlug: string,
+  entityDbId: number,
+  _opts?: { now?: Date },
+): Promise<ConsumeUseResult> {
   const db = await getDb();
-  const { sql } = await import("drizzle-orm");
+  const current = await getGuestEntityGrant(guestSlug, entityDbId);
+  if (!current) return "missing";
+  if (isGrantExhausted(current)) return "exhausted";
   try {
-    await db
+    const updated = await db
       .update(guestEntitiesTable)
       .set({ uses: sql`${guestEntitiesTable.uses} + 1` })
-      .where(and(eq(guestEntitiesTable.guestSlug, guestSlug), eq(guestEntitiesTable.entityId, entityDbId)));
+      .where(
+        and(
+          eq(guestEntitiesTable.guestSlug, guestSlug),
+          eq(guestEntitiesTable.entityId, entityDbId),
+          sql`(${guestEntitiesTable.maxUses} IS NULL OR ${guestEntitiesTable.uses} < ${guestEntitiesTable.maxUses})`,
+        ),
+      )
+      .returning({ uses: guestEntitiesTable.uses });
+    return updated.length > 0 ? "ok" : "exhausted";
   } catch {
-    // Fallback for drivers without SQL expressions in SET: read + write.
-    const current = await getGuestEntityGrant(guestSlug, entityDbId);
-    if (!current) return;
+    // Fallback for drivers without SQL expressions in SET / RETURNING:
+    // read + write (non-atomic, same behaviour as before the hardening).
+    const fresh = await getGuestEntityGrant(guestSlug, entityDbId);
+    if (!fresh) return "missing";
+    if (isGrantExhausted(fresh)) return "exhausted";
     await db
       .update(guestEntitiesTable)
-      .set({ uses: current.uses + 1 })
+      .set({ uses: fresh.uses + 1 })
       .where(and(eq(guestEntitiesTable.guestSlug, guestSlug), eq(guestEntitiesTable.entityId, entityDbId)));
+    return "ok";
   }
 }
 

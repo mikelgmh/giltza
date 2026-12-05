@@ -41,7 +41,8 @@ describe("guest crud", () => {
     const guest = await db.createGuest({ name: "Tía María" });
     expect(guest.slug).toMatch(/^[a-z0-9-]+$/);
     expect(guest.slug.startsWith("tia-maria-")).toBe(true);
-    expect(guest.slug.length).toBe("tia-maria-".length + 4);
+    // Readable prefix + 128 bits of CSPRNG entropy (32 lowercase hex chars).
+    expect(guest.slug.length).toBe("tia-maria-".length + 32);
     expect(guest.name).toBe("Tía María");
     expect(guest.relation).toBe("Visita");
     expect(guest.expiresAt).toBeNull();
@@ -70,10 +71,13 @@ describe("guest crud", () => {
     expect(await db.getGuestBySlug("no-existe-0000")).toBeNull();
   });
 
-  it("should generate unique slugs for the same name", async () => {
+  it("should generate unique high-entropy slugs for the same name", async () => {
     const a = await db.createGuest({ name: "Duplicado" });
     const b = await db.createGuest({ name: "Duplicado" });
     expect(a.slug).not.toBe(b.slug);
+    // 128 bits of entropy each: suffixes must differ in full.
+    expect(a.slug.split("-").at(-1)).not.toBe(b.slug.split("-").at(-1));
+    expect(a.slug.split("-").at(-1)).toMatch(/^[0-9a-f]{32}$/);
   });
 
   it("should activate/deactivate and delete a guest", async () => {

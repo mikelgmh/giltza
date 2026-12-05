@@ -18,6 +18,7 @@ export let nowSql: NowSql;
 
 async function createDb(prov: Dialect, url: string) {
   if (prov === "postgres") {
+    assertPgPassword(url);
     const { drizzle } = await import("drizzle-orm/node-postgres");
     const { Pool } = await import("pg");
     const pool = new Pool({ connectionString: url });
@@ -30,7 +31,43 @@ async function createDb(prov: Dialect, url: string) {
   const sqlite = new Database(url);
   _sqliteHandle = sqlite;
   sqlite.run("PRAGMA journal_mode = WAL;");
+  // M8: the sqlite file holds the all-powerful HA token (config table).
+  // Restrict it to the app user; best-effort (no-ops on :memory: / Windows).
+  try {
+    if (url !== ":memory:") {
+      const { chmodSync } = await import("node:fs");
+      chmodSync(url, 0o600);
+    }
+  } catch {
+    /* best effort only */
+  }
   return drizzle(sqlite);
+}
+
+/**
+ * L2: fail fast when PostgreSQL is configured with a missing or default
+ * password instead of letting it fail later with a cryptic auth error (or
+ * worse, running with the documented `changeme` default).
+ */
+function assertPgPassword(url: string): void {
+  let password: string | null = null;
+  try {
+    password = decodeURIComponent(new URL(url).password);
+  } catch {
+    return; // Unparseable URL: let the pg driver report it.
+  }
+  if (!password) {
+    throw new Error(
+      "PostgreSQL DATABASE_URL has no password. Set a strong DB_PASSWORD " +
+        "(e.g. `openssl rand -base64 32`) — see .env.example. Refusing to start.",
+    );
+  }
+  if (password === "changeme") {
+    throw new Error(
+      "PostgreSQL DATABASE_URL uses the default password 'changeme'. " +
+        "Set a strong DB_PASSWORD — see .env.example. Refusing to start.",
+    );
+  }
 }
 
 async function loadSchema(prov: Dialect) {

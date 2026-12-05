@@ -1,9 +1,48 @@
 import { defineMiddleware } from "astro:middleware";
+import { EXTERNAL_URL } from "@/env";
+import { isFromHa, isSameOriginRequest } from "@/shared/admin-auth";
+
+const STATE_CHANGING = new Set(["POST", "PUT", "PATCH", "DELETE"]);
+
+function hasSessionCookie(request: Request): boolean {
+  const cookie = request.headers.get("cookie") ?? "";
+  return cookie.split(";").some((p) => p.trim().toLowerCase().startsWith("session="));
+}
 
 export const onRequest = defineMiddleware(async (context, next) => {
   const ingressPath = context.request.headers.get("X-Ingress-Path") || "";
 
+  // CSRF second layer (M4): session-cookie-authenticated state changes must
+  // be same-origin. Ingress-authenticated requests skip it (the Supervisor
+  // peer check in `isFromHa` already authenticates them, and there is no
+  // session cookie involved). Public guest endpoints (open, device bind)
+  // carry no `session` cookie, so they are unaffected.
+  if (
+    STATE_CHANGING.has(context.request.method.toUpperCase()) &&
+    context.url.pathname.startsWith("/api/giltza/") &&
+    hasSessionCookie(context.request) &&
+    !(await isFromHa(context.request, context.clientAddress))
+  ) {
+    if (!isSameOriginRequest(context.request)) {
+      return new Response(JSON.stringify({ error: "Cross-site request rejected", code: "forbidden" }), {
+        status: 403,
+        headers: { "Content-Type": "application/json" },
+      });
+    }
+  }
+
   const response = await next();
+
+  // HSTS (M9): only meaningful when the public URL is https (i.e. a
+  // TLS-terminating proxy sits in front). Emitted on every response so
+  // browsers pin https for future visits.
+  try {
+    if (EXTERNAL_URL.startsWith("https://")) {
+      response.headers.set("Strict-Transport-Security", "max-age=31536000; includeSubDomains");
+    }
+  } catch {
+    /* header best-effort only */
+  }
 
   if (!ingressPath) return response;
 

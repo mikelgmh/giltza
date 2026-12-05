@@ -61,8 +61,7 @@ describe("entity use limits", () => {
     expect(db.isGrantExhausted({ maxUses: null, uses: 99 })).toBe(false);
   });
 
-  it("preserves uses on edit, resets only removed grants", async () => {
-    const guest = await db.createGuest({ name: "Preserve Uses" });
+  it("preserves uses on edit, resets only removed grants", async () => {    const guest = await db.createGuest({ name: "Preserve Uses" });
     const doorA = await db.createEntity("Door PA", "lock.preserve_a", "lock", "open");
     const doorB = await db.createEntity("Door PB", "lock.preserve_b", "lock", "open");
     await db.setGuestEntities(guest.slug, [
@@ -86,5 +85,20 @@ describe("entity use limits", () => {
     await db.setGuestEntities(guest.slug, [{ entityId: doorB.id, maxUses: null }]);
     grants = await db.getGuestEntities(guest.slug);
     expect(grants[0]!.uses).toBe(0);
+  });
+
+  it("consumeGuestEntityUse is atomic: capped at max, missing/exhausted reported (M10)", async () => {
+    const guest = await db.createGuest({ name: "Consume Guest" });
+    const door = await db.createEntity("Door C", "lock.consume_door", "lock", "open");
+    await db.setGuestEntities(guest.slug, [{ entityId: door.id, maxUses: 1 }]);
+
+    expect(await db.consumeGuestEntityUse(guest.slug, door.id)).toBe("ok");
+    // Limit reached: further consumes report exhausted and never overshoot.
+    expect(await db.consumeGuestEntityUse(guest.slug, door.id)).toBe("exhausted");
+    expect(await db.consumeGuestEntityUse(guest.slug, door.id)).toBe("exhausted");
+    const grants = await db.getGuestEntities(guest.slug);
+    expect(grants[0]!.uses).toBe(1);
+
+    expect(await db.consumeGuestEntityUse(guest.slug, 999999)).toBe("missing");
   });
 });

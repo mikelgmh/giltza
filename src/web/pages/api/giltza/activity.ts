@@ -9,7 +9,8 @@ export const GET: APIRoute = async ({ request, cookies, clientAddress }) => {
   }
 
   const url = new URL(request.url);
-  const limit = Math.min(Number(url.searchParams.get("limit") || "100"), 100);
+  const raw = Number(url.searchParams.get("limit") || "100");
+  const limit = Number.isFinite(raw) ? Math.min(Math.max(1, Math.floor(raw)), 100) : 100;
 
   const logs = await getRecentLogsWithUsers(limit);
   const guests = await listGuests();

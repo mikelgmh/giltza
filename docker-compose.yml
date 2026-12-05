@@ -12,8 +12,14 @@ services:
     build: .
     env_file: .env
     environment:
+      # No default password: fails fast (with a clear message) when unset —
+      # generate one with `openssl rand -base64 32` (see .env.example).
+      # NOTE: compose interpolates the whole file eagerly, so `:?` cannot be
+      # used here (it would break the default sqlite profile too). The empty
+      # default fails closed instead: the postgres image refuses an empty
+      # superuser password and the app throws at boot (see connection.ts).
       - DATABASE_PROVIDER=postgres
-      - DATABASE_URL=postgres://home_unlock:${DB_PASSWORD:-changeme}@db:5432/home_unlock
+      - DATABASE_URL=postgres://home_unlock:${DB_PASSWORD:-}@db:5432/home_unlock
     depends_on:
       db:
         condition: service_healthy
@@ -26,7 +32,9 @@ services:
     environment:
       POSTGRES_DB: home_unlock
       POSTGRES_USER: home_unlock
-      POSTGRES_PASSWORD: ${DB_PASSWORD:-changeme}
+      # No default password (see bot-pg note above): empty fails closed —
+      # the postgres image refuses to init without a superuser password.
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-}
     volumes:
       - pg-data:/var/lib/postgresql/data
     healthcheck:

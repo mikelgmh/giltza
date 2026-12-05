@@ -13,8 +13,10 @@ export default defineConfig({
   // The add-on is served through the Supervisor ingress proxy, which
   // rewrites Host while the browser sends Origin of the public HA URL.
   // Astro's Origin-vs-Host check would reject every POST/PATCH/DELETE.
-  // CSRF is still impractical: admin routes require the unguessable
-  // ingress URL (+ HA session), guest routes require slug + device key.
+  // CSRF is still layered: session-cookie-authenticated state changes get a
+  // same-origin check in `src/web/middleware.ts` (admin-auth `isFromHa`
+  // requests are peer-verified instead). Public guest endpoints carry no
+  // session cookie, so they are unaffected.
   security: {
     checkOrigin: false,
   },

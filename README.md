@@ -49,6 +49,24 @@
 
 ---
 
+## 🏠 Install as a Home Assistant add-on
+
+1. In Home Assistant, go to **Settings > Add-ons > Add-on Store**.
+2. Click the **⋮** menu (top-right corner) > **Repositories**, add
+   `https://github.com/mikelgmh/giltza`, then close the dialog.
+3. Search for **Giltza** in the store and open it.
+4. Click **Install**, then **Start**.
+5. Optionally enable **Show in sidebar**, **Watchdog**, and **Auto update**.
+
+To update to the latest version, just click **Update** and then **Restart**
+in the add-on page.
+
+On first launch, complete the setup wizard in the web console — set your
+public URL there if you want guest links to work away from home
+(see “Exposing the console publicly” below).
+
+---
+
 ## 🚀 Quick start (local)
 
 ### 1. Clone and configure
@@ -122,7 +140,8 @@ docker run --env-file .env -v bot-data:/app/data giltza
 | `SESSION_SECRET` | ❌ | (generated + stored in DB) | Static secret to sign standalone admin sessions |
 | `DATABASE_PROVIDER` | ❌ | `sqlite` | `sqlite` or `postgres` |
 | `DATABASE_URL` | ❌ | `bot.sqlite` | Connection string |
-| `DB_PASSWORD` | ❌* | — | PostgreSQL password |
+| `DB_PASSWORD` | ❌* | — (no default) | PostgreSQL password. Required for the `pg` compose profile / postgres provider; generate with `openssl rand -base64 32`. Empty or `changeme` fails fast at boot |
+| `TRUSTED_PROXIES` | ❌ | — (loopback only) | Comma-separated proxy IPs trusted for `X-Forwarded-For` (rate limiting). Needed when the proxy runs on another host |
 | `EXTERNAL_URL` | ❌ | — | Public base URL for shareable guest links |
 | `PORT` | ❌ | `8099` | HTTP port for the web console |
 
@@ -153,7 +172,17 @@ puertas.example.com {
 ```
 
 Caddy issues the certificate automatically. With Nginx use certbot (or your
-own certs) and `proxy_pass http://192.168.1.10:8099;`.
+own certs) and preserve the original host + protocol so the app sees who the
+browser asked for (required by the CSRF same-origin check):
+
+```nginx
+proxy_pass http://192.168.1.10:8099;
+proxy_set_header Host $host;
+proxy_set_header X-Forwarded-Proto $scheme;
+proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+```
+
+(Caddy's `reverse_proxy` preserves `Host` and sets `X-Forwarded-*` by default.)
 
 **Security warnings**
 
@@ -176,55 +205,80 @@ what each mechanism protects, and what it does **not**.
 ### What protects you
 
 - **Unguessable guest links** — Each access gets a unique `/guest/<slug>` URL.
-  The slug is the credential: only the suffix is random, and link rotation
+  The slug is the credential: a readable name prefix plus 128 bits of
+  cryptographic randomness (`crypto.randomBytes`, hex-encoded). Link rotation
   (`regenerate`) invalidates the old URL and drops old device bindings.
+  The public guest-status endpoint is rate-limited (30 req/min/IP) so slugs
+  cannot be probed at speed.
 - **Single device binding + hashed device keys** — A link binds to the first
   browser that opens it; re-posting the same key is idempotent, any other device
-  gets `409`. The server stores only the **SHA-256 hash** of the browser key,
-  never the key itself.
+  gets `409`. The browser key travels in the `X-Device-Key` header (never in
+  the URL, so it stays out of logs and history); the server stores only its
+  **SHA-256 hash**, never the key itself.
 - **Optional multi-device passwords** — Multi-device access requires a strong
   password (8+ chars, upper/lower/number/symbol), stored as **scrypt** hashes and
   rate-limited against brute force (10 attempts / 10 min per IP + link).
 - **Server-side enforcement** — Expiry, schedules, per-device use limits, and
   geofencing are all re-checked on the **server on every open**, before touching
-  Home Assistant. Exhausted entities are rejected without actuating anything.
+  Home Assistant. Exhausted entities are rejected without actuating anything,
+  and the use counter is incremented atomically (`UPDATE … WHERE uses < max_uses`)
+  so concurrent opens cannot overshoot the limit.
 - **Geofencing without leaking the target** — Guests only learn whether an area
   restriction exists (plus an approximate radius); the exact point lives only on
   the server and in the admin console, and `outside_area` errors never reveal it.
+  The guest page sends a fresh GPS fix at open time, the server discards
+  absurdly imprecise fixes, and unbound browsers get live states masked as
+  `unknown`.
 - **Signed admin sessions** — Standalone admin login proves control of Home
-  Assistant (URL + token validated live) and issues a signed `HttpOnly`,
-  `SameSite=Lax` session cookie (12h TTL). In add-on mode, admin requests must
-  arrive through the Supervisor ingress proxy (peer-IP checked), so a forged
-  `X-Ingress-Path` header from outside is rejected.
-- **Rate limits** — Opens (5/min/IP), device binds (20/min/IP), and guest
-  passwords are throttled in memory.
+  Assistant (URL + token validated live) and issues an HMAC-signed `HttpOnly`,
+  `SameSite=Lax` session cookie (12h TTL), with the `Secure` flag whenever the
+  login arrived over HTTPS. Session-cookie state changes additionally pass a
+  same-origin check (`Origin`/`Referer` vs `Host`/`EXTERNAL_URL`). In add-on mode,
+  admin requests must arrive through the Supervisor ingress proxy (peer-IP
+  checked, fail-closed: unresolvable Supervisor IPs deny, never trust), so a
+  forged `X-Ingress-Path` header from outside is rejected.
+- **Rate limits** — Opens (5/min/IP), device binds (20/min/IP), guest-status
+  reads (30/min/IP), and guest passwords are throttled in memory. The client IP
+  comes from the socket peer; `X-Forwarded-For` is only trusted from loopback
+  or `TRUSTED_PROXIES` peers, so attackers cannot rotate buckets by forging
+  headers. Limits reset on restart and are not shared across instances.
+- **Least-privilege container** — The image pins its base (`oven/bun:1.4`) and
+  drops to an unprivileged user at runtime (the entrypoint fixes volume
+  ownership first). PostgreSQL deployments fail fast without a strong
+  `DB_PASSWORD` (there is no default credential), and the SQLite file holding
+  the HA token is created with `0600` permissions.
 
 ### Known limitations and risks
 
 - **Anyone holding a link + its bound device can open doors.** Treat links like
   keys: share only with the intended guest, revoke when done, rotate if leaked.
-- **Slugs are short (~21 bits of randomness).** They resist casual guessing but
-  are not 128-bit secrets — do not rely on secrecy alone for high-risk doors;
-  combine with expiry, schedules, use limits, and geofencing.
 - **GPS can be spoofed.** Geofencing verifies the coordinates the phone
-  *reports*; mock-location apps and emulators can lie. It raises the bar for
-  casual misuse, it is not a security boundary against a determined attacker.
+  *reports*; mock-location apps and emulators can lie. Fresh fixes at open time
+  plus server-side accuracy rejection raise the bar for casual misuse, but it is
+  not a security boundary against a determined attacker.
 - **No PIN on the guest phone.** If the bound phone is unlocked and unattended,
   its owner (or anyone holding it) can open the granted doors. There is no
   per-open authentication on the guest side by design.
 - **Plain HTTP exposes everything.** Without HTTPS, slugs, device keys, guest
   passwords, the admin session, and guest GPS coordinates travel in cleartext.
   **Always put a TLS reverse proxy (Caddy, Nginx, Cloudflare Tunnel) in front
-  of any publicly reachable install** — plain `http://` is LAN-only.
+  of any publicly reachable install** — plain `http://` is LAN-only. When the
+  public URL is https, the server emits `Strict-Transport-Security` and warns
+  loudly at boot if `EXTERNAL_URL` is not https. Your proxy must preserve
+  `Host` and forward the real protocol (`X-Forwarded-Proto`), otherwise the
+  CSRF same-origin check cannot tell your console apart from an attacker's page.
 - **The HA token is all-powerful.** Giltza needs a Home Assistant long-lived
   token that can actuate your devices; that token is stored (env/DB) and can do
   everything that HA user can. Use a **dedicated HA user + token only for
-  Giltza**, rotate it periodically, and keep database backups encrypted.
-- **Rate limits are per-instance and in-memory.** A restart clears them, and the
-  client IP is read from forwarding headers — run behind a trusted reverse proxy
-  that sanitizes `X-Forwarded-For`.
-- **`ALLOW_DEV_ADMIN=1` disables all auth (dev only).** Never set it in
-  production; it exists only for local development without Home Assistant.
+  Giltza**, rotate it periodically, keep database backups encrypted, and rely on
+  the `0600` SQLite file permissions (plus volume ownership) as one layer only.
+- **Rate limits are per-instance and in-memory.** A restart clears them. Set
+  `TRUSTED_PROXIES` when the proxy runs on another host, and run behind a
+  trusted reverse proxy that sanitizes `X-Forwarded-For`.
+- **`ALLOW_DEV_ADMIN=1` is hard-disabled in production (dev only).** It is
+  ignored when `NODE_ENV=production` (fatal log + boot refusal) — never set it
+  outside local development without Home Assistant. Additionally, do not browse
+  untrusted pages while logged in as admin.
 
 ### Best practices
 

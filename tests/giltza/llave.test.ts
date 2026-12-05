@@ -4,6 +4,7 @@ import {
   validateOpenBody,
   findExpiredGuestSlugs,
   formatDbDatetime,
+  getClientIp,
 } from "@/shared/giltza";
 
 describe("computeGuestExpiry", () => {
@@ -78,6 +79,16 @@ describe("validateOpenBody", () => {
     expect(r.ok).toBe(true);
   });
 
+  it("accepts an optional accuracy claim, ignores garbage (M7)", () => {
+    const r = validateOpenBody({ slug: "a", deviceKey: "k", entity_id: "lock.x", accuracy: 25 });
+    expect(r.ok).toBe(true);
+    if (r.ok) expect(r.value.accuracy).toBe(25);
+    // Garbage accuracy never hard-fails (older clients send nothing).
+    const g = validateOpenBody({ slug: "a", deviceKey: "k", entity_id: "lock.x", accuracy: "bogus" });
+    expect(g.ok).toBe(true);
+    if (g.ok) expect(g.value.accuracy).toBeUndefined();
+  });
+
   it("rejects missing fields", () => {
     expect(validateOpenBody({}).ok).toBe(false);
     expect(validateOpenBody({ slug: "a", entity_id: "lock.x" }).ok).toBe(false);
@@ -90,6 +101,32 @@ describe("validateOpenBody", () => {
     expect(validateOpenBody("slug").ok).toBe(false);
     // @ts-expect-error testing invalid input
     expect(validateOpenBody({ slug: 123, deviceKey: "k", entity_id: "lock.x" }).ok).toBe(false);
+  });
+});
+
+describe("getClientIp (M5)", () => {
+  const reqWith = (xff?: string) =>
+    new Request("http://localhost/api/giltza/open", {
+      method: "POST",
+      ...(xff ? { headers: { "X-Forwarded-For": xff } } : {}),
+    });
+
+  it("uses the socket peer directly; ignores forged headers", () => {
+    expect(getClientIp(reqWith("9.9.9.9"), "203.0.113.7")).toBe("203.0.113.7");
+    expect(getClientIp(reqWith(), "203.0.113.7")).toBe("203.0.113.7");
+  });
+
+  it("trusts X-Forwarded-For from loopback and TRUSTED_PROXIES peers", () => {
+    expect(getClientIp(reqWith("198.51.100.3, 10.0.0.1"), "127.0.0.1")).toBe("198.51.100.3");
+    process.env.TRUSTED_PROXIES = "10.0.0.5";
+    expect(getClientIp(reqWith("198.51.100.9"), "10.0.0.5")).toBe("198.51.100.9");
+    expect(getClientIp(reqWith("198.51.100.9"), "10.0.0.6")).toBe("10.0.0.6");
+    delete process.env.TRUSTED_PROXIES;
+  });
+
+  it("falls back to headers with no socket peer (tests/direct runs)", () => {
+    expect(getClientIp(reqWith("198.51.100.3"))).toBe("198.51.100.3");
+    expect(getClientIp(reqWith())).toBe("unknown");
   });
 });
 

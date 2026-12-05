@@ -117,9 +117,9 @@ function mockHaConfig(version = "2026.1.0", status = 200) {
   });
 }
 
-async function login(body: unknown) {
+async function login(body: unknown, url = "http://localhost/api/giltza/auth/login") {
   const { POST } = await import("@/web/pages/api/giltza/auth/login");
-  const request = new Request("http://localhost/api/giltza/auth/login", {
+  const request = new Request(url, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
@@ -178,6 +178,21 @@ describe("POST /api/giltza/auth/login", () => {
     expect(r.status).toBe(401);
     expect(r.body.code).toBe("invalid_credentials");
     expect(r.setCookie).toBeNull();
+  });
+
+  it("emits a Secure cookie when login arrives over HTTPS (M2)", async () => {
+    wsBehavior = { isAdmin: true };
+    mockHaConfig();
+    const r = await login(
+      { haUrl: "https://ha.test", haToken: "good" },
+      "https://casa.local/api/giltza/auth/login",
+    );
+    expect(r.status).toBe(200);
+    expect(r.setCookie).toContain("; Secure");
+    // ...but plain http LAN logins keep working without it.
+    const plain = await login({ haUrl: "https://ha.test", haToken: "good" });
+    expect(plain.status).toBe(200);
+    expect(plain.setCookie).not.toContain("Secure");
   });
 
   it("emits a session cookie for a valid admin token", async () => {

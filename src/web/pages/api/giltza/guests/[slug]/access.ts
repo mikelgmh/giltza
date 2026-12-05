@@ -7,17 +7,37 @@ import {
   isGuestAccessValid,
   getGuestPasswordHash,
 } from "@/db";
-import { resolveHaConfig, fetchHaStates, json } from "@/shared/giltza";
+import { resolveHaConfig, fetchHaStates, getClientIp, json } from "@/shared/giltza";
+import { createRateLimiter } from "@/shared/rate-limit";
 
 /**
  * PUBLIC endpoint (no admin auth): the guest link itself is the credential.
  * Returns everything the guest page needs — and nothing sensitive
  * (no device keys or hashes, no HA tokens).
  *
- * Optional `?deviceKey=` reports whether the calling browser is registered
- * without ever exposing the stored hashes.
+ * The device key is sent by the guest page in the `X-Device-Key` header
+ * (never in the URL, so it stays out of access logs and browser history).
+ * A `?deviceKey=` query parameter is still accepted for backwards
+ * compatibility with older cached clients, but the header wins.
+ *
+ * Unbound browsers get live states masked as `unknown`: the guest page only
+ * renders entity states after linking, so there is no reason to disclose
+ * live lock state (or confirm anything beyond slug validity) beforehand.
  */
-export const GET: APIRoute = async ({ params, request }) => {
+
+// Slug-enumeration oracle protection: same pattern as open.ts / devices.ts.
+const accessLimiter = createRateLimiter(30, 60_000);
+
+export const GET: APIRoute = async ({ params, request, clientAddress }) => {
+  const ip = getClientIp(request, clientAddress);
+  const limited = accessLimiter.check(`guest-access:${ip}`);
+  if (!limited.allowed) {
+    return json(
+      { error: "Too many attempts", code: "rate_limited", retryAfter: limited.retryAfter },
+      429,
+    );
+  }
+
   const slug = params.slug;
   if (!slug) {
     return json({ error: "Missing slug", code: "invalid_body" }, 400);
@@ -30,7 +50,10 @@ export const GET: APIRoute = async ({ params, request }) => {
 
   const url = new URL(request.url);
   const deviceKey =
-    url.searchParams.get("deviceKey") ?? url.searchParams.get("device_key") ?? "";
+    request.headers.get("x-device-key") ??
+    url.searchParams.get("deviceKey") ??
+    url.searchParams.get("device_key") ??
+    "";
 
   const grants = await getGuestEntities(slug);
   const boundDevices = await countGuestDevices(slug);
@@ -41,9 +64,12 @@ export const GET: APIRoute = async ({ params, request }) => {
   const geoRadiusM =
     typeof (guest as any).geoRadiusM === "number" ? (guest as any).geoRadiusM : null;
 
-  // Live lock state (graceful: 'unknown' when HA is unreachable)
+  const deviceRegistered = deviceKey ? await isDeviceRegistered(slug, deviceKey) : false;
+
+  // Live lock state (graceful: 'unknown' when HA is unreachable). Masked for
+  // unbound browsers (see above) — states are only rendered post-link.
   const { url: haUrl, token } = await resolveHaConfig();
-  const states = await fetchHaStates(haUrl, token);
+  const states = deviceRegistered ? await fetchHaStates(haUrl, token) : null;
   const stateMap = new Map((states ?? []).map((s) => [s.entity_id, s.state]));
 
   return json({
@@ -73,8 +99,6 @@ export const GET: APIRoute = async ({ params, request }) => {
     hasGeo,
     geoRestricted: hasGeo,
     geoRadiusM,
-    deviceRegistered: deviceKey
-      ? await isDeviceRegistered(slug, deviceKey)
-      : false,
+    deviceRegistered,
   });
 };

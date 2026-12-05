@@ -89,8 +89,8 @@ export const DELETE: APIRoute = async ({ params, request, cookies, clientAddress
  * se permite un número ilimitado de devices (cada uno con password).
  * El admin puede desvincular desde la consola.
  */
-export const POST: APIRoute = async ({ params, request }) => {
-  const ip = getClientIp(request);
+export const POST: APIRoute = async ({ params, request, clientAddress }) => {
+  const ip = getClientIp(request, clientAddress);
   const limited = limiter.check(`guest-device:${ip}`);
   if (!limited.allowed) {
     return json(

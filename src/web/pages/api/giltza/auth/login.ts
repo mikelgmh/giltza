@@ -6,9 +6,23 @@ import { probeHaAdmin } from "@/shared/setup";
 import { getEffectiveConfig } from "@/shared/setup";
 import { json } from "@/shared/giltza";
 
-function cookieHeader(value: string, maxAgeSec: number): string {
-  // Secure is set only over HTTPS; HA `http://` origins must still work.
-  return `${SESSION_COOKIE}=${value}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAgeSec}`;
+function isSecureRequest(request: Request | undefined): boolean {
+  try {
+    if (!request) return false;
+    if (new URL(request.url).protocol === "https:") return true;
+  } catch {
+    /* fall through to the proxy header */
+  }
+  const proto = request?.headers.get("x-forwarded-proto")?.split(",")[0]?.trim().toLowerCase();
+  return proto === "https";
+}
+
+function cookieHeader(value: string, maxAgeSec: number, secure: boolean): string {
+  // `Secure` is set only when the login itself arrived over HTTPS, so plain
+  // `http://` LAN origins keep working. Behind a TLS-terminating proxy the
+  // `X-Forwarded-Proto: https` header (set by Caddy/Nginx/Cloudflare) triggers
+  // it — the proxy MUST be configured to send it (see README).
+  return `${SESSION_COOKIE}=${value}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAgeSec}${secure ? "; Secure" : ""}`;
 }
 
 /**
@@ -56,7 +70,7 @@ export const POST: APIRoute = async ({ request, cookies }) => {
 
   const session = await createAdminSession();
   const headers = {
-    "Set-Cookie": cookieHeader(session, Math.floor(SESSION_TTL / 1000)),
+    "Set-Cookie": cookieHeader(session, Math.floor(SESSION_TTL / 1000), isSecureRequest(request)),
   };
   return new Response(
     JSON.stringify({ ok: true, adminRestricted: probe.isAdmin === null }),

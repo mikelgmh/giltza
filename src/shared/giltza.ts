@@ -76,6 +76,8 @@ export interface OpenBody {
   entity_id: string;
   lat?: number | null;
   lng?: number | null;
+  /** Geolocation fix accuracy in meters (optional, sent by the guest page). */
+  accuracy?: number | null;
 }
 
 export function validateOpenBody(
@@ -106,7 +108,15 @@ export function validateOpenBody(
     lng = Number(b.lng);
     if (!Number.isFinite(lng)) return { ok: false, error: "lng invalid" };
   }
-  return { ok: true, value: { slug, deviceKey, entity_id, lat, lng } };
+  // Optional fix accuracy (meters). Lenient on purpose: unknown/garbage is
+  // ignored (treated as "no accuracy claim"), never a hard error — older
+  // clients simply don't send it.
+  let accuracy: number | null | undefined;
+  if (b.accuracy !== undefined && b.accuracy !== null) {
+    const n = Number(b.accuracy);
+    if (Number.isFinite(n) && n >= 0) accuracy = n;
+  }
+  return { ok: true, value: { slug, deviceKey, entity_id, lat, lng, accuracy } };
 }
 
 // ── Guest expiry scan (used by the cron; schedules are evaluated per-request) ──
@@ -243,7 +253,41 @@ export function haActionCode(result: { success: boolean; error?: string; timedOu
 
 export const openRateLimiter = createRateLimiter(5, 60_000);
 
-export function getClientIp(request: Request): string {
+/** Socket peers we expect to be a reverse proxy (comma-separated IPs). */
+function trustedProxies(): Set<string> {
+  const raw = process.env.TRUSTED_PROXIES ?? "";
+  return new Set(
+    raw
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean)
+      .map((s) => (s.startsWith("::ffff:") ? s.slice("::ffff:".length) : s)),
+  );
+}
+
+function normalizeIp(ip: string): string {
+  return ip.startsWith("::ffff:") ? ip.slice("::ffff:".length) : ip;
+}
+
+/**
+ * Best-effort client IP for rate limiting / audit logs.
+ *
+ * `X-Forwarded-For` / `X-Real-Ip` are only honoured when they arrive via a
+ * trusted path: the socket peer (`clientAddress`, provided by the Astro
+ * adapter) is a loopback address (same-host proxy, the documented setup) or
+ * is listed in `TRUSTED_PROXIES`. Otherwise the socket peer itself is the
+ * client — an attacker reaching us directly cannot rotate buckets by forging
+ * headers. When no socket peer is available (tests, direct `bun run`), the
+ * headers are used as before.
+ */
+export function getClientIp(request: Request, clientAddress?: string | null): string {
+  const socket = (clientAddress ?? "").trim();
+  if (socket && socket !== "unknown") {
+    const peer = normalizeIp(socket);
+    const loopback = peer === "127.0.0.1" || peer === "::1" || peer === "localhost";
+    if (!loopback && !trustedProxies().has(peer)) return peer;
+    // Trusted proxy path: first X-Forwarded-For entry, else the peer.
+  }
   const forwarded = request.headers.get("x-forwarded-for");
   if (forwarded) {
     const first = forwarded.split(",")[0]?.trim();

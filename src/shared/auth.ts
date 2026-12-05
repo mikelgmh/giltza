@@ -1,4 +1,4 @@
-import { createHash, randomBytes, timingSafeEqual } from "crypto";
+import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 
 /**
  * Admin sessions for the standalone web console (Home Assistant login).
@@ -23,7 +23,7 @@ export const SESSION_TTL = 12 * 60 * 60 * 1000; // 12 hours
 export const SESSION_COOKIE = "session";
 
 function sign(data: string, secret: string): string {
-  return createHash("sha256").update(data + secret).digest("hex");
+  return createHmac("sha256", secret).update(data).digest("hex");
 }
 
 function safeEqual(a: string, b: string): boolean {

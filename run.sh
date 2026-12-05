@@ -14,12 +14,35 @@ if [ -n "${SUPERVISOR_TOKEN:-}" ] && [ -f /data/options.json ]; then
 fi
 export PORT="${PORT:-8099}"
 
+# M6: loud fail-fast when the dev admin bypass is armed in production.
+if [ "${ALLOW_DEV_ADMIN:-}" = "1" ] && [ "${NODE_ENV:-}" = "production" ]; then
+  echo "FATAL: ALLOW_DEV_ADMIN=1 is set while NODE_ENV=production. Unset it — the dev admin bypass is disabled in production." >&2
+  exit 1
+fi
+
+# M9: plain HTTP exposes slugs, device keys, guest passwords, the admin
+# session cookie and guest GPS coordinates. Warn loudly unless the public URL
+# is https (TLS-terminating reverse proxy in front).
+if [ "${EXTERNAL_URL:-}" != "https://"* ]; then
+  echo "WARNING: EXTERNAL_URL is not an https URL — traffic (guest links, device keys, admin session) travels in cleartext. Put a TLS reverse proxy (Caddy, Nginx, Cloudflare Tunnel) in front of any publicly reachable install; plain http is LAN-only." >&2
+fi
+
+# L1: fix ownership of the persistent volumes, then drop privileges. Fresh
+# named volumes inherit the image's app-owned /app/data; pre-existing
+# root-owned volumes (and the /data add-on bind) are chowned here while we
+# are still root. Processes below run as `app` (uid 10001).
+mkdir -p /app/data /data 2>/dev/null || true
+chown -R app:app /app/data 2>/dev/null || true
+if [ -w /data ] || [ "$(id -u)" = "0" ]; then
+  chown app:app /data 2>/dev/null || true
+fi
+
 # Start Astro web server in background (critical for Ingress)
-bun run dist/server/entry.mjs &
+gosu app env HOME=/home/app bun run dist/server/entry.mjs &
 WEB_PID=$!
 
 # Start guest-link expiry cron in background (deactivates expired links)
-bun run src/cron.ts &
+gosu app env HOME=/home/app bun run src/cron.ts &
 CRON_PID=$!
 
 # If the web server dies, shut the cron down and exit with the web status.

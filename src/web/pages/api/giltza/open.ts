@@ -4,7 +4,7 @@ import {
   getGuestEntities,
   getGuestEntityGrant,
   isGrantExhausted,
-  incrementGuestEntityUses,
+  consumeGuestEntityUse,
   getAllEntities,
   isDeviceRegistered,
   isGuestAccessValid,
@@ -22,8 +22,8 @@ import {
 
 // PUBLIC endpoint (no admin auth): the guest link itself is the credential,
 // bound to a registered device key.
-export const POST: APIRoute = async ({ request }) => {
-  const ip = getClientIp(request);
+export const POST: APIRoute = async ({ request, clientAddress }) => {
+  const ip = getClientIp(request, clientAddress);
 
   const limited = openRateLimiter.check(ip);
   if (!limited.allowed) {
@@ -44,7 +44,7 @@ export const POST: APIRoute = async ({ request }) => {
   if (!parsed.ok) {
     return json({ error: parsed.error, code: "invalid_body" }, 400);
   }
-  const { slug, deviceKey, entity_id, lat, lng } = parsed.value;
+  const { slug, deviceKey, entity_id, lat, lng, accuracy } = parsed.value;
 
   const fail = async (status: number, error: string, code: string) => {
     try {
@@ -93,7 +93,10 @@ export const POST: APIRoute = async ({ request }) => {
       if (lat === undefined || lat === null || lng === undefined || lng === null) {
         return fail(403, "Location required", "outside_area");
       }
-      const { isWithinGeo } = await import("@/shared/geo");
+      const { isWithinGeo, isAccuracySufficient } = await import("@/shared/geo");
+      if (!isAccuracySufficient(radius, accuracy ?? null)) {
+        return fail(403, "Location accuracy too low", "outside_area");
+      }
       const ok = isWithinGeo({ lat: cLat, lng: cLng }, { lat, lng }, radius);
       if (!ok) {
         return fail(403, "Outside allowed area", "outside_area");
@@ -129,7 +132,16 @@ export const POST: APIRoute = async ({ request }) => {
   } catch {}
   if (result.success) {
     try {
-      await incrementGuestEntityUses(slug, entity.id);
+      // Atomic conditional consume: a lost race (limit hit concurrently)
+      // leaves the counter capped instead of overshooting. The door already
+      // opened, so report success and warn server-side (the pre-checks above
+      // are what normally reject exhausted grants *before* actuating).
+      const consumed = await consumeGuestEntityUse(slug, entity.id);
+      if (consumed !== "ok") {
+        console.warn(
+          `llave open: use not counted (${consumed}) for ${slug} / ${entity_id} — limit reached concurrently`,
+        );
+      }
     } catch {}
   }
 

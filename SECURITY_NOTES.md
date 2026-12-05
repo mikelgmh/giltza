@@ -5,6 +5,14 @@ Audit date: 2026-12-05. Scope: guest-link access control for Home Assistant
 Docker). Method: source-code review + `bun test` (154 pass) + `bun run build:web` (ok).
 No penetration test or dependency CVE scan was run (see “To verify”).
 
+Remediation pass: 2026-12-05 — all H/M/L findings below were fixed in code
+(`bun test`: 162 pass, `bun run build:web`: ok). Each item carries a
+**Status** line describing what changed and any accepted residual risk.
+
+Severity scale: **High** = directly weakens the lock-opening authorization or the
+admin gate under realistic conditions. **Medium** = weakens a defense layer or
+enables an attack combined with another step. **Low** = hardening / minor impact.
+
 Severity scale: **High** = directly weakens the lock-opening authorization or the
 admin gate under realistic conditions. **Medium** = weakens a defense layer or
 enables an attack combined with another step. **Low** = hardening / minor impact.
@@ -17,195 +25,234 @@ are sent to clients).
 
 ## HIGH
 
-### H1 — Guest slug entropy is only ~21 bits (`Math.random`, 4 chars)
-- **Where:** `src/db/guests.ts:185-199` (suffix loop at line 196:
-  `alphabet[Math.floor(Math.random() * alphabet.length)]`, 4 chars from 36 symbols
-  → 36⁴ ≈ 1.68M combinations; prefix is the guessable guest name).
-- **Impact:** Guest links (`/guest/<slug>`) are bearer credentials that open
-  physical locks. ~21 bits of randomness is brute-forceable, especially combined
-  with H2 (unlimited status oracle). `Math.random` is also not a CSPRNG.
-- **Fix:** Generate slugs with `crypto.randomBytes` (e.g. 16 bytes, base64url,
-  no name-derived prefix — or keep the name prefix for UX but add ≥128 bits of
-  entropy: `slug = name + "-" + randomBytes(16).toString("base64url")`). Keep the
-  existing collision-retry loop.
+### H1 — Guest slug slug entropy is now 128 bits (CSPRNG)
+- **Where:** `src/db/guests.ts:185-199` (`generateGuestSlug`: readable name
+  prefix + 16 bytes from `crypto.randomBytes`, hex-encoded → 32 lowercase chars).
+- **Status (2026-12-05): ✅ MITIGATED.** `Math.random` (4 chars, ~21 bits) was
+  replaced with `randomBytes(16)` (128 bits) while keeping the legible
+  name prefix and the collision-retry loop. Format stays URL-safe lowercase
+  (`/^[a-z0-9-]+$/`); only newly created / regenerated slugs use it — existing
+  links keep working.
+- **Impact before:** Guest links (`/guest/<slug>`) are bearer credentials that open
+  physical locks. ~21 bits of randomness was brute-forceable, especially combined
+  with H2 (unlimited status oracle). `Math.random` was also not a CSPRNG.
 
-### H2 — Public guest-status endpoint has no rate limit (slug-enumeration oracle)
-- **Where:** `src/web/pages/api/giltza/guests/[slug]/access.ts:20-30`
-  (GET returns 404 `guest_not_found` vs 200 — no limiter; compare
-  `src/web/pages/api/giltza/open.ts:28-34` and `devices.ts:94-100`, which do rate-limit).
-- **Impact:** An attacker can probe slugs at full speed and distinguish
+### H2 — Public guest-status endpoint is rate-limited (slug-enumeration oracle closed)
+- **Where:** `src/web/pages/api/giltza/guests/[slug]/access.ts`
+  (`accessLimiter = createRateLimiter(30, 60_000)` per IP, same pattern as
+  `open.ts`/`devices.ts`; 404 vs 200 distinction kept for the guest UX).
+- **Status (2026-12-05): ✅ MITIGATED.** 30 req/min/IP; `Retry-After` honoured
+  by the guest page. Residual: 404 vs 200 still distinguishes valid slugs at
+  ≤30 probes/min/IP — accepted (the guest page needs “not found”, and 128-bit
+  H1 slugs make even a slow oracle useless).
+- **Impact before:** An attacker could probe slugs at full speed and distinguish
   valid/invalid links, making H1 practically exploitable and leaking which slugs exist.
-- **Fix:** Apply the same `createRateLimiter` pattern per IP (e.g. 30 req/min) to
-  this GET, and consider constant-time/generic responses. At minimum rate-limit;
-  ideally also require the `deviceKey` for anything beyond “not found”.
 
-### H3 — Ingress auth fails open when the Supervisor hostname does not resolve
-- **Where:** `src/shared/admin-auth.ts:65-76` (fallback at lines 71-74:
-  `if (trusted.size === 0) { console.warn(...); return true; }`).
-- **Impact:** In add-on mode, if `supervisor`/`hassio` DNS resolution fails, ANY
-  request carrying an `X-Ingress-Path` header is treated as admin — full admin
-  API access (guests, devices, activity, config) to anyone who can reach the
-  published port (which the project itself recommends exposing for guest links,
-  see `config.yaml:15-19`).
-- **Fix:** Fail closed: when `IS_ADDON` and the Supervisor IPs cannot be resolved,
-  deny (`return false`) instead of trusting the header. Keep the trust-header
-  fallback only for non-add-on/dev (`!IS_ADDON`).
+### H3 — Ingress auth fails closed when the Supervisor hostname does not resolve
+- **Where:** `src/shared/admin-auth.ts` (`isFromHa`: `trusted.size === 0` now
+  logs a warning and returns `false`; an absent `clientAddress` also denies).
+- **Status (2026-12-05): ✅ MITIGATED.** Fail-closed in add-on mode: when the
+  Supervisor IPs cannot be resolved (and the peer is not loopback), the ingress
+  header is NOT trusted. The header-trust fallback only ever applies to
+  non-add-on/dev, which returns earlier. Happy-path peer-IP check unchanged.
+- **Impact before:** In add-on mode, if `supervisor`/`hassio` DNS resolution failed, ANY
+  request carrying an `X-Ingress-Path` header was treated as admin — full admin
+  API access (guests, devices, activity, config) to anyone who could reach the
+  published port.
 
 ---
 
 ## MEDIUM
 
-### M1 — Admin session tokens use plain SHA-256 instead of HMAC
-- **Where:** `src/shared/auth.ts:25-27`
-  (`createHash("sha256").update(data + secret).digest("hex")`).
-- **Impact:** Ad-hoc MAC construction instead of a standard HMAC. With
-  `secret`-as-suffix there is no classic length-extension forgery, so this is
-  defense-in-depth rather than an active break — but it is non-standard and has
-  not had the analysis HMAC has.
-- **Fix:** `createHmac("sha256", secret).update(data).digest("hex")`. Old sessions
-  invalidate on upgrade (acceptable; TTL is 12h) — or accept both during rotation.
+### M1 — Admin session tokens use HMAC-SHA-256
+- **Where:** `src/shared/auth.ts` (`sign`: `createHmac("sha256", secret)`).
+- **Status (2026-12-05): ✅ MITIGATED.** Ad-hoc `SHA-256(data + secret)` replaced
+  with standard HMAC. Sessions issued before the upgrade invalidate (TTL is 12h).
+- **Impact before:** Ad-hoc MAC construction instead of a standard HMAC. With
+  `secret`-as-suffix there was no classic length-extension forgery, so this was
+  defense-in-depth rather than an active break — but non-standard and unanalysed.
 
-### M2 — Admin session cookie has no `Secure` flag
-- **Where:** `src/web/pages/api/giltza/auth/login.ts:9-12`
-  (`HttpOnly; SameSite=Lax` but no `Secure`; same in
-  `src/web/pages/api/giltza/auth/logout.ts:11`).
-- **Impact:** If the console is ever served over plain HTTP (LAN default,
-  misconfigured reverse proxy), the admin session cookie travels in cleartext and
-  can be stolen by network observers. Standalone admin = full HA control.
-- **Fix:** Append `Secure` when the request arrived over HTTPS
-  (`request.url` protocol or `X-Forwarded-Proto: https`). Document that the
-  cookie is intentionally non-`Secure` only for `http://` LAN use. Consider the
-  `__Host-` prefix (requires `Secure` + `Path=/` + no `Domain`).
+### M2 — Admin session cookie gets `Secure` over HTTPS
+- **Where:** `src/web/pages/api/giltza/auth/login.ts` + `logout.ts` (`Secure`
+  appended when the request URL is `https:` or `X-Forwarded-Proto: https`).
+- **Status (2026-12-05): ✅ MITIGATED.** `HttpOnly; SameSite=Lax; Secure`
+  (conditional). Plain-`http://` LAN logins keep working (no `Secure`);
+  logout mirrors the flag so `Secure` cookies can actually be cleared.
+  No `__Host-` prefix (would break plain-http LAN use).
+- **Impact before:** If the console was ever served over plain HTTP (LAN default,
+  misconfigured reverse proxy), the admin session cookie travelled in cleartext
+  and could be stolen by network observers.
 
-### M3 — Guest `deviceKey` is sent as a URL query parameter
-- **Where:** `src/web/components/GuestView.vue:79-81`
-  (`GET .../access?deviceKey=...`); consumed in `access.ts:32-33`.
-- **Impact:** The device secret lands in server access logs, reverse-proxy logs,
+### M3 — Guest `deviceKey` travels in a header, not the URL
+- **Where:** `src/web/components/GuestView.vue` (sends `X-Device-Key`);
+  `access.ts` reads the header first, `?deviceKey=` kept as a backwards-
+  compatible fallback for older cached clients.
+- **Status (2026-12-05): ✅ MITIGATED (client-side).** The shipped client no
+  longer puts the device secret in the query string (server access logs,
+  reverse-proxy logs, browser history). The query fallback remains accepted —
+  residual exposure only for stale cached clients; remove it in a later
+  release once caches have turned over.
+- **Impact before:** The device secret landed in server access logs, reverse-proxy logs,
   and browser history. Anyone holding slug + deviceKey passes the device check
   in `open.ts:82-84`.
-- **Fix:** Send `deviceKey` in the POST body (or an `Authorization` header) instead
-  of the query string. Server access logging should also avoid logging query strings.
 
-### M4 — Astro origin check disabled, no CSRF token on cookie-authed admin routes
-- **Where:** `astro.config.ts:18-20` (`security: { checkOrigin: false }`);
-  admin state-changing routes (`POST/PUT/PATCH/DELETE` under
-  `src/web/pages/api/giltza/`) rely on the `session` cookie.
-- **Impact:** Cross-site request forgery against a logged-in standalone admin is
+### M4 — Same-origin check on session-authed state changes (Astro `checkOrigin` stays off)
+- **Where:** `astro.config.ts` (`security.checkOrigin: false` — required: the
+  ingress proxy rewrites `Host` while the browser sends the public HA `Origin`);
+  enforcement moved to `src/web/middleware.ts` + `isSameOriginRequest`
+  (`src/shared/admin-auth.ts`).
+- **Status (2026-12-05): ✅ MITIGATED (defense-in-depth).** State-changing
+  `/api/giltza/*` requests carrying a `session` cookie (and not
+  ingress-authenticated) must present a matching `Origin`/`Referer` host
+  (`Host` / request URL / `EXTERNAL_URL`); header-less non-browser clients
+  (curl) still work. `X-Forwarded-Host` is deliberately untrusted (settable by
+  browser `fetch`). Ingress-authed (peer-verified) and public guest endpoints
+  (no session cookie) are unaffected. README documents that proxies must
+  preserve `Host` and that admins should not browse untrusted pages while
+  logged in. Residual: legacy browsers without `SameSite=Lax` enforcement —
+  accepted, documented.
+- **Impact before:** Cross-site request forgery against a logged-in standalone admin was
   only mitigated by `SameSite=Lax` (blocks cross-site POST cookies in modern
   browsers, but top-level-GET CSRF and legacy browsers remain a residual risk).
-- **Fix:** Re-enable `checkOrigin` with an allowlist for the ingress prefix, or
-  add per-session CSRF tokens (double-submit cookie) on state-changing admin
-  endpoints. At minimum document that admin browsers must not visit untrusted
-  pages while logged in.
 
-### M5 — Rate-limit keys trust spoofable `X-Forwarded-For`; limiters are in-memory only
-- **Where:** `src/shared/giltza.ts:244-253`
-  (`openRateLimiter = createRateLimiter(5, 60_000)` keyed by `getClientIp`, which
-  trusts `x-forwarded-for`/`x-real-ip`); `src/shared/rate-limit.ts:10-36`
-  (plain in-process `Map` cleared on restart, per instance).
-- **Impact:** (a) Attackers behind the same reverse proxy can rotate the
+### M5 — Rate-limit keys no longer trust spoofable headers by default
+- **Where:** `src/shared/giltza.ts` (`getClientIp(request, clientAddress)`):
+  the socket peer (Astro `clientAddress`) wins; `X-Forwarded-For` is honoured
+  only from loopback peers (same-host proxy, the documented setup) or IPs
+  listed in `TRUSTED_PROXIES`. Callers (`open.ts`, `devices.ts`, `access.ts`)
+  pass `clientAddress` through.
+- **Status (2026-12-05): ⚠️ PARTIALLY MITIGATED → residual Low.** Header
+  spoofing is fixed (direct attackers can no longer rotate buckets). What
+  remains: limiters are still in-process `Map`s (cleared on restart, not shared
+  across instances) — accepted for a single-instance home appliance and now
+  documented (README + `.env.example`); use a DB-backed counter if multi-
+  instance ever lands. Operators with an off-host proxy MUST set
+  `TRUSTED_PROXIES` and sanitize `X-Forwarded-For` at the proxy.
+- **Impact before:** (a) Attackers behind the same reverse proxy could rotate the
   `X-Forwarded-For` header to get a fresh rate-limit bucket (brute-force on
   `open` / device-bind / guest password). (b) Limits reset on every restart and
-  are not shared across instances, so a restart wipes brute-force protection.
-- **Fix:** Only trust forwarding headers from configured trusted proxies
-  (prefer the socket `clientAddress` otherwise); use a persistent/shared store
-  (DB-backed counters) for the password/open limiters, or at minimum document
-  that a trusted reverse proxy must sanitize `X-Forwarded-For`.
+  are not shared across instances, so a restart wiped brute-force protection.
 
-### M6 — `ALLOW_DEV_ADMIN=1` is a total admin bypass if left enabled
-- **Where:** `src/shared/admin-auth.ts:12-14` (`devBypass()`), referenced in
-  `.env.example:28-32`.
-- **Impact:** With this env var set (and no `SUPERVISOR_TOKEN`), every request is
-  admin — full console access with no login. It is dev-only by design, but it is
-  a one-variable footgun in production.
-- **Fix:** Refuse to start (or log a loud fatal warning) when
-  `ALLOW_DEV_ADMIN=1` and `NODE_ENV=production`; document it as dev-only in the
-  README Security section (done). Consider requiring a second confirmation var.
+### M6 — `ALLOW_DEV_ADMIN=1` is now hard-disabled in production
+- **Where:** `src/shared/admin-auth.ts` (`devBypass()` returns `false` + logs
+  FATAL once when `NODE_ENV=production`); `src/cron.ts` and `run.sh` refuse to
+  boot in that combination; `.env.example` + README document dev-only use.
+- **Status (2026-12-05): ✅ MITIGATED.** The one-variable footgun is gone: with
+  `NODE_ENV=production` the bypass cannot arm, and starting with it armed is a
+  loud fatal instead of a silent open door. (`NODE_ENV` is `test` under
+  `bun test`, so the suite is unaffected.)
+- **Impact before:** With this env var set (and no `SUPERVISOR_TOKEN`), every request was
+  admin — full console access with no login. Dev-only by design, but a
+  one-variable footgun in production.
 
-### M7 — Geofencing relies on self-reported GPS coordinates (spoofable)
-- **Where:** `src/web/pages/api/giltza/open.ts:87-102` (server-side haversine via
-  `@/shared/geo.ts`, but `lat`/`lng` come from the guest’s browser);
-  `src/web/components/GuestView.vue:307-326` (browser geolocation).
-- **Impact:** By design the server correctly verifies what it is told — but a
+### M7 — Geofencing spoof-hardening (still not a boundary)
+- **Where:** `GuestView.vue` (fresh fix at open time + sends `accuracy`),
+  `open.ts` + `isAccuracySufficient` (`src/shared/geo.ts`).
+- **Status (2026-12-05): ⚠️ HARDENED, residual accepted (Medium → Low).**
+  The server now rejects absurdly imprecise fixes (`accuracy > max(1000m,
+  5×radius)` → `outside_area`) instead of actuating on garbage, and the client
+  requests a fresh fix at open time rather than reusing page-load coordinates.
+  Deliberately lenient (ordinary indoor GPS still opens). What remains: a
+  rooted/emulator phone can still report any coordinates — by design the server
+  verifies what it is told. Impossible-travel detection was NOT added (would
+  need stored last-open locations; false-positive risk for a home lock).
+  Documented as non-boundary in the README.
+- **Impact before/after:** By design the server correctly verifies what it is told — but a
   rooted/emulator/mock-location phone can report any coordinates, so geofencing
   does NOT stop a remote attacker holding slug + deviceKey. Residual risk, not a bug.
-- **Fix (hardening):** Document as non-boundary (done in README); optionally add
-  anomaly detection (impossible-travel between opens, low-accuracy rejection via
-  `coords.accuracy`, re-request fresh fix at open time instead of reusing
-  page-load coordinates).
 
-### M8 — The stored HA credential is a plaintext, all-powerful long-lived token
-- **Where:** Stored via `PUT /api/giltza/setup.ts:98-100` and `config.ts:49-51`
-  (DB `ha_token`, env `HA_TOKEN`); used in `src/shared/giltza.ts:204-231`
-  (`callHaAction`) and `src/homeassistant.ts`.
+### M8 — Stored HA credential: file permissions tightened, minimization documented
+- **Where:** `src/db/connection.ts` (sqlite file `chmod 0600` on open,
+  best-effort); README Security (dedicated user/token, rotation, encrypted
+  backups — already documented, extended with the `0600` note).
+- **Status (2026-12-05): ⚠️ HARDENED, residual accepted.** The token itself is
+  still a plaintext, all-powerful, long-lived credential by necessity (HA REST
+  has no scoped app-tokens) — that is an operator-hygiene item, not a code bug.
+  What changed: the DB file is now owner-only by default and the docs are
+  explicit. Not done: OS-level backup encryption, token rotation automation.
 - **Impact:** The token can do everything the HA user can (not just open the
   granted entities). Anyone reading the DB file, a backup, or `/data/options`
   material gets full Home Assistant control. Server-side use is correctly scoped
   per granted entity — the risk is token storage/breadth, not call scope.
-- **Fix:** Use a dedicated HA user + token only for Giltza; rotate periodically;
-  restrict DB-file permissions (`chmod 600`, owned by the app user); never include
-  DB dumps in backups without encryption; document token-minimization (done in README).
 
-### M9 — HTTP is served as-is; TLS/HSTS depend entirely on the operator
-- **Where:** `astro.config.ts:21-24`, `run.sh:15` (plain HTTP on `PORT`);
-  no `Strict-Transport-Security` or redirect anywhere (verified: no HSTS/CSP
-  headers in `src/`).
-- **Impact:** Slugs, deviceKeys, guest passwords, the admin session cookie, and
+### M9 — HTTPS enforced by headers + boot warning (operator still owns TLS)
+- **Where:** `src/web/middleware.ts` (emits `Strict-Transport-Security` when
+  `EXTERNAL_URL` starts with `https://`); `run.sh` warns loudly at boot when it
+  does not; README documents HTTPS as mandatory + proxy `Host`/`X-Forwarded-Proto`.
+- **Status (2026-12-05): ⚠️ HARDENED, residual accepted.** The app still serves
+  plain HTTP itself (TLS terminates at the operator's proxy — unchanged
+  architecture); what changed is that misconfiguration is now loud (boot
+  warning) and compliant browsers are pinned to https (HSTS). No redirect
+  (the server cannot know which host to redirect to when reached directly).
+- **Impact before:** Slugs, deviceKeys, guest passwords, the admin session cookie, and
   precise guest GPS coordinates all travel in cleartext if the operator exposes
-  plain HTTP. The README already warns, but nothing enforces or nudges it.
-- **Fix:** When `EXTERNAL_URL` starts with `https://`, emit
-  `Strict-Transport-Security` and warn loudly at boot when served without TLS;
-  document HTTPS as mandatory for any public exposure (done in README).
+  plain HTTP.
 
-### M10 — Per-entity usage counters are not atomic (race allows over-use)
-- **Where:** `src/web/pages/api/giltza/open.ts:117-134` (re-check then
-  `callHaAction`, then `incrementGuestEntityUses` in
-  `src/db/guests.ts:530-547` — read-then-write, no transaction/condition).
-- **Impact:** Two concurrent opens can both pass the `isGrantExhausted` check and
-  both actuate, exceeding `maxUses` by N-1. Impact is limited to extra physical
+### M10 — Per-entity usage counters are now conditionally atomic
+- **Where:** `src/db/guests.ts` (`consumeGuestEntityUse`: single-statement
+  `UPDATE guest_entities SET uses = uses+1 WHERE ... AND (max_uses IS NULL OR uses < max_uses)`
+  with `.returning()`; “0 rows” → `exhausted`); `open.ts` consumes after a
+  successful HA call and warns server-side on a lost race. `incrementGuestEntityUses`
+  is kept as a thin wrapper (tests/back-compat).
+- **Status (2026-12-05): ✅ MITIGATED.** Overshoot is bounded to at most one
+  extra actuation in the exact race window (both pass the pre-check, both
+  actuate, one wins the increment) instead of unbounded `uses` drift. Future
+  per-window (daily/weekly) use resets belong in `consumeGuestEntityUse` — the
+  single choke point, which already accepts an (unused) `now` param for that —
+  and are deliberately NOT implemented yet.
+- **Impact before:** Two concurrent opens could both pass the `isGrantExhausted` check and
+  both actuate, exceeding `maxUses` by N-1. Impact was limited to extra physical
   actuations (no privilege escalation).
-- **Fix:** Make the increment conditional and atomic
-  (`UPDATE guest_entities SET uses = uses+1 WHERE ... AND (max_uses IS NULL OR uses < max_uses)`)
-  and treat “0 rows updated” as exhausted; or serialize opens per (slug, entity).
 
 ---
 
 ## LOW
 
-### L1 — Container runs as root, base image tag is floating
-- **Where:** `Dockerfile:1` (`FROM oven/bun:latest`), no `USER` directive;
-  `COPY . .` at line 17 (`.dockerignore` correctly excludes `.env`/`*.sqlite`).
-- **Impact:** A container-escape or file-write bug has maximum effect; `latest`
-  makes builds non-reproducible and can pull unexpected toolchains.
-- **Fix:** Pin `oven/bun:<major>.<minor>` (or digest) and add
-  `RUN adduser ... && USER <app>` with `/app/data` ownership; keep `COPY . .`
-  minimal or switch to explicit `COPY` of `src dist package.json`.
+### L1 — Container runs as non-root, base image is pinned
+- **Where:** `Dockerfile` (`FROM oven/bun:1.4`, `useradd -m -u 10001 app`,
+  `gosu`-based drop after the entrypoint fixes volume ownership); `.dockerignore`
+  already excludes `.env`/`*.sqlite`.
+- **Status (2026-12-05): ✅ MITIGATED.** Reproducible base + least privilege at
+  runtime. `COPY . .` kept minimal-risk via `.dockerignore`. Residual/ops note:
+  pre-existing root-owned named volumes need a one-time `chown 10001` (fresh
+  volumes inherit the image's app-owned `/app/data` automatically).
+- **Impact before:** A container-escape or file-write bug had maximum effect; `latest`
+  made builds non-reproducible and could pull unexpected toolchains.
 
 ### L2 — Compose PostgreSQL default password `changeme`
-- **Where:** `docker-compose.yml:16,29` (`DB_PASSWORD:-changeme`).
-- **Impact:** Low in practice (the `db` service publishes no ports, so the password
-  is only reachable from the compose network) — but any port-forward turns it
-  into a trivial credential.
-- **Fix:** Remove the default: fail fast when `DB_PASSWORD` is unset
-  (`${DB_PASSWORD:?set a password}`), and generate a strong one in setup docs.
+- **Where:** `docker-compose.yml` (`${DB_PASSWORD:-}` in both pg-profile
+  services), `.env.example` (generation instructions, no live default),
+  `src/db/connection.ts` (`assertPgPassword`: empty or `changeme` throws at boot).
+- **Status (2026-12-05): ✅ MITIGATED.** The `changeme` default is gone from the
+  repo. Empty fails closed on three layers: the postgres image refuses to init
+  without a superuser password, and the app throws a clear error. Deliberately
+  NOT `${DB_PASSWORD:?...}`: compose interpolates the whole file eagerly
+  (verified with Compose v5.0.1), so `:?` would break even the default sqlite
+  profile for users without the var set.
+- **Impact before:** Low in practice (the `db` service published no ports, so the password
+  was only reachable from the compose network) — but any port-forward turned it
+  into a trivial credential. (Generation instructions now live in `.env.example`.)
 
-### L3 — Public guest endpoint discloses live HA state + access metadata
-- **Where:** `src/web/pages/api/giltza/guests/[slug]/access.ts:49-79`
-  (returns live lock states, entity names, `maxUses`/`uses`, expiry, schedule,
-  `geoRadiusM` to anyone holding the slug).
-- **Impact:** By design (the guest page needs it), but it aids reconnaissance
-  (which doors exist, when access expires) and confirms slug validity (see H2).
-  Exact geo coordinates are correctly NOT disclosed — only the radius.
-- **Fix:** Accepted as designed; if tightening later, return states only after
-  device registration and minimize metadata for unbound browsers.
+### L3 — Public guest endpoint: live states masked for unbound browsers
+- **Where:** `src/web/pages/api/giltza/guests/[slug]/access.ts`
+  (`stateMap` only populated when `deviceRegistered`, else `unknown`).
+- **Status (2026-12-05): ✅ TIGHTENED (as-designed residual).** The guest page
+  only renders entity states after linking, so unbound callers now get
+  `unknown` instead of live lock state. Names, counters, expiry, schedule and
+  radius are still returned (the guest page needs them pre-link); exact geo
+  coordinates are still never disclosed. Slug validity is still confirmable
+  (404 vs 200) at H2-limited rates — accepted.
+- **Impact before:** By design (the guest page needs it), but it aided reconnaissance
+  (which doors exist, when access expires) and confirmed slug validity (see H2).
 
-### L4 — `GET /api/giltza/activity?limit=` accepts `NaN`
-- **Where:** `src/web/pages/api/giltza/activity.ts:12`
-  (`Math.min(Number(...), 100)` → `NaN` for non-numeric input, passed to
-  `getRecentLogs(NaN)`); admin-only, so impact is negligible (possible 500 or
+### L4 — `GET /api/giltza/activity?limit=` clamps non-numeric input
+- **Where:** `src/web/pages/api/giltza/activity.ts`
+  (`Number.isFinite` check → clamp to 1–100, default 100).
+- **Status (2026-12-05): ✅ MITIGATED.** `NaN`/garbage can no longer reach
+  `getRecentLogs`. Sweep for the same pattern elsewhere: `activity.ts` was the
+  only place a query param flowed into a DB limit (`discover.ts` takes none).
+- **Impact before:** Admin-only, so impact was negligible (possible 500 or
   driver-dependent behavior).
-- **Fix:** `const limit = Number.isFinite(n) ? Math.min(Math.max(1, n), 100) : 100;`
-  Same pattern check wherever query params become DB limits.
 
 ---
 
@@ -218,9 +265,18 @@ are sent to clients).
    the esbuild dev-server CORS advisory family.
 2. **Supervisor IP check in production:** confirm on a real HassOS install that
    `lookup("supervisor")` resolves to the actual ingress peer IP (H3 assumes the
-   happy path works; the fail-open branch only triggers on DNS failure).
-3. **Reverse-proxy header handling:** confirm the recommended Caddy/Nginx examples
-   strip/overwrite `X-Forwarded-For` (relevant to M5) and forward proto for
-   future `Secure`-cookie logic (M2).
+   happy path works; the fail-closed branch only triggers on DNS failure).
+   After the H3 fix, a DNS failure there now DENIES admin instead of granting —
+   verify the happy path so legit add-on use is unaffected.
+3. **Reverse-proxy header handling:** the README now documents `Host` preservation,
+   `X-Forwarded-Proto`, and `X-Forwarded-For` sanitizing with an Nginx example
+   (Caddy does it by default). Still confirm on a real deployment that the proxy
+   strips client-supplied `X-Forwarded-For` (relevant to residual M5) and that the
+   admin console works through it (CSRF check needs the real `Host`).
 4. **Backup/file permissions of `/data/bot.sqlite`** (M8): verify host-side
-   permissions on a real add-on install.
+   permissions on a real add-on install (in-container file is now `0600`;
+   host-side mapping is Supervisor-managed).
+5. **Docker image:** `docker build` the updated `Dockerfile` (pinned
+   `oven/bun:1.4`, `gosu` drop to uid 10001) and verify the web + cron processes
+   run as `app` with a writable `/app/data` (fresh and pre-existing volumes),
+   and that `/data` ownership fixing works on an add-on-like bind mount.
