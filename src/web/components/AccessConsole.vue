@@ -626,7 +626,7 @@ function onGeoPick(p: { lat: number; lng: number }): void {
 function entityLimitsPayload(): Record<number, number | null> {
   const out: Record<number, number | null> = {};
   for (const id of selectedDevices.value) {
-    const raw = (entityLimits.value[id] ?? "").trim();
+    const raw = String(entityLimits.value[id] ?? "").trim();
     if (raw === "") continue;
     out[id] = Number(raw);
   }
@@ -641,7 +641,10 @@ function validateForm(): boolean {
     return false;
   }
   for (const id of selectedDevices.value) {
-    const raw = (entityLimits.value[id] ?? "").trim();
+    // El v-model del input number puede dejar un number (no solo string):
+    // coaccionar antes del trim o revienta fuera del try y el guardado
+    // muere en silencio con el dialog abierto.
+    const raw = String(entityLimits.value[id] ?? "").trim();
     if (raw !== "" && (!/^\d+$/.test(raw) || Number(raw) < 1)) {
       notice.value = t("c.n.badLimit");
       return false;
@@ -680,7 +683,14 @@ function validateForm(): boolean {
 }
 
 async function createPerson() {
-  if (!validateForm()) return;
+  let valid = false;
+  try {
+    valid = validateForm();
+  } catch (e) {
+    notice.value = t("c.n.createError", { error: errorText(e) });
+    return;
+  }
+  if (!valid) return;
   try {
     const geo = geoEnabled.value ? geoValues() : null;
     await api<Guest>("/api/giltza/guests", {
@@ -716,7 +726,15 @@ async function createPerson() {
 
 async function updatePerson() {
   const slug = editingSlug.value;
-  if (!slug || !validateForm()) return;
+  if (!slug) return;
+  let valid = false;
+  try {
+    valid = validateForm();
+  } catch (e) {
+    notice.value = t("c.n.updateError", { error: errorText(e) });
+    return;
+  }
+  if (!valid) return;
   try {
     const body: Record<string, unknown> = {
       name: name.value.trim(),
