@@ -1,3 +1,10 @@
+# [2.15.0](https://github.com/mikelgmh/giltza/compare/v2.14.1...v2.15.0) (2026-12-05)
+
+
+### Features
+
+* **access:** per-entity usage windows with daily and weekly reset ([721b7b7](https://github.com/mikelgmh/giltza/commit/721b7b7f252ed8739b9e6500084b29eca5cd34b7))
+
 ## [2.14.1](https://github.com/mikelgmh/giltza/compare/v2.14.0...v2.14.1) (2026-12-05)
 
 
