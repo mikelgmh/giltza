@@ -146,6 +146,8 @@
   "c.form.geoUseMy": "Use my location",
   "c.n.badGeo": "Enable location with valid latitude, longitude and radius (radius 10–5000 m).",
   "g.geo.notice": "This access asks for your location when opening (allowed within {n} m).",
+  "g.geo.granted": "Location permission granted.",
+  "g.geo.retry": "Retry",
   "g.geo.denied": "We could not get your location. Enable the permission to open.",
   "err.outside_area": "You are outside the allowed area.",
   "c.dev.noPerms": "No permissions",

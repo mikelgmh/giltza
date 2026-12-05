@@ -203,4 +203,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .geo-inputs input { height: 34px; padding: 0 9px; border: 1px solid #dfe6e1; border-radius: 5px; background: #fff; color: #34433d; font-size: 11px; }
 .guest-geo { display: flex; align-items: center; gap: 7px; margin: -14px 0 18px; padding: 9px 12px; border-radius: 7px; background: #E8EDF1; color: #2F4A63; font-size: 11px; font-weight: 550; }
 .guest-geo svg { flex: 0 0 auto; }
+.guest-geo .scan-indicator { flex: 0 0 auto; width: 14px; height: 14px; border-width: 2px; }
+.guest-geo.geo-denied { background: #fdf0ef; color: #b42318; }
+.guest-geo .text-button { margin-left: auto; flex: 0 0 auto; }
 @media (max-width: 700px) { .geo-inputs { grid-template-columns: 1fr 1fr; } }

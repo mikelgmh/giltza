@@ -207,6 +207,7 @@ onMounted(async () => {
   deviceKey.value = getDeviceKey(slug);
   try {
     await fetchAccess(slug, deviceKey.value);
+    if (info.value?.hasGeo) void requestGeo();
   } catch {
     notFound.value = true;
   } finally {
@@ -315,19 +316,37 @@ function getPosition(): Promise<{ lat: number; lng: number }> {
   });
 }
 
+/** Ubicación pedida al cargar la página (no al abrir): el botón de
+ *  apertura queda deshabilitado hasta tener permiso. */
+const geoStatus = ref<"idle" | "loading" | "granted" | "denied">("idle");
+const geoCoords = ref<{ lat: number; lng: number } | null>(null);
+
+async function requestGeo(): Promise<void> {
+  if (!info.value?.hasGeo || geoStatus.value === "loading") return;
+  geoStatus.value = "loading";
+  try {
+    geoCoords.value = await getPosition();
+    geoStatus.value = "granted";
+  } catch {
+    geoCoords.value = null;
+    geoStatus.value = "denied";
+  }
+}
+
 async function unlock(entityId: string): Promise<boolean> {
   opening.value = { ...opening.value, [entityId]: true };
   openMessage.value = "";
   try {
-    // Geofencing: solo el open pide ubicación (nunca el linkDevice).
+    // Geofencing: la ubicación se pide al cargar (requestGeo); aquí solo se
+    // reutilizan las coords. Sin permiso no se puede abrir (el backend
+    // también lo comprueba).
     let coords: { lat: number; lng: number } | null = null;
     if (info.value?.hasGeo) {
-      try {
-        coords = await getPosition();
-      } catch {
+      if (!geoCoords.value) {
         openMessage.value = t("g.geo.denied");
         return false;
       }
+      coords = geoCoords.value;
     }
     const res = await fetch(apiUrl("/api/giltza/open"), {
       method: "POST",
@@ -411,9 +430,13 @@ const showEntities = computed(
       <template v-else-if="showContent && info">
         <h1>{{ t("g.hello", { name: info.guestName }) }}</h1>
         <p class="guest-lead">{{ t("g.lead") }}</p>
-        <div v-if="info.hasGeo" class="guest-geo">
-          <Icon name="map-pin" :size="14" />
-          <span>{{ t("g.geo.notice", { n: info.geoRadiusM ?? 100 }) }}</span>
+        <div v-if="info.hasGeo" class="guest-geo" :class="`geo-${geoStatus}`">
+          <span v-if="geoStatus === 'loading'" class="scan-indicator" aria-hidden="true" />
+          <Icon v-else-if="geoStatus === 'granted'" name="check" :size="15" />
+          <Icon v-else-if="geoStatus === 'denied'" name="x" :size="15" />
+          <Icon v-else name="map-pin" :size="14" />
+          <span>{{ t("g.geo.notice", { n: info.geoRadiusM ?? 100 }) }}<template v-if="geoStatus === 'granted'"> {{ t("g.geo.granted") }}</template><template v-if="geoStatus === 'denied'"> {{ t("g.geo.denied") }}</template></span>
+          <button v-if="geoStatus === 'denied'" class="text-button" type="button" @click="requestGeo()">{{ t("g.geo.retry") }}</button>
         </div>
         <div v-if="showLinkWarning" class="guest-card">
           <div class="guest-card-head">
@@ -454,7 +477,7 @@ const showEntities = computed(
             v-if="sliderMode(entity.entity_id) === 'idle'"
             class="unlock-button"
             type="button"
-            :disabled="!!opening[entity.entity_id] || (!info.deviceRegistered && !linkDone)"
+            :disabled="!!opening[entity.entity_id] || (!info.deviceRegistered && !linkDone) || (info.hasGeo && geoStatus !== 'granted')"
             @click="armSlider(entity.entity_id)"
           >
             <Icon name="door-open" :size="17" /> {{ t("g.open") }}
