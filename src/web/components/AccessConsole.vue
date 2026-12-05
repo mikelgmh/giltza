@@ -119,14 +119,19 @@ async function api<T>(path: string, init?: RequestInit): Promise<T> {
   });
   if (!res.ok) {
     const text = await res.text().catch(() => "");
+    // Proxy/ingress failures come back as HTML pages: never parse those as
+    // JSON and never show them to the user — fall back to the HTTP status.
+    const looksHtml = /^\s*</.test(text);
     let code: string | undefined;
-    let detail = text;
-    try {
-      const parsed = JSON.parse(text) as { code?: unknown; error?: unknown };
-      if (typeof parsed?.code === "string") code = parsed.code;
-      if (typeof parsed?.error === "string") detail = parsed.error;
-    } catch {
-      /* non-JSON error body: keep raw text. */
+    let detail = looksHtml ? "" : text;
+    if (!looksHtml) {
+      try {
+        const parsed = JSON.parse(text) as { code?: unknown; error?: unknown };
+        if (typeof parsed?.code === "string") code = parsed.code;
+        if (typeof parsed?.error === "string") detail = parsed.error;
+      } catch {
+        /* non-JSON error body: keep raw text. */
+      }
     }
     const err = new Error(detail || `HTTP ${res.status}`) as Error & { code?: string };
     if (code) err.code = code;
@@ -178,7 +183,10 @@ interface SetupState {
 }
 
 const setupStatus = ref<SetupState | null>(null);
-const showWizard = computed(() => authState.value === "ok" && !!setupStatus.value && !setupStatus.value.complete);
+const setupForceOpen = ref(false);
+const showWizard = computed(
+  () => authState.value === "ok" && !!setupStatus.value && (setupForceOpen.value || !setupStatus.value.complete),
+);
 
 /** First-run wizard state: on failure keep the console as-is (never block). */
 async function loadSetup(): Promise<void> {
@@ -189,17 +197,10 @@ async function loadSetup(): Promise<void> {
   }
 }
 
-/* ── Ajustes en línea (edición directa, sin asistente) ── */
+/* ── Ajustes en línea (solo URL pública; la conexión HA vive en el asistente) ── */
 
-const setHaUrl = ref("");
-const setHaToken = ref("");
 const setExtUrl = ref("");
-const setHaVersion = ref("");
-const setHaTesting = ref(false);
 const setSaving = ref(false);
-const setSaved = ref(false);
-const setRestart = ref<"idle" | "working" | "requested" | "manual" | "error">("idle");
-const setRestartError = ref("");
 const setErr = ref<Record<string, string>>({});
 
 function settingsIsHttpUrl(raw: string): boolean {
@@ -215,10 +216,7 @@ function settingsIsHttpUrl(raw: string): boolean {
 function prefillSettings(): void {
   const v = setupStatus.value?.values;
   if (!v) return;
-  setHaUrl.value = v.haUrl;
-  setHaToken.value = "";
   setExtUrl.value = v.externalUrl;
-  setHaVersion.value = "";
   setErr.value = {};
 }
 
@@ -229,43 +227,19 @@ function clearSettingsError(field: string): void {
   }
 }
 
-const setHaUrlOk = computed(() => settingsIsHttpUrl(setHaUrl.value));
 const setExtOk = computed(() => setExtUrl.value.trim() === "" || settingsIsHttpUrl(setExtUrl.value));
-const settingsAddon = computed(() => setupStatus.value?.values.managedByAddon === true);
-const storedHaToken = computed(() => setupStatus.value?.values.haTokenSet === true);
 
 const settingsDirty = computed(() => {
   const v = setupStatus.value?.values;
   if (!v) return false;
-  if (!v.managedByAddon && (setHaUrl.value.trim() !== v.haUrl || setHaToken.value.trim() !== "")) return true;
   return setExtUrl.value.trim() !== v.externalUrl;
 });
 
 function validateSettings(): boolean {
   const next: Record<string, string> = {};
-  if (!settingsAddon.value) {
-    if (!setHaUrlOk.value) next.haUrl = t("c.setup.err.haUrl");
-    if (setHaToken.value.trim() === "" && !storedHaToken.value) next.haToken = t("c.setup.err.haToken");
-  }
   if (!setExtOk.value) next.externalUrl = t("c.setup.err.extUrl");
   setErr.value = next;
   return Object.keys(next).length === 0;
-}
-
-async function testSettingsHa(): Promise<void> {
-  setHaVersion.value = "";
-  if (!validateSettings()) return;
-  setHaTesting.value = true;
-  try {
-    const body: Record<string, unknown> = { haUrl: setHaUrl.value.trim(), dryRun: true };
-    if (setHaToken.value.trim()) body.haToken = setHaToken.value;
-    const r = await api<{ haVersion?: string }>("/api/giltza/setup", { method: "PUT", body: JSON.stringify(body) });
-    if (r.haVersion) setHaVersion.value = r.haVersion;
-  } catch (e) {
-    notice.value = t("c.setup.saveError", { error: errorText(e) });
-  } finally {
-    setHaTesting.value = false;
-  }
 }
 
 async function saveSettings(): Promise<void> {
@@ -273,22 +247,14 @@ async function saveSettings(): Promise<void> {
   const v = setupStatus.value?.values;
   if (!v) return;
   const body: Record<string, unknown> = {};
-  if (!v.managedByAddon) {
-    if (setHaUrl.value.trim() !== v.haUrl) body.haUrl = setHaUrl.value.trim();
-    if (setHaToken.value.trim()) body.haToken = setHaToken.value;
-  }
   if (setExtUrl.value.trim() !== v.externalUrl) body.externalUrl = setExtUrl.value.trim();
   if (Object.keys(body).length === 0) return;
   setSaving.value = true;
   try {
-    const r = await api<{ haVersion?: string }>("/api/giltza/setup", { method: "PUT", body: JSON.stringify(body) });
-    if (r.haVersion) setHaVersion.value = r.haVersion;
-    setSaved.value = true;
-    setRestart.value = "idle";
+    await api("/api/giltza/setup", { method: "PUT", body: JSON.stringify(body) });
     await loadSetup();
     prefillSettings();
-    setHaToken.value = "";
-    notice.value = "";
+    notice.value = t("c.set.saved");
   } catch (e) {
     const err = e as Error & { code?: string; field?: string };
     if (err.field) {
@@ -298,23 +264,6 @@ async function saveSettings(): Promise<void> {
     }
   } finally {
     setSaving.value = false;
-  }
-}
-
-async function restartFromSettings(): Promise<void> {
-  setRestart.value = "working";
-  setRestartError.value = "";
-  try {
-    await api("/api/giltza/setup/restart", { method: "POST" });
-    setRestart.value = "requested";
-  } catch (e) {
-    const err = e as Error & { code?: string };
-    if (err?.code === "manual_restart") {
-      setRestart.value = "manual";
-    } else {
-      setRestart.value = "error";
-      setRestartError.value = errorText(e);
-    }
   }
 }
 
@@ -371,6 +320,7 @@ async function loadAll(): Promise<void> {
 
 function onSetupDone(): void {
   if (setupStatus.value) setupStatus.value.complete = true;
+  setupForceOpen.value = false;
   void loadStatus().catch(() => {});
   void loadSetup().then(() => prefillSettings());
 }
@@ -695,9 +645,6 @@ function setViewAndTop(next: View) {
   showForm.value = false;
   editingSlug.value = null;
   if (next === "ajustes") {
-    setSaved.value = false;
-    setRestart.value = "idle";
-    setRestartError.value = "";
     void (async () => {
       await loadSetup();
       prefillSettings();
@@ -709,6 +656,8 @@ function setViewAndTop(next: View) {
 async function startDiscovery() {
   showDevicePicker.value = true;
   deviceSearch.value = "";
+  discFilter.value = "lock";
+  discExpanded.value = false;
   discoveredDevices.value = null;
   scanning.value = true;
   try {
@@ -765,13 +714,31 @@ async function renameDevice(device: Device, name: string) {
   }
 }
 
+type DiscFilter = "all" | "lock" | "button" | "switch";
+const DISC_PAGE = 5;
+const discFilter = ref<DiscFilter>("lock");
+const discExpanded = ref(false);
+
+const discFilterOptions: Array<{ value: DiscFilter; labelKey: string }> = [
+  { value: "all", labelKey: "c.disc.filter.all" },
+  { value: "lock", labelKey: "c.disc.filter.lock" },
+  { value: "button", labelKey: "c.disc.filter.button" },
+  { value: "switch", labelKey: "c.disc.filter.switch" },
+];
+
 const availableDevices = computed(() =>
   (discoveredDevices.value ?? []).filter(
     (device) =>
       !devices.value.some((linked) => linked.entity_id === device.entity_id) &&
+      (discFilter.value === "all" || device.domain === discFilter.value) &&
       `${device.friendly_name} ${device.entity_id}`.toLocaleLowerCase().includes(deviceSearch.value.toLocaleLowerCase()),
   ),
 );
+
+const visibleDevices = computed(() =>
+  discExpanded.value ? availableDevices.value : availableDevices.value.slice(0, DISC_PAGE),
+);
+const discRemaining = computed(() => availableDevices.value.length - DISC_PAGE);
 
 const navItems: Array<{ id: View; labelKey: string; icon: string }> = [
   { id: "accesos", labelKey: "c.nav.access", icon: "users" },
@@ -826,10 +793,6 @@ const lastAccess = computed(() => {
   else label = at.toLocaleString(lang.value === "es" ? "es-ES" : "en-US", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
   return { label, entity: first.entityId };
 });
-
-const deviceCountLabel = computed(() =>
-  devices.value.length === 1 ? t("c.lock.one") : t("c.lock.many", { n: devices.value.length }),
-);
 
 const haLine = computed(() => {
   if (!status.value) return t("c.n.loading");
@@ -1007,18 +970,6 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
         </div>
 
         <template v-if="view === 'accesos'">
-          <section class="lock-panel" aria-label="Estado de cerraduras">
-            <div class="lock-panel-title">
-              <span class="lock-icon"><Icon name="lock-keyhole" :size="17" /></span>
-              <span><strong>{{ t("c.lock.title") }}</strong><small>{{ deviceCountLabel }}</small></span>
-              <span class="panel-spacer" />
-              <span class="online-label"><span class="live-dot" /> {{ t("c.lock.ok") }}</span>
-              <button class="text-button" type="button" @click="setViewAndTop('dispositivos')">
-                {{ t("c.lock.view") }} <Icon name="arrow-up-right" :size="14" />
-              </button>
-            </div>
-            <DeviceRow v-for="device in devices" :key="device.id" :device="device" @remove="removeDevice" @rename="renameDevice" />
-          </section>
           <div class="metrics">
             <div class="metric">
               <span>{{ t("c.m.active") }}</span>
@@ -1293,6 +1244,17 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
               </div>
               <button class="close-button" type="button" :aria-label="t('c.disc.close')" @click="showDevicePicker = false"><Icon name="x" :size="18" /></button>
             </div>
+            <div class="filter-tabs disc-filters" role="group" :aria-label="t('c.disc.title')">
+              <button
+                v-for="item in discFilterOptions"
+                :key="item.value"
+                type="button"
+                :class="discFilter === item.value ? 'filter-tab selected' : 'filter-tab'"
+                @click="discFilter = item.value; discExpanded = false"
+              >
+                {{ t(item.labelKey) }}
+              </button>
+            </div>
             <label class="device-search"
               ><Icon name="search" :size="16" /><input
                 v-model="deviceSearch"
@@ -1300,12 +1262,13 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
                 type="search"
                 :placeholder="t('c.disc.searchPh')"
                 :aria-label="t('c.disc.search')"
+                @input="discExpanded = false"
             /></label>
             <div v-if="scanning" class="discovery-state" role="status">
               <span class="scan-indicator" /><strong>{{ t("c.disc.scanning") }}</strong><span>{{ t("c.disc.scanningSub") }}</span>
             </div>
             <div v-else-if="availableDevices.length > 0" class="discovery-results" aria-live="polite">
-              <article v-for="device in availableDevices" :key="device.entity_id" class="discovery-device">
+              <article v-for="device in visibleDevices" :key="device.entity_id" class="discovery-device">
                 <span class="device-glyph"><Icon :name="device.domain === 'lock' ? 'lock-keyhole' : 'door-open'" :size="18" /></span>
                 <span class="discovery-device-info"
                   ><strong>{{ device.friendly_name }}</strong
@@ -1313,6 +1276,12 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
                 >
                 <button class="subtle-button" type="button" @click="addDevice(device)"><Icon name="plus" :size="15" /> {{ t("c.disc.add") }}</button>
               </article>
+              <div v-if="availableDevices.length > DISC_PAGE" class="discovery-more">
+                <button class="subtle-button" type="button" @click="discExpanded = !discExpanded">
+                  <Icon name="chevron-down" :size="15" :class="discExpanded ? 'flip' : ''" />
+                  {{ discExpanded ? t("c.disc.showLess") : t("c.disc.showMore", { n: discRemaining }) }}
+                </button>
+              </div>
             </div>
             <div v-else class="discovery-empty">
               <strong>{{ deviceSearch ? t("c.disc.noneSearch") : t("c.disc.none") }}</strong>
@@ -1354,56 +1323,11 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
               <h2>{{ t("c.set.title") }}</h2>
               <p>{{ t("c.set.sub") }}</p>
             </div>
+            <button class="primary-button discover-button" type="button" @click="setupForceOpen = true">
+              <Icon name="key-round" :size="16" /> {{ t("c.set.reopen") }}
+            </button>
           </div>
           <div class="login-body">
-            <div v-if="settingsAddon" class="setting-static">
-              <span class="lock-icon"><Icon name="link-2" :size="16" /></span>
-              <div>
-                <strong>{{ t("c.set.ha") }}</strong>
-                <p>{{ t("c.set.auto") }}</p>
-              </div>
-            </div>
-            <template v-else>
-              <label class="login-field">{{ t("c.setup.haUrlLabel") }}
-                <input
-                  v-model="setHaUrl"
-                  type="url"
-                  autocomplete="off"
-                  spellcheck="false"
-                  :placeholder="t('c.setup.haUrlPh')"
-                  @input="clearSettingsError('haUrl')"
-                />
-              </label>
-              <p v-if="setErr.haUrl" class="login-error" role="alert">
-                <Icon name="x" :size="14" /> {{ setErr.haUrl }}
-              </p>
-              <label class="login-field">{{ t("c.setup.haTokenLabel") }}
-                <input
-                  v-model="setHaToken"
-                  type="password"
-                  autocomplete="off"
-                  :placeholder="storedHaToken ? '••••••••' : t('c.setup.haTokenPh')"
-                  @input="clearSettingsError('haToken')"
-                />
-              </label>
-              <p v-if="setErr.haToken" class="login-error" role="alert">
-                <Icon name="x" :size="14" /> {{ setErr.haToken }}
-              </p>
-              <div class="settings-test">
-                <button
-                  type="button"
-                  class="subtle-button"
-                  :disabled="!setHaUrlOk || (setHaToken.trim() === '' && !storedHaToken) || setHaTesting"
-                  @click="testSettingsHa"
-                >
-                  <Icon name="activity" :size="14" />
-                  {{ setHaTesting ? t("c.setup.haTesting") : t("c.setup.haTest") }}
-                </button>
-                <span v-if="setHaVersion" class="login-ok">
-                  <Icon name="check" :size="14" /> {{ t("c.setup.haOk", { version: setHaVersion }) }}
-                </span>
-              </div>
-            </template>
             <label class="login-field">{{ t("c.setup.extLabel") }}
               <input
                 v-model="setExtUrl"
@@ -1417,7 +1341,7 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
             <p v-if="setErr.externalUrl" class="login-error" role="alert">
               <Icon name="x" :size="14" /> {{ setErr.externalUrl }}
             </p>
-            <div v-if="setupStatus && !setupStatus.values.managedByAddon" class="setting-static">
+            <div class="setting-static">
               <span class="lock-icon"><Icon name="key-round" :size="16" /></span>
               <div>
                 <strong>{{ t("c.set.session") }}</strong>
@@ -1426,6 +1350,9 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
             </div>
             <p class="login-note">
               <Icon name="link-2" :size="14" /> {{ t("c.set.note") }}
+            </p>
+            <p class="login-note">
+              <Icon name="settings" :size="14" /> {{ t("c.set.haNote") }}
             </p>
             <div class="login-actions">
               <button
@@ -1437,31 +1364,6 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
                 <Icon name="check" :size="15" />
                 {{ setSaving ? t("c.setup.saving") : t("c.setup.save") }}
               </button>
-            </div>
-            <div v-if="setSaved" class="restart-block">
-              <p class="login-note">
-                <Icon name="refresh-cw" :size="14" /> {{ t("c.set.restartNote") }}
-              </p>
-              <div class="login-actions">
-                <button
-                  v-if="setRestart === 'idle' || setRestart === 'error'"
-                  type="button"
-                  class="subtle-button"
-                  :disabled="setRestart === 'working'"
-                  @click="restartFromSettings"
-                >
-                  <Icon name="refresh-cw" :size="15" />
-                  {{ t("c.setup.restart") }}
-                </button>
-                <span v-if="setRestart === 'working'" class="login-note">{{ t("c.setup.restarting") }}</span>
-                <span v-if="setRestart === 'requested'" class="login-ok">
-                  <Icon name="check" :size="14" /> {{ t("c.setup.restarting") }}
-                </span>
-                <span v-if="setRestart === 'manual'" class="login-note">{{ t("c.setup.restartManual") }}</span>
-                <span v-if="setRestart === 'error'" class="login-error" role="alert">
-                  <Icon name="x" :size="14" /> {{ setRestartError }}
-                </span>
-              </div>
             </div>
           </div>
         </section>
@@ -1499,7 +1401,7 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
       <Icon name="check" :size="16" />{{ notice
       }}<button type="button" :aria-label="t('c.toast.close')" @click="notice = ''"><Icon name="x" :size="15" /></button>
     </div>
-    <SetupWizard v-if="showWizard && setupStatus" :initial="setupStatus.values" :dismissible="false" @done="onSetupDone" />
+    <SetupWizard v-if="showWizard && setupStatus" :initial="setupStatus.values" :dismissible="setupForceOpen" @done="onSetupDone" @close="setupForceOpen = false" />
     </template>
   </main>
 </template>

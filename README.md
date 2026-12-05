@@ -116,8 +116,8 @@ links work with the local address; for access from anywhere else:
 - The server's port (`PORT`, default `8099`) reachable from outside.
 - A public **https** address: reverse proxy (Nginx, Caddy, Cloudflare
   Tunnel), Nabu Casa, DuckDNS, or your own domain/IP with a certificate.
-- Set that address as `EXTERNAL_URL` (or in the add-on Configuration tab)
-  so the console copies absolute public links.
+- Set that address as `EXTERNAL_URL` (standalone) or in the web console
+  (setup wizard / Ajustes) so the console copies absolute public links.
 
 **Reverse proxy example (Caddy)**
 

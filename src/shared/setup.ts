@@ -22,17 +22,15 @@ export interface EffectiveConfig {
   sources: Record<"haUrl" | "haToken" | "externalUrl", ConfigSource>;
 }
 
-/** Explicit operator config (env vars / add-on options), as resolved today. */
+/** Explicit operator config (environment variables), as resolved today. */
 export function readExplicitConfig(): ExplicitConfig {
-  // HA has no options keys today: env vars only (plus the Supervisor default
-  // for the URL inside the add-on, applied as an implicit fallback below).
   const haUrl = explicitEntry("HA_URL");
   const haTokenEnv = explicitEntry("HA_TOKEN");
   const supervisor =
     typeof process.env.SUPERVISOR_TOKEN === "string" && process.env.SUPERVISOR_TOKEN
       ? { value: process.env.SUPERVISOR_TOKEN as string, source: "env" as const }
       : { value: "", source: "none" as const };
-  const external = explicitEntry("EXTERNAL_URL", "external_url");
+  const external = explicitEntry("EXTERNAL_URL");
   return {
     haUrl: haUrl.value,
     haUrlSource: haUrl.source,
@@ -51,8 +49,8 @@ function pick(explicit: string, db: string | null): { value: string; fromDb: boo
 }
 
 /**
- * Effective configuration: explicit operator config (env vars first, then
- * add-on options) wins; the SQLite `config` table fills the gaps.
+ * Effective configuration: explicit operator config (environment variables)
+ * wins; the SQLite `config` table fills the gaps.
  */
 export async function getEffectiveConfig(
   explicit: ExplicitConfig = readExplicitConfig(),

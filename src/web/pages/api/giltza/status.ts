@@ -3,7 +3,8 @@ import { listGuests, getAllEntities, getRecentLogs, isGuestAccessValid } from "@
 import { checkConnection } from "@/homeassistant";
 import { isFromHa, getAdminUserId } from "@/shared/admin-auth";
 import { resolveHaConfig, fetchHaVersion, json } from "@/shared/giltza";
-import { EXTERNAL_URL, APP_VERSION } from "@/env";
+import { getEffectiveConfig } from "@/shared/setup";
+import { APP_VERSION } from "@/env";
 
 function utcToday(): string {
   return new Date().toISOString().slice(0, 10); // "YYYY-MM-DD"
@@ -37,7 +38,9 @@ export const GET: APIRoute = async ({ request, cookies, clientAddress }) => {
     haConnected,
     haVersion,
     appVersion: APP_VERSION,
-    externalUrl: EXTERNAL_URL || null,
+    // Effective URL (DB `external_url` in practice): this is what the
+    // console uses to build shareable guest links.
+    externalUrl: (await getEffectiveConfig()).externalUrl || null,
     counts: {
       guests: guests.length,
       activeGuests,

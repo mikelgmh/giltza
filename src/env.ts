@@ -73,8 +73,8 @@ export function explicitEntry(envKey: string, optKey?: string): ExplicitEntry {
   }
   return { value: "", source: "none" };
 }
-/** Public base URL for shareable guest links (e.g. https://puertas.example.com). Empty = not configured. */
-export const EXTERNAL_URL = (process.env.EXTERNAL_URL ?? addonStr("external_url")).replace(/\/+$/, "");
+/** Public base URL for shareable guest links (standalone override via env; the web UI owns it otherwise). Empty = not configured. */
+export const EXTERNAL_URL = (process.env.EXTERNAL_URL ?? "").replace(/\/+$/, "");
 export const IS_ADDON = isAddon();
 export const INGRESS_URL = process.env.INGRESS_URL ?? "";
 export const INGRESS_ENTRY = process.env.INGRESS_ENTRY ?? "";

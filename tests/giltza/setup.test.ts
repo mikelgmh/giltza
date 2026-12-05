@@ -304,7 +304,7 @@ describe("PUT /api/giltza/setup", () => {
     const body = (await res.json()) as any;
     expect(body.complete).toBe(true);
     expect(body.missing).toEqual([]);
-    expect(body.restartNeeded).toBe(true);
+    expect(body.restartNeeded).toBeUndefined();
     expect(await getConfig("ha_url")).toBe("https://ha.test");
     expect(await getConfig("external_url")).toBe("https://puertas.example.com");
     await clearSetupKeys();
@@ -330,23 +330,5 @@ describe("PUT /api/giltza/setup", () => {
     expect(body.complete).toBe(true);
     expect(body.missing).toEqual([]);
     await clearSetupKeys();
-  });
-});
-
-describe("POST /api/giltza/setup/restart", () => {
-  it("returns 403 without admin auth", async () => {
-    const { POST } = await import("@/web/pages/api/giltza/setup/restart");
-    const request = new Request("http://localhost/api/giltza/setup/restart", { method: "POST" });
-    const res = (await POST({ request, cookies: noCookies } as any)) as Response;
-    expect(res.status).toBe(403);
-  });
-
-  it("returns manual_restart outside the add-on", async () => {
-    const { POST } = await import("@/web/pages/api/giltza/setup/restart");
-    const cookies = await adminCookies();
-    const request = new Request("http://localhost/api/giltza/setup/restart", { method: "POST" });
-    const res = (await POST({ request, cookies } as any)) as Response;
-    expect(res.status).toBe(400);
-    expect(((await res.json()) as any).code).toBe("manual_restart");
   });
 });

@@ -77,16 +77,20 @@ async function fetchAccess(slug: string, key: string): Promise<void> {
   info.value = (await res.json()) as AccessInfo;
 }
 
-/** Parse a `{ error, code }` JSON body into an Error carrying `code`. */
+/** Parse a `{ error, code }` JSON body into an Error carrying `code`.
+ * Proxy/ingress failures come back as HTML pages: those are never shown. */
 function codedError(raw: string, fallback: string): Error {
+  const looksHtml = /^\s*</.test(raw);
   let code: string | undefined;
-  let detail = raw;
-  try {
-    const parsed = JSON.parse(raw) as { code?: unknown; error?: unknown };
-    if (typeof parsed?.code === "string") code = parsed.code;
-    if (typeof parsed?.error === "string") detail = parsed.error;
-  } catch {
-    /* non-JSON error body: keep raw text. */
+  let detail = looksHtml ? "" : raw;
+  if (!looksHtml) {
+    try {
+      const parsed = JSON.parse(raw) as { code?: unknown; error?: unknown };
+      if (typeof parsed?.code === "string") code = parsed.code;
+      if (typeof parsed?.error === "string") detail = parsed.error;
+    } catch {
+      /* non-JSON error body: keep raw text. */
+    }
   }
   const err = new Error(detail || fallback) as Error & { code?: string };
   if (code) err.code = code;

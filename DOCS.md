@@ -40,12 +40,15 @@ boot and stored in the database (`session_secret` config row).
 
 ## Configuration
 
-| Option    | Description                                              |
-|-----------|----------------------------------------------------------|
-| `port`      | Internal web server port (default `8099`, rarely changed) |
-| `external_url` | Public base URL for guest links, e.g. `https://puertas.example.com`. Empty = links use the current page URL (only works inside HA) |
+| Option | Description                                              |
+|--------|----------------------------------------------------------|
+| `port` | Internal web server port (default `8099`, rarely changed) |
 
-The SQLite database lives in `/data` and survives add-on updates and backups.
+The add-on Configuration tab only covers networking (`port`, under
+**Network**). Everything else is configured from the web UI itself
+(setup wizard on first run, Ajustes view afterwards) and stored in the
+SQLite database, which lives in `/data` and survives add-on updates
+and backups.
 
 ## First-run setup wizard (no Configuration tab needed)
 
@@ -60,15 +63,15 @@ Home Assistant is not configured yet:
 In the add-on the wizard is a single optional step (public URL).
 Setup is complete once HA is configured; the public URL stays optional.
 
-Precedence: an explicit value in the environment or in the add-on
-**Configuration** tab always wins; the SQLite `config` table (`ha_url`,
-`ha_token`, `external_url`) only fills in the gaps. If the Configuration
-tab has values, those override what the wizard saved.
+Precedence: an explicit value in the environment (e.g. `EXTERNAL_URL`
+for standalone deployments) wins; the SQLite `config` table (`ha_url`,
+`ha_token`, `external_url`) fills in the gaps. The add-on Configuration
+tab no longer holds app settings — the web UI is the only place that
+writes them. If the tab still shows an `external_url` value from an older
+version, it is ignored: remove it.
 
 Every field is validated before anything is stored (all-or-nothing), and
-saving reports `restartNeeded: true`: restart the add-on (the wizard offers
-a restart button) or your server to be safe. Outside the add-on the restart
-endpoint answers `manual_restart` — restart by hand. Tokens are never
+saved changes apply immediately — no restart needed. Tokens are never
 returned by the API (`haTokenSet` boolean only) and never logged.
 
 ## Public guest links
@@ -81,8 +84,9 @@ links publicly:
    `8099/tcp`; keep it mapped (or set your own host port).
 2. Point a reverse proxy or Cloudflare Tunnel at `http://<ha-host>:8099`
    (e.g. `https://puertas.example.com` → `http://192.168.1.10:8099`).
-3. Set `external_url` in the add-on Configuration to that public URL
-   (no trailing slash). The console will then copy absolute public links.
+3. Set that public URL in the web UI (setup wizard, or Ajustes later —
+   the URL field, no trailing slash). The console will then copy absolute
+   public links.
 
 Security notes:
 
@@ -110,7 +114,16 @@ deleted. There is no data migration: Telegram users have no guest-link
 equivalent, so re-create access as guest links from the console. The
 guest `access_log` history is kept. Old `bot_token`/`admin_id` add-on
 options are ignored; remove them from your Configuration (current
-`config.yaml` only documents `port` and `external_url`).
+`config.yaml` only documents `port`).
+
+## `external_url` migration note
+
+The `external_url` add-on option is gone: the web UI is now the only
+place that configures the public URL (stored in the database). After
+updating, a previous Configuration-tab value is lost — open the console
+and the setup wizard will ask for the URL again (or set it later in
+Ajustes). Standalone deployments can still override it with the
+`EXTERNAL_URL` environment variable.
 
 ## Notes
 

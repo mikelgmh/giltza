@@ -24,7 +24,5 @@ panel_icon: "mdi:lock-open"
 panel_title: "Giltza"
 options:
   port: 8099
-  external_url: ""
 schema:
   port: port
-  external_url: str

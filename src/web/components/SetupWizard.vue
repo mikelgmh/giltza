@@ -34,8 +34,6 @@ const externalUrl = ref(props.initial.externalUrl);
 const error = ref("");
 const saving = ref(false);
 const saved = ref(false);
-const restartState = ref<"idle" | "working" | "requested" | "manual" | "error">("idle");
-const restartError = ref("");
 /** Field-level errors, keyed by field. Set on Next/Save attempts, cleared on edit. */
 const fieldErrors = ref<Record<string, string>>({});
 
@@ -56,16 +54,21 @@ async function api<T>(path: string, init?: RequestInit): Promise<T> {
   });
   if (!res.ok) {
     const text = await res.text().catch(() => "");
+    // Proxy/ingress failures come back as HTML pages: never parse those as
+    // JSON and never show them to the user — fall back to the HTTP status.
+    const looksHtml = /^\s*</.test(text);
     let code: string | undefined;
-    let detail = text;
+    let detail = looksHtml ? "" : text;
     let field = "";
-    try {
-      const parsed = JSON.parse(text) as { code?: unknown; error?: unknown; field?: unknown };
-      if (typeof parsed?.code === "string") code = parsed.code;
-      if (typeof parsed?.error === "string") detail = parsed.error;
-      if (typeof parsed?.field === "string") field = parsed.field;
-    } catch {
-      /* non-JSON error body: keep raw text. */
+    if (!looksHtml) {
+      try {
+        const parsed = JSON.parse(text) as { code?: unknown; error?: unknown; field?: unknown };
+        if (typeof parsed?.code === "string") code = parsed.code;
+        if (typeof parsed?.error === "string") detail = parsed.error;
+        if (typeof parsed?.field === "string") field = parsed.field;
+      } catch {
+        /* non-JSON error body: keep raw text. */
+      }
     }
     const err = new Error(detail || `HTTP ${res.status}`) as Error & { code?: string; field?: string };
     if (code) err.code = code;
@@ -216,23 +219,6 @@ function stepFields(s: Step): string[] {
   if (s === "ha") return ["haUrl", "haToken"];
   return ["externalUrl"];
 }
-
-async function restart(): Promise<void> {
-  restartState.value = "working";
-  restartError.value = "";
-  try {
-    await api("/api/giltza/setup/restart", { method: "POST" });
-    restartState.value = "requested";
-  } catch (e) {
-    const err = e as Error & { code?: string };
-    if (err?.code === "manual_restart") {
-      restartState.value = "manual";
-    } else {
-      restartState.value = "error";
-      restartError.value = apiErrorText(e, t("c.setup.saveError", { error: String(e) }));
-    }
-  }
-}
 </script>
 
 <template>
@@ -369,7 +355,7 @@ async function restart(): Promise<void> {
         </div>
       </template>
 
-      <!-- Post-save: restart -->
+      <!-- Post-save -->
       <template v-else>
         <div class="setup-pane-head">
           <span class="lock-icon lock-icon-ok"><Icon name="shield-check" :size="16" /></span>
@@ -379,25 +365,8 @@ async function restart(): Promise<void> {
           </div>
         </div>
         <p v-if="haVersion" class="setup-ok"><Icon name="check" :size="14" /> {{ t("c.setup.haOk", { version: haVersion }) }}</p>
-        <p v-if="restartState === 'manual'" class="setup-note">{{ t("c.setup.restartManual") }}</p>
-        <p v-if="restartState === 'error'" class="setup-error" role="alert">
-          <Icon name="x" :size="14" /> {{ restartError }}
-        </p>
         <div class="setup-actions">
-          <button
-            v-if="restartState === 'idle' || restartState === 'error'"
-            type="button"
-            class="primary-button"
-            :disabled="restartState === 'working'"
-            @click="restart"
-          >
-            <Icon name="refresh-cw" :size="15" />
-            {{ t("c.setup.restart") }}
-          </button>
-          <span v-if="restartState === 'working'" class="setup-note">{{ t("c.setup.restarting") }}</span>
-          <span v-if="restartState === 'requested'" class="setup-ok">
-            <Icon name="check" :size="14" /> {{ t("c.setup.restarting") }}
-          </span>
+          <span />
           <button type="button" class="subtle-button" @click="emit('done')">
             {{ t("c.setup.continue") }}
           </button>

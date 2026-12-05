@@ -88,7 +88,7 @@ export const PUT: APIRoute = async ({ request, cookies, clientAddress }) => {
       setupSeen: eff.setupSeen,
     };
     const status = computeSetupStatus(candidate);
-    return json({ complete: status.complete, missing: status.missing, haVersion, restartNeeded: false });
+    return json({ complete: status.complete, missing: status.missing, haVersion });
   }
 
   // ── Save (only reached when every validation + probe passed) ──
@@ -106,5 +106,5 @@ export const PUT: APIRoute = async ({ request, cookies, clientAddress }) => {
   await setConfig("setup_seen", "1");
 
   const after = await values();
-  return json({ ...after, restartNeeded: true, ...(haVersion ? { haVersion } : {}) });
+  return json({ ...after, ...(haVersion ? { haVersion } : {}) });
 };
