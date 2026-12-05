@@ -35,6 +35,12 @@ mkdir -p /app/data /data 2>/dev/null || true
 chown -R app:app /app/data 2>/dev/null || true
 if [ -w /data ] || [ "$(id -u)" = "0" ]; then
   chown app:app /data 2>/dev/null || true
+  # Pre-hardening installs (<=v2.12) ran as root, leaving root-owned sqlite
+  # files behind. The server now runs as `app`: without owning these files
+  # every write fails ("readonly database") and the boot ALTERs are skipped,
+  # e.g. the missing guest_entities.reset_policy column. Only sqlite files —
+  # never touch /data/options.json (Supervisor-owned).
+  chown app:app /data/*.sqlite* /data/*.db* /data/*.sqlite3* 2>/dev/null || true
 fi
 
 # Start Astro web server in background (critical for Ingress)

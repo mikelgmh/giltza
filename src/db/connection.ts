@@ -104,6 +104,72 @@ export async function runLegacyCleanup(handle?: any): Promise<void> {
   }
 }
 
+/**
+ * Best-effort column migration that stays LOUD when it fails. A silent
+ * `catch {}` here once hid a readonly database for a whole release cycle:
+ * every ALTER failed, `guest_entities.reset_policy` was never created, and
+ * the console 500'd with "no such column" far away from the real cause.
+ */
+/**
+ * "Column already there" is the happy path on fresh installs (CREATE TABLE
+ * already includes it): only real failures deserve a log line.
+ */
+function isBenignMigrationError(e: unknown): boolean {
+  let cur: unknown = e;
+  for (let depth = 0; cur && depth < 3; depth++) {
+    const msg =
+      cur instanceof Error
+        ? `${cur.message} ${(cur as { code?: unknown }).code ?? ""}`
+        : String(cur);
+    if (/duplicate column|already exists/i.test(msg)) return true;
+    cur = cur instanceof Error ? (cur as { cause?: unknown }).cause : null;
+  }
+  return false;
+}
+
+function addColumn(label: string, run: () => void): void {
+  try {
+    run();
+  } catch (e) {
+    if (isBenignMigrationError(e)) return;
+    console.warn(
+      `[db] schema migration "${label}" failed (${e instanceof Error ? e.message : String(e)}); continuing with existing schema.`,
+    );
+  }
+}
+
+async function addColumnAsync(label: string, run: () => Promise<void>): Promise<void> {
+  try {
+    await run();
+  } catch (e) {
+    if (isBenignMigrationError(e)) return;
+    console.warn(
+      `[db] schema migration "${label}" failed (${e instanceof Error ? e.message : String(e)}); continuing with existing schema.`,
+    );
+  }
+}
+
+/**
+ * Fail LOUD (not silent) when the database file is not writable: every
+ * ALTER above then fails, columns go missing, and all writes 500 with
+ * "attempt to write a readonly database". Classic trigger is a root-owned
+ * `/data/bot.sqlite` from installs predating the unprivileged `app` user
+ * (run.sh repairs ownership while still root — this message covers the
+ * cases it cannot, e.g. custom DATABASE_URL paths).
+ */
+function probeWritable(db: { run(stmt: unknown): void }, url: string): void {
+  try {
+    // `user_version` is otherwise unused: a pure write round-trip probe.
+    db.run(sql`PRAGMA user_version = 0`);
+  } catch (e) {
+    console.error(
+      `[db] FATAL: database "${url}" is not writable (${e instanceof Error ? e.message : String(e)}). ` +
+        `Migrations were skipped (expect "no such column" errors) and every write will fail. ` +
+        `Fix the file ownership/permissions so the app user can write it, then restart.`,
+    );
+  }
+}
+
 async function init() {
   const prov = (DATABASE_PROVIDER || "sqlite") as Dialect;
   const url = DATABASE_URL || "bot.sqlite";
@@ -183,19 +249,20 @@ async function init() {
       created_at TEXT NOT NULL DEFAULT (datetime('now')),
       UNIQUE(guest_slug, device_hash)
     )`);
-    try { _db.run(sql`ALTER TABLE access_log ADD COLUMN guest_slug TEXT NULL`); } catch {}
-    try { _db.run(sql`ALTER TABLE guests ADD COLUMN expiry_preset TEXT NULL`); } catch {}
-    try { _db.run(sql`ALTER TABLE guests ADD COLUMN allow_multi_device INTEGER NOT NULL DEFAULT 0`); } catch {}
-    try { _db.run(sql`ALTER TABLE guests ADD COLUMN password_hash TEXT NULL`); } catch {}
-    try { _db.run(sql`ALTER TABLE guests ADD COLUMN geo_lat REAL NULL`); } catch {}
-    try { _db.run(sql`ALTER TABLE guests ADD COLUMN geo_lng REAL NULL`); } catch {}
-    try { _db.run(sql`ALTER TABLE guests ADD COLUMN geo_radius_m INTEGER NULL`); } catch {}
-    try { _db.run(sql`ALTER TABLE guest_devices ADD COLUMN ip TEXT NULL`); } catch {}
-    try { _db.run(sql`ALTER TABLE guest_devices ADD COLUMN user_agent TEXT NULL`); } catch {}
-    try { _db.run(sql`ALTER TABLE guest_entities ADD COLUMN max_uses INTEGER NULL`); } catch {}
-    try { _db.run(sql`ALTER TABLE guest_entities ADD COLUMN uses INTEGER NOT NULL DEFAULT 0`); } catch {}
-    try { _db.run(sql`ALTER TABLE guest_entities ADD COLUMN reset_policy TEXT NULL`); } catch {}
-    try { _db.run(sql`ALTER TABLE guest_entities ADD COLUMN uses_reset_at TEXT NULL`); } catch {}
+    addColumn("access_log.guest_slug", () => _db.run(sql`ALTER TABLE access_log ADD COLUMN guest_slug TEXT NULL`));
+    addColumn("guests.expiry_preset", () => _db.run(sql`ALTER TABLE guests ADD COLUMN expiry_preset TEXT NULL`));
+    addColumn("guests.allow_multi_device", () => _db.run(sql`ALTER TABLE guests ADD COLUMN allow_multi_device INTEGER NOT NULL DEFAULT 0`));
+    addColumn("guests.password_hash", () => _db.run(sql`ALTER TABLE guests ADD COLUMN password_hash TEXT NULL`));
+    addColumn("guests.geo_lat", () => _db.run(sql`ALTER TABLE guests ADD COLUMN geo_lat REAL NULL`));
+    addColumn("guests.geo_lng", () => _db.run(sql`ALTER TABLE guests ADD COLUMN geo_lng REAL NULL`));
+    addColumn("guests.geo_radius_m", () => _db.run(sql`ALTER TABLE guests ADD COLUMN geo_radius_m INTEGER NULL`));
+    addColumn("guest_devices.ip", () => _db.run(sql`ALTER TABLE guest_devices ADD COLUMN ip TEXT NULL`));
+    addColumn("guest_devices.user_agent", () => _db.run(sql`ALTER TABLE guest_devices ADD COLUMN user_agent TEXT NULL`));
+    addColumn("guest_entities.max_uses", () => _db.run(sql`ALTER TABLE guest_entities ADD COLUMN max_uses INTEGER NULL`));
+    addColumn("guest_entities.uses", () => _db.run(sql`ALTER TABLE guest_entities ADD COLUMN uses INTEGER NOT NULL DEFAULT 0`));
+    addColumn("guest_entities.reset_policy", () => _db.run(sql`ALTER TABLE guest_entities ADD COLUMN reset_policy TEXT NULL`));
+    addColumn("guest_entities.uses_reset_at", () => _db.run(sql`ALTER TABLE guest_entities ADD COLUMN uses_reset_at TEXT NULL`));
+    probeWritable(_db, url);
     // Legacy cleanup: dropped tables and orphan config keys.
     try { await runLegacyCleanup(_db); } catch {}
   } else {
@@ -257,19 +324,19 @@ async function init() {
       created_at TEXT NOT NULL DEFAULT TO_CHAR(NOW(), 'YYYY-MM-DD HH24:MI:SS'),
       UNIQUE(guest_slug, device_hash)
     )`);
-    try { await _db.execute(sql`ALTER TABLE access_log ADD COLUMN IF NOT EXISTS guest_slug TEXT NULL`); } catch {}
-    try { await _db.execute(sql`ALTER TABLE guests ADD COLUMN IF NOT EXISTS expiry_preset TEXT NULL`); } catch {}
-    try { await _db.execute(sql`ALTER TABLE guests ADD COLUMN IF NOT EXISTS allow_multi_device INTEGER NOT NULL DEFAULT 0`); } catch {}
-    try { await _db.execute(sql`ALTER TABLE guests ADD COLUMN IF NOT EXISTS password_hash TEXT NULL`); } catch {}
-    try { await _db.execute(sql`ALTER TABLE guests ADD COLUMN IF NOT EXISTS geo_lat REAL NULL`); } catch {}
-    try { await _db.execute(sql`ALTER TABLE guests ADD COLUMN IF NOT EXISTS geo_lng REAL NULL`); } catch {}
-    try { await _db.execute(sql`ALTER TABLE guests ADD COLUMN IF NOT EXISTS geo_radius_m INTEGER NULL`); } catch {}
-    try { await _db.execute(sql`ALTER TABLE guest_devices ADD COLUMN IF NOT EXISTS ip TEXT NULL`); } catch {}
-    try { await _db.execute(sql`ALTER TABLE guest_devices ADD COLUMN IF NOT EXISTS user_agent TEXT NULL`); } catch {}
-    try { await _db.execute(sql`ALTER TABLE guest_entities ADD COLUMN IF NOT EXISTS max_uses INTEGER NULL`); } catch {}
-    try { await _db.execute(sql`ALTER TABLE guest_entities ADD COLUMN IF NOT EXISTS uses INTEGER NOT NULL DEFAULT 0`); } catch {}
-    try { await _db.execute(sql`ALTER TABLE guest_entities ADD COLUMN IF NOT EXISTS reset_policy TEXT NULL`); } catch {}
-    try { await _db.execute(sql`ALTER TABLE guest_entities ADD COLUMN IF NOT EXISTS uses_reset_at TEXT NULL`); } catch {}
+    await addColumnAsync("access_log.guest_slug", () => _db.execute(sql`ALTER TABLE access_log ADD COLUMN IF NOT EXISTS guest_slug TEXT NULL`));
+    await addColumnAsync("guests.expiry_preset", () => _db.execute(sql`ALTER TABLE guests ADD COLUMN IF NOT EXISTS expiry_preset TEXT NULL`));
+    await addColumnAsync("guests.allow_multi_device", () => _db.execute(sql`ALTER TABLE guests ADD COLUMN IF NOT EXISTS allow_multi_device INTEGER NOT NULL DEFAULT 0`));
+    await addColumnAsync("guests.password_hash", () => _db.execute(sql`ALTER TABLE guests ADD COLUMN IF NOT EXISTS password_hash TEXT NULL`));
+    await addColumnAsync("guests.geo_lat", () => _db.execute(sql`ALTER TABLE guests ADD COLUMN IF NOT EXISTS geo_lat REAL NULL`));
+    await addColumnAsync("guests.geo_lng", () => _db.execute(sql`ALTER TABLE guests ADD COLUMN IF NOT EXISTS geo_lng REAL NULL`));
+    await addColumnAsync("guests.geo_radius_m", () => _db.execute(sql`ALTER TABLE guests ADD COLUMN IF NOT EXISTS geo_radius_m INTEGER NULL`));
+    await addColumnAsync("guest_devices.ip", () => _db.execute(sql`ALTER TABLE guest_devices ADD COLUMN IF NOT EXISTS ip TEXT NULL`));
+    await addColumnAsync("guest_devices.user_agent", () => _db.execute(sql`ALTER TABLE guest_devices ADD COLUMN IF NOT EXISTS user_agent TEXT NULL`));
+    await addColumnAsync("guest_entities.max_uses", () => _db.execute(sql`ALTER TABLE guest_entities ADD COLUMN IF NOT EXISTS max_uses INTEGER NULL`));
+    await addColumnAsync("guest_entities.uses", () => _db.execute(sql`ALTER TABLE guest_entities ADD COLUMN IF NOT EXISTS uses INTEGER NOT NULL DEFAULT 0`));
+    await addColumnAsync("guest_entities.reset_policy", () => _db.execute(sql`ALTER TABLE guest_entities ADD COLUMN IF NOT EXISTS reset_policy TEXT NULL`));
+    await addColumnAsync("guest_entities.uses_reset_at", () => _db.execute(sql`ALTER TABLE guest_entities ADD COLUMN IF NOT EXISTS uses_reset_at TEXT NULL`));
     try { await runLegacyCleanup(_db); } catch {}
   }
 
