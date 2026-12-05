@@ -1,3 +1,10 @@
+## [2.9.2](https://github.com/mikelgmh/giltza/compare/v2.9.1...v2.9.2) (2026-12-05)
+
+
+### Bug Fixes
+
+* **admin:** prevent horizontal overflow of form inputs on small screens ([b0f26aa](https://github.com/mikelgmh/giltza/commit/b0f26aa70114ff40631e419415483aa6c6007b9f))
+
 ## [2.9.1](https://github.com/mikelgmh/giltza/compare/v2.9.0...v2.9.1) (2026-12-05)
 
 
