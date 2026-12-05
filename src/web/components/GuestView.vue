@@ -83,23 +83,29 @@ async function fetchAccess(slug: string, key: string): Promise<void> {
   info.value = (await res.json()) as AccessInfo;
 }
 
-/** Parse a `{ error, code }` JSON body into an Error carrying `code`.
+/** Parse a `{ error, code, retryAfter }` JSON body into an Error carrying
+ * `code` (+ `retryAfter` when the server sends one, e.g. rate limits).
  * Proxy/ingress failures come back as HTML pages: those are never shown. */
 function codedError(raw: string, fallback: string): Error {
   const looksHtml = /^\s*</.test(raw);
   let code: string | undefined;
+  let retryAfter: number | undefined;
   let detail = looksHtml ? "" : raw;
   if (!looksHtml) {
     try {
-      const parsed = JSON.parse(raw) as { code?: unknown; error?: unknown };
+      const parsed = JSON.parse(raw) as { code?: unknown; error?: unknown; retryAfter?: unknown };
       if (typeof parsed?.code === "string") code = parsed.code;
       if (typeof parsed?.error === "string") detail = parsed.error;
+      if (typeof parsed?.retryAfter === "number" && Number.isFinite(parsed.retryAfter)) {
+        retryAfter = Math.max(1, Math.ceil(parsed.retryAfter));
+      }
     } catch {
       /* non-JSON error body: keep raw text. */
     }
   }
-  const err = new Error(detail || fallback) as Error & { code?: string };
+  const err = new Error(detail || fallback) as Error & { code?: string; retryAfter?: number };
   if (code) err.code = code;
+  if (retryAfter !== undefined) err.retryAfter = retryAfter;
   return err;
 }
 
@@ -237,6 +243,7 @@ const showTaken = computed(
 );
 
 async function linkDevice(password?: string) {
+  if (linkCooldownLeft.value > 0) return;
   linking.value = true;
   linkError.value = "";
   try {
@@ -250,20 +257,42 @@ async function linkDevice(password?: string) {
     multiPassword.value = "";
     await fetchAccess(slug.value, deviceKey.value);
   } catch (e) {
-    const code = (e as Error & { code?: string })?.code;
+    const err = e as Error & { code?: string; retryAfter?: number };
+    const code = err?.code;
     if (code === "device_already_registered") {
       // Lost the race: someone else bound first — refresh to taken state.
       linkError.value = "";
       await fetchAccess(slug.value, deviceKey.value);
-    } else if (code === "invalid_password" || code === "password_required") {
-      linkError.value = t("g.multi.fail", { error: errorText(e) });
     } else {
-      linkError.value = t("g.unlinked.fail", { error: errorText(e) });
+      if (code === "rate_limited") startLinkCooldown(err.retryAfter ?? 60);
+      linkError.value =
+        code === "invalid_password" || code === "password_required"
+          ? t("g.multi.fail", { error: errorText(e) })
+          : t("g.unlinked.fail", { error: errorText(e) });
     }
   } finally {
     linking.value = false;
   }
 }
+
+/** Tras un 429, deshabilita los botones de vincular con cuenta atrás. */
+const linkCooldownLeft = ref(0);
+let linkCooldownTimer: number | undefined;
+function startLinkCooldown(seconds: number): void {
+  window.clearInterval(linkCooldownTimer);
+  linkCooldownLeft.value = Math.max(1, Math.min(600, Math.ceil(seconds)));
+  linkCooldownTimer = window.setInterval(() => {
+    linkCooldownLeft.value -= 1;
+    if (linkCooldownLeft.value <= 0) {
+      window.clearInterval(linkCooldownTimer);
+      linkCooldownTimer = undefined;
+      linkCooldownLeft.value = 0;
+    }
+  }, 1000);
+}
+onBeforeUnmount(() => {
+  window.clearInterval(linkCooldownTimer);
+});
 
 function getPosition(): Promise<{ lat: number; lng: number }> {
   return new Promise((resolve, reject) => {
@@ -334,8 +363,15 @@ async function unlock(entityId: string): Promise<boolean> {
 
 function stateLabel(state: string): string {
   if (!state || state === "unknown") return t("g.unknown");
+  // Algunos estados de HA son marcas temporales (p.ej. última pulsación de
+  // un botón) o cadenas largas sin valor para el invitado: mostrar "Lista".
+  if (state.length > 16 || /\d{4}-\d{2}-\d{2}/.test(state)) return t("g.ready");
   return state;
 }
+
+const showEntities = computed(
+  () => showContent.value && info.value !== null && (info.value.deviceRegistered || linkDone.value),
+);
 </script>
 
 <template>
@@ -346,7 +382,6 @@ function stateLabel(state: string): string {
     </header>
     <section class="guest-content">
       <div v-if="loading" class="guest-card">
-        <span class="guest-home-label"><span class="live-dot" /> {{ t("g.home") }}</span>
         <h1>{{ t("g.loading") }}</h1>
       </div>
       <div v-else-if="notFound" class="guest-card">
@@ -374,7 +409,6 @@ function stateLabel(state: string): string {
         <p>{{ t("g.taken.body") }}</p>
       </div>
       <template v-else-if="showContent && info">
-        <div class="guest-home-label"><span class="live-dot" /> {{ t("g.home") }}</div>
         <h1>{{ t("g.hello", { name: info.guestName }) }}</h1>
         <p class="guest-lead">{{ t("g.lead") }}</p>
         <div v-if="info.hasGeo" class="guest-geo">
@@ -386,8 +420,8 @@ function stateLabel(state: string): string {
             <span class="guest-icon denied"><Icon name="shield-check" :size="21" /></span>
             <span><strong>{{ t("g.unlinked.title") }}</strong><small>{{ t("g.unlinked.body") }}</small></span>
           </div>
-          <button class="unlock-button" type="button" :disabled="linking" @click="linkDevice()">
-            <Icon name="key-round" :size="17" /> {{ linking ? t("g.pairing") : t("g.unlinked.link") }}
+          <button class="unlock-button" type="button" :disabled="linking || linkCooldownLeft > 0" @click="linkDevice()">
+            <Icon name="key-round" :size="17" /> {{ linkCooldownLeft > 0 ? t("g.unlinked.wait", { n: linkCooldownLeft }) : linking ? t("g.pairing") : t("g.unlinked.link") }}
           </button>
           <div v-if="linkError" class="guest-expiry"><span>{{ linkError }}</span></div>
         </div>
@@ -405,16 +439,16 @@ function stateLabel(state: string): string {
               @keyup.enter="linkDevice(multiPassword)"
             />
           </label>
-          <button class="unlock-button" type="button" :disabled="linking || !multiPassword" @click="linkDevice(multiPassword)">
-            <Icon name="key-round" :size="17" /> {{ linking ? t("g.pairing") : t("g.multi.link") }}
+          <button class="unlock-button" type="button" :disabled="linking || linkCooldownLeft > 0 || !multiPassword" @click="linkDevice(multiPassword)">
+            <Icon name="key-round" :size="17" /> {{ linkCooldownLeft > 0 ? t("g.multi.wait", { n: linkCooldownLeft }) : linking ? t("g.pairing") : t("g.multi.link") }}
           </button>
           <div v-if="linkError" class="guest-expiry"><span>{{ linkError }}</span></div>
         </div>
-        <div v-for="entity in info.entities" :key="entity.entity_id" class="guest-card">
+        <template v-if="showEntities">
+        <div v-for="entity in info!.entities" :key="entity.entity_id" class="guest-card">
           <div class="guest-card-head">
             <span class="guest-icon"><Icon name="door-open" :size="21" /></span>
-            <span><strong>{{ entity.name }}</strong><small>{{ entity.entity_id }}</small></span>
-            <span class="guest-ready"><span class="live-dot" /> {{ stateLabel(entity.state) }}</span>
+            <span><strong>{{ entity.name }}</strong><span class="guest-ready"><span class="live-dot" /> {{ stateLabel(entity.state) }}</span></span>
           </div>
           <button
             v-if="sliderMode(entity.entity_id) === 'idle'"
@@ -449,6 +483,7 @@ function stateLabel(state: string): string {
           </button>
           <div class="guest-expiry"><Icon name="clock-3" :size="14" /><span>{{ localizedExpiryLabel }}</span></div>
         </div>
+        </template>
         <div v-if="openMessage" class="guest-expiry"><span>{{ openMessage }}</span></div>
         <div class="guest-trust">
           <span class="trust-mark"><Icon name="check" :size="14" /></span>
@@ -458,7 +493,6 @@ function stateLabel(state: string): string {
           >
         </div>
       </template>
-      <p class="guest-note">{{ t("g.note") }}</p>
     </section>
     <footer class="guest-footer">
       <span><Icon name="shield-check" :size="14" /> {{ t("g.privacy") }}</span>
