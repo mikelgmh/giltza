@@ -13,6 +13,7 @@ import {
 import * as MapLibreGL from "maplibre-gl";
 import { setWorkerUrl } from "maplibre-gl";
 import maplibreWorkerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?url";
+import { apiUrl } from "@/web/lib/api";
 import type { MapOptions, ProjectionSpecification, StyleSpecification } from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
 
@@ -152,7 +153,9 @@ onMounted(() => {
   try {
     // El worker debe empaquetarse explícito: sin esto Vite/Rolldown no emite
     // el worker y MapLibre falla con "Worker failed to load" (mapa negro).
-    setWorkerUrl(maplibreWorkerUrl);
+    // La URL empaquetada es absoluta (/_astro/...): bajo ingress de HA hay
+    // que prefijarla igual que apiUrl(), si no da 404 en producción.
+    setWorkerUrl(apiUrl(maplibreWorkerUrl));
     map = new MapLibreGL.Map({
       container: containerRef.value,
       style: initialStyle,
