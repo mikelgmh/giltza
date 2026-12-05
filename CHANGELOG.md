@@ -1,3 +1,10 @@
+## [2.3.2](https://github.com/mikelgmh/giltza/compare/v2.3.1...v2.3.2) (2026-12-05)
+
+
+### Bug Fixes
+
+* use shield-key panel icon in home assistant sidebar ([fb4329d](https://github.com/mikelgmh/giltza/commit/fb4329d30b0ec3509c645741312d698dd6799a96))
+
 ## [2.3.1](https://github.com/mikelgmh/giltza/compare/v2.3.0...v2.3.1) (2026-12-05)
 
 
