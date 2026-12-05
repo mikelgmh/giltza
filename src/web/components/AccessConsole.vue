@@ -1429,7 +1429,7 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
                   >
                 </div>
                 <div class="expiry-cell"><Icon name="clock-3" :size="14" /><span>{{ expiryLabel(person) }}</span></div>
-                <div>
+                <div class="status-cell">
                   <span :class="guestActive(person) ? 'status-pill' : 'status-pill revoked'"><span /> {{ guestActive(person) ? t("c.status.active") : t("c.status.revoked") }}</span>
                 </div>
                 <div class="row-actions">
