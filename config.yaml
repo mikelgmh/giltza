@@ -1,5 +1,5 @@
 name: "Giltza"
-version: "2.12.4"
+version: "2.13.0"
 slug: giltza
 description: "Giltza — web UI for home access control with guest links"
 arch:

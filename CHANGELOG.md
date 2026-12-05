@@ -1,3 +1,10 @@
+# [2.13.0](https://github.com/mikelgmh/giltza/compare/v2.12.4...v2.13.0) (2026-12-05)
+
+
+### Features
+
+* **settings:** manage trusted proxies from app settings and wizard, no restart needed ([97a4666](https://github.com/mikelgmh/giltza/commit/97a4666b9e997887f9a4aa79784744599d79640a))
+
 ## [2.12.4](https://github.com/mikelgmh/giltza/compare/v2.12.3...v2.12.4) (2026-12-05)
 
 

@@ -1,6 +1,6 @@
 {
   "name": "giltza",
-  "version": "2.12.4",
+  "version": "2.13.0",
   "module": "src/cron.ts",
   "type": "module",
   "scripts": {
