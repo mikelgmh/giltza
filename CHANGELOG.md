@@ -1,3 +1,10 @@
+## [2.12.2](https://github.com/mikelgmh/giltza/compare/v2.12.1...v2.12.2) (2026-12-05)
+
+
+### Bug Fixes
+
+* **admin:** coerce usage limit to string before trim, surface validator errors ([86bab0b](https://github.com/mikelgmh/giltza/commit/86bab0bbf3d4f92ff4b2fb74af305e395abe76b3))
+
 ## [2.12.1](https://github.com/mikelgmh/giltza/compare/v2.12.0...v2.12.1) (2026-12-05)
 
 
