@@ -13,6 +13,14 @@ import {
 async function values(): Promise<{ complete: boolean; missing: string[]; values: SetupValues }> {
   const eff = await getEffectiveConfig();
   const status = computeSetupStatus(eff);
+  // Suggestion only (never auto-trusted): dynamic import avoids a
+  // module-level cycle with `@/shared/giltza`.
+  let suggestedProxy: string | null = null;
+  try {
+    suggestedProxy = (await import("@/shared/giltza")).getSuggestedProxy();
+  } catch {
+    /* best effort: the field just stays null. */
+  }
   return {
     complete: status.complete,
     missing: status.missing,
@@ -21,6 +29,7 @@ async function values(): Promise<{ complete: boolean; missing: string[]; values:
       haTokenSet: !!eff.haToken,
       externalUrl: eff.externalUrl,
       trustedProxies: eff.trustedProxies,
+      suggestedProxy,
       managedByAddon: eff.managedByAddon,
     },
   };

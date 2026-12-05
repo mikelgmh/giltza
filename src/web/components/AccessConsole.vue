@@ -6,6 +6,7 @@ import Icon from "./Icon.vue";
 import SetupWizard from "./SetupWizard.vue";
 import type { SetupValues } from "@/shared/setup";
 import { apiUrl, guestUrl } from "../lib/api";
+import { checkPublicHealth, PUBLIC_HEALTH_DOC_URL, type PublicHealthState } from "../lib/public-health";
 import { useI18n } from "../lib/i18n";
 import { formatExpiryLabel } from "../lib/expiry-label";
 import { isStrongGuestPassword } from "@/shared/guest-password";
@@ -246,6 +247,69 @@ async function loadStatus(): Promise<void> {
   status.value = await api<StatusInfo>("/api/giltza/status");
 }
 
+/* ── Public reachability (browser → externalUrl + /api/giltza/health) ── */
+
+const pubState = ref<PublicHealthState>("unknown");
+const pubVersion = ref<string | null>(null);
+const pubDocUrl = PUBLIC_HEALTH_DOC_URL;
+
+const pubClass = computed(() =>
+  pubState.value === "ok"
+    ? "pub-ok"
+    : pubState.value === "checking" || pubState.value === "not-configured"
+      ? "pub-idle"
+      : "pub-warn",
+);
+
+const pubIcon = computed(() =>
+  pubState.value === "ok"
+    ? "shield-check"
+    : pubState.value === "not-configured"
+      ? "link-2"
+      : pubState.value === "checking"
+        ? "activity"
+        : "x",
+);
+
+const pubText = computed(() => {
+  switch (pubState.value) {
+    case "ok":
+      return t("c.pub.ok");
+    case "version-mismatch":
+      return t("c.pub.mismatch", {
+        version: pubVersion.value ?? "—",
+        expected: status.value?.appVersion ?? "—",
+      });
+    case "unreachable":
+      return t("c.pub.unreachable");
+    case "not-configured":
+      return t("c.pub.notConfigured");
+    case "checking":
+      return t("c.pub.checking");
+    default:
+      return "";
+  }
+});
+
+/** Probe the saved public URL from this browser (guest-eye view). */
+async function refreshPublicHealth(): Promise<void> {
+  const ext = (setupStatus.value?.values.externalUrl ?? status.value?.externalUrl ?? "").trim();
+  if (!ext) {
+    pubState.value = "not-configured";
+    pubVersion.value = null;
+    return;
+  }
+  pubState.value = "checking";
+  try {
+    const r = await checkPublicHealth(ext, { expectedVersion: status.value?.appVersion ?? null });
+    pubState.value = r.state;
+    pubVersion.value = r.version ?? null;
+  } catch {
+    pubState.value = "unreachable";
+    pubVersion.value = null;
+  }
+}
+
 interface SetupState {
   complete: boolean;
   missing: string[];
@@ -303,6 +367,26 @@ const setExtOk = computed(() => setExtUrl.value.trim() === "" || settingsIsHttpU
 
 const setTrustOk = computed(() => isValidTrustedProxies(setTrustedProxies.value));
 
+/** Same server-side proxy hint as the wizard, for the Ajustes form. */
+const setTrustSuggestion = computed(() => {
+  const s = (setupStatus.value?.values.suggestedProxy ?? "").trim();
+  if (!s) return null;
+  const listed = setTrustedProxies.value
+    .split(",")
+    .map((p) => p.trim().toLowerCase())
+    .filter(Boolean);
+  if (listed.includes(s.toLowerCase())) return null;
+  return s;
+});
+
+function applySetTrustSuggestion(): void {
+  const s = setTrustSuggestion.value;
+  if (!s) return;
+  const cur = setTrustedProxies.value.trim().replace(/,\s*$/, "");
+  setTrustedProxies.value = cur ? `${cur}, ${s}` : s;
+  clearSettingsError("trustedProxies");
+}
+
 const settingsDirty = computed(() => {
   const v = setupStatus.value?.values;
   if (!v) return false;
@@ -330,6 +414,12 @@ async function saveSettings(): Promise<void> {
     await api("/api/giltza/setup", { method: "PUT", body: JSON.stringify(body) });
     await loadSetup();
     prefillSettings();
+    try {
+      await loadStatus();
+    } catch {
+      /* counts refresh is best-effort. */
+    }
+    void refreshPublicHealth();
     notice.value = t("c.set.saved");
   } catch (e) {
     const err = e as Error & { code?: string; field?: string };
@@ -391,6 +481,7 @@ async function loadAll(): Promise<void> {
     notice.value = t("c.n.loadError");
   } finally {
     loaded.value = true;
+    void refreshPublicHealth();
   }
 }
 
@@ -398,6 +489,7 @@ function onSetupDone(): void {
   if (setupStatus.value) setupStatus.value.complete = true;
   setupForceOpen.value = false;
   void loadStatus().catch(() => {});
+  void refreshPublicHealth();
   void loadSetup().then(() => prefillSettings());
 }
 
@@ -1263,6 +1355,23 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
         </div>
 
         <template v-if="view === 'accesos'">
+          <div v-if="pubState !== 'unknown'" :class="pubClass" class="login-note pub-banner" role="status">
+            <Icon :name="pubIcon" :size="14" />
+            <span class="pub-text">{{ pubText }}</span>
+            <span class="pub-actions">
+              <a
+                v-if="pubState !== 'ok' && pubState !== 'checking'"
+                class="pub-doc"
+                :href="pubDocUrl"
+                target="_blank"
+                rel="noopener"
+                >{{ t("c.pub.doc") }}</a
+              >
+              <button class="text-button" type="button" :disabled="pubState === 'checking'" @click="refreshPublicHealth">
+                {{ t("c.pub.retry") }}
+              </button>
+            </span>
+          </div>
           <div class="metrics">
             <div class="metric">
               <span>{{ t("c.m.active") }}</span>
@@ -1748,6 +1857,23 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
             </button>
           </div>
           <div class="login-body">
+            <div v-if="pubState !== 'unknown'" :class="pubClass" class="login-note pub-banner" role="status">
+              <Icon :name="pubIcon" :size="14" />
+              <span class="pub-text">{{ pubText }}</span>
+              <span class="pub-actions">
+                <a
+                  v-if="pubState !== 'ok' && pubState !== 'checking'"
+                  class="pub-doc"
+                  :href="pubDocUrl"
+                  target="_blank"
+                  rel="noopener"
+                  >{{ t("c.pub.doc") }}</a
+                >
+                <button class="text-button" type="button" :disabled="pubState === 'checking'" @click="refreshPublicHealth">
+                  {{ t("c.pub.retry") }}
+                </button>
+              </span>
+            </div>
             <label class="login-field">{{ t("c.setup.extLabel") }}
               <input
                 v-model="setExtUrl"
@@ -1774,6 +1900,12 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
             <p v-if="setErr.trustedProxies" class="login-error" role="alert">
               <Icon name="x" :size="14" /> {{ setErr.trustedProxies }}
             </p>
+            <div v-if="setTrustSuggestion" class="login-suggest">
+              <p class="login-note">{{ t("c.setup.trustSuggest", { ip: setTrustSuggestion }) }}</p>
+              <button type="button" class="subtle-button" @click="applySetTrustSuggestion">
+                <Icon name="plus" :size="15" /> {{ t("c.setup.trustUse", { ip: setTrustSuggestion }) }}
+              </button>
+            </div>
             <p class="login-note">
               <Icon name="link-2" :size="14" /> {{ t("c.set.trustNote") }}
             </p>

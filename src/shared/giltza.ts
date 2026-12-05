@@ -307,6 +307,67 @@ function trustedProxies(): Set<string> {
   return dbTrustedProxies ?? new Set<string>();
 }
 
+// ── Observed reverse-proxy candidates (suggestion only, never auto-trusted) ──
+
+interface ObservedPeer {
+  count: number;
+  lastSeen: number;
+}
+
+const MAX_OBSERVED_PEERS = 20;
+const observedPeers = new Map<string, ObservedPeer>();
+
+/**
+ * Record a socket peer that *claims* to be a proxy (it sent
+ * `X-Forwarded-For` / `X-Real-Ip`) without being trusted yet.
+ *
+ * This is only a hint for the Ajustes/wizard UI ("did you mean this IP?"):
+ * trusting happens exclusively when the operator saves it explicitly.
+ * Recording attacker-controlled headers as trusted would open spoofing, so
+ * this map is never consulted by `getClientIp` itself.
+ */
+function recordProxyCandidate(peer: string): void {
+  const prev = observedPeers.get(peer);
+  if (prev) {
+    prev.count += 1;
+    prev.lastSeen = Date.now();
+    return;
+  }
+  if (observedPeers.size >= MAX_OBSERVED_PEERS) {
+    let oldestKey: string | null = null;
+    let oldestSeen = Infinity;
+    for (const [k, v] of observedPeers) {
+      if (v.lastSeen < oldestSeen) {
+        oldestSeen = v.lastSeen;
+        oldestKey = k;
+      }
+    }
+    if (oldestKey) observedPeers.delete(oldestKey);
+  }
+  observedPeers.set(peer, { count: 1, lastSeen: Date.now() });
+}
+
+/** Most-frequent untrusted peer seen with forwarding headers, if any. */
+export function getSuggestedProxy(): string | null {
+  let best: string | null = null;
+  let bestCount = 0;
+  let bestSeen = 0;
+  for (const [peer, v] of observedPeers) {
+    if (trustedProxies().has(peer)) continue;
+    if (v.count > bestCount || (v.count === bestCount && v.lastSeen > bestSeen)) {
+      best = peer;
+      bestCount = v.count;
+      bestSeen = v.lastSeen;
+    }
+  }
+  return best;
+}
+
+/** Test hook: clear the in-memory candidate map. */
+export function resetObservedProxies(): void {
+  observedPeers.clear();
+}
+
 function normalizeIp(ip: string): string {
   return ip.startsWith("::ffff:") ? ip.slice("::ffff:".length) : ip;
 }
@@ -321,13 +382,26 @@ function normalizeIp(ip: string): string {
  * client — an attacker reaching us directly cannot rotate buckets by forging
  * headers. When no socket peer is available (tests, direct `bun run`), the
  * headers are used as before.
+ *
+ * Side effect: an *untrusted* peer that sends forwarding headers is recorded
+ * as a proxy candidate (`getSuggestedProxy`) so Ajustes/wizard can suggest
+ * it to the operator. Candidates are never trusted automatically.
  */
 export function getClientIp(request: Request, clientAddress?: string | null): string {
   const socket = (clientAddress ?? "").trim();
   if (socket && socket !== "unknown") {
     const peer = normalizeIp(socket);
     const loopback = peer === "127.0.0.1" || peer === "::1" || peer === "localhost";
-    if (!loopback && !trustedProxies().has(peer)) return peer;
+    if (!loopback && !trustedProxies().has(peer)) {
+      // Untrusted direct peer: it IS the client for rate-limit/logs. But when
+      // it also sends forwarding headers it is probably a reverse proxy the
+      // operator forgot to list — remember it as a *suggestion* (never trust).
+      const claimsForwarded =
+        (request.headers.get("x-forwarded-for") ?? "").trim() !== "" ||
+        (request.headers.get("x-real-ip") ?? "").trim() !== "";
+      if (claimsForwarded) recordProxyCandidate(peer);
+      return peer;
+    }
     // Trusted proxy path: first X-Forwarded-For entry, else the peer.
   }
   const forwarded = request.headers.get("x-forwarded-for");
@@ -343,4 +417,49 @@ export function json(data: unknown, status = 200): Response {
     status,
     headers: { "Content-Type": "application/json" },
   });
+}
+
+// ── Public health (GET /api/giltza/health, no auth) ──
+
+export interface HealthChecks {
+  externalUrlConfigured: boolean;
+  https: boolean;
+}
+
+export interface HealthPayload {
+  ok: true;
+  app: "giltza";
+  version: string;
+  externalUrl: string | null;
+  checks: HealthChecks;
+}
+
+/** True for https: URLs (case-insensitive, whitespace-tolerant). */
+export function isHttpsUrl(raw: string): boolean {
+  try {
+    const u = new URL(raw.trim());
+    return u.protocol === "https:";
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Pure builder for the public health payload. Only exposes the app name,
+ * the version string and the (non-secret) public URL plus two derived
+ * booleans. Never include tokens, hashes or config values here.
+ */
+export function buildHealthPayload(externalUrl: string, version: string): HealthPayload {
+  const normalized = externalUrl.trim().replace(/\/+$/, "");
+  const configured = normalized !== "";
+  return {
+    ok: true,
+    app: "giltza",
+    version,
+    externalUrl: configured ? normalized : null,
+    checks: {
+      externalUrlConfigured: configured,
+      https: configured && isHttpsUrl(normalized),
+    },
+  };
 }

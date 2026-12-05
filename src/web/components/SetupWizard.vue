@@ -97,6 +97,30 @@ const haTokenOk = computed(() => haToken.value.trim() !== "");
 const extOk = computed(() => externalUrl.value.trim() === "" || isHttpUrl(externalUrl.value));
 const trustOk = computed(() => isValidTrustedProxies(trustedProxies.value));
 
+/**
+ * Proxy candidate observed by the server (untrusted peer that sent
+ * forwarding headers). Shown as a one-click suggestion — never applied
+ * without the operator pressing it and saving.
+ */
+const trustSuggestion = computed(() => {
+  const s = (props.initial.suggestedProxy ?? "").trim();
+  if (!s) return null;
+  const listed = trustedProxies.value
+    .split(",")
+    .map((p) => p.trim().toLowerCase())
+    .filter(Boolean);
+  if (listed.includes(s.toLowerCase())) return null;
+  return s;
+});
+
+function applyTrustSuggestion(): void {
+  const s = trustSuggestion.value;
+  if (!s) return;
+  const cur = trustedProxies.value.trim().replace(/,\s*$/, "");
+  trustedProxies.value = cur ? `${cur}, ${s}` : s;
+  clearFieldError("trustedProxies");
+}
+
 function stepValid(s: Step): boolean {
   if (s === "ha") return haUrlOk.value && haTokenOk.value;
   return extOk.value && trustOk.value;
@@ -348,6 +372,12 @@ function stepFields(s: Step): string[] {
           <p v-if="fieldErrors.trustedProxies" class="setup-error" role="alert">
             <Icon name="x" :size="14" /> {{ fieldErrors.trustedProxies }}
           </p>
+          <div v-if="trustSuggestion" class="setup-suggest">
+            <p class="setup-hint">{{ t("c.setup.trustSuggest", { ip: trustSuggestion }) }}</p>
+            <button type="button" class="subtle-button" @click="applyTrustSuggestion">
+              <Icon name="plus" :size="14" /> {{ t("c.setup.trustUse", { ip: trustSuggestion }) }}
+            </button>
+          </div>
           <p class="setup-hint">{{ t("c.setup.extHow") }}</p>
         </section>
 
@@ -573,6 +603,11 @@ function stepFields(s: Step): string[] {
   margin: 0;
   font-size: 11px;
   color: #7c8783;
+}
+.setup-suggest {
+  display: grid;
+  gap: 0.4rem;
+  justify-items: start;
 }
 .setup-hint a {
   color: #2F4A63;

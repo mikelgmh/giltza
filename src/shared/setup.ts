@@ -117,6 +117,8 @@ export interface SetupValues {
   haTokenSet: boolean;
   externalUrl: string;
   trustedProxies: string;
+  /** Untrusted peer most often seen with forwarding headers (suggestion only). */
+  suggestedProxy: string | null;
   managedByAddon: boolean;
 }
 

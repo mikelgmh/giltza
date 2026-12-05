@@ -189,6 +189,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .login-field input { height: 38px; padding: 0 10px; border: 1px solid #dfe6e1; border-radius: 6px; background: #fff; color: #34433d; font-size: 13px; width: 100%; box-sizing: border-box; }
 .login-error { display: flex; align-items: center; gap: 6px; margin: 0; font-size: 12px; font-weight: 600; color: #b42318; background: #fdf0ef; border: 1px solid #f3c7c2; border-radius: 6px; padding: 8px 10px; }
 .login-note { display: flex; align-items: center; gap: 6px; margin: 0; font-size: 12px; padding: 10px 12px; border-radius: 6px; background: #E8EDF1; color: #2F4A63; }
+.login-suggest { display: grid; gap: 8px; justify-items: start; }
 .login-actions { display: flex; justify-content: flex-end; }
 .login-ok { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; font-weight: 600; color: #2F4A63; }
 .setting-static { display: flex; align-items: center; gap: 12px; padding: 12px 0; border-bottom: 1px solid var(--border); }
@@ -222,4 +223,14 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .guest-geo .scan-indicator { flex: 0 0 auto; width: 14px; height: 14px; border-width: 2px; }
 .guest-geo.geo-denied { background: #fdf0ef; color: #b42318; }
 .guest-geo .text-button { margin-left: auto; flex: 0 0 auto; }
+/* Public reachability banner (AccessConsole home + ajustes): builds on
+ * .login-note so it inherits padding/typography; only tone changes. */
+.pub-banner { display: flex; align-items: center; gap: 8px; margin: 0 0 14px; font-weight: 400; }
+.pub-banner > svg { flex: 0 0 auto; }
+.pub-banner .pub-text { flex: 1; min-width: 0; }
+.pub-banner .pub-actions { display: flex; align-items: center; gap: 10px; flex: 0 0 auto; }
+.pub-banner .pub-doc { color: inherit; font-weight: 650; }
+.pub-ok { background: #eef6ee; color: #2f6b3a; border: 1px solid #cfe4d2; }
+.pub-warn { background: #fdf0ef; color: #8f1d12; border: 1px solid #f3c7c2; }
+.pub-idle { background: #faf3e3; color: #8a6d3b; border: 1px solid #ecd9a8; }
 @media (max-width: 700px) { .geo-inputs { grid-template-columns: 1fr 1fr; } }

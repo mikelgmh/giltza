@@ -7,7 +7,7 @@ import {
   isGuestAccessValid,
   getGuestPasswordHash,
 } from "@/db";
-import { resolveHaConfig, fetchHaStates, getClientIp, json } from "@/shared/giltza";
+import { resolveHaConfig, fetchHaStates, ensureTrustedProxies, getClientIp, json } from "@/shared/giltza";
 import { createRateLimiter } from "@/shared/rate-limit";
 
 /**
@@ -29,6 +29,7 @@ import { createRateLimiter } from "@/shared/rate-limit";
 const accessLimiter = createRateLimiter(30, 60_000);
 
 export const GET: APIRoute = async ({ params, request, clientAddress }) => {
+  await ensureTrustedProxies();
   const ip = getClientIp(request, clientAddress);
   const limited = accessLimiter.check(`guest-access:${ip}`);
   if (!limited.allowed) {

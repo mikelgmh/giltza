@@ -244,6 +244,23 @@ describe("GET /api/giltza/setup", () => {
     expect(body.values.botToken).toBeUndefined();
     expect(body.values.adminId).toBeUndefined();
   });
+
+  it("reports the observed proxy candidate as suggestedProxy (never auto-trusted)", async () => {
+    const { GET } = await import("@/web/pages/api/giltza/setup");
+    const { getClientIp, getSuggestedProxy, resetObservedProxies } = await import("@/shared/giltza");
+    const cookies = await adminCookies();
+    resetObservedProxies();
+    const fwd = new Request("http://localhost/api/x", { headers: { "x-forwarded-for": "9.9.9.9" } });
+    expect(getClientIp(fwd, "172.30.33.9")).toBe("172.30.33.9");
+    expect(getSuggestedProxy()).toBe("172.30.33.9");
+    const res = (await GET({ request: new Request("http://localhost/api/giltza/setup"), cookies } as any)) as Response;
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as any;
+    expect(body.values.suggestedProxy).toBe("172.30.33.9");
+    // The candidate is only a hint: headers from it are still ignored.
+    expect(getClientIp(fwd, "172.30.33.9")).toBe("172.30.33.9");
+    resetObservedProxies();
+  });
 });
 
 describe("PUT /api/giltza/setup", () => {

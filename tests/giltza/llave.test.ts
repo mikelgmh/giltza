@@ -130,6 +130,47 @@ describe("getClientIp (M5)", () => {
   });
 });
 
+describe("proxy candidate suggestion (never auto-trusted)", () => {
+  const reqWith = (xff?: string) =>
+    new Request("http://localhost/api/giltza/open", {
+      method: "POST",
+      ...(xff ? { headers: { "X-Forwarded-For": xff } } : {}),
+    });
+
+  it("records untrusted peers that send forwarding headers", async () => {
+    const { getSuggestedProxy, resetObservedProxies } = await import("@/shared/giltza");
+    resetObservedProxies();
+    expect(getSuggestedProxy()).toBeNull();
+    // Still returns the peer itself (fail-closed for rate-limit/logs)…
+    expect(getClientIp(reqWith("9.9.9.9"), "203.0.113.7")).toBe("203.0.113.7");
+    // …but remembers it as a suggestion for Ajustes/wizard.
+    expect(getSuggestedProxy()).toBe("203.0.113.7");
+    resetObservedProxies();
+  });
+
+  it("ignores loopback, trusted and header-less peers", async () => {
+    const { getSuggestedProxy, resetObservedProxies } = await import("@/shared/giltza");
+    resetObservedProxies();
+    expect(getClientIp(reqWith("9.9.9.9"), "127.0.0.1")).toBe("9.9.9.9");
+    expect(getClientIp(reqWith(), "203.0.113.8")).toBe("203.0.113.8");
+    process.env.TRUSTED_PROXIES = "10.0.0.5";
+    expect(getClientIp(reqWith("9.9.9.9"), "10.0.0.5")).toBe("9.9.9.9");
+    delete process.env.TRUSTED_PROXIES;
+    expect(getSuggestedProxy()).toBeNull();
+    resetObservedProxies();
+  });
+
+  it("prefers the most-frequent candidate", async () => {
+    const { getSuggestedProxy, resetObservedProxies } = await import("@/shared/giltza");
+    resetObservedProxies();
+    getClientIp(reqWith("1.1.1.1"), "10.1.0.1");
+    getClientIp(reqWith("2.2.2.2"), "10.1.0.2");
+    getClientIp(reqWith("2.2.2.3"), "10.1.0.2");
+    expect(getSuggestedProxy()).toBe("10.1.0.2");
+    resetObservedProxies();
+  });
+});
+
 describe("findExpiredGuestSlugs", () => {
   const now = new Date("2026-06-15T12:00:00");
 
