@@ -1,3 +1,10 @@
+## [2.9.1](https://github.com/mikelgmh/giltza/compare/v2.9.0...v2.9.1) (2026-12-05)
+
+
+### Bug Fixes
+
+* **admin:** give access form dialog its wide layout ([a0deaaa](https://github.com/mikelgmh/giltza/commit/a0deaaadbec2300943bfc7b16306ef714c4ae96a))
+
 # [2.9.0](https://github.com/mikelgmh/giltza/compare/v2.8.1...v2.9.0) (2026-12-05)
 
 
