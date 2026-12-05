@@ -324,6 +324,28 @@ const geoCoords = ref<{ lat: number; lng: number } | null>(null);
  *  sitio/navegador, 2 = no disponible, 3 = timeout. */
 const geoDeniedReason = ref<"insecure" | 1 | 2 | 3 | "error" | null>(null);
 
+/** Texto del aviso geo en una sola cadena (el condensado de
+ *  whitespace de Vue se come el espacio entre interpolaciones). */
+const geoBannerText = computed(() => {
+  if (!info.value) return "";
+  let s = t("g.geo.notice", { n: info.value.geoRadiusM ?? 100 });
+  if (geoStatus.value === "granted") {
+    s += " " + t("g.geo.granted");
+  } else if (geoStatus.value === "denied") {
+    s +=
+      " " +
+      (geoDeniedReason.value === "insecure"
+        ? t("g.geo.insecure")
+        : isIOSDevice.value
+          ? t("g.geo.iosOff")
+          : geoDeniedReason.value === 1
+            ? t("g.geo.blocked")
+            : geoDeniedReason.value === 3
+              ? t("g.geo.timeout")
+              : t("g.geo.denied"));
+  }
+  return s;
+});
 /** iOS no muestra el prompt si Localización está desactivada para el
  *  navegador (Ajustes → Privacidad y seguridad → Localización): en ese
  *  caso hay que guiar al ajuste en vez del permiso del sitio. */
@@ -473,7 +495,7 @@ const geoAlert = ref(false);
           <Icon v-else-if="geoStatus === 'granted'" name="check" :size="15" />
           <Icon v-else-if="geoStatus === 'denied'" name="x" :size="15" />
           <Icon v-else name="map-pin" :size="14" />
-          <span>{{ t("g.geo.notice", { n: info.geoRadiusM ?? 100 }) }}<template v-if="geoStatus === 'granted'"> {{ t("g.geo.granted") }}</template><template v-if="geoStatus === 'denied'"> {{ geoDeniedReason === "insecure" ? t("g.geo.insecure") : isIOSDevice ? t("g.geo.iosOff") : geoDeniedReason === 1 ? t("g.geo.blocked") : geoDeniedReason === 3 ? t("g.geo.timeout") : t("g.geo.denied") }}</template></span>
+          <span>{{ geoBannerText }}</span>
           <button v-if="geoStatus === 'denied'" class="text-button" type="button" @click="requestGeo()">{{ t("g.geo.retry") }}</button>
         </div>
         <div v-if="showLinkWarning" class="guest-card">
