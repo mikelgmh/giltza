@@ -1,3 +1,10 @@
+## [2.12.1](https://github.com/mikelgmh/giltza/compare/v2.12.0...v2.12.1) (2026-12-05)
+
+
+### Bug Fixes
+
+* **admin:** align per-device usage limit inline with device checkbox ([7ff4ecf](https://github.com/mikelgmh/giltza/commit/7ff4ecfe39690b90f54c3f81240b9fc67135e66d))
+
 # [2.12.0](https://github.com/mikelgmh/giltza/compare/v2.11.0...v2.12.0) (2026-12-05)
 
 
