@@ -82,6 +82,7 @@ export const GET: APIRoute = async ({ params, request, clientAddress }) => {
       maxUses: g.maxUses,
       uses: g.uses,
       remaining: g.remaining,
+      resetPolicy: g.resetPolicy,
     })),
     expiresAt: guest.expiresAt,
     expiresLabel: guest.expiresLabel,

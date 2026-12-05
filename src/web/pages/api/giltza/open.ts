@@ -77,7 +77,8 @@ export const POST: APIRoute = async ({ request, clientAddress }) => {
     return fail(403, "Entity not granted to this guest", "entity_not_granted");
   }
   // Per-entity use limit: never trigger HA when exhausted (check BEFORE acting).
-  if (isGrantExhausted({ maxUses: grant.maxUses, uses: grant.uses })) {
+  // `remaining` already accounts for the reset window (daily/weekly rollover).
+  if (grant.remaining !== null && grant.remaining <= 0) {
     return fail(403, "Entity usage limit reached", "entity_exhausted");
   }
 

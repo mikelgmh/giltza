@@ -94,6 +94,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .create-panel { margin: 0 0 15px; padding: 16px; border: 1px solid #C7D6E2; background: #F3F7FA; border-radius: 8px; }.create-heading { display: flex; align-items: flex-start; justify-content: space-between; }.create-heading strong { font-size: 13px; }.create-heading p { color: #82908a; font-size: 11px; margin: 2px 0 14px; }.form-grid { display: grid; grid-template-columns: 1.3fr .8fr .85fr 1fr; gap: 10px; }.form-grid label { display: flex; flex-direction: column; gap: 5px; color: #65736d; font-weight: 600; font-size: 10px; min-width: 0; }
 .form-grid input, .form-grid select { min-width: 0; width: 100%; height: 34px; padding: 0 9px; border: 1px solid #dfe6e1; border-radius: 5px; background: #fff; color: #34433d; font-size: 11px; }
 .device-permission-field { min-width: 0; grid-column: 1 / -1; margin: 0; padding: 0; border: 0; }
+.form-grid > .form-schedule { grid-column: 1 / -1; margin-top: 2px; }
 .device-permission-field legend { margin-bottom: 7px; color: #65736d; font-size: 10px; font-weight: 600; }
 .device-choice-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 8px; }
 .form-grid .device-choice { min-height: 48px; flex-direction: row; align-items: center; gap: 9px; padding: 8px 10px; background: #fff; border: 1px solid var(--border); border-radius: 6px; cursor: pointer; }
@@ -102,6 +103,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .device-choice-wrap .device-choice { flex: 1 1 160px; min-width: 0; min-height: 0; padding: 0; background: transparent; border: 0; }
 .limit-field { display: flex; align-items: center; gap: 6px; flex: 0 0 auto; color: var(--muted-foreground); font-size: 10px; font-weight: 400; white-space: nowrap; }
 .limit-field input { width: 72px; min-width: 0; height: 30px; padding: 0 8px; border: 1px solid #dfe6e1; border-radius: 5px; background: #fff; color: #34433d; font-size: 11px; }
+.limit-reset { min-width: 0; height: 30px; padding: 0 6px; border: 1px solid #dfe6e1; border-radius: 5px; background: #fff; color: #34433d; font-size: 11px; max-width: 110px; }
 .device-choice span { display: flex; min-width: 0; flex-direction: column; gap: 2px; }
 .device-choice strong { overflow: hidden; color: var(--foreground); font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
 .multi-pw-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 10px; }

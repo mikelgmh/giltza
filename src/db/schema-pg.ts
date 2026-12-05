@@ -49,6 +49,8 @@ export const guestEntities = pgTable("guest_entities", {
   entityId: integer("entity_id").notNull(),
   maxUses: integer("max_uses"),
   uses: integer("uses").notNull().default(0),
+  resetPolicy: text("reset_policy"),
+  usesResetAt: text("uses_reset_at"),
 }, (table) => ({
   pk: primaryKey({ columns: [table.guestSlug, table.entityId] }),
 }));

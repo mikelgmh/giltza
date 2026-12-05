@@ -46,8 +46,52 @@ export interface GuestEntityInfo {
   /** NULL = unlimited */
   maxUses: number | null;
   uses: number;
-  /** NULL = unlimited */
+  /** NULL = unlimited; computed after applying the reset window */
   remaining: number | null;
+  /** NULL/none = never resets; daily/weekly roll the counter over */
+  resetPolicy: ResetPolicy | null;
+}
+
+/** Local "YYYY-MM-DD" (device-local day boundary for daily resets). */
+export function localDayString(d: Date = new Date()): string {
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${d.getFullYear()}-${m}-${day}`;
+}
+
+/** Local "YYYY-MM-DD" of the Monday of `d`'s week (weekly reset boundary). */
+export function mondayString(d: Date = new Date()): string {
+  const c = new Date(d);
+  c.setDate(c.getDate() - ((c.getDay() + 6) % 7));
+  return localDayString(c);
+}
+
+export type ResetPolicy = "none" | "daily" | "weekly";
+
+/**
+ * True when the reset window rolled over (counter must be treated as 0).
+ * A set policy with no recorded date counts as stale (fresh window starts).
+ */
+export function isResetStale(
+  resetPolicy: ResetPolicy | string | null | undefined,
+  usesResetAt: string | null | undefined,
+  now: Date = new Date(),
+): boolean {
+  if (!resetPolicy || resetPolicy === "none") return false;
+  if (!usesResetAt) return true;
+  if (resetPolicy === "daily") return usesResetAt < localDayString(now);
+  if (resetPolicy === "weekly") return usesResetAt < mondayString(now);
+  return false;
+}
+
+/** Uses actually counting against the limit right now (0 if the window rolled over). */
+export function effectiveUses(
+  uses: number,
+  resetPolicy: ResetPolicy | string | null | undefined,
+  usesResetAt: string | null | undefined,
+  now: Date = new Date(),
+): number {
+  return isResetStale(resetPolicy, usesResetAt, now) ? 0 : uses;
 }
 
 /**
@@ -58,19 +102,25 @@ export interface GuestEntityInfo {
  *   limit per entity: integer >= 1 = capped, null (or missing key) = unlimited.
  *   Keys must reference an id present in `entityIds` (POST) or in the final
  *   grant set (PUT). Anything else is rejected with 400 `invalid_body`.
+ * - Optional `entityResets: Record<entityId, "daily" | "weekly" | null>`
+ *   rolls the counter over: "daily" at local midnight, "weekly" on Monday
+ *   00:00, null (or missing key) = never (the limit is a lifetime total).
  */
 export interface GuestEntityGrant {
   entityId: number;
   maxUses?: number | null;
+  resetPolicy?: ResetPolicy | null;
 }
 
 export function normalizeEntityGrants(
   entityIds: number[],
   entityLimits?: Record<string | number, number | null> | null,
+  entityResets?: Record<string | number, ResetPolicy | null> | null,
 ): GuestEntityGrant[] {
   return entityIds.map((entityId) => ({
     entityId,
     maxUses: entityLimits?.[entityId] ?? null,
+    resetPolicy: entityResets?.[entityId] ?? null,
   }));
 }
 
@@ -90,6 +140,24 @@ export function validateEntityLimits(
     limits[id] = rawVal as number | null;
   }
   return { ok: true, limits };
+}
+
+export function validateEntityResets(
+  value: unknown,
+): { ok: true; resets: Record<number, ResetPolicy | null> } | { ok: false } {
+  if (value === undefined) return { ok: true, resets: {} };
+  if (!value || typeof value !== "object" || Array.isArray(value)) return { ok: false };
+  const resets: Record<number, ResetPolicy | null> = {};
+  for (const [rawKey, rawVal] of Object.entries(value as Record<string, unknown>)) {
+    if (!/^\d+$/.test(rawKey)) return { ok: false };
+    const id = Number(rawKey);
+    if (!Number.isInteger(id)) return { ok: false };
+    if (rawVal !== null && rawVal !== "daily" && rawVal !== "weekly") {
+      return { ok: false };
+    }
+    resets[id] = rawVal as ResetPolicy | null;
+  }
+  return { ok: true, resets };
 }
 
 function toMaxUsesOrNull(v: unknown): number | null {
@@ -365,42 +433,91 @@ export async function setGuestEntities(
           ? (entityId as GuestEntityGrant)
           : { entityId: entityId as number, maxUses: null },
       );
-  // Preserve current `uses` counters for entities that stay granted; entities
-  // removed from the grant set lose their counter (fresh 0 if re-granted).
-  let previousUses = new Map<number, number>();
+  // Preserve current `uses` counters (and reset dates) for entities that
+  // stay granted; removed entities lose their counter (fresh 0 if re-granted).
+  // When the reset policy itself changes, stamp today so the current count
+  // carries into the new window instead of being wiped or kept stale.
+  let previous = new Map<number, { uses: number; resetPolicy: string | null; usesResetAt: string | null }>();
   try {
     const prev = await db
-      .select({ entityId: guestEntitiesTable.entityId, uses: guestEntitiesTable.uses })
+      .select({
+        entityId: guestEntitiesTable.entityId,
+        uses: guestEntitiesTable.uses,
+        resetPolicy: guestEntitiesTable.resetPolicy,
+        usesResetAt: guestEntitiesTable.usesResetAt,
+      })
       .from(guestEntitiesTable)
       .where(eq(guestEntitiesTable.guestSlug, guestSlug));
-    previousUses = new Map(prev.map((r: any) => [Number(r.entityId), toUsesCount(r.uses)]));
+    previous = new Map(
+      prev.map((r: any) => [
+        Number(r.entityId),
+        {
+          uses: toUsesCount(r.uses),
+          resetPolicy: typeof r.resetPolicy === "string" ? r.resetPolicy : null,
+          usesResetAt: typeof r.usesResetAt === "string" ? r.usesResetAt : null,
+        },
+      ]),
+    );
   } catch {
-    previousUses = new Map();
+    previous = new Map();
   }
   await db.delete(guestEntitiesTable).where(eq(guestEntitiesTable.guestSlug, guestSlug));
   if (grants.length > 0) {
+    const today = localDayString();
     await db.insert(guestEntitiesTable).values(
-      grants.map((g) => ({
-        guestSlug,
-        entityId: g.entityId,
-        maxUses: g.maxUses ?? null,
-        uses: previousUses.get(g.entityId) ?? 0,
-      })),
+      grants.map((g) => {
+        const prev = previous.get(g.entityId);
+        const resetPolicy = g.resetPolicy ?? null;
+        const policyChanged = !!prev && (prev.resetPolicy ?? null) !== resetPolicy;
+        return {
+          guestSlug,
+          entityId: g.entityId,
+          maxUses: g.maxUses ?? null,
+          resetPolicy,
+          uses: prev?.uses ?? 0,
+          usesResetAt: policyChanged ? today : (prev?.usesResetAt ?? null),
+        };
+      }),
     );
   }
 }
 
-/** Update only the per-entity limits, preserving grants and `uses` counters. */
+/** Update only the per-entity limits/windows, preserving grants and `uses` counters. */
 export async function setGuestEntityLimits(
   guestSlug: string,
   limits: Record<number, number | null>,
+  resets: Record<number, ResetPolicy | null> = {},
 ): Promise<void> {
   const db = await getDb();
+  const today = localDayString();
+  const touched = new Set<number>();
   for (const [idRaw, maxUses] of Object.entries(limits)) {
     const entityId = Number(idRaw);
+    touched.add(entityId);
+    const resetPolicy = resets[entityId] ?? null;
+    const patch: Record<string, unknown> = { maxUses: maxUses ?? null, resetPolicy };
+    const current = await getGuestEntityGrantRaw(guestSlug, entityId);
+    if (current && (current.resetPolicy ?? null) !== resetPolicy) {
+      // A changed window starts counting today instead of inheriting a stale date.
+      patch.usesResetAt = today;
+    }
     await db
       .update(guestEntitiesTable)
-      .set({ maxUses: maxUses ?? null })
+      .set(patch)
+      .where(and(eq(guestEntitiesTable.guestSlug, guestSlug), eq(guestEntitiesTable.entityId, entityId)));
+  }
+  for (const [idRaw, resetPolicy] of Object.entries(resets)) {
+    const entityId = Number(idRaw);
+    if (touched.has(entityId)) continue; // already handled above
+    const current = await getGuestEntityGrantRaw(guestSlug, entityId);
+    if (!current) continue; // not granted: ignore (PUT validates this first)
+    const patch: Record<string, unknown> = { resetPolicy: resetPolicy ?? null };
+    if ((current.resetPolicy ?? null) !== (resetPolicy ?? null)) {
+      patch.usesResetAt = today;
+    }
+    await db
+      .update(guestEntitiesTable)
+      .set(patch)
       .where(and(eq(guestEntitiesTable.guestSlug, guestSlug), eq(guestEntitiesTable.entityId, entityId)));
   }
 }
@@ -486,13 +603,20 @@ export async function getGuestEntities(guestSlug: string): Promise<GuestEntityIn
       service: entitiesTable.service,
       maxUses: guestEntitiesTable.maxUses,
       uses: guestEntitiesTable.uses,
+      resetPolicy: guestEntitiesTable.resetPolicy,
+      usesResetAt: guestEntitiesTable.usesResetAt,
     })
     .from(guestEntitiesTable)
     .innerJoin(entitiesTable, eq(guestEntitiesTable.entityId, entitiesTable.id))
     .where(eq(guestEntitiesTable.guestSlug, guestSlug));
+  const now = new Date();
   return rows.map((r: any) => {
     const maxUses = toMaxUsesOrNull(r.maxUses ?? r.max_uses);
     const uses = toUsesCount(r.uses);
+    const resetPolicy =
+      r.resetPolicy === "daily" || r.resetPolicy === "weekly" ? (r.resetPolicy as ResetPolicy) : null;
+    const usesResetAt = typeof r.usesResetAt === "string" ? r.usesResetAt : null;
+    const effective = effectiveUses(uses, resetPolicy, usesResetAt, now);
     return {
       id: r.id,
       name: r.name,
@@ -501,31 +625,53 @@ export async function getGuestEntities(guestSlug: string): Promise<GuestEntityIn
       service: r.service,
       maxUses,
       uses,
-      remaining: maxUses === null ? null : Math.max(0, maxUses - uses),
+      remaining: maxUses === null ? null : Math.max(0, maxUses - effective),
+      resetPolicy,
     };
   });
 }
 
 /** Raw grant row (by internal entity id) with counters, or null if not granted. */
-export async function getGuestEntityGrant(
+export async function getGuestEntityGrantRaw(
   guestSlug: string,
   entityDbId: number,
-): Promise<{ maxUses: number | null; uses: number } | null> {
+): Promise<{ maxUses: unknown; uses: unknown; resetPolicy: unknown; usesResetAt: unknown } | null> {
   const db = await getDb();
   const rows = await db
-    .select({ maxUses: guestEntitiesTable.maxUses, uses: guestEntitiesTable.uses })
+    .select({
+      maxUses: guestEntitiesTable.maxUses,
+      uses: guestEntitiesTable.uses,
+      resetPolicy: guestEntitiesTable.resetPolicy,
+      usesResetAt: guestEntitiesTable.usesResetAt,
+    })
     .from(guestEntitiesTable)
     .where(and(eq(guestEntitiesTable.guestSlug, guestSlug), eq(guestEntitiesTable.entityId, entityDbId)))
     .limit(1);
   if (!rows.length) return null;
-  const maxUses = toMaxUsesOrNull((rows[0] as any).maxUses);
-  const uses = toUsesCount((rows[0] as any).uses);
-  return { maxUses, uses };
+  const r = rows[0] as any;
+  return { maxUses: r.maxUses, uses: r.uses, resetPolicy: r.resetPolicy, usesResetAt: r.usesResetAt };
 }
 
-export function isGrantExhausted(grant: { maxUses: number | null; uses: number } | null): boolean {
+export async function getGuestEntityGrant(
+  guestSlug: string,
+  entityDbId: number,
+): Promise<{ maxUses: number | null; uses: number; resetPolicy: ResetPolicy | null; usesResetAt: string | null } | null> {
+  const raw = await getGuestEntityGrantRaw(guestSlug, entityDbId);
+  if (!raw) return null;
+  const maxUses = toMaxUsesOrNull(raw.maxUses);
+  const uses = toUsesCount(raw.uses);
+  const resetPolicy =
+    raw.resetPolicy === "daily" || raw.resetPolicy === "weekly" ? raw.resetPolicy : null;
+  const usesResetAt = typeof raw.usesResetAt === "string" ? raw.usesResetAt : null;
+  return { maxUses, uses, resetPolicy, usesResetAt };
+}
+
+export function isGrantExhausted(
+  grant: { maxUses: number | null; uses: number; resetPolicy?: ResetPolicy | string | null; usesResetAt?: string | null } | null,
+  now: Date = new Date(),
+): boolean {
   if (!grant || grant.maxUses === null) return false;
-  return grant.uses >= grant.maxUses;
+  return effectiveUses(grant.uses, grant.resetPolicy ?? null, grant.usesResetAt ?? null, now) >= grant.maxUses;
 }
 
 /** Atomically-ish increment the `uses` counter (call only after a successful open). */
@@ -555,21 +701,28 @@ export type ConsumeUseResult = "ok" | "exhausted" | "missing";
 export async function consumeGuestEntityUse(
   guestSlug: string,
   entityDbId: number,
-  _opts?: { now?: Date },
+  opts?: { now?: Date },
 ): Promise<ConsumeUseResult> {
   const db = await getDb();
+  const now = opts?.now ?? new Date();
   const current = await getGuestEntityGrant(guestSlug, entityDbId);
   if (!current) return "missing";
-  if (isGrantExhausted(current)) return "exhausted";
+  if (isGrantExhausted(current, now)) return "exhausted";
+  const today = localDayString(now);
+  const monday = mondayString(now);
+  const stale = sql`((reset_policy = 'daily' AND (uses_reset_at IS NULL OR uses_reset_at < ${today})) OR (reset_policy = 'weekly' AND (uses_reset_at IS NULL OR uses_reset_at < ${monday})))`;
   try {
     const updated = await db
       .update(guestEntitiesTable)
-      .set({ uses: sql`${guestEntitiesTable.uses} + 1` })
+      .set({
+        uses: sql`CASE WHEN ${stale} THEN 1 ELSE ${guestEntitiesTable.uses} + 1 END`,
+        usesResetAt: sql`CASE WHEN reset_policy IN ('daily', 'weekly') THEN ${today} ELSE uses_reset_at END`,
+      })
       .where(
         and(
           eq(guestEntitiesTable.guestSlug, guestSlug),
           eq(guestEntitiesTable.entityId, entityDbId),
-          sql`(${guestEntitiesTable.maxUses} IS NULL OR ${guestEntitiesTable.uses} < ${guestEntitiesTable.maxUses})`,
+          sql`(max_uses IS NULL OR uses < max_uses OR ${stale})`,
         ),
       )
       .returning({ uses: guestEntitiesTable.uses });
@@ -579,10 +732,14 @@ export async function consumeGuestEntityUse(
     // read + write (non-atomic, same behaviour as before the hardening).
     const fresh = await getGuestEntityGrant(guestSlug, entityDbId);
     if (!fresh) return "missing";
-    if (isGrantExhausted(fresh)) return "exhausted";
+    if (isGrantExhausted(fresh, now)) return "exhausted";
+    const eff = effectiveUses(fresh.uses, fresh.resetPolicy, fresh.usesResetAt, now);
     await db
       .update(guestEntitiesTable)
-      .set({ uses: fresh.uses + 1 })
+      .set({
+        uses: eff + 1,
+        ...(fresh.resetPolicy ? { usesResetAt: today } : {}),
+      })
       .where(and(eq(guestEntitiesTable.guestSlug, guestSlug), eq(guestEntitiesTable.entityId, entityDbId)));
     return "ok";
   }

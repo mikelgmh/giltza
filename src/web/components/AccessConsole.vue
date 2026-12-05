@@ -31,6 +31,7 @@ interface GuestEntity {
   maxUses?: number | null;
   uses?: number;
   remaining?: number | null;
+  resetPolicy?: string | null;
 }
 interface Guest {
   slug: string;
@@ -117,6 +118,7 @@ const expires = ref<ExpiryPreset>("24h");
 const selectedDevices = ref<number[]>([]);
 /** Optional per-device use limit: "" = unlimited, otherwise integer >= 1. */
 const entityLimits = ref<Record<number, string>>({});
+const entityResets = ref<Record<number, string>>({});
 const schedule = ref<Schedule>(initialSchedule());
 const allowMulti = ref(false);
 const multiPassword = ref("");
@@ -565,6 +567,7 @@ function resetForm(): void {
   schedule.value = initialSchedule();
   selectedDevices.value = devices.value.length > 0 ? [devices.value[0]!.id] : [];
   entityLimits.value = {};
+  entityResets.value = {};
   editingSlug.value = null;
   allowMulti.value = false;
   multiPassword.value = "";
@@ -592,9 +595,13 @@ function openEdit(person: Guest): void {
   schedule.value = person.schedule ? { ...initialSchedule(), ...person.schedule } : initialSchedule();
   editingSlug.value = person.slug;
   entityLimits.value = {};
+  entityResets.value = {};
   for (const e of person.entities) {
     if (typeof e.maxUses === "number" && Number.isInteger(e.maxUses) && e.maxUses >= 1) {
       entityLimits.value[e.id] = String(e.maxUses);
+      if (e.resetPolicy === "daily" || e.resetPolicy === "weekly") {
+        entityResets.value[e.id] = e.resetPolicy;
+      }
     }
   }
   bindInfo.value = null;
@@ -682,6 +689,7 @@ async function unlinkDevice(): Promise<void> {
 function cancelForm(): void {
   showForm.value = false;
   entityLimits.value = {};
+  entityResets.value = {};
   editingSlug.value = null;
   bindInfo.value = null;
   allowMulti.value = false;
@@ -728,6 +736,18 @@ function entityLimitsPayload(): Record<number, number | null> {
     const raw = String(entityLimits.value[id] ?? "").trim();
     if (raw === "") continue;
     out[id] = Number(raw);
+  }
+  return out;
+}
+
+/** entityResets payload: { id: "daily" | "weekly" } only for limited entries. */
+function entityResetsPayload(): Record<number, string> {
+  const out: Record<number, string> = {};
+  for (const id of selectedDevices.value) {
+    const rawLimit = String(entityLimits.value[id] ?? "").trim();
+    if (rawLimit === "") continue;
+    const raw = entityResets.value[id];
+    if (raw === "daily" || raw === "weekly") out[id] = raw;
   }
   return out;
 }
@@ -802,6 +822,7 @@ async function createPerson() {
         schedule: expires.value === "custom" ? { ...schedule.value, days: [...schedule.value.days] } : null,
         entityIds: [...selectedDevices.value],
         entityLimits: entityLimitsPayload(),
+        entityResets: entityResetsPayload(),
         allowMultiDevice: allowMulti.value,
         ...(allowMulti.value ? { password: multiPassword.value } : {}),
         ...(geo
@@ -843,6 +864,7 @@ async function updatePerson() {
       schedule: expires.value === "custom" ? { ...schedule.value, days: [...schedule.value.days] } : null,
       entityIds: [...selectedDevices.value],
       entityLimits: entityLimitsPayload(),
+      entityResets: entityResetsPayload(),
       allowMultiDevice: allowMulti.value,
     };
     if (allowMulti.value && multiPassword.value !== "") {
@@ -1425,6 +1447,52 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
                     <option v-for="opt in expiryOptions" :key="opt.value" :value="opt.value">{{ t(opt.labelKey) }}</option>
                   </select>
                 </label>
+                <div v-if="expires === 'custom'" class="schedule-panel form-schedule">
+                <div class="schedule-heading"><strong>{{ t("c.sch.title") }}</strong><span>{{ t("c.sch.sub") }}</span></div>
+                <label class="schedule-mode">{{ t("c.sch.repeat") }}
+                  <select :value="schedule.mode" @change="schedule = { ...schedule, mode: ($event.target as HTMLSelectElement).value as ScheduleMode }">
+                    <option value="once">{{ t("c.sch.once") }}</option>
+                    <option value="daily">{{ t("c.sch.daily") }}</option>
+                    <option value="weekdays">{{ t("c.sch.weekdays") }}</option>
+                    <option value="custom">{{ t("c.sch.custom") }}</option>
+                  </select>
+                </label>
+                <div v-if="schedule.mode === 'once'" class="schedule-fields">
+                  <label>{{ t("c.sch.from") }}<input v-model="schedule.startDate" type="date" /></label>
+                  <label>{{ t("c.sch.at") }}<input v-model="schedule.startTime" type="time" /></label>
+                  <label>{{ t("c.sch.until") }}<input v-model="schedule.endDate" type="date" /></label>
+                  <label>{{ t("c.sch.at") }}<input v-model="schedule.endTime" type="time" /></label>
+                </div>
+                <template v-else>
+                  <div class="schedule-fields schedule-recurring">
+                    <label>{{ t("c.sch.validFrom") }}<input v-model="schedule.startDate" type="date" /></label>
+                    <label>{{ t("c.sch.untilOpt") }}<input v-model="schedule.endDate" type="date" /></label>
+                    <label>{{ t("c.sch.from") }}<input v-model="schedule.startTime" type="time" /></label>
+                    <label>{{ t("c.sch.until") }}<input v-model="schedule.endTime" type="time" /></label>
+                  </div>
+                  <div v-if="schedule.mode === 'custom'" class="weekday-picker" role="group" aria-label="Días de la semana">
+                    <button
+                      v-for="(day, index) in weekdayLabels"
+                      :key="day + index"
+                      type="button"
+                      :aria-pressed="schedule.days.includes(index)"
+                      :class="schedule.days.includes(index) ? 'weekday selected' : 'weekday'"
+                      @click="toggleDay(index)"
+                    >
+                      {{ day }}
+                    </button>
+                  </div>
+                  <p class="schedule-hint">
+                    {{
+                      schedule.mode === "daily"
+                        ? t("c.sch.hintDaily")
+                        : schedule.mode === "weekdays"
+                          ? t("c.sch.hintWeekdays")
+                          : t("c.sch.hintCustom")
+                    }}
+                  </p>
+                </template>
+                </div>
                 <fieldset class="device-permission-field">
                   <legend>{{ t("c.form.devices") }}</legend>
                   <div class="device-choice-list">
@@ -1440,6 +1508,7 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
                                 ? [...selectedDevices, device.id]
                                 : selectedDevices.filter((id) => id !== device.id);
                               if (!checked) delete entityLimits[device.id];
+                              if (!checked) delete entityResets[device.id];
                             }
                           "
                         />
@@ -1458,6 +1527,17 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
                           :placeholder="t('c.form.limitPh')"
                           :aria-label="t('c.form.limitLabel')"
                         />
+                        <select
+                          v-if="String(entityLimits[device.id] ?? '').trim() !== ''"
+                          v-model="entityResets[device.id]"
+                          class="limit-reset"
+                          :aria-label="t('c.form.resetLabel')"
+                          :title="t('c.form.resetLabel')"
+                        >
+                          <option value="">{{ t("c.form.resetNone") }}</option>
+                          <option value="daily">{{ t("c.form.resetDaily") }}</option>
+                          <option value="weekly">{{ t("c.form.resetWeekly") }}</option>
+                        </select>
                       </label>
                     </div>
                   </div>
@@ -1536,52 +1616,6 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
                     <small class="field-hint">{{ t("c.form.geoRadiusHint") }}</small>
                   </div>
                 </fieldset>
-              </div>
-              <div v-if="expires === 'custom'" class="schedule-panel">
-                <div class="schedule-heading"><strong>{{ t("c.sch.title") }}</strong><span>{{ t("c.sch.sub") }}</span></div>
-                <label class="schedule-mode">{{ t("c.sch.repeat") }}
-                  <select :value="schedule.mode" @change="schedule = { ...schedule, mode: ($event.target as HTMLSelectElement).value as ScheduleMode }">
-                    <option value="once">{{ t("c.sch.once") }}</option>
-                    <option value="daily">{{ t("c.sch.daily") }}</option>
-                    <option value="weekdays">{{ t("c.sch.weekdays") }}</option>
-                    <option value="custom">{{ t("c.sch.custom") }}</option>
-                  </select>
-                </label>
-                <div v-if="schedule.mode === 'once'" class="schedule-fields">
-                  <label>{{ t("c.sch.from") }}<input v-model="schedule.startDate" type="date" /></label>
-                  <label>{{ t("c.sch.at") }}<input v-model="schedule.startTime" type="time" /></label>
-                  <label>{{ t("c.sch.until") }}<input v-model="schedule.endDate" type="date" /></label>
-                  <label>{{ t("c.sch.at") }}<input v-model="schedule.endTime" type="time" /></label>
-                </div>
-                <template v-else>
-                  <div class="schedule-fields schedule-recurring">
-                    <label>{{ t("c.sch.validFrom") }}<input v-model="schedule.startDate" type="date" /></label>
-                    <label>{{ t("c.sch.untilOpt") }}<input v-model="schedule.endDate" type="date" /></label>
-                    <label>{{ t("c.sch.from") }}<input v-model="schedule.startTime" type="time" /></label>
-                    <label>{{ t("c.sch.until") }}<input v-model="schedule.endTime" type="time" /></label>
-                  </div>
-                  <div v-if="schedule.mode === 'custom'" class="weekday-picker" role="group" aria-label="Días de la semana">
-                    <button
-                      v-for="(day, index) in weekdayLabels"
-                      :key="day + index"
-                      type="button"
-                      :aria-pressed="schedule.days.includes(index)"
-                      :class="schedule.days.includes(index) ? 'weekday selected' : 'weekday'"
-                      @click="toggleDay(index)"
-                    >
-                      {{ day }}
-                    </button>
-                  </div>
-                  <p class="schedule-hint">
-                    {{
-                      schedule.mode === "daily"
-                        ? t("c.sch.hintDaily")
-                        : schedule.mode === "weekdays"
-                          ? t("c.sch.hintWeekdays")
-                          : t("c.sch.hintCustom")
-                    }}
-                  </p>
-                </template>
               </div>
               <div v-if="isEditing" ref="boundSectionRef" class="schedule-panel">
                 <div class="schedule-heading">

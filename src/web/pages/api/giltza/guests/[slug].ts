@@ -13,6 +13,7 @@ import {
   hashGuestPassword,
   normalizeEntityGrants,
   validateEntityLimits,
+  validateEntityResets,
 } from "@/db";
 import { isFromHa, getAdminUserId } from "@/shared/admin-auth";
 import { computeGuestExpiry, json, type ExpiryPreset } from "@/shared/giltza";
@@ -79,11 +80,12 @@ export const PUT: APIRoute = async ({ request, cookies, params, clientAddress })
   const hasSchedule = body?.schedule !== undefined;
   const hasEntityIds = body?.entityIds !== undefined;
   const hasEntityLimits = body?.entityLimits !== undefined;
+  const hasEntityResets = body?.entityResets !== undefined;
   const hasActive = body?.active !== undefined;
   const hasMulti = body?.allowMultiDevice !== undefined;
   const hasPassword = body?.password !== undefined;
   const hasGeo = body?.geoLat !== undefined || body?.geoLng !== undefined || body?.geoRadiusM !== undefined;
-  if (!hasName && !hasRelation && !hasPreset && !hasSchedule && !hasEntityIds && !hasEntityLimits && !hasActive && !hasMulti && !hasPassword && !hasGeo) {
+  if (!hasName && !hasRelation && !hasPreset && !hasSchedule && !hasEntityIds && !hasEntityLimits && !hasEntityResets && !hasActive && !hasMulti && !hasPassword && !hasGeo) {
     return json({ error: "Nothing to update", code: "invalid_body" }, 400);
   }
 
@@ -179,6 +181,28 @@ export const PUT: APIRoute = async ({ request, cookies, params, clientAddress })
     }
   }
 
+  let entityResets: Record<number, "daily" | "weekly" | null> = {};
+  if (hasEntityResets) {
+    const parsed = validateEntityResets(body.entityResets);
+    if (!parsed.ok) {
+      return json({ error: "entityResets must map entity ids to daily, weekly or null", code: "invalid_body" }, 400);
+    }
+    entityResets = parsed.resets;
+    for (const idRaw of Object.keys(entityResets)) {
+      const id = Number(idRaw);
+      if (hasEntityIds) {
+        if (!(body.entityIds as number[]).includes(id)) {
+          return json({ error: `entityResets id ${id} is not granted`, code: "invalid_body" }, 400);
+        }
+      } else {
+        const grants = await getGuestEntities(slug);
+        if (!grants.some((g) => g.id === id)) {
+          return json({ error: `entityResets id ${id} is not granted`, code: "invalid_body" }, 400);
+        }
+      }
+    }
+  }
+
   if (hasActive) {
     if (typeof body.active !== "boolean") {
       return json({ error: "active (boolean) required", code: "invalid_body" }, 400);
@@ -265,9 +289,9 @@ export const PUT: APIRoute = async ({ request, cookies, params, clientAddress })
   if (hasEntityIds) {
     // Full grant replacement: preserves `uses` for kept entities, resets to 0
     // for newly added ones; removed entities lose their counter.
-    await setGuestEntities(slug, normalizeEntityGrants(body.entityIds as number[], entityLimits));
-  } else if (hasEntityLimits) {
-    await setGuestEntityLimits(slug, entityLimits);
+    await setGuestEntities(slug, normalizeEntityGrants(body.entityIds as number[], entityLimits, entityResets));
+  } else if (hasEntityLimits || hasEntityResets) {
+    await setGuestEntityLimits(slug, entityLimits, entityResets);
   }
 
   const updated = await getGuestBySlug(slug);

@@ -9,6 +9,7 @@ import {
   hashGuestPassword,
   normalizeEntityGrants,
   validateEntityLimits,
+  validateEntityResets,
 } from "@/db";
 import { isFromHa, getAdminUserId } from "@/shared/admin-auth";
 import {
@@ -98,6 +99,18 @@ export const POST: APIRoute = async ({ request, cookies, clientAddress }) => {
     }
   }
 
+  // Optional per-entity reset windows: { "<id>": "daily" | "weekly" | null }.
+  const resetsParsed = validateEntityResets(body?.entityResets);
+  if (!resetsParsed.ok) {
+    return json({ error: "entityResets must map entity ids to daily, weekly or null", code: "invalid_body" }, 400);
+  }
+  for (const idRaw of Object.keys(resetsParsed.resets)) {
+    const id = Number(idRaw);
+    if (!entityIds.includes(id)) {
+      return json({ error: `entityResets id ${id} is not granted`, code: "invalid_body" }, 400);
+    }
+  }
+
   const allowMultiDevice = body?.allowMultiDevice === true;
   let passwordHash: string | null = null;
   if (allowMultiDevice) {
@@ -146,7 +159,7 @@ export const POST: APIRoute = async ({ request, cookies, clientAddress }) => {
     geoLng,
     geoRadiusM,
   });
-  await setGuestEntities(guest.slug, normalizeEntityGrants(entityIds, limitsParsed.limits));
+  await setGuestEntities(guest.slug, normalizeEntityGrants(entityIds, limitsParsed.limits, resetsParsed.resets));
 
   return json({ ...guest, valid: isGuestAccessValid(guest), entities: await getGuestEntities(guest.slug) }, 201);
 };

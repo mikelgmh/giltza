@@ -101,4 +101,65 @@ describe("entity use limits", () => {
 
     expect(await db.consumeGuestEntityUse(guest.slug, 999999)).toBe("missing");
   });
+
+  it("validates entityResets (daily, weekly or null)", async () => {
+    expect(db.validateEntityResets(undefined).ok).toBe(true);
+    expect(db.validateEntityResets({}).ok).toBe(true);
+    expect(db.validateEntityResets({ "3": "daily", "4": "weekly", "5": null }).ok).toBe(true);
+    expect(db.validateEntityResets({ "3": "monthly" }).ok).toBe(false);
+    expect(db.validateEntityResets({ "3": "" }).ok).toBe(false);
+    expect(db.validateEntityResets({ "3": 1 }).ok).toBe(false);
+    expect(db.validateEntityResets({ abc: "daily" }).ok).toBe(false);
+    expect(db.validateEntityResets(["daily"]).ok).toBe(false);
+  });
+
+  it("resets daily counters on a new local day", async () => {
+    const guest = await db.createGuest({ name: "Daily Reset Guest" });
+    const door = await db.createEntity("Door D", "lock.daily_door", "lock", "open");
+    await db.setGuestEntities(guest.slug, [{ entityId: door.id, maxUses: 2, resetPolicy: "daily" }]);
+
+    const yesterday = new Date();
+    yesterday.setDate(yesterday.getDate() - 1);
+    expect(await db.consumeGuestEntityUse(guest.slug, door.id, { now: yesterday })).toBe("ok");
+    expect(await db.consumeGuestEntityUse(guest.slug, door.id, { now: yesterday })).toBe("ok");
+    // Limit reached yesterday…
+    expect(await db.consumeGuestEntityUse(guest.slug, door.id, { now: yesterday })).toBe("exhausted");
+
+    // …but today the window rolled over: 2 fresh uses.
+    expect(await db.consumeGuestEntityUse(guest.slug, door.id)).toBe("ok");
+    expect(await db.consumeGuestEntityUse(guest.slug, door.id)).toBe("ok");
+    expect(await db.consumeGuestEntityUse(guest.slug, door.id)).toBe("exhausted");
+
+    const grants = await db.getGuestEntities(guest.slug);
+    expect(grants[0]!.resetPolicy).toBe("daily");
+    // Raw counter kept counting; effective remaining accounts for the window.
+    expect(grants[0]!.remaining).toBe(0);
+    expect(db.isGrantExhausted({ maxUses: 2, uses: 99, resetPolicy: "daily", usesResetAt: "2000-01-01" })).toBe(false);
+  });
+
+  it("resets weekly counters on Monday", async () => {
+    const guest = await db.createGuest({ name: "Weekly Reset Guest" });
+    const door = await db.createEntity("Door W", "lock.weekly_door", "lock", "open");
+    await db.setGuestEntities(guest.slug, [{ entityId: door.id, maxUses: 1, resetPolicy: "weekly" }]);
+
+    // A Sunday: use the single weekly allowance.
+    const sunday = new Date(2026, 11, 6, 12, 0, 0); // 2026-12-06 is a Sunday
+    expect(await db.consumeGuestEntityUse(guest.slug, door.id, { now: sunday })).toBe("ok");
+    expect(await db.consumeGuestEntityUse(guest.slug, door.id, { now: sunday })).toBe("exhausted");
+
+    // Next day (Monday) the window rolled over.
+    const monday = new Date(2026, 11, 7, 12, 0, 0);
+    expect(await db.consumeGuestEntityUse(guest.slug, door.id, { now: monday })).toBe("ok");
+    expect(await db.consumeGuestEntityUse(guest.slug, door.id, { now: monday })).toBe("exhausted");
+  });
+
+  it("keeps unlimited grants untouched by resets", async () => {
+    const guest = await db.createGuest({ name: "Unlimited Reset Guest" });
+    const door = await db.createEntity("Door U", "lock.unlimited_door", "lock", "open");
+    await db.setGuestEntities(guest.slug, [{ entityId: door.id, maxUses: null, resetPolicy: "daily" }]);
+    // No cap: consume always ok and remaining stays null.
+    expect(await db.consumeGuestEntityUse(guest.slug, door.id)).toBe("ok");
+    const grants = await db.getGuestEntities(guest.slug);
+    expect(grants[0]!.remaining).toBeNull();
+  });
 });

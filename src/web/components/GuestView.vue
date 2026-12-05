@@ -17,6 +17,7 @@ interface GuestEntity {
   maxUses?: number | null;
   uses?: number;
   remaining?: number | null;
+  resetPolicy?: string | null;
 }
 
 interface GuestSchedule {
@@ -477,12 +478,24 @@ async function unlock(entityId: string): Promise<boolean> {
 }
 
 function isExhausted(entity: GuestEntity): boolean {
-  return typeof entity.maxUses === "number" && (entity.uses ?? 0) >= entity.maxUses;
+  return typeof entity.maxUses === "number" && (entity.remaining ?? 1) <= 0;
+}
+
+function resetKind(entity: GuestEntity): "day" | "week" | "" {
+  return entity.resetPolicy === "daily" ? "day" : entity.resetPolicy === "weekly" ? "week" : "";
 }
 
 function exhaustedText(entity: GuestEntity): string {
-  const used = entity.uses ?? 0;
-  return t("g.exhausted", { used, max: entity.maxUses ?? 0 });
+  const used = (entity.maxUses ?? 0) - (entity.remaining ?? 0);
+  const key =
+    entity.resetPolicy === "daily" ? "g.exhaustedDay" : entity.resetPolicy === "weekly" ? "g.exhaustedWeek" : "g.exhausted";
+  return t(key, { used, max: entity.maxUses ?? 0 });
+}
+
+function remainingText(entity: GuestEntity): string {
+  const key =
+    entity.resetPolicy === "daily" ? "g.remainingDay" : entity.resetPolicy === "weekly" ? "g.remainingWeek" : "g.remaining";
+  return t(key, { n: entity.remaining ?? 0, max: entity.maxUses ?? 0 });
 }
 
 function stateLabel(state: string): string {
@@ -578,6 +591,7 @@ const geoAlert = ref(false);
             <span><strong>{{ entity.name }}</strong><span class="guest-ready"><span class="live-dot" /> {{ stateLabel(entity.state) }}</span></span>
           </div>
           <div v-if="isExhausted(entity)" class="guest-expiry"><span>{{ exhaustedText(entity) }}</span></div>
+          <div v-else-if="typeof entity.maxUses === 'number' && (entity.remaining ?? 0) > 0" class="guest-expiry"><span>{{ remainingText(entity) }}</span></div>
           <button
             v-if="sliderMode(entity.entity_id) === 'idle'"
             class="unlock-button"

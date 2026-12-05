@@ -169,6 +169,8 @@ async function init() {
       entity_id INTEGER NOT NULL,
       max_uses INTEGER NULL,
       uses INTEGER NOT NULL DEFAULT 0,
+      reset_policy TEXT NULL,
+      uses_reset_at TEXT NULL,
       PRIMARY KEY (guest_slug, entity_id)
     )`);
     _db.run(sql`CREATE TABLE IF NOT EXISTS guest_devices (
@@ -192,6 +194,8 @@ async function init() {
     try { _db.run(sql`ALTER TABLE guest_devices ADD COLUMN user_agent TEXT NULL`); } catch {}
     try { _db.run(sql`ALTER TABLE guest_entities ADD COLUMN max_uses INTEGER NULL`); } catch {}
     try { _db.run(sql`ALTER TABLE guest_entities ADD COLUMN uses INTEGER NOT NULL DEFAULT 0`); } catch {}
+    try { _db.run(sql`ALTER TABLE guest_entities ADD COLUMN reset_policy TEXT NULL`); } catch {}
+    try { _db.run(sql`ALTER TABLE guest_entities ADD COLUMN uses_reset_at TEXT NULL`); } catch {}
     // Legacy cleanup: dropped tables and orphan config keys.
     try { await runLegacyCleanup(_db); } catch {}
   } else {
@@ -239,6 +243,8 @@ async function init() {
       entity_id INTEGER NOT NULL,
       max_uses INTEGER NULL,
       uses INTEGER NOT NULL DEFAULT 0,
+      reset_policy TEXT NULL,
+      uses_reset_at TEXT NULL,
       PRIMARY KEY (guest_slug, entity_id)
     )`);
     await _db.execute(sql`CREATE TABLE IF NOT EXISTS guest_devices (
@@ -262,6 +268,8 @@ async function init() {
     try { await _db.execute(sql`ALTER TABLE guest_devices ADD COLUMN IF NOT EXISTS user_agent TEXT NULL`); } catch {}
     try { await _db.execute(sql`ALTER TABLE guest_entities ADD COLUMN IF NOT EXISTS max_uses INTEGER NULL`); } catch {}
     try { await _db.execute(sql`ALTER TABLE guest_entities ADD COLUMN IF NOT EXISTS uses INTEGER NOT NULL DEFAULT 0`); } catch {}
+    try { await _db.execute(sql`ALTER TABLE guest_entities ADD COLUMN IF NOT EXISTS reset_policy TEXT NULL`); } catch {}
+    try { await _db.execute(sql`ALTER TABLE guest_entities ADD COLUMN IF NOT EXISTS uses_reset_at TEXT NULL`); } catch {}
     try { await runLegacyCleanup(_db); } catch {}
   }
 
