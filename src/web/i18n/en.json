@@ -275,6 +275,7 @@
   "g.ready": "Ready",
   "g.unknown": "Unknown state",
   "g.open": "Open door",
+  "g.open.wait": "Wait {n}s",
   "g.opening": "Opening…",
   "g.slide": "Slide to open",
   "g.openedBtn": "Open",

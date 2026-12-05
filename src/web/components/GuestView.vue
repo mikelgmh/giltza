@@ -158,6 +158,7 @@ function findEntity(entityId: string): GuestEntity | undefined {
 }
 
 function armSlider(entityId: string): void {
+  if (openCooldownLeft.value > 0) return;
   const ent = findEntity(entityId);
   if (ent && isExhausted(ent)) return;
   window.clearTimeout(openedTimer.value[entityId]);
@@ -306,8 +307,31 @@ function startLinkCooldown(seconds: number): void {
     }
   }, 1000);
 }
+
+/** Tras un 429 al abrir, deshabilita la apertura con cuenta atrás. El
+ *  límite es por IP/invitado, así que basta un solo contador global. */
+const openCooldownLeft = ref(0);
+let openCooldownTimer: number | undefined;
+function startOpenCooldown(seconds: number): void {
+  window.clearInterval(openCooldownTimer);
+  openCooldownLeft.value = Math.max(1, Math.min(600, Math.ceil(seconds)));
+  // Un slider a medio arrastrar quedaría muerto durante el cooldown.
+  sliderState.value = Object.fromEntries(
+    Object.keys(sliderState.value).map((k) => [k, "idle" as const]),
+  );
+  slideX.value = {};
+  openCooldownTimer = window.setInterval(() => {
+    openCooldownLeft.value -= 1;
+    if (openCooldownLeft.value <= 0) {
+      window.clearInterval(openCooldownTimer);
+      openCooldownTimer = undefined;
+      openCooldownLeft.value = 0;
+    }
+  }, 1000);
+}
 onBeforeUnmount(() => {
   window.clearInterval(linkCooldownTimer);
+  window.clearInterval(openCooldownTimer);
 });
 
 function getPosition(timeoutMs = 20000): Promise<{ lat: number; lng: number; accuracy: number | null }> {
@@ -405,8 +429,10 @@ async function requestGeo(): Promise<void> {
 }
 
 async function unlock(entityId: string): Promise<boolean> {
+  if (openCooldownLeft.value > 0) return false;
   opening.value = { ...opening.value, [entityId]: true };
   openMessage.value = "";
+  let rateRetryAfter: number | undefined;
   try {
     // Geofencing: la ubicación se pide al cargar (requestGeo); al abrir se
     // intenta además una lectura fresca (10 s) y se reutilizan las coords
@@ -446,6 +472,10 @@ async function unlock(entityId: string): Promise<boolean> {
       const detail = typeof (body as { error?: unknown }).error === "string"
         ? (body as { error: string }).error
         : `HTTP ${res.status}`;
+      const retryAfter = (body as { retryAfter?: unknown }).retryAfter;
+      if (typeof retryAfter === "number" && Number.isFinite(retryAfter)) {
+        rateRetryAfter = Math.max(1, Math.ceil(retryAfter));
+      }
       const err = new Error(detail) as Error & { code?: string };
       if (code) err.code = code;
       throw err;
@@ -468,6 +498,9 @@ async function unlock(entityId: string): Promise<boolean> {
         /* refresh is best-effort. */
       }
       openMessage.value = errorText(e);
+    } else if (code === "rate_limited") {
+      startOpenCooldown(rateRetryAfter ?? 60);
+      openMessage.value = t("g.openFail", { error: errorText(e) });
     } else {
       openMessage.value = t("g.openFail", { error: errorText(e) });
     }
@@ -596,10 +629,10 @@ const geoAlert = ref(false);
             v-if="sliderMode(entity.entity_id) === 'idle'"
             class="unlock-button"
             type="button"
-            :disabled="!!opening[entity.entity_id] || (!info.deviceRegistered && !linkDone) || (info.hasGeo && geoStatus !== 'granted') || isExhausted(entity)"
+            :disabled="!!opening[entity.entity_id] || (!info.deviceRegistered && !linkDone) || (info.hasGeo && geoStatus !== 'granted') || isExhausted(entity) || openCooldownLeft > 0"
             @click="armSlider(entity.entity_id)"
           >
-            <Icon name="door-open" :size="17" /> {{ t("g.open") }}
+            <Icon name="door-open" :size="17" /> {{ openCooldownLeft > 0 ? t("g.open.wait", { n: openCooldownLeft }) : t("g.open") }}
           </button>
           <div
             v-else-if="sliderMode(entity.entity_id) === 'armed' && !isExhausted(entity)"

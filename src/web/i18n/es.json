@@ -275,6 +275,7 @@
   "g.ready": "Lista",
   "g.unknown": "Estado desconocido",
   "g.open": "Abrir puerta",
+  "g.open.wait": "Espera {n} s",
   "g.opening": "Abriendo…",
   "g.slide": "Desliza para abrir",
   "g.openedBtn": "Abierta",
