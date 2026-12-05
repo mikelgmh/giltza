@@ -1,3 +1,10 @@
+# [2.16.0](https://github.com/mikelgmh/giltza/compare/v2.15.0...v2.16.0) (2026-12-05)
+
+
+### Features
+
+* **admin:** clarify per-device use limit and reset in access dialog ([d97bc53](https://github.com/mikelgmh/giltza/commit/d97bc536aef3eed84967b062db41368f4fab97c9))
+
 # [2.15.0](https://github.com/mikelgmh/giltza/compare/v2.14.1...v2.15.0) (2026-12-05)
 
 
