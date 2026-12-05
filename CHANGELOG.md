@@ -1,3 +1,10 @@
+## [2.3.4](https://github.com/mikelgmh/giltza/compare/v2.3.3...v2.3.4) (2026-12-05)
+
+
+### Bug Fixes
+
+* **guest:** import missing onBeforeUnmount for cooldown timer cleanup ([e6c150e](https://github.com/mikelgmh/giltza/commit/e6c150ea916b3c0378a28726662a17b97248cf9a))
+
 ## [2.3.3](https://github.com/mikelgmh/giltza/compare/v2.3.2...v2.3.3) (2026-12-05)
 
 
