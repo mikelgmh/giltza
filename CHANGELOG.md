@@ -1,3 +1,10 @@
+## [2.14.1](https://github.com/mikelgmh/giltza/compare/v2.14.0...v2.14.1) (2026-12-05)
+
+
+### Bug Fixes
+
+* **health:** allow cross-origin reads of public health endpoint ([20a6637](https://github.com/mikelgmh/giltza/commit/20a66373d9c6c8e57fe9ecf067c0b84b16768908))
+
 # [2.14.0](https://github.com/mikelgmh/giltza/compare/v2.13.0...v2.14.0) (2026-12-05)
 
 
