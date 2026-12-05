@@ -1,3 +1,10 @@
+# [2.10.0](https://github.com/mikelgmh/giltza/compare/v2.9.2...v2.10.0) (2026-12-05)
+
+
+### Features
+
+* **admin:** sticky dialog header and footer, lock body scroll, drop Casa Granero branding ([ea9a3af](https://github.com/mikelgmh/giltza/commit/ea9a3afcb67130ff77f5a071caf64085a3fc2dc4))
+
 ## [2.9.2](https://github.com/mikelgmh/giltza/compare/v2.9.1...v2.9.2) (2026-12-05)
 
 
