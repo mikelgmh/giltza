@@ -1,19 +1,44 @@
 # 🏠 Giltza
 
-**A web console to manage home access via Home Assistant, with guest links, multilingual support, and Docker deployment.**
+**A web console to manage home access via Home Assistant, with guest links, schedules, multi-device passwords, usage limits, geofencing, multilingual support, and Docker deployment.**
 
 ---
 
 ## ✨ Features
 
-- **Guest links** — Each person gets a unique link (`/guest/<slug>`) with an expiry date/schedule and access to specific entities (locks, buttons, etc.).
-- **Device binding** — A link binds to the first browser that opens it; the admin can unlink it to allow a fresh bind.
-- **Dynamic entity management** — Entities are stored in the database, discovered from Home Assistant or added manually. No hardcoded doors.
-- **Admin console** — Web panel to manage guest links, devices, recent activity, and settings.
-- **Standalone admin login** — Outside the Home Assistant add-on, the admin signs in with a HA URL + long-lived token (validated live).
-- **Multilingual** — English and Spanish (toggle in the console header).
-- **Database** — SQLite (default) or PostgreSQL via Drizzle ORM.
+### Personal access links
+- **Guest links** — Each person gets a unique link (`/guest/<slug>`) with access to specific entities (locks, buttons, switches — discovered from Home Assistant, never hardcoded).
+- **Expiry presets & schedules** — 24h, end-of-day, 7 days, permanent, or custom: one-off calendar ranges, daily, weekdays, or picked weekdays with time windows. Expired links auto-deactivate via cron (never deleted).
+- **QR codes** — Show/download the QR of any access; copy or **regenerate** links (rotation invalidates the old one and copies the new one).
+
+### Device binding
+- **Single binding by default** — A link binds to the first browser that opens it; re-posting the same key is idempotent, another device gets `409`.
+- **Multi-device (optional, password-protected)** — Allow unlimited devices per access, guarded by a mandatory strong password (8+ chars, upper/lower/number/symbol, scrypt-hashed, brute-force rate-limited). New browsers link by entering the password; the taken page becomes a password prompt.
+- **Admin device control** — See every linked device (browser, OS, IP, date), unlink all to allow a fresh bind.
+
+### Usage limits
+- **Per-entity counters** — Optional max uses per lock/device (unlimited by default). Each successful open increments the counter; exhausted entities are rejected server-side **before** touching Home Assistant.
+- **Guest feedback** — Exhausted doors show as disabled with a “limit reached (X of Y)” message.
+
+### Geofencing
+- **Area-restricted access** — Optional per-access location (point + radius picked on an embedded map). The guest page asks for location permission on load (spinner → tick / error states, iOS guidance included).
+- **Server-side enforcement** — Coordinates are verified with haversine on every open; outside the area the guest gets a dialog (never revealing the required location). Location is only ever sent when opening, never when linking.
+
+### Guest page
+- **Slide to open**, live lock state, bound/not-bound/taken flows, link cooldown countdown after rate limits, QR-style dialogs instead of native alerts.
+
+### Admin console
+- **Accesos / Dispositivos / Actividad / Ajustes** — People table with search + filters and an overflow menu (edit, copy link, QR, regenerate, revoke/restore, delete, linked devices), device discovery from HA, real activity log, public-URL settings.
+- **First-run setup wizard** — HA connection probe, public URL help, re-openable from settings.
+- **Standalone admin login** — Outside the HA add-on, sign in with a HA URL + long-lived token (validated live).
+- **Multilingual** — English (default) and Spanish, toggle in the header, dictionaries in lockstep (`src/web/i18n/`).
+
+### Platform
+- **Home Assistant add-on** — Ingress support (subpath-aware assets), `panel_icon`, supervisor-managed config.
+- **Database** — SQLite (default) or PostgreSQL via Drizzle ORM, auto-migrated on boot.
+- **Security** — Scrypt password hashing, rate limits on opens/links/password attempts, unguessable slugs + device keys (only hashes stored).
 - **Docker** — Ready-to-deploy with Docker Compose.
+- **Automated releases** — semantic-release on push to `main` (see below).
 
 ---
 
@@ -229,10 +254,13 @@ src/
 │   ├── auth.ts           # Signed admin sessions (HA login)
 │   ├── admin-auth.ts     # Ingress vs session admin check
 │   ├── setup.ts          # Effective config + validation + HA probes
-│   └── giltza.ts         # Guest expiry, HA actions, rate limit
+│   ├── giltza.ts         # Guest expiry, HA actions, rate limit
+│   ├── geo.ts            # Geofencing helpers (geolib)
+│   ├── guest-password.ts # Multi-device password rules
+│   └── user-agent.ts     # Browser/OS parsing for linked devices
 ├── db/                   # Drizzle factory, guests, entities, access log, config
 └── web/
-    ├── components/       # AccessConsole, SetupWizard, guest views
+    ├── components/       # AccessConsole, SetupWizard, guest views, GeoMapPicker, ui/map
     ├── pages/api/giltza/ # Admin + public guest APIs
     └── i18n/             # es.json / en.json
 ```
