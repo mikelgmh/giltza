@@ -1,3 +1,10 @@
+# [2.7.0](https://github.com/mikelgmh/giltza/compare/v2.6.0...v2.7.0) (2026-12-05)
+
+
+### Features
+
+* **guest:** simplify footer, link giltza to repo ([abf0b59](https://github.com/mikelgmh/giltza/commit/abf0b59bd5fe6507724e9d4ed8a6dca982e8f09f))
+
 # [2.6.0](https://github.com/mikelgmh/giltza/compare/v2.5.0...v2.6.0) (2026-12-05)
 
 
