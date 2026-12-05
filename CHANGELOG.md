@@ -1,3 +1,10 @@
+## [2.8.1](https://github.com/mikelgmh/giltza/compare/v2.8.0...v2.8.1) (2026-12-05)
+
+
+### Bug Fixes
+
+* **guest:** keep space between geo notice sentences ([a8ce4b9](https://github.com/mikelgmh/giltza/commit/a8ce4b9a526650f1a2fd3af24068f1550f61f8be))
+
 # [2.8.0](https://github.com/mikelgmh/giltza/compare/v2.7.1...v2.8.0) (2026-12-05)
 
 
