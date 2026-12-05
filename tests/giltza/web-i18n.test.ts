@@ -42,10 +42,15 @@ describe("web i18n parity (es/en)", () => {
     }
   });
 
-  it("brands the visible app as giltza (and keeps Casa Granero untouched)", () => {
+  it("brands the visible app as giltza (no Casa Granero leftovers)", () => {
     expect(es["c.brand.home"]).toContain("Giltza");
     expect(en["c.brand.home"]).toContain("Giltza");
-    expect(es["c.home"]).toBe("Casa Granero");
-    expect(en["c.home"]).toBe("Casa Granero");
+    for (const dict of [es, en]) {
+      for (const [key, value] of Object.entries(dict)) {
+        expect(value).not.toContain("Casa Granero");
+        expect(value).not.toContain("CASA GRANERO");
+      }
+      expect(Object.keys(dict)).not.toContain("c.home");
+    }
   });
 });

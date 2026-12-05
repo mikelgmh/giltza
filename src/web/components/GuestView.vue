@@ -465,25 +465,21 @@ const geoAlert = ref(false);
       </div>
       <div v-else-if="notFound" class="guest-card">
         <span class="guest-icon denied"><Icon name="lock-keyhole" :size="22" /></span>
-        <div class="eyebrow">{{ t("g.home") }}</div>
         <h1>{{ t("g.notfound.title") }}</h1>
         <p>{{ t("g.notfound.body") }}</p>
       </div>
       <div v-else-if="showRevoked" class="guest-card">
         <span class="guest-icon denied"><Icon name="lock-keyhole" :size="22" /></span>
-        <div class="eyebrow">{{ t("g.home") }}</div>
         <h1>{{ t("g.revoked.title") }}</h1>
         <p>{{ t("g.revoked.body") }}</p>
       </div>
       <div v-else-if="showExpired" class="guest-card">
         <span class="guest-icon denied"><Icon name="lock-keyhole" :size="22" /></span>
-        <div class="eyebrow">{{ t("g.home") }}</div>
         <h1>{{ t("g.expired.title") }}</h1>
         <p>{{ t("g.expired.body") }}</p>
       </div>
       <div v-else-if="showTaken" class="guest-card">
         <span class="guest-icon denied"><Icon name="lock-keyhole" :size="22" /></span>
-        <div class="eyebrow">{{ t("g.home") }}</div>
         <h1>{{ t("g.taken.title") }}</h1>
         <p>{{ t("g.taken.body") }}</p>
       </div>

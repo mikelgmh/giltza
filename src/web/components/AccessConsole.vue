@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import qrcode from "qrcode-generator";
 import DeviceRow, { type Device } from "./DeviceRow.vue";
 import Icon from "./Icon.vue";
@@ -141,6 +141,15 @@ const geoPickerRadius = computed(() => {
 });
 const notice = ref("");
 const qrSlug = ref<string | null>(null);
+
+/** Con el dialog abierto, la página de detrás no hace scroll. */
+watch(showForm, (open) => {
+  if (typeof document === "undefined") return;
+  document.body.style.overflow = open ? "hidden" : "";
+});
+onBeforeUnmount(() => {
+  document.body.style.overflow = "";
+});
 interface ConfirmDialog {
   title: string;
   body: string;
@@ -1173,7 +1182,7 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
 
     <section class="workspace">
       <header class="topbar">
-        <div class="crumb">{{ t("c.home") }} <span>/</span> <strong>{{ titles[view] }}</strong></div>
+        <div class="crumb"><strong>{{ titles[view] }}</strong></div>
         <div class="top-actions">
           <button class="text-button" type="button" :title="t('c.lang.switch')" @click="toggleLang">
             {{ lang === "es" ? "EN" : "ES" }}
@@ -1186,7 +1195,7 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
       <div class="content">
         <div class="page-heading">
           <div>
-            <div class="eyebrow">{{ t("c.eyebrow.home") }} <span>·</span> {{ eyebrows[view] }}</div>
+            <div class="eyebrow">{{ eyebrows[view] }}</div>
             <h1>{{ titles[view] }}</h1>
             <p>{{ descriptions[view] }}</p>
           </div>
@@ -1229,14 +1238,14 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
             </div>
             <div v-if="showForm" class="qr-overlay form-overlay" @click.self="cancelForm" @keydown.escape="cancelForm">
               <div class="qr-dialog form-dialog" role="dialog" aria-modal="true" :aria-label="isEditing ? t('c.form.editTitle') : t('c.form.title')">
-              <div class="create-panel">
-              <div class="create-heading">
+              <div class="create-heading form-header">
                 <div>
                   <strong>{{ isEditing ? t("c.form.editTitle") : t("c.form.title") }}</strong>
                   <p>{{ isEditing ? t("c.form.editSub") : t("c.form.sub") }}</p>
                 </div>
                 <button class="close-button" type="button" :aria-label="t('c.form.close')" @click="cancelForm"><Icon name="x" :size="18" /></button>
               </div>
+              <div class="create-panel">
               <div class="form-grid">
                 <label>{{ t("c.form.name") }}<input v-model="name" autofocus :placeholder="t('c.form.namePh')" /></label>
                 <label>{{ t("c.form.relation") }}
@@ -1421,12 +1430,11 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
                   <Icon name="link-2" :size="15" /> {{ t("c.form.unlink") }}
                 </button>
               </div>
-              <div class="create-footer">
-                <span><Icon name="shield-check" :size="15" /> {{ t("c.form.revokeNote") }}</span>
+              </div>
+              <div class="create-footer form-footer">
                 <button class="primary-button" type="button" :disabled="!name.trim()" @click="savePerson">
                   {{ isEditing ? t("c.form.update") : t("c.form.create") }} <Icon name="arrow-up-right" :size="15" />
                 </button>
-              </div>
               </div>
               </div>
             </div>
