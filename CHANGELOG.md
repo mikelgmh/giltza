@@ -1,3 +1,10 @@
+## [2.17.1](https://github.com/mikelgmh/giltza/compare/v2.17.0...v2.17.1) (2026-12-05)
+
+
+### Bug Fixes
+
+* **db:** repair readonly database and surface failed migrations ([bf9b58e](https://github.com/mikelgmh/giltza/commit/bf9b58e87fb49c8042409d9eba39182a3c92ac9a))
+
 # [2.17.0](https://github.com/mikelgmh/giltza/compare/v2.16.0...v2.17.0) (2026-12-05)
 
 
