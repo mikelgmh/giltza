@@ -1,7 +1,9 @@
 <script setup lang="ts">
-import { computed, defineComponent, onBeforeUnmount, ref, watch } from "vue";
+import { computed, defineComponent, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import type { Map as MapLibreMap } from "maplibre-gl";
 import { Map, MapControls, MapMarker, MarkerContent, useMap } from "./ui/map";
+import Icon from "./Icon.vue";
+import { useI18n } from "../lib/i18n";
 
 /**
  * Geo-point picker built on mapcn-vue (MapLibre): click moves the marker,
@@ -35,11 +37,156 @@ const initialCenter = computed<[number, number]>(() =>
   hasPoint.value ? [props.lng as number, props.lat as number] : MADRID,
 );
 
-const mapRef = ref<{ map: { value: MapLibreMap | null } } | null>(null);
+const mapRef = ref<{ map?: MapLibreMap | null } | null>(null);
+const { t } = useI18n();
 
-/** Center the view on a point (used after "use my location"). */
+/* ── Place search (Photon, no API key) ── */
+interface PhotonProperties {
+  osm_type?: string;
+  osm_id?: number;
+  name?: string;
+  street?: string;
+  housenumber?: string;
+  city?: string;
+  town?: string;
+  village?: string;
+  hamlet?: string;
+  suburb?: string;
+  state?: string;
+  country?: string;
+}
+interface PhotonFeature {
+  type: string;
+  properties: PhotonProperties;
+  geometry: { type: string; coordinates: [number, number] };
+}
+
+const searchWrapRef = ref<HTMLElement | null>(null);
+const query = ref("");
+const results = ref<PhotonFeature[]>([]);
+const searching = ref(false);
+const searchError = ref(false);
+const showResults = ref(false);
+const activeIndex = ref(-1);
+let debounceTimer: ReturnType<typeof setTimeout> | null = null;
+let searchAbort: AbortController | null = null;
+
+function placeTitle(p: PhotonProperties): string {
+  const streetLine = [p.street, p.housenumber].filter(Boolean).join(" ");
+  return p.name ?? streetLine ?? p.city ?? p.town ?? p.village ?? p.hamlet ?? p.state ?? "";
+}
+
+function placeSubtitle(p: PhotonProperties): string {
+  const title = placeTitle(p);
+  const streetLine = [p.street, p.housenumber].filter(Boolean).join(" ");
+  const locality = p.city ?? p.town ?? p.village ?? p.hamlet ?? p.suburb ?? p.state ?? "";
+  return [streetLine, locality, p.country ?? ""].filter((s) => s && s !== title).join(" · ");
+}
+
+function closeResults(): void {
+  showResults.value = false;
+  activeIndex.value = -1;
+}
+
+function clearSearch(): void {
+  if (debounceTimer) clearTimeout(debounceTimer);
+  searchAbort?.abort();
+  searchAbort = null;
+  query.value = "";
+  results.value = [];
+  searchError.value = false;
+  searching.value = false;
+  closeResults();
+}
+
+async function runSearch(q: string): Promise<void> {
+  searchAbort?.abort();
+  const ctrl = new AbortController();
+  searchAbort = ctrl;
+  searching.value = true;
+  searchError.value = false;
+  try {
+    const res = await fetch(`https://photon.komoot.io/api/?q=${encodeURIComponent(q)}&limit=5`, {
+      signal: ctrl.signal,
+      headers: { Accept: "application/json" },
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const data = (await res.json()) as { features?: PhotonFeature[] };
+    results.value = Array.isArray(data.features) ? data.features.slice(0, 5) : [];
+    showResults.value = true;
+    activeIndex.value = -1;
+  } catch (e) {
+    if ((e as Error)?.name === "AbortError") return;
+    searchError.value = true;
+    results.value = [];
+    showResults.value = true;
+  } finally {
+    if (searchAbort === ctrl) {
+      searchAbort = null;
+      searching.value = false;
+    }
+  }
+}
+
+function onSearchInput(): void {
+  if (debounceTimer) clearTimeout(debounceTimer);
+  searchError.value = false;
+  const q = query.value.trim();
+  if (q.length < 3) {
+    searchAbort?.abort();
+    searchAbort = null;
+    results.value = [];
+    searching.value = false;
+    closeResults();
+    return;
+  }
+  debounceTimer = setTimeout(() => void runSearch(q), 350);
+}
+
+function selectResult(f: PhotonFeature): void {
+  const [lon, lat] = f.geometry.coordinates;
+  if (!Number.isFinite(lat) || !Number.isFinite(lon)) return;
+  const title = placeTitle(f.properties);
+  if (title) query.value = title;
+  results.value = [];
+  closeResults();
+  emit("move", { lat: Number(lat.toFixed(6)), lng: Number(lon.toFixed(6)) });
+  flyTo(Number(lat.toFixed(6)), Number(lon.toFixed(6)));
+}
+
+function onSearchKeydown(e: KeyboardEvent): void {
+  if (e.key === "ArrowDown" && showResults.value && results.value.length > 0) {
+    e.preventDefault();
+    activeIndex.value = (activeIndex.value + 1) % results.value.length;
+  } else if (e.key === "ArrowUp" && showResults.value && results.value.length > 0) {
+    e.preventDefault();
+    activeIndex.value = (activeIndex.value - 1 + results.value.length) % results.value.length;
+  } else if (e.key === "Enter" && showResults.value && results.value.length > 0) {
+    e.preventDefault();
+    const pick = results.value[activeIndex.value] ?? results.value[0];
+    if (pick) selectResult(pick);
+  } else if (e.key === "Escape") {
+    closeResults();
+  }
+}
+
+function onDocumentClick(e: MouseEvent): void {
+  const el = searchWrapRef.value;
+  if (el && !el.contains(e.target as Node)) closeResults();
+}
+
+onMounted(() => document.addEventListener("click", onDocumentClick));
+onBeforeUnmount(() => {
+  document.removeEventListener("click", onDocumentClick);
+  if (debounceTimer) clearTimeout(debounceTimer);
+  searchAbort?.abort();
+});
+
+/** Center the view on a point (used after search pick / "use my location"). */
 function flyTo(lat: number, lng: number): void {
-  mapRef.value?.map?.value?.flyTo({ center: [lng, lat], zoom: 16, duration: 800 });
+  // Map.vue exposes the raw instance via defineExpose (Vue unwraps the ref),
+  // so mapRef.value.map is already the MapLibre map (or null/undefined).
+  mapRef.value?.map?.flyTo({ center: [lng, lat], zoom: 16, duration: 800 });
 }
 
 defineExpose({ flyTo });
@@ -177,14 +324,76 @@ function onDragEnd(p: { lng: number; lat: number }): void {
 }
 
 function onLocate(coords: { longitude: number; latitude: number }): void {
-  emit("move", {
-    lat: Number(coords.latitude.toFixed(6)),
-    lng: Number(coords.longitude.toFixed(6)),
-  });
+  const lat = Number(coords.latitude.toFixed(6));
+  const lng = Number(coords.longitude.toFixed(6));
+  emit("move", { lat, lng });
+  flyTo(lat, lng);
 }
 </script>
 
 <template>
+  <div ref="searchWrapRef" class="geo-search-wrap">
+    <div class="geo-search">
+      <Icon name="search" :size="15" />
+      <input
+        v-model="query"
+        type="search"
+        autocomplete="off"
+        spellcheck="false"
+        :placeholder="t('c.form.geoSearchPh')"
+        :aria-label="t('c.form.geoSearchLabel')"
+        role="combobox"
+        aria-autocomplete="list"
+        :aria-expanded="showResults ? 'true' : 'false'"
+        aria-controls="geo-search-listbox"
+        @input="onSearchInput"
+        @focus="query.trim().length >= 3 && (results.length > 0 || searchError) ? (showResults = true) : undefined"
+        @keydown="onSearchKeydown"
+      />
+      <span v-if="searching" class="scan-indicator geo-search-spinner" aria-hidden="true" />
+      <button
+        v-else-if="query"
+        type="button"
+        class="geo-search-clear"
+        :aria-label="t('c.form.geoClear')"
+        :title="t('c.form.geoClear')"
+        @click="clearSearch"
+      >
+        <Icon name="x" :size="14" />
+      </button>
+    </div>
+    <ul
+      v-if="showResults"
+      id="geo-search-listbox"
+      class="geo-search-results"
+      role="listbox"
+      :aria-label="t('c.form.geoSearchLabel')"
+    >
+      <li v-if="searching" class="geo-search-state" role="option" aria-selected="false">
+        {{ t("c.form.geoSearching") }}
+      </li>
+      <li v-else-if="searchError" class="geo-search-state geo-search-error" role="option" aria-selected="false">
+        {{ t("c.form.geoSearchError") }}
+      </li>
+      <li v-else-if="results.length === 0" class="geo-search-state" role="option" aria-selected="false">
+        {{ t("c.form.geoNoResults") }}
+      </li>
+      <li v-for="(f, i) in results" :key="`${f.properties.osm_type ?? ''}-${f.properties.osm_id ?? ''}-${i}`">
+        <button
+          type="button"
+          role="option"
+          :aria-selected="i === activeIndex ? 'true' : 'false'"
+          :class="i === activeIndex ? 'geo-search-option active' : 'geo-search-option'"
+          @mousedown.prevent="selectResult(f)"
+          @mousemove="activeIndex = i"
+        >
+          <strong>{{ placeTitle(f.properties) || "—" }}</strong>
+          <small v-if="placeSubtitle(f.properties)">{{ placeSubtitle(f.properties) }}</small>
+        </button>
+      </li>
+      <li class="geo-search-attrib">{{ t("c.form.geoAttribution") }}</li>
+    </ul>
+  </div>
   <div class="geo-map">
     <Map
       ref="mapRef"
