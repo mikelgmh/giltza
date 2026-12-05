@@ -73,6 +73,12 @@ describe("GET /api/giltza/health", () => {
     expect(body.checks).toEqual({ externalUrlConfigured: true, https: true });
   });
 
+  it("allows cross-origin reads (admin console often lives on another origin)", async () => {
+    const { GET } = await import("@/web/pages/api/giltza/health");
+    const res = (await GET({} as any)) as Response;
+    expect(res.headers.get("access-control-allow-origin")).toBe("*");
+  });
+
   it("exposes no secrets, hashes or tokens", async () => {
     const { setConfig } = await import("@/db");
     await setConfig("ha_token", "super-secret-token");
