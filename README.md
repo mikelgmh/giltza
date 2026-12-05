@@ -168,6 +168,75 @@ own certs) and `proxy_pass http://192.168.1.10:8099;`.
 **Migration note:** up to v1.1 Giltza included a Telegram bot; it has been
 removed — access is managed exclusively with guest links (see `DOCS.md`).
 
+## 🔒 Security
+
+Giltza guards **physical access to your home**. This is the honest threat model:
+what each mechanism protects, and what it does **not**.
+
+### What protects you
+
+- **Unguessable guest links** — Each access gets a unique `/guest/<slug>` URL.
+  The slug is the credential: only the suffix is random, and link rotation
+  (`regenerate`) invalidates the old URL and drops old device bindings.
+- **Single device binding + hashed device keys** — A link binds to the first
+  browser that opens it; re-posting the same key is idempotent, any other device
+  gets `409`. The server stores only the **SHA-256 hash** of the browser key,
+  never the key itself.
+- **Optional multi-device passwords** — Multi-device access requires a strong
+  password (8+ chars, upper/lower/number/symbol), stored as **scrypt** hashes and
+  rate-limited against brute force (10 attempts / 10 min per IP + link).
+- **Server-side enforcement** — Expiry, schedules, per-device use limits, and
+  geofencing are all re-checked on the **server on every open**, before touching
+  Home Assistant. Exhausted entities are rejected without actuating anything.
+- **Geofencing without leaking the target** — Guests only learn whether an area
+  restriction exists (plus an approximate radius); the exact point lives only on
+  the server and in the admin console, and `outside_area` errors never reveal it.
+- **Signed admin sessions** — Standalone admin login proves control of Home
+  Assistant (URL + token validated live) and issues a signed `HttpOnly`,
+  `SameSite=Lax` session cookie (12h TTL). In add-on mode, admin requests must
+  arrive through the Supervisor ingress proxy (peer-IP checked), so a forged
+  `X-Ingress-Path` header from outside is rejected.
+- **Rate limits** — Opens (5/min/IP), device binds (20/min/IP), and guest
+  passwords are throttled in memory.
+
+### Known limitations and risks
+
+- **Anyone holding a link + its bound device can open doors.** Treat links like
+  keys: share only with the intended guest, revoke when done, rotate if leaked.
+- **Slugs are short (~21 bits of randomness).** They resist casual guessing but
+  are not 128-bit secrets — do not rely on secrecy alone for high-risk doors;
+  combine with expiry, schedules, use limits, and geofencing.
+- **GPS can be spoofed.** Geofencing verifies the coordinates the phone
+  *reports*; mock-location apps and emulators can lie. It raises the bar for
+  casual misuse, it is not a security boundary against a determined attacker.
+- **No PIN on the guest phone.** If the bound phone is unlocked and unattended,
+  its owner (or anyone holding it) can open the granted doors. There is no
+  per-open authentication on the guest side by design.
+- **Plain HTTP exposes everything.** Without HTTPS, slugs, device keys, guest
+  passwords, the admin session, and guest GPS coordinates travel in cleartext.
+  **Always put a TLS reverse proxy (Caddy, Nginx, Cloudflare Tunnel) in front
+  of any publicly reachable install** — plain `http://` is LAN-only.
+- **The HA token is all-powerful.** Giltza needs a Home Assistant long-lived
+  token that can actuate your devices; that token is stored (env/DB) and can do
+  everything that HA user can. Use a **dedicated HA user + token only for
+  Giltza**, rotate it periodically, and keep database backups encrypted.
+- **Rate limits are per-instance and in-memory.** A restart clears them, and the
+  client IP is read from forwarding headers — run behind a trusted reverse proxy
+  that sanitizes `X-Forwarded-For`.
+- **`ALLOW_DEV_ADMIN=1` disables all auth (dev only).** Never set it in
+  production; it exists only for local development without Home Assistant.
+
+### Best practices
+
+1. Serve publicly only over **https** (see “Exposing the console publicly”).
+2. Use a **dedicated, minimal HA user/token** for Giltza; rotate it.
+3. Give every guest the **shortest expiry** that works, plus schedules/use
+   limits where it matters; **revoke or delete** accesses you no longer need.
+4. **Rotate links** (`regenerate`) instead of forwarding old ones.
+5. Keep **Giltza and Home Assistant updated**, and run `bun audit` on your
+   deployments; see [SECURITY_NOTES.md](SECURITY_NOTES.md) for the current
+   audited findings list.
+
 ---
 
 ## 🗄️ Database
