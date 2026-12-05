@@ -1494,9 +1494,16 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
                 </template>
                 </div>
                 <fieldset class="device-permission-field">
-                  <legend>{{ t("c.form.devices") }}</legend>
-                  <div class="device-choice-list">
-                    <div v-for="device in devices" :key="device.id" class="device-choice-wrap">
+                  <legend>
+                    <span>{{ t("c.form.devices") }}</span>
+                    <span class="devices-count">{{ t("c.form.devicesCount", { n: selectedDevices.length, total: devices.length }) }}</span>
+                  </legend>
+                  <div class="device-choice-list device-choice-list--stack">
+                    <div
+                      v-for="device in devices"
+                      :key="device.id"
+                      :class="selectedDevices.includes(device.id) ? 'device-card selected' : 'device-card'"
+                    >
                       <label class="device-choice">
                         <input
                           type="checkbox"
@@ -1516,29 +1523,45 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
                           ><strong>{{ device.name }}</strong
                           ><small :title="device.entity_id">{{ device.domain }}</small></span
                         >
-                      </label>
-                      <label v-if="selectedDevices.includes(device.id)" class="limit-field">
-                        {{ t("c.form.limitLabel") }}
-                        <input
-                          v-model="entityLimits[device.id]"
-                          type="number"
-                          min="1"
-                          step="1"
-                          :placeholder="t('c.form.limitPh')"
-                          :aria-label="t('c.form.limitLabel')"
-                        />
-                        <select
+                        <span
                           v-if="String(entityLimits[device.id] ?? '').trim() !== ''"
-                          v-model="entityResets[device.id]"
-                          class="limit-reset"
-                          :aria-label="t('c.form.resetLabel')"
-                          :title="t('c.form.resetLabel')"
+                          class="limit-badge"
+                          >{{ t("c.form.limitBadge", { n: String(entityLimits[device.id]).trim() }) }}</span
                         >
-                          <option value="">{{ t("c.form.resetNone") }}</option>
-                          <option value="daily">{{ t("c.form.resetDaily") }}</option>
-                          <option value="weekly">{{ t("c.form.resetWeekly") }}</option>
-                        </select>
                       </label>
+                      <div v-if="selectedDevices.includes(device.id)" class="device-limits">
+                        <label class="limit-item">
+                          <span class="limit-title">{{ t("c.form.limitLabel") }}</span>
+                          <input
+                            v-model="entityLimits[device.id]"
+                            type="number"
+                            min="1"
+                            step="1"
+                            inputmode="numeric"
+                            :placeholder="t('c.form.limitPh')"
+                            :aria-label="`${device.name} — ${t('c.form.limitLabel')}`"
+                          />
+                          <small>{{ t("c.form.limitHint") }}</small>
+                        </label>
+                        <label class="limit-item">
+                          <span class="limit-title">{{ t("c.form.resetLabel") }}</span>
+                          <select
+                            v-model="entityResets[device.id]"
+                            :disabled="String(entityLimits[device.id] ?? '').trim() === ''"
+                            :aria-label="`${device.name} — ${t('c.form.resetLabel')}`"
+                            :title="String(entityLimits[device.id] ?? '').trim() === '' ? t('c.form.resetNeed') : t('c.form.resetHint')"
+                          >
+                            <option value="">{{ t("c.form.resetNone") }}</option>
+                            <option value="daily">{{ t("c.form.resetDaily") }}</option>
+                            <option value="weekly">{{ t("c.form.resetWeekly") }}</option>
+                          </select>
+                          <small>{{
+                            String(entityLimits[device.id] ?? '').trim() === ''
+                              ? t("c.form.resetNeed")
+                              : t("c.form.resetHint")
+                          }}</small>
+                        </label>
+                      </div>
                     </div>
                   </div>
                   <small class="field-hint">{{ t("c.form.devicesHint") }}</small>
