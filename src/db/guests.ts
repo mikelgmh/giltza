@@ -50,7 +50,15 @@ export interface GuestDevice {
   guestSlug: string;
   deviceHash: string;
   label: string | null;
+  ip: string | null;
+  userAgent: string | null;
   createdAt: string;
+}
+
+export interface RegisterDeviceOpts {
+  label?: string | null;
+  ip?: string | null;
+  userAgent?: string | null;
 }
 
 export interface CreateGuestParams {
@@ -370,16 +378,29 @@ export async function getGuestEntities(guestSlug: string): Promise<GuestEntityIn
   return rows;
 }
 
-export async function registerDevice(guestSlug: string, deviceKey: string, label?: string): Promise<GuestDevice> {
+export async function registerDevice(
+  guestSlug: string,
+  deviceKey: string,
+  opts?: RegisterDeviceOpts | string | null,
+): Promise<GuestDevice> {
   const db = await getDb();
   const deviceHash = hashDeviceKey(deviceKey);
+  const label = typeof opts === "string" ? opts : (opts?.label ?? null);
+  const ip = typeof opts === "string" ? null : (opts?.ip ?? null);
+  const userAgent = typeof opts === "string" ? null : (opts?.userAgent ?? null);
   const existing = await db
     .select()
     .from(guestDevicesTable)
     .where(and(eq(guestDevicesTable.guestSlug, guestSlug), eq(guestDevicesTable.deviceHash, deviceHash)))
     .limit(1);
   if (existing.length === 0) {
-    await db.insert(guestDevicesTable).values({ guestSlug, deviceHash, label: label ?? null });
+    await db.insert(guestDevicesTable).values({
+      guestSlug,
+      deviceHash,
+      label,
+      ip,
+      userAgent,
+    });
   }
   const rows = await db
     .select()

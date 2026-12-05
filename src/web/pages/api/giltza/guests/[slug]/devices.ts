@@ -9,6 +9,7 @@ import {
   verifyGuestPassword,
 } from "@/db";
 import { getClientIp, json } from "@/shared/giltza";
+import { parseUserAgent } from "@/shared/user-agent";
 import { isFromHa, getAdminUserId } from "@/shared/admin-auth";
 import { createRateLimiter } from "@/shared/rate-limit";
 
@@ -16,7 +17,7 @@ const limiter = createRateLimiter(20, 60_000);
 // Anti fuerza bruta para la contraseña multi-device: 10 intentos / 10 min por IP+slug.
 const passwordLimiter = createRateLimiter(10, 10 * 60_000);
 
-/** Admin: how many devices are bound (+ when the first bind happened). No hashes exposed. */
+/** Admin: bound devices (sin hashes) + cuándo fue el primer bind. */
 export const GET: APIRoute = async ({ params, request, cookies, clientAddress }) => {
   if (!(await isFromHa(request, clientAddress)) && !(await getAdminUserId(request, cookies, clientAddress))) {
     return json({ error: "Forbidden", code: "forbidden" }, 403);
@@ -33,11 +34,31 @@ export const GET: APIRoute = async ({ params, request, cookies, clientAddress })
   const { eq, asc } = await import("drizzle-orm");
   const db = await getDb();
   const rows = await db
-    .select({ createdAt: guestDevicesTable.createdAt })
+    .select({
+      id: guestDevicesTable.id,
+      label: guestDevicesTable.label,
+      ip: guestDevicesTable.ip,
+      userAgent: guestDevicesTable.userAgent,
+      createdAt: guestDevicesTable.createdAt,
+    })
     .from(guestDevicesTable)
     .where(eq(guestDevicesTable.guestSlug, slug))
     .orderBy(asc(guestDevicesTable.createdAt));
-  return json({ count: rows.length, firstBoundAt: rows[0]?.createdAt ?? null });
+  return json({
+    count: rows.length,
+    firstBoundAt: rows[0]?.createdAt ?? null,
+    devices: rows.map((r) => {
+      const { browser, os } = parseUserAgent(r.userAgent ?? "");
+      return {
+        id: r.id,
+        label: r.label,
+        browser,
+        os,
+        ip: r.ip,
+        createdAt: r.createdAt,
+      };
+    }),
+  });
 };
 
 /** Admin recovery: remove ALL device bindings so the link can bind once again. */
@@ -135,6 +156,9 @@ export const POST: APIRoute = async ({ params, request }) => {
     }
   }
 
-  await registerDevice(slug, raw);
+  await registerDevice(slug, raw, {
+    ip,
+    userAgent: request.headers.get("user-agent"),
+  });
   return json({ success: true }, 201);
 };

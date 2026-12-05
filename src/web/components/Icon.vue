@@ -23,6 +23,7 @@ import send from "lucide-static/icons/send.svg?raw";
 import settings from "lucide-static/icons/settings.svg?raw";
 import shieldCheck from "lucide-static/icons/shield-check.svg?raw";
 import shieldOff from "lucide-static/icons/shield-off.svg?raw";
+import smartphone from "lucide-static/icons/smartphone.svg?raw";
 import trash2 from "lucide-static/icons/trash-2.svg?raw";
 import users from "lucide-static/icons/users.svg?raw";
 import x from "lucide-static/icons/x.svg?raw";
@@ -56,6 +57,7 @@ const sources: Record<string, string> = {
   settings,
   "shield-check": shieldCheck,
   "shield-off": shieldOff,
+  smartphone,
   "trash-2": trash2,
   users,
   x,

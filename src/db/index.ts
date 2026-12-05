@@ -27,4 +27,4 @@ export {
   setGuestPasswordHash,
   setGuestMultiDevice,
 } from "./guests";
-export type { Guest, GuestSchedule, GuestScheduleMode, GuestExpiryPreset, GuestEntityInfo, GuestDevice, CreateGuestParams, UpdateGuestPatch } from "./guests";
+export type { Guest, GuestSchedule, GuestScheduleMode, GuestExpiryPreset, GuestEntityInfo, GuestDevice, CreateGuestParams, UpdateGuestPatch, RegisterDeviceOpts } from "./guests";

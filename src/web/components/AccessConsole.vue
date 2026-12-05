@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from "vue";
+import { computed, nextTick, onMounted, ref } from "vue";
 import qrcode from "qrcode-generator";
 import DeviceRow, { type Device } from "./DeviceRow.vue";
 import Icon from "./Icon.vue";
@@ -96,7 +96,16 @@ const filter = ref<Filter>("all");
 const showForm = ref(false);
 const editingSlug = ref<string | null>(null);
 const isEditing = computed(() => editingSlug.value !== null);
-const bindInfo = ref<{ count: number; firstBoundAt: string | null } | null>(null);
+interface BoundDevice {
+  id: number;
+  label: string | null;
+  browser: string | null;
+  os: string | null;
+  ip: string | null;
+  createdAt: string | null;
+}
+const bindInfo = ref<{ count: number; firstBoundAt: string | null; devices: BoundDevice[] } | null>(null);
+const boundSectionRef = ref<HTMLElement | null>(null);
 const name = ref("");
 const relation = ref("Visita");
 const expires = ref<ExpiryPreset>("24h");
@@ -490,12 +499,19 @@ function openEdit(person: Guest): void {
 
 async function refreshBindInfo(slug: string): Promise<void> {
   try {
-    bindInfo.value = await api<{ count: number; firstBoundAt: string | null }>(
+    bindInfo.value = await api<{ count: number; firstBoundAt: string | null; devices: BoundDevice[] }>(
       `/api/giltza/guests/${encodeURIComponent(slug)}/devices`,
     );
   } catch {
     bindInfo.value = null;
   }
+}
+
+/** Abre edición y baja hasta la sección de dispositivos vinculados. */
+async function openEditDevices(person: Guest): Promise<void> {
+  openEdit(person);
+  await nextTick();
+  boundSectionRef.value?.scrollIntoView({ behavior: "smooth", block: "start" });
 }
 
 function closeConfirm(): void {
@@ -1211,7 +1227,9 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
               </div>
               <button class="subtle-button" type="button" @click="openCreate"><Icon name="plus" :size="16" /> {{ t("c.addPerson") }}</button>
             </div>
-            <div v-if="showForm" class="create-panel">
+            <div v-if="showForm" class="qr-overlay form-overlay" @click.self="cancelForm" @keydown.escape="cancelForm">
+              <div class="qr-dialog form-dialog" role="dialog" aria-modal="true" :aria-label="isEditing ? t('c.form.editTitle') : t('c.form.title')">
+              <div class="create-panel">
               <div class="create-heading">
                 <div>
                   <strong>{{ isEditing ? t("c.form.editTitle") : t("c.form.title") }}</strong>
@@ -1375,7 +1393,7 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
                   </p>
                 </template>
               </div>
-              <div v-if="isEditing" class="schedule-panel">
+              <div v-if="isEditing" ref="boundSectionRef" class="schedule-panel">
                 <div class="schedule-heading">
                   <strong>{{ t("c.form.bound") }}</strong>
                   <span v-if="bindInfo && bindInfo.count > 0">{{
@@ -1384,6 +1402,15 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
                       : t("c.form.boundCount.many", { n: bindInfo.count })
                   }} · {{ t("c.form.boundSince", { date: bindInfo.firstBoundAt ?? "—" }) }}</span>
                   <span v-else>{{ t("c.form.notBound") }}</span>
+                </div>
+                <div v-if="bindInfo && bindInfo.devices.length > 0" class="bound-list">
+                  <div v-for="(d, i) in bindInfo.devices" :key="d.id" class="bound-row">
+                    <div>
+                      <strong>{{ d.label || t("c.form.boundDeviceName", { n: i + 1 }) }}</strong>
+                      <small>{{ [d.browser, d.os].filter(Boolean).join(" · ") || "—" }}</small>
+                    </div>
+                    <span class="bound-ip" :title="d.ip ?? ''">{{ d.ip ?? "—" }}</span>
+                  </div>
                 </div>
                 <button
                   v-if="bindInfo && bindInfo.count > 0"
@@ -1399,6 +1426,8 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
                 <button class="primary-button" type="button" :disabled="!name.trim()" @click="savePerson">
                   {{ isEditing ? t("c.form.update") : t("c.form.create") }} <Icon name="arrow-up-right" :size="15" />
                 </button>
+              </div>
+              </div>
               </div>
             </div>
             <div class="table-toolbar">
@@ -1488,6 +1517,14 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
                         @click="regenerateLink(person.slug)"
                       >
                         <Icon name="refresh-cw" :size="15" /> {{ t("c.menu.regenerate") }}
+                      </button>
+                      <button
+                        class="menu-item"
+                        type="button"
+                        role="menuitem"
+                        @click="openEditDevices(person)"
+                      >
+                        <Icon name="smartphone" :size="15" /> {{ t("c.menu.devices") }}
                       </button>
                       <button
                         class="menu-item"

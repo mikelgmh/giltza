@@ -56,6 +56,8 @@ export const guestDevices = pgTable("guest_devices", {
   guestSlug: text("guest_slug").notNull(),
   deviceHash: text("device_hash").notNull(),
   label: text("label"),
+  ip: text("ip"),
+  userAgent: text("user_agent"),
   createdAt: text("created_at").notNull().default(sql`TO_CHAR(NOW(), 'YYYY-MM-DD HH24:MI:SS')`),
 }, (table) => ({
   uq: unique().on(table.guestSlug, table.deviceHash),

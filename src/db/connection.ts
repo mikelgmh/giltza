@@ -137,6 +137,8 @@ async function init() {
       guest_slug TEXT NOT NULL,
       device_hash TEXT NOT NULL,
       label TEXT NULL,
+      ip TEXT NULL,
+      user_agent TEXT NULL,
       created_at TEXT NOT NULL DEFAULT (datetime('now')),
       UNIQUE(guest_slug, device_hash)
     )`);
@@ -147,6 +149,8 @@ async function init() {
     try { _db.run(sql`ALTER TABLE guests ADD COLUMN geo_lat REAL NULL`); } catch {}
     try { _db.run(sql`ALTER TABLE guests ADD COLUMN geo_lng REAL NULL`); } catch {}
     try { _db.run(sql`ALTER TABLE guests ADD COLUMN geo_radius_m INTEGER NULL`); } catch {}
+    try { _db.run(sql`ALTER TABLE guest_devices ADD COLUMN ip TEXT NULL`); } catch {}
+    try { _db.run(sql`ALTER TABLE guest_devices ADD COLUMN user_agent TEXT NULL`); } catch {}
     // Legacy cleanup: dropped tables and orphan config keys.
     try { await runLegacyCleanup(_db); } catch {}
   } else {
@@ -199,6 +203,8 @@ async function init() {
       guest_slug TEXT NOT NULL,
       device_hash TEXT NOT NULL,
       label TEXT NULL,
+      ip TEXT NULL,
+      user_agent TEXT NULL,
       created_at TEXT NOT NULL DEFAULT TO_CHAR(NOW(), 'YYYY-MM-DD HH24:MI:SS'),
       UNIQUE(guest_slug, device_hash)
     )`);
@@ -209,6 +215,8 @@ async function init() {
     try { await _db.execute(sql`ALTER TABLE guests ADD COLUMN IF NOT EXISTS geo_lat REAL NULL`); } catch {}
     try { await _db.execute(sql`ALTER TABLE guests ADD COLUMN IF NOT EXISTS geo_lng REAL NULL`); } catch {}
     try { await _db.execute(sql`ALTER TABLE guests ADD COLUMN IF NOT EXISTS geo_radius_m INTEGER NULL`); } catch {}
+    try { await _db.execute(sql`ALTER TABLE guest_devices ADD COLUMN IF NOT EXISTS ip TEXT NULL`); } catch {}
+    try { await _db.execute(sql`ALTER TABLE guest_devices ADD COLUMN IF NOT EXISTS user_agent TEXT NULL`); } catch {}
     try { await runLegacyCleanup(_db); } catch {}
   }
 
