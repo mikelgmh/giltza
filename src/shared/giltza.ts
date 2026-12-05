@@ -1,5 +1,18 @@
 import { HA_URL, HA_TOKEN, IS_ADDON } from "@/env";
 import { createRateLimiter } from "./rate-limit";
+import { readFileSync } from "node:fs";
+
+/** Add-on options file value (add-on mode only; env vars win when set). */
+function addonTrustedProxies(): string {
+  try {
+    if (!process.env.SUPERVISOR_TOKEN) return "";
+    const opts = JSON.parse(readFileSync("/data/options.json", "utf-8")) as Record<string, unknown>;
+    const v = opts["trusted_proxies"];
+    return typeof v === "string" ? v : "";
+  } catch {
+    return "";
+  }
+}
 
 // ── Expiry presets (server-side calculation for POST /api/giltza/guests) ──
 
@@ -253,9 +266,12 @@ export function haActionCode(result: { success: boolean; error?: string; timedOu
 
 export const openRateLimiter = createRateLimiter(5, 60_000);
 
-/** Socket peers we expect to be a reverse proxy (comma-separated IPs). */
+/** Socket peers we expect to be a reverse proxy (comma-separated IPs).
+ * Env var first; in add-on mode it can also come from the add-on options
+ * (`trusted_proxies`), since add-on users cannot set env vars. */
 function trustedProxies(): Set<string> {
-  const raw = process.env.TRUSTED_PROXIES ?? "";
+  const fromEnv = process.env.TRUSTED_PROXIES ?? "";
+  const raw = fromEnv.trim() !== "" ? fromEnv : addonTrustedProxies();
   return new Set(
     raw
       .split(",")
