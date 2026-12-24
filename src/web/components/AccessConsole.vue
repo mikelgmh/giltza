@@ -1933,26 +1933,42 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
                 ><Icon name="search" :size="15" /><input v-model="query" :placeholder="t('c.search')" :aria-label="t('c.search')" /></label
               >
             </div>
-            <div class="people-table">
-              <div class="table-head"><span>{{ t("c.th.person") }}</span><span>{{ t("c.th.perms") }}</span><span>{{ t("c.th.expiry") }}</span><span>{{ t("c.th.status") }}</span><span aria-label="Acciones" /></div>
-              <div v-for="person in visibleGuests" :key="person.slug" :class="`person-row${!guestActive(person) ? ' revoked-row' : ''}`">
-                <div class="person-cell">
+            <table class="people-table">
+              <colgroup>
+                <col class="col-person" />
+                <col class="col-perms" />
+                <col class="col-expiry" />
+                <col class="col-status" />
+                <col class="col-actions" />
+              </colgroup>
+              <thead class="table-head">
+                <tr>
+                  <th scope="col">{{ t("c.th.person") }}</th>
+                  <th scope="col">{{ t("c.th.perms") }}</th>
+                  <th scope="col">{{ t("c.th.expiry") }}</th>
+                  <th scope="col">{{ t("c.th.status") }}</th>
+                  <th scope="col"><span class="sr-only">{{ t("c.th.actions") }}</span></th>
+                </tr>
+              </thead>
+              <tbody>
+              <tr v-for="person in visibleGuests" :key="person.slug" :class="`person-row${!guestActive(person) ? ' revoked-row' : ''}`">
+                <td class="person-cell">
                   <div :class="`avatar avatar-${colorOf(person.slug)}`">{{ initialsOf(person.name) }}</div>
                   <div>
                     <strong>{{ person.name }}</strong
                     ><small>{{ person.relation }}</small>
                   </div>
-                </div>
-                <div class="permission-cell">
+                </td>
+                <td class="permission-cell">
                   <span v-for="entity in person.entities" :key="entity.id" class="permission-chip"
                     ><Icon name="lock-keyhole" :size="12" />{{ entity.name }}</span
                   >
-                </div>
-                <div class="expiry-cell"><Icon name="clock-3" :size="14" /><span>{{ expiryLabel(person) }}</span></div>
-                <div class="status-cell">
+                </td>
+                <td class="expiry-cell"><Icon name="clock-3" :size="14" /><span>{{ expiryLabel(person) }}</span></td>
+                <td class="status-cell">
                   <span :class="guestActive(person) ? 'status-pill' : 'status-pill revoked'"><span /> {{ guestActive(person) ? t("c.status.active") : t("c.status.revoked") }}</span>
-                </div>
-                <div class="row-actions">
+                </td>
+                <td class="row-actions">
                   <button
                     class="more-action"
                     type="button"
@@ -2036,11 +2052,16 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
                       </button>
                     </div>
                   </div>
-                </div>
-              </div>
-              <div v-if="loaded && visibleGuests.length === 0" class="empty-state" role="status">{{ guests.length === 0 && !query ? t("c.empty.none") : t("c.empty") }}</div>
-              <div v-if="!loaded" class="empty-state" role="status">{{ t("c.n.loading") }}</div>
-            </div>
+                </td>
+              </tr>
+              <tr v-if="loaded && visibleGuests.length === 0">
+                <td colspan="5"><div class="empty-state" role="status">{{ guests.length === 0 && !query ? t("c.empty.none") : t("c.empty") }}</div></td>
+              </tr>
+              <tr v-if="!loaded">
+                <td colspan="5"><div class="empty-state" role="status">{{ t("c.n.loading") }}</div></td>
+              </tr>
+              </tbody>
+            </table>
             <div class="table-foot">
               <span role="status">{{ t("c.foot.showing", { shown: visibleGuests.length, total: guests.length }) }}</span>
               <button class="text-button" type="button" @click="setViewAndTop('actividad')">{{ t("c.foot.log") }} <Icon name="arrow-up-right" :size="14" /></button>

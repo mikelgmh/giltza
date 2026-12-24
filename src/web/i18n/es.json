@@ -110,6 +110,7 @@
   "c.th.perms": "PERMISOS",
   "c.th.expiry": "CADUCIDAD",
   "c.th.status": "ESTADO",
+  "c.th.actions": "Acciones",
   "c.status.active": "Activo",
   "c.status.revoked": "Revocado",
   "c.row.link": "Enlace",
