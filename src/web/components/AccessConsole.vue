@@ -1362,6 +1362,11 @@ const relationOptions = [
   { value: "Familia", labelKey: "c.rel.family" },
   { value: "Servicio", labelKey: "c.rel.service" },
 ];
+/** Stored relation value → localized label (fallback: the raw value). */
+function relationLabel(value: string): string {
+  const opt = relationOptions.find((o) => o.value === value);
+  return opt ? t(opt.labelKey) : value;
+}
 const expiryOptions: Array<{ value: ExpiryPreset; labelKey: string }> = [
   { value: "24h", labelKey: "c.exp.24h" },
   { value: "today22", labelKey: "c.exp.today" },
@@ -1417,6 +1422,9 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
               <p v-if="loginUnrestricted" class="login-note">
                 <Icon name="shield-check" :size="14" /> {{ t("c.auth.unrestricted") }}
               </p>
+              <p v-if="setupStatus && !setupStatus.complete" class="login-note">
+                <Icon name="key-round" :size="14" /> {{ t("c.setup.doubleTokenNote") }}
+              </p>
               <p v-if="notice" class="login-error" role="alert"><Icon name="x" :size="14" /> {{ notice }}</p>
               <div class="login-actions">
                 <button
@@ -1441,7 +1449,7 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
         <span>giltza<span class="brand-dot">.</span></span>
       </button>
       <div class="side-label">{{ t("c.space") }}</div>
-      <nav class="nav-list" aria-label="Navegación principal">
+      <nav class="nav-list" :aria-label="t('c.nav.main')">
         <button
           v-for="item in navItems"
           :key="item.id"
@@ -1459,8 +1467,8 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
           <div><strong>Home Assistant</strong><small>{{ haLine }}</small></div>
         </div>
         <div class="profile">
-          <div class="avatar avatar-owner">MG</div>
-          <span><strong>Mikel Granero</strong><small>{{ t("c.role.admin") }}</small></span>
+          <div class="avatar avatar-owner"><Icon name="shield-check" :size="16" /></div>
+          <span><strong>{{ t("c.role.admin") }}</strong></span>
         </div>
       </div>
     </aside>
@@ -1530,7 +1538,7 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
               </div>
             </div>
           </div>
-          <section class="people-section" aria-label="Personas con acceso">
+          <section class="people-section" :aria-label="t('c.people.title')">
             <div class="section-heading">
               <div>
                 <h2>{{ t("c.people.title") }}</h2>
@@ -1583,7 +1591,7 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
                     <label>{{ t("c.sch.from") }}<input v-model="schedule.startTime" type="time" /></label>
                     <label>{{ t("c.sch.until") }}<input v-model="schedule.endTime" type="time" /></label>
                   </div>
-                  <div v-if="schedule.mode === 'custom'" class="weekday-picker" role="group" aria-label="Días de la semana">
+                  <div v-if="schedule.mode === 'custom'" class="weekday-picker" role="group" :aria-label="t('c.sch.daysGroup')">
                     <button
                       v-for="(day, index) in weekdayLabels"
                       :key="day + index"
@@ -1795,7 +1803,7 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
               </div>
             </div>
             <div class="table-toolbar">
-              <div class="filter-tabs" role="group" aria-label="Filtrar personas">
+              <div class="filter-tabs" role="group" :aria-label="t('c.filter.group')">
                 <button
                   v-for="item in filterOptions"
                   :key="item.value"
@@ -1811,13 +1819,13 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
               >
             </div>
             <div class="people-table">
-              <div class="table-head"><span>{{ t("c.th.person") }}</span><span>{{ t("c.th.perms") }}</span><span>{{ t("c.th.expiry") }}</span><span>{{ t("c.th.status") }}</span><span aria-label="Acciones" /></div>
+              <div class="table-head"><span>{{ t("c.th.person") }}</span><span>{{ t("c.th.perms") }}</span><span>{{ t("c.th.expiry") }}</span><span>{{ t("c.th.status") }}</span><span :aria-label="t('c.th.actions')" /></div>
               <div v-for="person in visibleGuests" :key="person.slug" :class="`person-row${!guestActive(person) ? ' revoked-row' : ''}`">
                 <div class="person-cell">
                   <div :class="`avatar avatar-${colorOf(person.slug)}`">{{ initialsOf(person.name) }}</div>
                   <div>
                     <strong>{{ person.name }}</strong
-                    ><small>{{ person.relation }}</small>
+                    ><small>{{ relationLabel(person.relation) }}</small>
                   </div>
                 </div>
                 <div class="permission-cell">

@@ -1,4 +1,5 @@
 {
+  "c.nav.main": "Main navigation",
   "c.nav.access": "Access",
   "c.nav.devices": "Devices",
   "c.nav.activity": "Activity",
@@ -109,6 +110,10 @@
   "c.th.perms": "PERMISSIONS",
   "c.th.expiry": "EXPIRY",
   "c.th.status": "STATUS",
+  "c.th.actions": "Actions",
+  "c.sch.daysGroup": "Days of the week",
+  "c.filter.group": "Filter people",
+  "c.setup.doubleTokenNote": "On first setup, paste the same token here again: sign-in only validates your session; the wizard saves it to the configuration.",
   "c.status.active": "Active",
   "c.status.revoked": "Revoked",
   "c.row.link": "Link",

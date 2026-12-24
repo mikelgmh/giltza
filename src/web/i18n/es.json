@@ -1,4 +1,5 @@
 {
+  "c.nav.main": "Navegación principal",
   "c.nav.access": "Accesos",
   "c.nav.devices": "Dispositivos",
   "c.nav.activity": "Actividad",
@@ -109,6 +110,10 @@
   "c.th.perms": "PERMISOS",
   "c.th.expiry": "CADUCIDAD",
   "c.th.status": "ESTADO",
+  "c.th.actions": "Acciones",
+  "c.sch.daysGroup": "Días de la semana",
+  "c.filter.group": "Filtrar personas",
+  "c.setup.doubleTokenNote": "En el primer arranque vuelve a pegar aquí el mismo token: el login solo valida tu sesión; el asistente lo guarda en la configuración.",
   "c.status.active": "Activo",
   "c.status.revoked": "Revocado",
   "c.row.link": "Enlace",
