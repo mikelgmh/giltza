@@ -65,7 +65,19 @@ const linkDone = ref(false);
 const linkError = ref("");
 const multiPassword = ref("");
 const opening = ref<Record<string, boolean>>({});
-const openMessage = ref("");
+/** Per-entity result message, rendered inside that entity's card. */
+const entityMessages = ref<Record<string, { text: string; kind: "ok" | "error" }>>({});
+
+function setEntityMessage(entityId: string, text: string, kind: "ok" | "error"): void {
+  entityMessages.value = { ...entityMessages.value, [entityId]: { text, kind } };
+}
+
+function clearEntityMessage(entityId: string): void {
+  if (!(entityId in entityMessages.value)) return;
+  const next = { ...entityMessages.value };
+  delete next[entityId];
+  entityMessages.value = next;
+}
 
 function slugFromLocation(): string {
   const parts = window.location.pathname.split("/").filter(Boolean);
@@ -216,8 +228,8 @@ async function slideEnd(entityId: string): Promise<void> {
 }
 
 async function slideConfirmed(entityId: string): Promise<void> {
-  const ok = await unlock(entityId);
-  if (ok) {
+  const result = await unlock(entityId);
+  if (result === "confirmed") {
     sliderState.value = { ...sliderState.value, [entityId]: "opened" };
     window.clearTimeout(openedTimer.value[entityId]);
     openedTimer.value[entityId] = window.setTimeout(() => {
@@ -225,6 +237,8 @@ async function slideConfirmed(entityId: string): Promise<void> {
       slideX.value = { ...slideX.value, [entityId]: 0 };
     }, 3000);
   } else {
+    // "sent" (order accepted, state not confirmed open) and failure both go
+    // back to idle; the per-entity message explains what actually happened.
     sliderState.value = { ...sliderState.value, [entityId]: "idle" };
     slideX.value = { ...slideX.value, [entityId]: 0 };
   }
@@ -520,10 +534,26 @@ async function requestGeo(): Promise<void> {
   }
 }
 
-async function unlock(entityId: string): Promise<boolean> {
+/** HA states that confirm an opening, for the domains with a readable open
+ *  state derivable from the entity_id today (the public access payload has
+ *  no `domain` yet — that contract is G07, out of this change's scope). */
+function isConfirmedOpenState(entityId: string, state: string | undefined): boolean {
+  if (!state) return false;
+  const domain = entityId.split(".")[0] ?? "";
+  if (domain === "lock") return state === "unlocked";
+  if (domain === "cover") return state === "open" || state === "opening";
+  return false;
+}
+
+/** Actuate one entity. Returns "confirmed" only when the post-open refetch
+ *  shows that entity in an open state; "sent" when HA accepted the order but
+ *  the state does not confirm it; false on failure. The outcome message is
+ *  per-entity and names the door either way. */
+async function unlock(entityId: string): Promise<"confirmed" | "sent" | false> {
   if (openCooldownLeft.value > 0) return false;
   opening.value = { ...opening.value, [entityId]: true };
-  openMessage.value = "";
+  clearEntityMessage(entityId);
+  const entityName = findEntity(entityId)?.name ?? entityId;
   let rateRetryAfter: number | undefined;
   try {
     // Geofencing: la ubicación se pide al cargar (requestGeo); al abrir se
@@ -538,7 +568,7 @@ async function unlock(entityId: string): Promise<boolean> {
         geoCoords.value = coords;
       } catch {
         if (!geoCoords.value) {
-          openMessage.value = t("g.geo.denied");
+          setEntityMessage(entityId, t("g.geo.denied"), "error");
           return false;
         }
         coords = geoCoords.value;
@@ -572,13 +602,17 @@ async function unlock(entityId: string): Promise<boolean> {
       if (code) err.code = code;
       throw err;
     }
-    openMessage.value = t("g.opened");
     try {
       await fetchAccess(slug.value, deviceKey.value);
     } catch {
-      /* counter refresh is best-effort. */
+      /* counter/state refresh is best-effort: unconfirmed stays "sent". */
     }
-    return true;
+    if (isConfirmedOpenState(entityId, findEntity(entityId)?.state)) {
+      setEntityMessage(entityId, t("g.opened", { name: entityName }), "ok");
+      return "confirmed";
+    }
+    setEntityMessage(entityId, t("g.openSent", { name: entityName }), "ok");
+    return "sent";
   } catch (e) {
     const code = (e as Error & { code?: string })?.code;
     if (code === "outside_area") {
@@ -589,12 +623,12 @@ async function unlock(entityId: string): Promise<boolean> {
       } catch {
         /* refresh is best-effort. */
       }
-      openMessage.value = errorText(e, t);
+      setEntityMessage(entityId, errorText(e, t), "error");
     } else if (code === "rate_limited") {
       startOpenCooldown(rateRetryAfter ?? 60);
-      openMessage.value = t("g.openFail", { error: errorText(e, t) });
+      setEntityMessage(entityId, t("g.openFail", { error: errorText(e, t) }), "error");
     } else {
-      openMessage.value = t("g.openFail", { error: errorText(e, t) });
+      setEntityMessage(entityId, t("g.openFail", { error: errorText(e, t) }), "error");
     }
     return false;
   } finally {
@@ -758,10 +792,12 @@ const geoAlert = ref(false);
           <button v-else class="unlock-button" type="button" disabled>
             <Icon name="check" :size="17" /> {{ t("g.openedBtn") }}
           </button>
+          <div v-if="entityMessages[entity.entity_id]" class="guest-expiry guest-entity-msg">
+            <span>{{ entityMessages[entity.entity_id]!.text }}</span>
+          </div>
           <div class="guest-expiry"><Icon name="clock-3" :size="14" /><span>{{ localizedExpiryLabel }}</span></div>
         </div>
         </template>
-        <div v-if="openMessage" class="guest-expiry"><span>{{ openMessage }}</span></div>
         <div class="guest-trust">
           <span class="trust-mark"><Icon name="check" :size="14" /></span>
           <span
