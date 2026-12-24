@@ -9,6 +9,7 @@ import { apiUrl, guestUrl } from "../lib/api";
 import { checkPublicHealth, PUBLIC_HEALTH_DOC_URL, type PublicHealthState } from "../lib/public-health";
 import { useI18n } from "../lib/i18n";
 import { formatExpiryLabel } from "../lib/expiry-label";
+import { activateModalTrap, type ModalTrapHandle } from "../lib/focus-trap";
 import { isStrongGuestPassword } from "@/shared/guest-password";
 import { isValidTrustedProxies } from "@/shared/trusted-proxies";
 import GeoMapPicker from "./GeoMapPicker.vue";
@@ -168,6 +169,70 @@ interface ConfirmDialog {
 }
 const confirmDialog = ref<ConfirmDialog | null>(null);
 const confirmBusy = ref(false);
+
+/* ── Modal focus management (A03): shared trap for form / QR / confirm ── */
+const formDialogRef = ref<HTMLElement | null>(null);
+const qrDialogRef = ref<HTMLElement | null>(null);
+const confirmDialogRef = ref<HTMLElement | null>(null);
+let formReturnTo: HTMLElement | null = null;
+let qrReturnTo: HTMLElement | null = null;
+let confirmReturnTo: HTMLElement | null = null;
+let formTrap: ModalTrapHandle | null = null;
+let qrTrap: ModalTrapHandle | null = null;
+let confirmTrap: ModalTrapHandle | null = null;
+
+/**
+ * Element that invoked the dialog about to open, captured BEFORE it
+ * unmounts: a focused row-menu item maps to its "Más acciones" trigger,
+ * which is the element focus must return to when the dialog closes.
+ */
+function currentInvoker(): HTMLElement | null {
+  const ae = document.activeElement as HTMLElement | null;
+  if (!ae || ae === document.body) return null;
+  if (ae.closest?.(".row-menu")) {
+    return ae.closest(".menu-wrap")?.querySelector<HTMLElement>('[aria-haspopup="menu"]') ?? null;
+  }
+  return ae;
+}
+
+watch(showForm, async (open) => {
+  if (open) {
+    await nextTick();
+    const el = formDialogRef.value;
+    if (el) formTrap = activateModalTrap(el, { returnTo: formReturnTo, initialFocus: "#guest-name-input", onEscape: () => cancelForm() });
+  } else {
+    formTrap?.release();
+    formTrap = null;
+  }
+});
+watch(qrSlug, async (slug) => {
+  if (slug) {
+    await nextTick();
+    const el = qrDialogRef.value;
+    if (el) qrTrap = activateModalTrap(el, { returnTo: qrReturnTo, onEscape: () => closeQr() });
+  } else {
+    qrTrap?.release();
+    qrTrap = null;
+  }
+});
+watch(confirmDialog, async (current) => {
+  if (current) {
+    await nextTick();
+    const el = confirmDialogRef.value;
+    // Initial focus always lands on Cancelar ([data-focus-initial]), never
+    // on the confirm/destructive action. Escape while busy is a no-op via
+    // closeConfirm()'s existing guard.
+    if (el) confirmTrap = activateModalTrap(el, { returnTo: confirmReturnTo, onEscape: () => closeConfirm() });
+  } else {
+    confirmTrap?.release();
+    confirmTrap = null;
+  }
+});
+onBeforeUnmount(() => {
+  formTrap?.release();
+  qrTrap?.release();
+  confirmTrap?.release();
+});
 const openMenuSlug = ref<string | null>(null);
 const view = ref<View>("accesos");
 const showDevicePicker = ref(false);
@@ -582,11 +647,13 @@ function openCreate(): void {
     showForm.value = false;
     return;
   }
+  formReturnTo = currentInvoker();
   resetForm();
   showForm.value = true;
 }
 
 function openEdit(person: Guest): void {
+  formReturnTo = currentInvoker();
   closeMenu();
   name.value = person.name;
   relation.value = person.relation;
@@ -669,6 +736,7 @@ function closeMenu(): void {
 async function unlinkDevice(): Promise<void> {
   const slug = editingSlug.value;
   if (!slug || confirmDialog.value) return;
+  confirmReturnTo = currentInvoker();
   const displayName = name.value.trim() || t("c.people.title");
   confirmDialog.value = {
     title: t("c.confirm.unlinkTitle"),
@@ -901,6 +969,7 @@ async function updatePerson() {
 async function deletePerson(slug: string) {
   const target = guests.value.find((g) => g.slug === slug);
   if (!target || confirmDialog.value) return;
+  confirmReturnTo = currentInvoker();
   closeMenu();
   confirmDialog.value = {
     title: t("c.confirm.deleteTitle"),
@@ -992,6 +1061,7 @@ const qrSvg = computed(() => {
 });
 
 function openQr(slug: string): void {
+  qrReturnTo = currentInvoker();
   closeMenu();
   qrSlug.value = slug;
 }
@@ -1008,6 +1078,7 @@ async function copyQrLink(): Promise<void> {
 async function regenerateLink(slug: string) {
   const target = guests.value.find((g) => g.slug === slug);
   if (!target || confirmDialog.value) return;
+  confirmReturnTo = currentInvoker();
   closeMenu();
   confirmDialog.value = {
     title: t("c.confirm.regenerateTitle"),
@@ -1090,6 +1161,7 @@ async function addDevice(candidate: DiscoverCandidate) {  try {
 
 async function removeDevice(device: Device) {
   if (confirmDialog.value) return;
+  confirmReturnTo = currentInvoker();
   confirmDialog.value = {
     title: t("c.confirm.removeTitle"),
     body: t("c.dev.removeConfirm", { name: device.name }),
@@ -1425,8 +1497,8 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
               </div>
               <button class="subtle-button" type="button" @click="openCreate"><Icon name="plus" :size="16" /> {{ t("c.addPerson") }}</button>
             </div>
-            <div v-if="showForm" class="qr-overlay form-overlay" @click.self="cancelForm" @keydown.escape="cancelForm">
-              <div class="qr-dialog form-dialog" role="dialog" aria-modal="true" :aria-label="isEditing ? t('c.form.editTitle') : t('c.form.title')">
+            <div v-if="showForm" class="qr-overlay form-overlay" @click.self="cancelForm">
+              <div ref="formDialogRef" tabindex="-1" class="qr-dialog form-dialog" role="dialog" aria-modal="true" :aria-label="isEditing ? t('c.form.editTitle') : t('c.form.title')">
               <div class="create-heading form-header">
                 <div>
                   <strong>{{ isEditing ? t("c.form.editTitle") : t("c.form.title") }}</strong>
@@ -1436,7 +1508,7 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
               </div>
               <div class="create-panel">
               <div class="form-grid">
-                <label>{{ t("c.form.name") }}<input v-model="name" autofocus :placeholder="t('c.form.namePh')" /></label>
+                <label>{{ t("c.form.name") }}<input id="guest-name-input" v-model="name" autofocus :placeholder="t('c.form.namePh')" /></label>
                 <label>{{ t("c.form.relation") }}
                   <select v-model="relation">
                     <option v-for="opt in relationOptions" :key="opt.value" :value="opt.value">{{ t(opt.labelKey) }}</option>
@@ -2005,8 +2077,8 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
         </footer>
       </div>
     </section>
-    <div v-if="qrGuest" class="qr-overlay" @click.self="closeQr" @keydown.escape="closeQr">
-      <div class="qr-dialog" role="dialog" aria-modal="true" :aria-label="t('c.qr.title')">
+    <div v-if="qrGuest" class="qr-overlay" @click.self="closeQr">
+      <div ref="qrDialogRef" tabindex="-1" class="qr-dialog" role="dialog" aria-modal="true" :aria-label="t('c.qr.title')">
         <div class="qr-heading">
           <div>
             <strong>{{ t("c.qr.title") }}</strong>
@@ -2022,8 +2094,8 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
         </div>
       </div>
     </div>
-    <div v-if="confirmDialog" class="qr-overlay confirm-overlay" @click.self="closeConfirm" @keydown.escape="closeConfirm">
-      <div class="qr-dialog confirm-dialog" role="alertdialog" aria-modal="true" :aria-label="confirmDialog.title">
+    <div v-if="confirmDialog" class="qr-overlay confirm-overlay" @click.self="closeConfirm">
+      <div ref="confirmDialogRef" tabindex="-1" class="qr-dialog confirm-dialog" role="alertdialog" aria-modal="true" :aria-label="confirmDialog.title">
         <div class="qr-heading">
           <div>
             <strong>{{ confirmDialog.title }}</strong>
@@ -2032,7 +2104,7 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
           <button class="close-button" type="button" :aria-label="t('c.qr.close')" :disabled="confirmBusy" @click="closeConfirm"><Icon name="x" :size="18" /></button>
         </div>
         <div class="qr-actions confirm-actions">
-          <button class="subtle-button" type="button" :disabled="confirmBusy" @click="closeConfirm">{{ t("c.confirm.cancel") }}</button>
+          <button class="subtle-button" type="button" data-focus-initial :disabled="confirmBusy" @click="closeConfirm">{{ t("c.confirm.cancel") }}</button>
           <button
             :class="confirmDialog.danger ? 'danger-button' : 'primary-button'"
             type="button"
