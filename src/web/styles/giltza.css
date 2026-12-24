@@ -108,7 +108,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 }
 .side-label {
   color: #707673;
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 700;
   letter-spacing: 1.2px;
   padding: 0 10px 10px;
@@ -166,7 +166,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 }
 .connection small {
   color: #686f6d;
-  font-size: 10px;
+  font-size: 11px;
 }
 .connection-menu {
   color: #858d8a;
@@ -297,7 +297,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .eyebrow {
   color: #65706c;
   letter-spacing: 1.1px;
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 700;
 }
 .eyebrow span {
@@ -394,7 +394,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 }
 .device-main small {
   color: #6e7673;
-  font-size: 10px;
+  font-size: 11px;
 }
 .device-status {
   display: flex;
@@ -409,7 +409,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   align-items: center;
   gap: 12px;
   color: #62707a;
-  font-size: 10px;
+  font-size: 11px;
   width: 22%;
 }
 .mini-avatars {
@@ -463,7 +463,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .metric > span {
   color: #6f7773;
   font-weight: 700;
-  font-size: 9px;
+  font-size: 11px;
   letter-spacing: .8px;
 }
 .metric > div {
@@ -482,7 +482,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 }
 .metric-note {
   color: #2F4A63;
-  font-size: 10px;
+  font-size: 11px;
   display: flex;
   align-items: center;
   gap: 3px;
@@ -567,7 +567,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   border-radius: 8px;
   background: #EFF3F6;
   padding: 1px 5px;
-  font-size: 9px;
+  font-size: 11px;
 }
 .search-box {
   height: 30px;
@@ -584,11 +584,11 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   outline: 0;
   width: 112px;
   color: #131B2B;
-  font-size: 10px;
+  font-size: 11px;
   background: transparent;
 }
 .search-box kbd {
-  font-size: 9px;
+  font-size: 11px;
   color: #636f7d;
   border: 1px solid #E8EDF1;
   border-radius: 3px;
@@ -610,7 +610,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   background: #F8FAFB;
   border-bottom: 1px solid #E8EDF1;
   color: #626f7b;
-  font-size: 9px;
+  font-size: 11px;
   font-weight: 700;
   letter-spacing: .6px;
 }
@@ -647,7 +647,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 }
 .person-cell small {
   color: #6e7773;
-  font-size: 10px;
+  font-size: 11px;
 }
 .permission-cell {
   display: flex;
@@ -662,7 +662,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   background: #EFF3F6;
   border-radius: 4px;
   padding: 4px 6px;
-  font-size: 9px;
+  font-size: 11px;
   white-space: nowrap;
 }
 .permission-chip svg {
@@ -672,7 +672,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   display: flex;
   align-items: center;
   gap: 6px;
-  font-size: 10px;
+  font-size: 11px;
   color: #5B6B7A;
   white-space: nowrap;
 }
@@ -687,7 +687,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   color: #2F4A63;
   border-radius: 12px;
   padding: 4px 8px;
-  font-size: 9px;
+  font-size: 11px;
   font-weight: 650;
   white-space: nowrap;
 }
@@ -846,11 +846,11 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 }
 .bound-row small {
   color: var(--muted-foreground);
-  font-size: 10px;
+  font-size: 11px;
 }
 .bound-ip {
   flex: 0 0 auto;
-  font-size: 10px;
+  font-size: 11px;
   color: var(--muted-foreground);
   font-variant-numeric: tabular-nums;
 }
@@ -888,7 +888,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   border: 0;
   background: transparent;
   color: #6b7872;
-  font-size: 9px;
+  font-size: 11px;
   padding: 6px 4px;
 }
 .link-action:hover, .more-action:hover {
@@ -911,7 +911,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   justify-content: space-between;
   padding: 0 14px;
   color: #6f7773;
-  font-size: 10px;
+  font-size: 11px;
 }
 .create-panel {
   margin: 0 0 15px;
@@ -944,7 +944,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   gap: 5px;
   color: #65736d;
   font-weight: 600;
-  font-size: 10px;
+  font-size: 11px;
   min-width: 0;
 }
 .form-grid input, .form-grid select {
@@ -975,7 +975,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   gap: 8px;
   margin-bottom: 7px;
   color: #65736d;
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 600;
 }
 .devices-count {
@@ -1025,7 +1025,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   border-radius: 12px;
   background: #E8EDF1;
   color: #2F4A63;
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 650;
 }
 .device-limits {
@@ -1070,7 +1070,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 }
 .limit-item small {
   color: var(--muted-foreground);
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 400;
 }
 .device-choice span {
@@ -1098,7 +1098,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   gap: 5px;
   color: #65736d;
   font-weight: 600;
-  font-size: 10px;
+  font-size: 11px;
 }
 .multi-pw-grid input[type="password"], .multi-pw-grid input[type="text"] {
   min-width: 0;
@@ -1195,7 +1195,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   margin: 0 0 14px;
   color: var(--muted-foreground);
   text-align: center;
-  font-size: 10px;
+  font-size: 11px;
 }
 .qr-actions {
   display: flex;
@@ -1205,7 +1205,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 }
 .device-choice small, .field-hint {
   color: var(--muted-foreground);
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 400;
 }
 .field-hint {
@@ -1223,11 +1223,11 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   align-items: center;
   gap: 6px;
   color: #62707a;
-  font-size: 10px;
+  font-size: 11px;
 }
 .create-footer .primary-button {
   padding: 8px 11px;
-  font-size: 10px;
+  font-size: 11px;
 }
 .disclaimer {
   border-top: 1px solid #E8EDF1;
@@ -1237,7 +1237,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   align-items: center;
   gap: 8px;
   color: #626f7b;
-  font-size: 10px;
+  font-size: 11px;
 }
 .disclaimer > svg {
   color: #2F4A63;
@@ -1374,7 +1374,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 }
 .discovery-device-info small {
   color: var(--muted-foreground);
-  font-size: 10px;
+  font-size: 11px;
 }
 .discovery-state, .discovery-empty {
   display: flex;
@@ -1413,10 +1413,10 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   padding-top: 11px;
   border-top: 1px solid var(--border);
   color: var(--muted-foreground);
-  font-size: 10px;
+  font-size: 11px;
 }
 .discovery-footer .text-button {
-  font-size: 10px;
+  font-size: 11px;
 }
 .disc-filters {
   margin: 14px 0 2px;
@@ -1450,7 +1450,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   }
   .discover-button {
     padding: 8px;
-    font-size: 10px;
+    font-size: 11px;
   }
 }
 .view-panel-intro {
@@ -1536,7 +1536,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 }
 .event-copy small {
   color: var(--muted-foreground);
-  font-size: 10px;
+  font-size: 11px;
 }
 .event-arrow {
   color: var(--muted-foreground);
@@ -1564,14 +1564,14 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 }
 .schedule-heading span, .schedule-hint {
   color: var(--muted-foreground);
-  font-size: 10px;
+  font-size: 11px;
 }
 .schedule-mode, .schedule-fields label {
   display: flex;
   flex-direction: column;
   gap: 5px;
   color: #65736d;
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 600;
 }
 .schedule-mode {
@@ -1610,7 +1610,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   border-radius: 50%;
   color: var(--muted-foreground);
   background: var(--card);
-  font-size: 10px;
+  font-size: 11px;
 }
 .weekday.selected {
   color: var(--primary-foreground);
@@ -1711,7 +1711,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .setting-static p {
   margin: 0;
   color: var(--muted-foreground);
-  font-size: 10px;
+  font-size: 11px;
 }
 @media (max-width: 700px) {
   .schedule-fields {
@@ -1758,7 +1758,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
     padding: 0 10px;
   }
   .permission-chip {
-    font-size: 8px;
+    font-size: 11px;
     padding: 4px;
   }
   .device-main {
@@ -1813,7 +1813,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
     flex: 0 0 auto;
   }
   .nav-count {
-    font-size: 9px;
+    font-size: 11px;
   }
   .topbar {
     height: 49px;
@@ -1841,7 +1841,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   }
   .primary-button {
     padding: 9px 10px;
-    font-size: 10px;
+    font-size: 11px;
     white-space: nowrap;
   }
   .page-heading .primary-button {
@@ -1857,7 +1857,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   .device-status {
     flex: 0 0 auto;
     margin-right: 11px;
-    font-size: 10px;
+    font-size: 11px;
   }
   .device-access {
     display: none;
@@ -1872,7 +1872,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
     padding: 12px 8px;
   }
   .metric > span {
-    font-size: 8px;
+    font-size: 11px;
     letter-spacing: .25px;
   }
   .metric > div {
@@ -1888,7 +1888,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
     padding: 3px 0;
   }
   .metric-note {
-    font-size: 8px;
+    font-size: 11px;
   }
   .section-heading {
     align-items: flex-start;
@@ -1899,11 +1899,11 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   }
   .section-heading p {
     max-width: 230px;
-    font-size: 10px;
+    font-size: 11px;
   }
   .subtle-button {
     padding: 7px 8px;
-    font-size: 10px;
+    font-size: 11px;
     white-space: nowrap;
   }
   .table-toolbar {
@@ -1914,7 +1914,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
     gap: 11px;
   }
   .filter-tab {
-    font-size: 10px;
+    font-size: 11px;
   }
   .search-box {
     padding: 0 5px;
@@ -1922,7 +1922,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   }
   .search-box input {
     width: 73px;
-    font-size: 9px;
+    font-size: 11px;
   }
   .search-box kbd {
     display: none;
@@ -1968,7 +1968,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
     align-self: center;
   }
   .link-action {
-    font-size: 9px;
+    font-size: 11px;
   }
   .table-foot {
     padding: 0 9px;
@@ -2014,7 +2014,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 }
 .guest-home-label {
   color: #62716b;
-  font-size: 10px;
+  font-size: 11px;
   letter-spacing: 1px;
   font-weight: 700;
   display: flex;
@@ -2076,7 +2076,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   display: flex;
   align-items: center;
   gap: 6px;
-  font-size: 10px;
+  font-size: 11px;
   color: #607b69;
 }
 .unlock-button {
@@ -2190,7 +2190,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   align-items: center;
   justify-content: center;
   gap: 6px;
-  font-size: 10px;
+  font-size: 11px;
   color: #626f7b;
 }
 .guest-pw-field {
@@ -2231,15 +2231,15 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 }
 .guest-trust strong {
   color: #4A5A6E;
-  font-size: 10px;
+  font-size: 11px;
 }
 .guest-trust small {
   color: #626f7b;
-  font-size: 9px;
+  font-size: 11px;
 }
 .guest-note {
   text-align: center;
-  font-size: 10px;
+  font-size: 11px;
   color: #626f7b;
   margin-top: 29px;
 }
@@ -2249,7 +2249,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   padding: 14px 0;
   border-top: 1px solid #E8EDF1;
   color: #626f7b;
-  font-size: 10px;
+  font-size: 11px;
   display: flex;
   justify-content: space-between;
 }
@@ -2407,7 +2407,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   white-space: nowrap;
 }
 .geo-search-option small {
-  font-size: 10px;
+  font-size: 11px;
   color: var(--muted-foreground);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -2427,7 +2427,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 }
 .geo-search-attrib {
   padding: 6px 10px 4px;
-  font-size: 9px;
+  font-size: 11px;
   color: #6f7672;
   text-align: right;
 }
@@ -2441,7 +2441,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   flex-direction: column;
   gap: 5px;
   color: #65736d;
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 600;
   min-width: 0;
 }
