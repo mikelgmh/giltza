@@ -150,6 +150,50 @@ const geoPickerRadius = computed(() => {
   return Number.isFinite(v) && v > 0 ? v : 100;
 });
 const notice = ref("");
+const noticeKind = ref<"success" | "error">("success");
+/** Toast with explicit kind: errors render role=alert + error icon, successes role=status. */
+function showNotice(text: string, kind: "success" | "error" = "success"): void {
+  noticeKind.value = kind;
+  notice.value = text;
+}
+function showErrorNotice(text: string): void {
+  showNotice(text, "error");
+}
+/** Id of the first invalid field from the last validateForm(), for focus management. */
+const firstInvalidField = ref<string | null>(null);
+async function focusFirstInvalidField(): Promise<void> {
+  const id = firstInvalidField.value;
+  if (!id) return;
+  await nextTick();
+  document.getElementById(id)?.focus({ preventScroll: true });
+}
+/** Serialized form state at open time; divergence from it means "dirty" (A04 discard guard). */
+const formSnapshot = ref("");
+function formStateSnapshot(): string {
+  const limits = Object.entries(entityLimits.value)
+    .filter(([, v]) => String(v).trim() !== "")
+    .sort(([a], [b]) => Number(a) - Number(b));
+  const resets = Object.entries(entityResets.value)
+    .filter(([, v]) => v !== "")
+    .sort(([a], [b]) => Number(a) - Number(b));
+  return JSON.stringify({
+    name: name.value,
+    relation: relation.value,
+    expires: expires.value,
+    schedule: { ...schedule.value, days: [...schedule.value.days].sort((a, b) => a - b) },
+    selectedDevices: [...selectedDevices.value].sort((a, b) => a - b),
+    entityLimits: limits,
+    entityResets: resets,
+    allowMulti: allowMulti.value,
+    multiPassword: multiPassword.value,
+    multiPasswordConfirm: multiPasswordConfirm.value,
+    geoEnabled: geoEnabled.value,
+    geoLat: geoLat.value,
+    geoLng: geoLng.value,
+    geoRadius: geoRadius.value,
+  });
+}
+const formDirty = computed(() => showForm.value && formStateSnapshot() !== formSnapshot.value);
 const qrSlug = ref<string | null>(null);
 
 /** Con el dialog abierto, la página de detrás no hace scroll. */
@@ -199,7 +243,7 @@ watch(showForm, async (open) => {
   if (open) {
     await nextTick();
     const el = formDialogRef.value;
-    if (el) formTrap = activateModalTrap(el, { returnTo: formReturnTo, initialFocus: "#guest-name-input", onEscape: () => cancelForm() });
+    if (el) formTrap = activateModalTrap(el, { returnTo: formReturnTo, initialFocus: "#guest-name-input", onEscape: () => requestCloseForm() });
   } else {
     formTrap?.release();
     formTrap = null;
@@ -469,7 +513,12 @@ function validateSettings(): boolean {
 }
 
 async function saveSettings(): Promise<void> {
-  if (!validateSettings()) return;
+  if (!validateSettings()) {
+    await nextTick();
+    const firstBad = setErr.value.externalUrl ? "settings-ext-url" : "settings-trusted-proxies";
+    document.getElementById(firstBad)?.focus({ preventScroll: true });
+    return;
+  }
   const v = setupStatus.value?.values;
   if (!v) return;
   const body: Record<string, unknown> = {};
@@ -487,13 +536,15 @@ async function saveSettings(): Promise<void> {
       /* counts refresh is best-effort. */
     }
     void refreshPublicHealth();
-    notice.value = t("c.set.saved");
+    showNotice(t("c.set.saved"));
   } catch (e) {
     const err = e as Error & { code?: string; field?: string };
     if (err.field) {
       setErr.value = { ...setErr.value, [err.field]: t("c.setup.saveError", { error: errorText(e) }) };
+      await nextTick();
+      document.getElementById(err.field === "externalUrl" ? "settings-ext-url" : "settings-trusted-proxies")?.focus({ preventScroll: true });
     } else {
-      notice.value = t("c.setup.saveError", { error: errorText(e) });
+      showErrorNotice(t("c.setup.saveError", { error: errorText(e) }));
     }
   } finally {
     setSaving.value = false;
@@ -533,7 +584,7 @@ async function doLogin(): Promise<void> {
     await loadSetup();
     await loadAll();
   } catch (e) {
-    notice.value = t("c.setup.saveError", { error: errorText(e) });
+    showErrorNotice(t("c.setup.saveError", { error: errorText(e) }));
   } finally {
     loginBusy.value = false;
   }
@@ -545,7 +596,7 @@ async function loadAll(): Promise<void> {
     loadingError.value = false;
   } catch {
     loadingError.value = true;
-    notice.value = t("c.n.loadError");
+    showErrorNotice(t("c.n.loadError"));
   } finally {
     loaded.value = true;
     void refreshPublicHealth();
@@ -644,11 +695,12 @@ function resetForm(): void {
 
 function openCreate(): void {
   if (showForm.value && !isEditing.value) {
-    showForm.value = false;
+    requestCloseForm();
     return;
   }
   formReturnTo = currentInvoker();
   resetForm();
+  formSnapshot.value = formStateSnapshot();
   showForm.value = true;
 }
 
@@ -687,6 +739,7 @@ function openEdit(person: Guest): void {
     geoLng.value = "";
     geoRadius.value = "100";
   }
+  formSnapshot.value = formStateSnapshot();
   showForm.value = true;
   void refreshBindInfo(person.slug);
 }
@@ -746,10 +799,35 @@ async function unlinkDevice(): Promise<void> {
       try {
         await api(`/api/giltza/guests/${encodeURIComponent(slug)}/devices`, { method: "DELETE" });
         await refreshBindInfo(slug);
-        notice.value = t("c.n.deviceUnbound");
+        showNotice(t("c.n.deviceUnbound"));
       } catch (e) {
-        notice.value = t("c.n.unlinkError", { error: errorText(e) });
+        showErrorNotice(t("c.n.unlinkError", { error: errorText(e) }));
       }
+    },
+  };
+}
+
+/**
+ * Close path for Escape / outside click / Cancelar / toggle (A04): a dirty
+ * form asks for confirmation (reusing the alertdialog) before losing
+ * changes; a clean form closes directly. Saved forms bypass this via
+ * cancelForm() itself.
+ */
+function requestCloseForm(): void {
+  if (!showForm.value) return;
+  if (!formDirty.value) {
+    cancelForm();
+    return;
+  }
+  if (confirmDialog.value) return;
+  confirmReturnTo = currentInvoker();
+  confirmDialog.value = {
+    title: t("c.confirm.discardTitle"),
+    body: t("c.confirm.discardBody"),
+    confirmLabel: t("c.confirm.discardAction"),
+    danger: true,
+    run: async () => {
+      cancelForm();
     },
   };
 }
@@ -821,10 +899,18 @@ function entityResetsPayload(): Record<number, string> {
 }
 
 function validateForm(): boolean {
+  // Every failure is a field error (formErrs + firstInvalidField for focus),
+  // never a bare toast: the message sits next to its field/group with
+  // id + aria-describedby + aria-invalid (A04).
   formErrs.value = {};
-  if (!name.value.trim()) return false;
+  firstInvalidField.value = null;
+  if (!name.value.trim()) {
+    firstInvalidField.value = "guest-name-input";
+    return false;
+  }
   if (selectedDevices.value.length === 0) {
-    notice.value = t("c.n.needDevice");
+    formErrs.value = { devices: t("c.n.needDevice") };
+    firstInvalidField.value = "guest-devices";
     return false;
   }
   for (const id of selectedDevices.value) {
@@ -833,22 +919,26 @@ function validateForm(): boolean {
     // muere en silencio con el dialog abierto.
     const raw = String(entityLimits.value[id] ?? "").trim();
     if (raw !== "" && (!/^\d+$/.test(raw) || Number(raw) < 1)) {
-      notice.value = t("c.n.badLimit");
+      formErrs.value = { [`limit-${id}`]: t("c.n.badLimit") };
+      firstInvalidField.value = `guest-limit-${id}`;
       return false;
     }
   }
   if (geoEnabled.value && !geoValues()) {
-    notice.value = t("c.n.badGeo");
+    formErrs.value = { geo: t("c.n.badGeo") };
+    firstInvalidField.value = "guest-geo-lat";
     return false;
   }
   if (allowMulti.value) {
     if (multiPasswordNeedsValue.value || multiPassword.value !== "" || multiPasswordConfirm.value !== "") {
       if (!isStrongGuestPassword(multiPassword.value)) {
         formErrs.value = { ...formErrs.value, password: t("c.n.weakPassword") };
+        firstInvalidField.value = "guest-multi-password";
         return false;
       }
       if (multiPassword.value !== multiPasswordConfirm.value) {
         formErrs.value = { ...formErrs.value, passwordConfirm: t("c.n.passwordMismatch") };
+        firstInvalidField.value = "guest-multi-password-confirm";
         return false;
       }
     }
@@ -859,11 +949,13 @@ function validateForm(): boolean {
     new Date(`${schedule.value.endDate}T${schedule.value.endTime}`) <=
       new Date(`${schedule.value.startDate}T${schedule.value.startTime}`)
   ) {
-    notice.value = t("c.n.badRange");
+    formErrs.value = { range: t("c.n.badRange") };
+    firstInvalidField.value = "guest-sch-end-date";
     return false;
   }
   if (expires.value === "custom" && ["weekdays", "custom"].includes(schedule.value.mode) && schedule.value.days.length === 0) {
-    notice.value = t("c.n.needDays");
+    formErrs.value = { days: t("c.n.needDays") };
+    firstInvalidField.value = "guest-sch-days";
     return false;
   }
   return true;
@@ -874,10 +966,13 @@ async function createPerson() {
   try {
     valid = validateForm();
   } catch (e) {
-    notice.value = t("c.n.createError", { error: errorText(e) });
+    showErrorNotice(t("c.n.createError", { error: errorText(e) }));
     return;
   }
-  if (!valid) return;
+  if (!valid) {
+    void focusFirstInvalidField();
+    return;
+  }
   try {
     const geo = geoEnabled.value ? geoValues() : null;
     await api<Guest>("/api/giltza/guests", {
@@ -906,9 +1001,9 @@ async function createPerson() {
     }
     resetForm();
     showForm.value = false;
-    notice.value = t("c.n.created");
+    showNotice(t("c.n.created"));
   } catch (e) {
-    notice.value = t("c.n.createError", { error: errorText(e) });
+    showErrorNotice(t("c.n.createError", { error: errorText(e) }));
   }
 }
 
@@ -919,10 +1014,13 @@ async function updatePerson() {
   try {
     valid = validateForm();
   } catch (e) {
-    notice.value = t("c.n.updateError", { error: errorText(e) });
+    showErrorNotice(t("c.n.updateError", { error: errorText(e) }));
     return;
   }
-  if (!valid) return;
+  if (!valid) {
+    void focusFirstInvalidField();
+    return;
+  }
   try {
     const body: Record<string, unknown> = {
       name: name.value.trim(),
@@ -960,9 +1058,9 @@ async function updatePerson() {
     }
     const displayName = updated.name;
     cancelForm();
-    notice.value = t("c.n.updated", { name: displayName });
+    showNotice(t("c.n.updated", { name: displayName }));
   } catch (e) {
-    notice.value = t("c.n.updateError", { error: errorText(e) });
+    showErrorNotice(t("c.n.updateError", { error: errorText(e) }));
   }
 }
 
@@ -985,9 +1083,9 @@ async function deletePerson(slug: string) {
         } catch {
           /* counts refresh is best-effort. */
         }
-        notice.value = t("c.n.deleted", { name: target.name });
+        showNotice(t("c.n.deleted", { name: target.name }));
       } catch (e) {
-        notice.value = t("c.n.deleteError", { error: errorText(e) });
+        showErrorNotice(t("c.n.deleteError", { error: errorText(e) }));
       }
     },
   };
@@ -1019,9 +1117,9 @@ async function togglePerson(slug: string) {
     } catch {
       /* counts refresh is best-effort. */
     }
-    notice.value = next ? t("c.n.restored", { name: target.name }) : t("c.n.revoked", { name: target.name });
+    showNotice(next ? t("c.n.restored", { name: target.name }) : t("c.n.revoked", { name: target.name }));
   } catch (e) {
-    notice.value = t("c.n.toggleError", { error: errorText(e) });
+    showErrorNotice(t("c.n.toggleError", { error: errorText(e) }));
   }
 }
 
@@ -1030,7 +1128,7 @@ async function copyLinkText(url: string): Promise<boolean> {
     await navigator.clipboard.writeText(url);
     return true;
   } catch {
-    notice.value = t("c.n.linkFallback", { url });
+    showNotice(t("c.n.linkFallback", { url }));
     return false;
   }
 }
@@ -1038,7 +1136,7 @@ async function copyLinkText(url: string): Promise<boolean> {
 async function copyLink(slug: string) {
   closeMenu();
   const url = guestUrl(slug, status.value?.externalUrl ?? null);
-  if (await copyLinkText(url)) notice.value = t("c.n.linkCopied");
+  if (await copyLinkText(url)) showNotice(t("c.n.linkCopied"));
 }
 
 const qrGuest = computed(() => guests.value.find((g) => g.slug === qrSlug.value) ?? null);
@@ -1072,7 +1170,7 @@ function closeQr(): void {
 
 async function copyQrLink(): Promise<void> {
   if (!qrUrl.value) return;
-  if (await copyLinkText(qrUrl.value)) notice.value = t("c.n.linkCopied");
+  if (await copyLinkText(qrUrl.value)) showNotice(t("c.n.linkCopied"));
 }
 
 async function regenerateLink(slug: string) {
@@ -1102,9 +1200,9 @@ async function regenerateLink(slug: string) {
           /* counts refresh is best-effort. */
         }
         const url = guestUrl(rotated.slug, status.value?.externalUrl ?? null);
-        if (await copyLinkText(url)) notice.value = t("c.n.linkRegenerated");
+        if (await copyLinkText(url)) showNotice(t("c.n.linkRegenerated"));
       } catch (e) {
-        notice.value = t("c.n.regenerateError", { error: errorText(e) });
+        showErrorNotice(t("c.n.regenerateError", { error: errorText(e) }));
       }
     },
   };
@@ -1134,7 +1232,7 @@ async function startDiscovery() {
     const result = await api<{ candidates: DiscoverCandidate[] }>("/api/giltza/devices/discover");
     discoveredDevices.value = result.candidates;
   } catch (e) {
-    notice.value = t("c.n.discoverError", { error: errorText(e) });
+    showErrorNotice(t("c.n.discoverError", { error: errorText(e) }));
     discoveredDevices.value = [];
   } finally {
     scanning.value = false;
@@ -1153,9 +1251,9 @@ async function addDevice(candidate: DiscoverCandidate) {  try {
     });
     await loadDevices();
     discoveredDevices.value = (discoveredDevices.value ?? []).filter((item) => item.entity_id !== candidate.entity_id);
-    notice.value = t("c.n.deviceAdded", { name: candidate.friendly_name });
+    showNotice(t("c.n.deviceAdded", { name: candidate.friendly_name }));
   } catch (e) {
-    notice.value = t("c.n.createError", { error: errorText(e) });
+    showErrorNotice(t("c.n.createError", { error: errorText(e) }));
   }
 }
 
@@ -1172,9 +1270,9 @@ async function removeDevice(device: Device) {
         await api(`/api/giltza/devices/${device.id}`, { method: "DELETE" });
         selectedDevices.value = selectedDevices.value.filter((id) => id !== device.id);
         await Promise.all([loadDevices(), loadGuests()]);
-        notice.value = t("c.n.deviceRemoved", { name: device.name });
+        showNotice(t("c.n.deviceRemoved", { name: device.name }));
       } catch (e) {
-        notice.value = t("c.n.removeError", { error: errorText(e) });
+        showErrorNotice(t("c.n.removeError", { error: errorText(e) }));
       }
     },
   };
@@ -1187,9 +1285,9 @@ async function renameDevice(device: Device, name: string) {
       body: JSON.stringify({ name }),
     });
     await Promise.all([loadDevices(), loadGuests()]);
-    notice.value = t("c.n.deviceRenamed", { name });
+    showNotice(t("c.n.deviceRenamed", { name }));
   } catch (e) {
-    notice.value = t("c.n.renameError", { error: errorText(e) });
+    showErrorNotice(t("c.n.renameError", { error: errorText(e) }));
   }
 }
 
@@ -1284,6 +1382,7 @@ const haLine = computed(() => {
 });
 
 function toggleDay(index: number) {
+  clearFormErr("days");
   const days = schedule.value.days.includes(index)
     ? schedule.value.days.filter((d) => d !== index)
     : [...schedule.value.days, index].sort();
@@ -1431,7 +1530,7 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
           <button class="text-button" type="button" :title="t('c.lang.switch')" @click="toggleLang">
             {{ lang === "es" ? "EN" : "ES" }}
           </button>
-          <button class="icon-button" type="button" :aria-label="t('c.help')" @click="notice = t('c.n.help')">
+          <button class="icon-button" type="button" :aria-label="t('c.help')" @click="showNotice(t('c.n.help'))">
             <Icon name="circle-help" :size="18" />
           </button>
         </div>
@@ -1497,18 +1596,18 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
               </div>
               <button class="subtle-button" type="button" @click="openCreate"><Icon name="plus" :size="16" /> {{ t("c.addPerson") }}</button>
             </div>
-            <div v-if="showForm" class="qr-overlay form-overlay" @click.self="cancelForm">
+            <div v-if="showForm" class="qr-overlay form-overlay" @click.self="requestCloseForm">
               <div ref="formDialogRef" tabindex="-1" class="qr-dialog form-dialog" role="dialog" aria-modal="true" :aria-label="isEditing ? t('c.form.editTitle') : t('c.form.title')">
               <div class="create-heading form-header">
                 <div>
                   <strong>{{ isEditing ? t("c.form.editTitle") : t("c.form.title") }}</strong>
                   <p>{{ isEditing ? t("c.form.editSub") : t("c.form.sub") }}</p>
                 </div>
-                <button class="close-button" type="button" :aria-label="t('c.form.close')" @click="cancelForm"><Icon name="x" :size="18" /></button>
+                <button class="close-button" type="button" :aria-label="t('c.form.close')" @click="requestCloseForm"><Icon name="x" :size="18" /></button>
               </div>
               <div class="create-panel">
               <div class="form-grid">
-                <label>{{ t("c.form.name") }}<input id="guest-name-input" v-model="name" autofocus :placeholder="t('c.form.namePh')" /></label>
+                <label>{{ t("c.form.name") }} <span class="field-required">({{ t("c.form.required") }})</span><input id="guest-name-input" v-model="name" autofocus aria-required="true" :placeholder="t('c.form.namePh')" /></label>
                 <label>{{ t("c.form.relation") }}
                   <select v-model="relation">
                     <option v-for="opt in relationOptions" :key="opt.value" :value="opt.value">{{ t(opt.labelKey) }}</option>
@@ -1522,7 +1621,7 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
                 <div v-if="expires === 'custom'" class="schedule-panel form-schedule">
                 <div class="schedule-heading"><strong>{{ t("c.sch.title") }}</strong><span>{{ t("c.sch.sub") }}</span></div>
                 <label class="schedule-mode">{{ t("c.sch.repeat") }}
-                  <select :value="schedule.mode" @change="schedule = { ...schedule, mode: ($event.target as HTMLSelectElement).value as ScheduleMode }">
+                  <select :value="schedule.mode" @change="schedule = { ...schedule, mode: ($event.target as HTMLSelectElement).value as ScheduleMode }; clearFormErr('range'); clearFormErr('days')">
                     <option value="once">{{ t("c.sch.once") }}</option>
                     <option value="daily">{{ t("c.sch.daily") }}</option>
                     <option value="weekdays">{{ t("c.sch.weekdays") }}</option>
@@ -1530,11 +1629,12 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
                   </select>
                 </label>
                 <div v-if="schedule.mode === 'once'" class="schedule-fields">
-                  <label>{{ t("c.sch.from") }}<input v-model="schedule.startDate" type="date" /></label>
-                  <label>{{ t("c.sch.at") }}<input v-model="schedule.startTime" type="time" /></label>
-                  <label>{{ t("c.sch.until") }}<input v-model="schedule.endDate" type="date" /></label>
-                  <label>{{ t("c.sch.at") }}<input v-model="schedule.endTime" type="time" /></label>
+                  <label>{{ t("c.sch.from") }}<input id="guest-sch-start-date" v-model="schedule.startDate" type="date" @input="clearFormErr('range')" /></label>
+                  <label>{{ t("c.sch.at") }}<input id="guest-sch-start-time" v-model="schedule.startTime" type="time" @input="clearFormErr('range')" /></label>
+                  <label>{{ t("c.sch.until") }}<input id="guest-sch-end-date" v-model="schedule.endDate" type="date" :aria-invalid="formErrs.range ? 'true' : undefined" :aria-describedby="formErrs.range ? 'guest-sch-range-error' : undefined" @input="clearFormErr('range')" /></label>
+                  <label>{{ t("c.sch.at") }}<input id="guest-sch-end-time" v-model="schedule.endTime" type="time" @input="clearFormErr('range')" /></label>
                 </div>
+                <p v-if="schedule.mode === 'once' && formErrs.range" id="guest-sch-range-error" class="field-error" role="alert">{{ formErrs.range }}</p>
                 <template v-else>
                   <div class="schedule-fields schedule-recurring">
                     <label>{{ t("c.sch.validFrom") }}<input v-model="schedule.startDate" type="date" /></label>
@@ -1542,7 +1642,7 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
                     <label>{{ t("c.sch.from") }}<input v-model="schedule.startTime" type="time" /></label>
                     <label>{{ t("c.sch.until") }}<input v-model="schedule.endTime" type="time" /></label>
                   </div>
-                  <div v-if="schedule.mode === 'custom'" class="weekday-picker" role="group" aria-label="Días de la semana">
+                  <div v-if="schedule.mode === 'custom'" id="guest-sch-days" tabindex="-1" class="weekday-picker" role="group" aria-label="Días de la semana" :aria-invalid="formErrs.days ? 'true' : undefined" :aria-describedby="formErrs.days ? 'guest-sch-days-error' : undefined">
                     <button
                       v-for="(day, index) in weekdayLabels"
                       :key="day + index"
@@ -1554,6 +1654,7 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
                       {{ day }}
                     </button>
                   </div>
+                  <p v-if="schedule.mode === 'custom' && formErrs.days" id="guest-sch-days-error" class="field-error" role="alert">{{ formErrs.days }}</p>
                   <p class="schedule-hint">
                     {{
                       schedule.mode === "daily"
@@ -1565,7 +1666,7 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
                   </p>
                 </template>
                 </div>
-                <fieldset class="device-permission-field">
+                <fieldset id="guest-devices" tabindex="-1" class="device-permission-field" :aria-invalid="formErrs.devices ? 'true' : undefined" :aria-describedby="formErrs.devices ? 'guest-devices-error' : undefined">
                   <legend>
                     <span>{{ t("c.form.devices") }}</span>
                     <span class="devices-count">{{ t("c.form.devicesCount", { n: selectedDevices.length, total: devices.length }) }}</span>
@@ -1586,6 +1687,7 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
                               selectedDevices = checked
                                 ? [...selectedDevices, device.id]
                                 : selectedDevices.filter((id) => id !== device.id);
+                              clearFormErr('devices');
                               if (!checked) delete entityLimits[device.id];
                               if (!checked) delete entityResets[device.id];
                             }
@@ -1605,6 +1707,7 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
                         <label class="limit-item">
                           <span class="limit-title">{{ t("c.form.limitLabel") }}</span>
                           <input
+                            :id="`guest-limit-${device.id}`"
                             v-model="entityLimits[device.id]"
                             type="number"
                             min="1"
@@ -1612,8 +1715,12 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
                             inputmode="numeric"
                             :placeholder="t('c.form.limitPh')"
                             :aria-label="`${device.name} — ${t('c.form.limitLabel')}`"
+                            :aria-invalid="formErrs['limit-' + device.id] ? 'true' : undefined"
+                            :aria-describedby="formErrs['limit-' + device.id] ? `guest-limit-${device.id}-error` : undefined"
+                            @input="clearFormErr('limit-' + device.id)"
                           />
                           <small>{{ t("c.form.limitHint") }}</small>
+                          <small v-if="formErrs['limit-' + device.id]" :id="`guest-limit-${device.id}-error`" class="field-error" role="alert">{{ formErrs['limit-' + device.id] }}</small>
                         </label>
                         <label class="limit-item">
                           <span class="limit-title">{{ t("c.form.resetLabel") }}</span>
@@ -1636,6 +1743,7 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
                       </div>
                     </div>
                   </div>
+                  <p v-if="formErrs.devices" id="guest-devices-error" class="field-error" role="alert">{{ formErrs.devices }}</p>
                   <small class="field-hint">{{ t("c.form.devicesHint") }}</small>
                 </fieldset>
                 <fieldset class="device-permission-field">
@@ -1650,39 +1758,43 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
                   <div v-if="allowMulti" class="multi-pw-grid">
                     <label>{{ t("c.form.pw") }}
                       <input
+                        id="guest-multi-password"
                         v-model="multiPassword"
                         :type="showMultiPw ? 'text' : 'password'"
                         autocomplete="new-password"
                         :placeholder="t('c.form.pwPh')"
                         :aria-invalid="formErrs.password ? 'true' : undefined"
+                        :aria-describedby="formErrs.password ? 'guest-multi-pw-hint guest-multi-password-error' : 'guest-multi-pw-hint'"
                         :class="formErrs.password ? 'input-error' : ''"
                         @input="clearFormErr('password')"
                       />
                     </label>
                     <label>{{ t("c.form.pwConfirm") }}
                       <input
+                        id="guest-multi-password-confirm"
                         v-model="multiPasswordConfirm"
                         :type="showMultiPw ? 'text' : 'password'"
                         autocomplete="new-password"
                         :placeholder="t('c.form.pwConfirmPh')"
                         :aria-invalid="formErrs.passwordConfirm ? 'true' : undefined"
+                        :aria-describedby="formErrs.passwordConfirm ? 'guest-multi-password-confirm-error' : undefined"
                         :class="formErrs.passwordConfirm ? 'input-error' : ''"
                         @input="clearFormErr('passwordConfirm')"
                       />
                     </label>
-                    <p v-if="formErrs.password" class="field-error" role="alert">{{ formErrs.password }}</p>
-                    <p v-if="formErrs.passwordConfirm" class="field-error" role="alert">{{ formErrs.passwordConfirm }}</p>
+                    <p v-if="formErrs.password" id="guest-multi-password-error" class="field-error" role="alert">{{ formErrs.password }}</p>
+                    <p v-if="formErrs.passwordConfirm" id="guest-multi-password-confirm-error" class="field-error" role="alert">{{ formErrs.passwordConfirm }}</p>
                     <label class="device-choice multi-show">
                       <input v-model="showMultiPw" type="checkbox" />
                       <span><small>{{ t("c.form.pwShow") }}</small></span>
                     </label>
-                    <small class="field-hint">{{ t("c.form.pwHint") }}</small>
+                    <small id="guest-multi-pw-hint" class="field-hint">{{ t("c.form.pwHint") }}</small>
                   </div>
                 </fieldset>
                 <fieldset class="device-permission-field">
                   <legend>{{ t("c.form.geoTitle") }}</legend>
                   <label class="device-choice">
-                    <input v-model="geoEnabled" type="checkbox" />
+                    <input v-model="geoEnabled" type="checkbox" @change="clearFormErr('geo')" />
                     <span
                       ><strong>{{ t("c.form.geoLabel") }}</strong
                       ><small>{{ t("c.form.geoHint") }}</small></span
@@ -1699,16 +1811,17 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
                     <p class="field-hint">{{ t("c.form.geoPickHint") }}</p>
                     <div class="geo-inputs">
                       <label>{{ t("c.form.geoLat") }}
-                        <input v-model="geoLat" type="number" step="any" placeholder="40.4168" />
+                        <input id="guest-geo-lat" v-model="geoLat" type="number" step="any" placeholder="40.4168" :aria-invalid="formErrs.geo ? 'true' : undefined" :aria-describedby="formErrs.geo ? 'guest-geo-error' : undefined" @input="clearFormErr('geo')" />
                       </label>
                       <label>{{ t("c.form.geoLng") }}
-                        <input v-model="geoLng" type="number" step="any" placeholder="-3.7038" />
+                        <input id="guest-geo-lng" v-model="geoLng" type="number" step="any" placeholder="-3.7038" :aria-invalid="formErrs.geo ? 'true' : undefined" :aria-describedby="formErrs.geo ? 'guest-geo-error' : undefined" @input="clearFormErr('geo')" />
                       </label>
                       <label>{{ t("c.form.geoRadius") }}
-                        <input v-model="geoRadius" type="number" min="10" max="5000" step="1" />
+                        <input id="guest-geo-radius" v-model="geoRadius" type="number" min="10" max="5000" step="1" :aria-invalid="formErrs.geo ? 'true' : undefined" :aria-describedby="formErrs.geo ? 'guest-geo-error' : 'guest-geo-radius-hint'" @input="clearFormErr('geo')" />
                       </label>
                     </div>
-                    <small class="field-hint">{{ t("c.form.geoRadiusHint") }}</small>
+                    <p v-if="formErrs.geo" id="guest-geo-error" class="field-error" role="alert">{{ formErrs.geo }}</p>
+                    <small id="guest-geo-radius-hint" class="field-hint">{{ t("c.form.geoRadiusHint") }}</small>
                   </div>
                 </fieldset>
               </div>
@@ -2005,28 +2118,34 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
             </div>
             <label class="login-field">{{ t("c.setup.extLabel") }}
               <input
+                id="settings-ext-url"
                 v-model="setExtUrl"
                 type="url"
                 autocomplete="off"
                 spellcheck="false"
                 :placeholder="t('c.setup.extPh')"
+                :aria-invalid="setErr.externalUrl ? 'true' : undefined"
+                :aria-describedby="setErr.externalUrl ? 'settings-ext-url-error' : undefined"
                 @input="clearSettingsError('externalUrl')"
               />
             </label>
-            <p v-if="setErr.externalUrl" class="login-error" role="alert">
+            <p v-if="setErr.externalUrl" id="settings-ext-url-error" class="login-error" role="alert">
               <Icon name="x" :size="14" /> {{ setErr.externalUrl }}
             </p>
             <label class="login-field">{{ t("c.setup.trustLabel") }}
               <input
+                id="settings-trusted-proxies"
                 v-model="setTrustedProxies"
                 type="text"
                 autocomplete="off"
                 spellcheck="false"
                 :placeholder="t('c.setup.trustPh')"
+                :aria-invalid="setErr.trustedProxies ? 'true' : undefined"
+                :aria-describedby="setErr.trustedProxies ? 'settings-trusted-proxies-error' : undefined"
                 @input="clearSettingsError('trustedProxies')"
               />
             </label>
-            <p v-if="setErr.trustedProxies" class="login-error" role="alert">
+            <p v-if="setErr.trustedProxies" id="settings-trusted-proxies-error" class="login-error" role="alert">
               <Icon name="x" :size="14" /> {{ setErr.trustedProxies }}
             </p>
             <div v-if="setTrustSuggestion" class="login-suggest">
@@ -2070,7 +2189,7 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
           <button
             type="button"
             :aria-label="t('c.disclaimer.more')"
-            @click="notice = t('c.n.help')"
+            @click="showNotice(t('c.n.help'))"
           >
             <Icon name="external-link" :size="14" />
           </button>
@@ -2117,8 +2236,8 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
       </div>
     </div>
     <div v-if="openMenuSlug" class="menu-backdrop" @click="closeMenu" />
-    <div v-if="notice" role="status" class="toast">
-      <Icon name="check" :size="16" />{{ notice
+    <div v-if="notice" :role="noticeKind === 'error' ? 'alert' : 'status'" class="toast">
+      <Icon :name="noticeKind === 'error' ? 'x' : 'check'" :size="16" />{{ notice
       }}<button type="button" :aria-label="t('c.toast.close')" @click="notice = ''"><Icon name="x" :size="15" /></button>
     </div>
     <SetupWizard v-if="showWizard && setupStatus" :initial="setupStatus.values" :dismissible="setupForceOpen" @done="onSetupDone" @close="setupForceOpen = false" />
