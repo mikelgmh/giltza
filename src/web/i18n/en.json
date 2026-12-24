@@ -224,6 +224,7 @@
   "c.menu.revoke": "Revoke access",
   "c.menu.restore": "Restore access",
   "c.menu.devices": "View linked devices",
+  "c.menu.duplicate": "Duplicate access",
   "c.menu.delete": "Delete access",
   "c.confirm.cancel": "Cancel",
   "c.confirm.deleteTitle": "Delete access",

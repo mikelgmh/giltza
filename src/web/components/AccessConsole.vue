@@ -632,6 +632,52 @@ function openEdit(person: Guest): void {
   void refreshBindInfo(person.slug);
 }
 
+/** A10: duplicate — preload a CREATE form (editingSlug stays null) with the
+ *  source guest's doors, per-entity limits/resets, relation, expiry+schedule
+ *  and geo. Name and multi password start empty (password is re-required on
+ *  create by multiPasswordNeedsValue); no device binding is inherited and
+ *  the source guest is left untouched. */
+function openDuplicate(person: Guest): void {
+  closeMenu();
+  name.value = "";
+  relation.value = person.relation;
+  expires.value = (person.expiryPreset ?? "permanent") as ExpiryPreset;
+  selectedDevices.value = person.entities.map((e) => e.id);
+  schedule.value = person.schedule
+    ? { ...initialSchedule(), ...person.schedule, days: [...(person.schedule.days ?? [])] }
+    : initialSchedule();
+  editingSlug.value = null;
+  entityLimits.value = {};
+  entityResets.value = {};
+  for (const e of person.entities) {
+    if (typeof e.maxUses === "number" && Number.isInteger(e.maxUses) && e.maxUses >= 1) {
+      entityLimits.value[e.id] = String(e.maxUses);
+      if (e.resetPolicy === "daily" || e.resetPolicy === "weekly") {
+        entityResets.value[e.id] = e.resetPolicy;
+      }
+    }
+  }
+  bindInfo.value = null;
+  allowMulti.value = Boolean(person.allowMultiDevice);
+  multiPassword.value = "";
+  multiPasswordConfirm.value = "";
+  showMultiPw.value = false;
+  formErrs.value = {};
+  if (person.hasGeo && typeof person.geoLat === "number" && typeof person.geoLng === "number") {
+    geoEnabled.value = true;
+    geoLat.value = String(person.geoLat);
+    geoLng.value = String(person.geoLng);
+    geoRadius.value = String(person.geoRadiusM ?? 100);
+  } else {
+    geoEnabled.value = false;
+    geoLat.value = "";
+    geoLng.value = "";
+    geoRadius.value = "100";
+  }
+  showForm.value = true;
+  // Name input carries autofocus and mounts with the dialog; focus is there.
+}
+
 async function refreshBindInfo(slug: string): Promise<void> {
   try {
     bindInfo.value = await api<{ count: number; firstBoundAt: string | null; devices: BoundDevice[] }>(
@@ -1843,6 +1889,14 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
                         @click="openEditDevices(person)"
                       >
                         <Icon name="smartphone" :size="15" /> {{ t("c.menu.devices") }}
+                      </button>
+                      <button
+                        class="menu-item"
+                        type="button"
+                        role="menuitem"
+                        @click="openDuplicate(person)"
+                      >
+                        <Icon name="copy" :size="15" /> {{ t("c.menu.duplicate") }}
                       </button>
                       <button
                         class="menu-item"

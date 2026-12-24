@@ -7,6 +7,7 @@ import check from "lucide-static/icons/check.svg?raw";
 import chevronDown from "lucide-static/icons/chevron-down.svg?raw";
 import circleHelp from "lucide-static/icons/circle-help.svg?raw";
 import clock3 from "lucide-static/icons/clock-3.svg?raw";
+import copy from "lucide-static/icons/copy.svg?raw";
 import doorOpen from "lucide-static/icons/door-open.svg?raw";
 import ellipsis from "lucide-static/icons/ellipsis.svg?raw";
 import externalLink from "lucide-static/icons/external-link.svg?raw";
@@ -41,6 +42,7 @@ const sources: Record<string, string> = {
   "chevron-down": chevronDown,
   "circle-help": circleHelp,
   "clock-3": clock3,
+  copy,
   "door-open": doorOpen,
   ellipsis,
   "external-link": externalLink,
