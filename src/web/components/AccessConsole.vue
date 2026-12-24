@@ -812,7 +812,7 @@ async function createPerson() {
   if (!valid) return;
   try {
     const geo = geoEnabled.value ? geoValues() : null;
-    await api<Guest>("/api/giltza/guests", {
+    const created = await api<Guest>("/api/giltza/guests", {
       method: "POST",
       body: JSON.stringify({
         name: name.value.trim(),
@@ -839,6 +839,9 @@ async function createPerson() {
     resetForm();
     showForm.value = false;
     notice.value = t("c.n.created");
+    // S01: straight to sharing the just-created guest (slug from the POST
+    // response, never a lookup by name).
+    qrSlug.value = created.slug;
   } catch (e) {
     notice.value = t("c.n.createError", { error: errorText(e) });
   }
@@ -974,6 +977,21 @@ async function copyLink(slug: string) {
 
 const qrGuest = computed(() => guests.value.find((g) => g.slug === qrSlug.value) ?? null);
 
+/** Share-time warnings for the QR dialog, derived from the guest + effective
+ *  public URL (status.externalUrl). Password/location are never put in the
+ *  link: both must be communicated out-of-band. */
+const qrWarnings = computed<string[]>(() => {
+  const g = qrGuest.value;
+  if (!g) return [];
+  const out: string[] = [];
+  if (!(status.value?.externalUrl ?? "").trim()) out.push(t("c.qr.noPublicUrl"));
+  if (Boolean(g.allowMultiDevice)) out.push(t("c.qr.multiWarn"));
+  if (Boolean(g.hasGeo) || (typeof g.geoLat === "number" && typeof g.geoLng === "number")) {
+    out.push(t("c.qr.geoWarn"));
+  }
+  return out;
+});
+
 const qrUrl = computed(() =>
   qrGuest.value ? guestUrl(qrGuest.value.slug, status.value?.externalUrl ?? null) : "",
 );
@@ -1000,6 +1018,8 @@ function closeQr(): void {
   qrSlug.value = null;
 }
 
+// TODO(S03): Frontend's native-share primitive does not exist in this base
+// yet — when it lands, offer navigator.share here and keep copy as fallback.
 async function copyQrLink(): Promise<void> {
   if (!qrUrl.value) return;
   if (await copyLinkText(qrUrl.value)) notice.value = t("c.n.linkCopied");
@@ -2016,6 +2036,9 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
         </div>
         <div class="qr-code" v-html="qrSvg"></div>
         <p class="qr-url">{{ qrUrl }}</p>
+        <p v-for="warning in qrWarnings" :key="warning" class="login-note pub-banner" role="status">
+          <Icon name="shield-check" :size="14" /><span class="pub-text">{{ warning }}</span>
+        </p>
         <div class="qr-actions">
           <button class="subtle-button" type="button" @click="copyQrLink"><Icon name="link-2" :size="15" /> {{ t("c.qr.copy") }}</button>
           <button class="primary-button" type="button" @click="closeQr">{{ t("c.qr.close") }}</button>
