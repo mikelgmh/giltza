@@ -63,6 +63,7 @@ const deviceKey = ref("");
 const linking = ref(false);
 const linkDone = ref(false);
 const linkError = ref("");
+const passwordInvalid = ref(false);
 const multiPassword = ref("");
 const opening = ref<Record<string, boolean>>({});
 /** Per-entity result message, rendered inside that entity's card. */
@@ -365,6 +366,7 @@ async function linkDevice(password?: string) {
   if (linkCooldownLeft.value > 0) return;
   linking.value = true;
   linkError.value = "";
+  passwordInvalid.value = false;
   try {
     const res = await fetch(apiUrl(`/api/giltza/guests/${encodeURIComponent(slug.value)}/devices`), {
       method: "POST",
@@ -384,6 +386,7 @@ async function linkDevice(password?: string) {
       await fetchAccess(slug.value, deviceKey.value);
     } else {
       if (code === "rate_limited") startLinkCooldown(err.retryAfter ?? 60);
+      if (code === "invalid_password" || code === "password_required") passwordInvalid.value = true;
       linkError.value =
         code === "invalid_password" || code === "password_required"
           ? t("g.multi.fail", { error: errorText(e, t) })
@@ -691,7 +694,7 @@ const geoAlert = ref(false);
       <div v-else-if="loadError" class="guest-card">
         <span class="guest-icon denied"><Icon name="lock-keyhole" :size="22" /></span>
         <h1>{{ t("g.loadError.title") }}</h1>
-        <p>{{ loadError }}</p>
+        <p role="alert">{{ loadError }}</p>
         <button class="unlock-button" type="button" :disabled="retrying || loadRetryLeft > 0" @click="retryLoad">
           {{ loadRetryLeft > 0 ? t("g.retry.wait", { n: loadRetryLeft }) : retrying ? t("g.loading") : t("g.retry") }}
         </button>
@@ -719,7 +722,7 @@ const geoAlert = ref(false);
           <Icon v-else-if="geoStatus === 'granted'" name="check" :size="15" />
           <Icon v-else-if="geoStatus === 'denied'" name="x" :size="15" />
           <Icon v-else name="map-pin" :size="14" />
-          <span>{{ geoBannerText }}</span>
+          <span :role="geoStatus === 'denied' ? 'alert' : 'status'">{{ geoBannerText }}</span>
           <button v-if="geoStatus === 'denied'" class="text-button" type="button" @click="requestGeo()">{{ t("g.geo.retry") }}</button>
         </div>
         <div v-if="showLinkWarning" class="guest-card">
@@ -730,7 +733,7 @@ const geoAlert = ref(false);
           <button class="unlock-button" type="button" :disabled="linking || linkCooldownLeft > 0" @click="linkDevice()">
             <Icon name="key-round" :size="17" /> {{ linkCooldownLeft > 0 ? t("g.unlinked.wait", { n: linkCooldownLeft }) : linking ? t("g.pairing") : t("g.unlinked.link") }}
           </button>
-          <div v-if="linkError" class="guest-expiry"><span>{{ linkError }}</span></div>
+          <div v-if="linkError" class="guest-expiry guest-entity-msg guest-msg-error" role="alert"><span>{{ linkError }}</span></div>
         </div>
         <div v-if="showMultiLink" class="guest-card">
           <div class="guest-card-head">
@@ -743,13 +746,16 @@ const geoAlert = ref(false);
               type="password"
               autocomplete="current-password"
               :placeholder="t('g.multi.pwPh')"
+              :aria-invalid="passwordInvalid ? 'true' : undefined"
+              :aria-describedby="passwordInvalid && linkError ? 'guest-pw-error' : undefined"
+              @input="passwordInvalid = false"
               @keyup.enter="linkDevice(multiPassword)"
             />
           </label>
           <button class="unlock-button" type="button" :disabled="linking || linkCooldownLeft > 0 || !multiPassword" @click="linkDevice(multiPassword)">
             <Icon name="key-round" :size="17" /> {{ linkCooldownLeft > 0 ? t("g.multi.wait", { n: linkCooldownLeft }) : linking ? t("g.pairing") : t("g.multi.link") }}
           </button>
-          <div v-if="linkError" class="guest-expiry"><span>{{ linkError }}</span></div>
+          <div v-if="linkError" id="guest-pw-error" class="guest-expiry guest-entity-msg guest-msg-error" role="alert"><span>{{ linkError }}</span></div>
         </div>
         <template v-if="showEntities">
         <div v-for="entity in info!.entities" :key="entity.entity_id" class="guest-card">
@@ -792,7 +798,12 @@ const geoAlert = ref(false);
           <button v-else class="unlock-button" type="button" disabled>
             <Icon name="check" :size="17" /> {{ t("g.openedBtn") }}
           </button>
-          <div v-if="entityMessages[entity.entity_id]" class="guest-expiry guest-entity-msg">
+          <div
+            v-if="entityMessages[entity.entity_id]"
+            class="guest-expiry guest-entity-msg"
+            :class="entityMessages[entity.entity_id]!.kind === 'error' ? 'guest-msg-error' : 'guest-msg-ok'"
+            :role="entityMessages[entity.entity_id]!.kind === 'error' ? 'alert' : 'status'"
+          >
             <span>{{ entityMessages[entity.entity_id]!.text }}</span>
           </div>
           <div class="guest-expiry"><Icon name="clock-3" :size="14" /><span>{{ localizedExpiryLabel }}</span></div>

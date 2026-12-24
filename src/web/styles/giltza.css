@@ -266,3 +266,8 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .pub-warn { background: #fdf0ef; color: #8f1d12; border: 1px solid #f3c7c2; }
 .pub-idle { background: #faf3e3; color: #8a6d3b; border: 1px solid #ecd9a8; }
 @media (max-width: 700px) { .geo-inputs { grid-template-columns: 1fr 1fr; } }
+/* Guest live messages: error/ok text at 12px, contrast >= 4.5:1 on white
+   (error #B42318 = 6.57:1, ok #256029 = 7.54:1). */
+.guest-entity-msg { font-size: 12px; line-height: 1.45; margin-top: 10px; }
+.guest-msg-error { color: #B42318; }
+.guest-msg-ok { color: #256029; }
