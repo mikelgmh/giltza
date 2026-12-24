@@ -1874,7 +1874,7 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
                 </button>
               </div>
               <label class="search-box"
-                ><Icon name="search" :size="15" /><input v-model="query" :placeholder="t('c.search')" :aria-label="t('c.search')" /><kbd>⌘ K</kbd></label
+                ><Icon name="search" :size="15" /><input v-model="query" :placeholder="t('c.search')" :aria-label="t('c.search')" /></label
               >
             </div>
             <div class="people-table">
