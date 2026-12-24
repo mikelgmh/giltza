@@ -495,6 +495,14 @@ function onSetupDone(): void {
   void loadSetup().then(() => prefillSettings());
 }
 
+/** A07: wizard post-save «add first door» — close wizard, go to Devices and
+ *  open discovery (same startDiscovery entry point as the Devices view). */
+function onSetupAddFirstDoor(): void {
+  onSetupDone();
+  setViewAndTop("dispositivos");
+  void startDiscovery();
+}
+
 onMounted(async () => {
   await loadSetup();
   prefillSettings();
@@ -698,6 +706,45 @@ function cancelForm(): void {
   showMultiPw.value = false;
   formErrs.value = {};
   resetGeo();
+}
+
+/** A07 (minimum viable): is there anything typed in the form that leaving
+ *  for Devices would lose? Full dirty/discard guard is A04 (Accessibility). */
+function formHasUnsavedChanges(): boolean {
+  return (
+    name.value.trim() !== "" ||
+    relation.value !== "Visita" ||
+    expires.value !== "24h" ||
+    allowMulti.value ||
+    geoEnabled.value ||
+    multiPassword.value !== "" ||
+    multiPasswordConfirm.value !== "" ||
+    selectedDevices.value.length > 0 ||
+    Object.keys(entityLimits.value).length > 0 ||
+    Object.keys(entityResets.value).length > 0
+  );
+}
+
+/** A07: no devices yet — CTA from the form to Devices/discovery. Warns first
+ *  when there are unsaved changes, navigates directly otherwise. */
+function goAddDeviceFromForm(): void {
+  if (confirmDialog.value) return;
+  const navigate = (): void => {
+    setViewAndTop("dispositivos");
+    void startDiscovery();
+  };
+  if (!formHasUnsavedChanges()) {
+    navigate();
+    return;
+  }
+  confirmDialog.value = {
+    title: t("c.form.addDeviceTitle"),
+    body: t("c.form.addDeviceConfirm"),
+    confirmLabel: t("c.dev.add"),
+    run: async () => {
+      navigate();
+    },
+  };
 }
 
 const multiPasswordNeedsValue = computed(() => {
@@ -1584,6 +1631,11 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
                       </div>
                     </div>
                   </div>
+                  <div v-if="devices.length === 0">
+                    <button class="primary-button" type="button" @click="goAddDeviceFromForm">
+                      <Icon name="plus" :size="16" /> {{ t("c.dev.add") }}
+                    </button>
+                  </div>
                   <small class="field-hint">{{ t("c.form.devicesHint") }}</small>
                 </fieldset>
                 <fieldset class="device-permission-field">
@@ -2072,7 +2124,7 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
       <Icon name="check" :size="16" />{{ notice
       }}<button type="button" :aria-label="t('c.toast.close')" @click="notice = ''"><Icon name="x" :size="15" /></button>
     </div>
-    <SetupWizard v-if="showWizard && setupStatus" :initial="setupStatus.values" :dismissible="setupForceOpen" @done="onSetupDone" @close="setupForceOpen = false" />
+    <SetupWizard v-if="showWizard && setupStatus" :initial="setupStatus.values" :dismissible="setupForceOpen" @done="onSetupDone" @add-first-door="onSetupAddFirstDoor" @close="setupForceOpen = false" />
     </template>
   </main>
 </template>

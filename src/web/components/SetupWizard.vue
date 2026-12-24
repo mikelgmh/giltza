@@ -7,7 +7,7 @@ import { isValidTrustedProxies } from "@/shared/trusted-proxies";
 import type { SetupValues } from "@/shared/setup";
 
 const props = defineProps<{ initial: SetupValues; dismissible?: boolean }>();
-const emit = defineEmits<{ done: []; close: [] }>();
+const emit = defineEmits<{ done: []; "add-first-door": []; close: [] }>();
 
 const { t } = useI18n();
 
@@ -420,9 +420,14 @@ function stepFields(s: Step): string[] {
         <p v-if="haVersion" class="setup-ok"><Icon name="check" :size="14" /> {{ t("c.setup.haOk", { version: haVersion }) }}</p>
         <div class="setup-actions">
           <span />
-          <button type="button" class="subtle-button" @click="emit('done')">
-            {{ t("c.setup.continue") }}
-          </button>
+          <span class="setup-actions-right">
+            <button type="button" class="primary-button" @click="emit('add-first-door')">
+              {{ t("c.setup.addFirstDoor") }}
+            </button>
+            <button type="button" class="subtle-button" @click="emit('done')">
+              {{ t("c.setup.continue") }}
+            </button>
+          </span>
         </div>
       </template>
     </div>
