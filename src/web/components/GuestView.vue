@@ -768,7 +768,7 @@ function exhaustedText(entity: GuestEntity): string {
 function remainingText(entity: GuestEntity): string {
   const key =
     entity.resetPolicy === "daily" ? "g.remainingDay" : entity.resetPolicy === "weekly" ? "g.remainingWeek" : "g.remaining";
-  return t(key, { n: entity.remaining ?? 0, max: entity.maxUses ?? 0 });
+  return t(key, { n: entity.remaining ?? 0, m: entity.maxUses ?? 0 });
 }
 
 function stateLabel(state: string): string {
@@ -946,9 +946,9 @@ const geoAlert = ref(false);
           >
             <span>{{ entityMessages[entity.entity_id]!.text }}</span>
           </div>
-          <div class="guest-expiry"><Icon name="clock-3" :size="14" /><span>{{ localizedExpiryLabel }}</span></div>
         </div>
         </template>
+        <div v-if="localizedExpiryLabel" class="guest-expiry guest-expiry-page"><Icon name="clock-3" :size="14" /><span>{{ localizedExpiryLabel }}</span></div>
         <div class="guest-trust">
           <span class="trust-mark"><Icon name="check" :size="14" /></span>
           <span

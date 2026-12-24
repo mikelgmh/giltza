@@ -275,3 +275,4 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .unlock-button[aria-disabled="true"] { opacity: .7; cursor: default; }
 .unlock-button[aria-disabled="true"]:hover { background: #2F4A63; }
 .slide-cancel { margin: -4px 0 12px; }
+.guest-expiry-page { margin-top: 14px; }

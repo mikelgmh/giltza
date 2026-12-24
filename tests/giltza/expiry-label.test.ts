@@ -8,13 +8,20 @@ describe("formatExpiryLabel", () => {
   });
 
   it("today22 extracts HH:MM from expires_at", () => {
-    expect(formatExpiryLabel("today22", "2026-06-15 22:00:00", null, "es")).toBe("Hoy, 22:00");
-    expect(formatExpiryLabel("today22", "2026-06-15 22:00:00", null, "en")).toBe("Today, 22:00");
+    const now = new Date(2026, 5, 15, 10, 0, 0);
+    expect(formatExpiryLabel("today22", "2026-06-15 22:00:00", null, "es", "", now)).toBe("Hoy, 22:00");
+    expect(formatExpiryLabel("today22", "2026-06-15 22:00:00", null, "en", "", now)).toBe("Today, 22:00");
   });
 
   it("today22 falls back to 22:00 without expires_at", () => {
     expect(formatExpiryLabel("today22", null, null, "es")).toBe("Hoy, 22:00");
     expect(formatExpiryLabel("today22", null, null, "en")).toBe("Today, 22:00");
+  });
+
+  it("today22 rolled over to tomorrow says tomorrow with its date", () => {
+    const now = new Date(2026, 5, 15, 23, 0, 0);
+    expect(formatExpiryLabel("today22", "2026-06-16 22:00:00", null, "es", "", now)).toBe("Mañana, 16 jun, 22:00");
+    expect(formatExpiryLabel("today22", "2026-06-16 22:00:00", null, "en", "", now)).toBe("Tomorrow, Jun 16, 22:00");
   });
 
   it("7d in es and en", () => {
