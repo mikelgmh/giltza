@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, ref } from "vue";
 import Icon from "./Icon.vue";
 import { apiUrl } from "../lib/api";
 import { useI18n } from "../lib/i18n";
@@ -166,6 +166,58 @@ const slideX = ref<Record<string, number>>({});
 const sliding = ref<Record<string, boolean>>({});
 const sliderTrack = ref<Record<string, HTMLElement | null>>({});
 const openedTimer = ref<Record<string, number | undefined>>({});
+const armTimers = ref<Record<string, number | undefined>>({});
+const armButtonRefs = ref<Record<string, HTMLButtonElement | null>>({});
+const sliderKnobRefs = ref<Record<string, HTMLElement | null>>({});
+const openedButtonRefs = ref<Record<string, HTMLButtonElement | null>>({});
+
+/** How long an armed slider stays armed before auto-disarming (announced). */
+const ARM_TIMEOUT_MS = 20_000;
+
+function focusRef(el: HTMLElement | null | undefined): void {
+  try {
+    el?.focus();
+  } catch {
+    /* element gone (state changed): nothing to focus. */
+  }
+}
+
+/** Protected haptics: a short buzz on confirm, a double one on failure.
+ *  Never allowed to break the gesture (unsupported / blocked contexts). */
+function vibrate(pattern: number | number[]): void {
+  try {
+    if (typeof navigator !== "undefined" && typeof navigator.vibrate === "function") {
+      navigator.vibrate(pattern);
+    }
+  } catch {
+    /* vibration unavailable: continue silently. */
+  }
+}
+
+function clearArmTimer(entityId: string): void {
+  window.clearTimeout(armTimers.value[entityId]);
+}
+
+function startArmTimer(entityId: string): void {
+  clearArmTimer(entityId);
+  armTimers.value[entityId] = window.setTimeout(() => {
+    if (sliderMode(entityId) === "armed" && !opening.value[entityId]) {
+      cancelSlider(entityId, "timeout");
+    }
+  }, ARM_TIMEOUT_MS);
+}
+
+/** Disarm a slider without actuating: back to idle, announced in the
+ *  entity's live message, focus returned to the arm button. */
+function cancelSlider(entityId: string, reason: "cancel" | "timeout" = "cancel"): void {
+  if (opening.value[entityId]) return;
+  clearArmTimer(entityId);
+  sliding.value = { ...sliding.value, [entityId]: false };
+  sliderState.value = { ...sliderState.value, [entityId]: "idle" };
+  slideX.value = { ...slideX.value, [entityId]: 0 };
+  setEntityMessage(entityId, t(reason === "timeout" ? "g.slideTimeout" : "g.slideCancelled"), "ok");
+  nextTick(() => focusRef(armButtonRefs.value[entityId]));
+}
 
 function sliderMode(entityId: string): "idle" | "armed" | "opened" {
   return sliderState.value[entityId] ?? "idle";
@@ -180,8 +232,13 @@ function armSlider(entityId: string): void {
   const ent = findEntity(entityId);
   if (ent && isExhausted(ent)) return;
   window.clearTimeout(openedTimer.value[entityId]);
+  clearEntityMessage(entityId);
   sliderState.value = { ...sliderState.value, [entityId]: "armed" };
   slideX.value = { ...slideX.value, [entityId]: 0 };
+  startArmTimer(entityId);
+  // Focus moves to the slider knob so keyboard/screen-reader users land on
+  // the control they just armed; it stays there across slideX updates.
+  nextTick(() => focusRef(sliderKnobRefs.value[entityId]));
 }
 
 function maxSlide(entityId: string): number {
@@ -194,6 +251,7 @@ function maxSlide(entityId: string): number {
 
 function slideStart(entityId: string, e: PointerEvent): void {
   if (sliderMode(entityId) !== "armed" || !!opening.value[entityId]) return;
+  startArmTimer(entityId);
   sliding.value = { ...sliding.value, [entityId]: true };
   // Synthetic dispatches (tests) have no active pointer: never let capture
   // break the gesture — sliding is already armed above.
@@ -252,6 +310,7 @@ function slideKeydown(entityId: string, e: KeyboardEvent): void {
       return;
   }
   e.preventDefault();
+  startArmTimer(entityId);
   slideX.value = { ...slideX.value, [entityId]: Math.round((pct / 100) * maxSlide(entityId)) };
   if (pct >= 90) void slideConfirmed(entityId);
 }
@@ -270,19 +329,27 @@ async function slideEnd(entityId: string): Promise<void> {
 }
 
 async function slideConfirmed(entityId: string): Promise<void> {
+  clearArmTimer(entityId);
+  vibrate(25);
   const result = await unlock(entityId);
   if (result === "confirmed") {
     sliderState.value = { ...sliderState.value, [entityId]: "opened" };
     window.clearTimeout(openedTimer.value[entityId]);
     openedTimer.value[entityId] = window.setTimeout(() => {
+      const openedEl = openedButtonRefs.value[entityId];
+      const hadFocus = !!openedEl && document.activeElement === openedEl;
       sliderState.value = { ...sliderState.value, [entityId]: "idle" };
       slideX.value = { ...slideX.value, [entityId]: 0 };
+      if (hadFocus) nextTick(() => focusRef(armButtonRefs.value[entityId]));
     }, 3000);
+    nextTick(() => focusRef(openedButtonRefs.value[entityId]));
   } else {
     // "sent" (order accepted, state not confirmed open) and failure both go
     // back to idle; the per-entity message explains what actually happened.
+    if (result === false) vibrate([40, 80, 40]);
     sliderState.value = { ...sliderState.value, [entityId]: "idle" };
     slideX.value = { ...slideX.value, [entityId]: 0 };
+    nextTick(() => focusRef(armButtonRefs.value[entityId]));
   }
 }
 
@@ -465,6 +532,7 @@ function startOpenCooldown(seconds: number): void {
   sliderState.value = Object.fromEntries(
     Object.keys(sliderState.value).map((k) => [k, "idle" as const]),
   );
+  Object.keys(armTimers.value).forEach((k) => clearArmTimer(k));
   slideX.value = {};
   openCooldownTimer = window.setInterval(() => {
     openCooldownLeft.value -= 1;
@@ -482,6 +550,8 @@ onBeforeUnmount(() => {
   document.removeEventListener("visibilitychange", onVisibilityChange);
   window.removeEventListener("focus", maybeAutoRefresh);
   window.removeEventListener("online", maybeAutoRefresh);
+  Object.values(openedTimer.value).forEach((timer) => window.clearTimeout(timer));
+  Object.values(armTimers.value).forEach((timer) => window.clearTimeout(timer));
 });
 
 function getPosition(timeoutMs = 20000): Promise<{ lat: number; lng: number; accuracy: number | null }> {
@@ -808,6 +878,7 @@ const geoAlert = ref(false);
           <div v-else-if="typeof entity.maxUses === 'number' && (entity.remaining ?? 0) > 0" class="guest-expiry"><span>{{ remainingText(entity) }}</span></div>
           <button
             v-if="sliderMode(entity.entity_id) === 'idle'"
+            :ref="(el) => { armButtonRefs[entity.entity_id] = el as HTMLButtonElement | null }"
             class="unlock-button"
             type="button"
             :disabled="!!opening[entity.entity_id] || (!info.deviceRegistered && !linkDone) || (info.hasGeo && geoStatus !== 'granted') || isExhausted(entity) || openCooldownLeft > 0"
@@ -815,16 +886,18 @@ const geoAlert = ref(false);
           >
             <Icon name="door-open" :size="17" /> {{ openCooldownLeft > 0 ? t("g.open.wait", { n: openCooldownLeft }) : t("g.open") }}
           </button>
+          <template v-else-if="sliderMode(entity.entity_id) === 'armed' && !isExhausted(entity)">
           <div
-            v-else-if="sliderMode(entity.entity_id) === 'armed' && !isExhausted(entity)"
             :ref="(el) => { sliderTrack[entity.entity_id] = el as HTMLElement | null }"
             class="slide-track"
             :class="{ sliding: !!sliding[entity.entity_id] }"
             :aria-busy="!!opening[entity.entity_id]"
+            @keydown.esc.prevent="cancelSlider(entity.entity_id)"
           >
             <div class="slide-fill" :style="{ width: `${(slideX[entity.entity_id] ?? 0) + 52}px` }"></div>
             <span class="slide-label">{{ t("g.slide") }}</span>
             <div
+              :ref="(el) => { sliderKnobRefs[entity.entity_id] = el as HTMLElement | null }"
               class="slide-knob"
               :class="{ busy: !!opening[entity.entity_id] }"
               :style="{ transform: `translateX(${slideX[entity.entity_id] ?? 0}px)` }"
@@ -845,7 +918,24 @@ const geoAlert = ref(false);
               <Icon v-else name="door-open" :size="18" />
             </div>
           </div>
-          <button v-else class="unlock-button" type="button" disabled>
+          <button
+            type="button"
+            class="text-button slide-cancel"
+            :disabled="!!opening[entity.entity_id]"
+            @click="cancelSlider(entity.entity_id)"
+            @keydown.esc.prevent="cancelSlider(entity.entity_id)"
+          >
+            {{ t("g.slideCancel") }}
+          </button>
+          </template>
+          <button
+            v-else
+            :ref="(el) => { openedButtonRefs[entity.entity_id] = el as HTMLButtonElement | null }"
+            class="unlock-button"
+            type="button"
+            tabindex="-1"
+            aria-disabled="true"
+          >
             <Icon name="check" :size="17" /> {{ t("g.openedBtn") }}
           </button>
           <div
