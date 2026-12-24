@@ -9,6 +9,7 @@ import { apiUrl, guestUrl } from "../lib/api";
 import { checkPublicHealth, PUBLIC_HEALTH_DOC_URL, type PublicHealthState } from "../lib/public-health";
 import { useI18n } from "../lib/i18n";
 import { formatExpiryLabel } from "../lib/expiry-label";
+import { codedError, errorText } from "../lib/errors";
 import { isStrongGuestPassword } from "@/shared/guest-password";
 import { isValidTrustedProxies } from "@/shared/trusted-proxies";
 import GeoMapPicker from "./GeoMapPicker.vue";
@@ -191,38 +192,11 @@ async function api<T>(path: string, init?: RequestInit): Promise<T> {
     headers: { "Content-Type": "application/json", ...(init?.headers ?? {}) },
   });
   if (!res.ok) {
-    const text = await res.text().catch(() => "");
-    // Proxy/ingress failures come back as HTML pages: never parse those as
-    // JSON and never show them to the user — fall back to the HTTP status.
-    const looksHtml = /^\s*</.test(text);
-    let code: string | undefined;
-    let detail = looksHtml ? "" : text;
-    if (!looksHtml) {
-      try {
-        const parsed = JSON.parse(text) as { code?: unknown; error?: unknown };
-        if (typeof parsed?.code === "string") code = parsed.code;
-        if (typeof parsed?.error === "string") detail = parsed.error;
-      } catch {
-        /* non-JSON error body: keep raw text. */
-      }
-    }
-    const err = new Error(detail || `HTTP ${res.status}`) as Error & { code?: string };
-    if (code) err.code = code;
-    throw err;
+    // Proxy/ingress failures come back as HTML pages: codedError never
+    // surfaces those — it falls back to the HTTP status.
+    throw codedError(await res.text().catch(() => ""), `HTTP ${res.status}`, res.status);
   }
   return (await res.json()) as T;
-}
-
-/** Server `code` → localized string; falls back to the server detail text. */
-function errorText(e: unknown): string {
-  const err = e as (Error & { code?: string }) | null;
-  const code = err?.code;
-  if (code) {
-    const key = `err.${code}`;
-    const localized = t(key);
-    if (localized !== key) return localized;
-  }
-  return err?.message || t("err.unknown");
 }
 
 /** Localized expiry label: preset-driven, legacy `expiresLabel` as fallback. */
@@ -426,9 +400,9 @@ async function saveSettings(): Promise<void> {
   } catch (e) {
     const err = e as Error & { code?: string; field?: string };
     if (err.field) {
-      setErr.value = { ...setErr.value, [err.field]: t("c.setup.saveError", { error: errorText(e) }) };
+      setErr.value = { ...setErr.value, [err.field]: t("c.setup.saveError", { error: errorText(e, t) }) };
     } else {
-      notice.value = t("c.setup.saveError", { error: errorText(e) });
+      notice.value = t("c.setup.saveError", { error: errorText(e, t) });
     }
   } finally {
     setSaving.value = false;
@@ -468,7 +442,7 @@ async function doLogin(): Promise<void> {
     await loadSetup();
     await loadAll();
   } catch (e) {
-    notice.value = t("c.setup.saveError", { error: errorText(e) });
+    notice.value = t("c.setup.saveError", { error: errorText(e, t) });
   } finally {
     loginBusy.value = false;
   }
@@ -680,7 +654,7 @@ async function unlinkDevice(): Promise<void> {
         await refreshBindInfo(slug);
         notice.value = t("c.n.deviceUnbound");
       } catch (e) {
-        notice.value = t("c.n.unlinkError", { error: errorText(e) });
+        notice.value = t("c.n.unlinkError", { error: errorText(e, t) });
       }
     },
   };
@@ -806,7 +780,7 @@ async function createPerson() {
   try {
     valid = validateForm();
   } catch (e) {
-    notice.value = t("c.n.createError", { error: errorText(e) });
+    notice.value = t("c.n.createError", { error: errorText(e, t) });
     return;
   }
   if (!valid) return;
@@ -840,7 +814,7 @@ async function createPerson() {
     showForm.value = false;
     notice.value = t("c.n.created");
   } catch (e) {
-    notice.value = t("c.n.createError", { error: errorText(e) });
+    notice.value = t("c.n.createError", { error: errorText(e, t) });
   }
 }
 
@@ -851,7 +825,7 @@ async function updatePerson() {
   try {
     valid = validateForm();
   } catch (e) {
-    notice.value = t("c.n.updateError", { error: errorText(e) });
+    notice.value = t("c.n.updateError", { error: errorText(e, t) });
     return;
   }
   if (!valid) return;
@@ -894,7 +868,7 @@ async function updatePerson() {
     cancelForm();
     notice.value = t("c.n.updated", { name: displayName });
   } catch (e) {
-    notice.value = t("c.n.updateError", { error: errorText(e) });
+    notice.value = t("c.n.updateError", { error: errorText(e, t) });
   }
 }
 
@@ -918,7 +892,7 @@ async function deletePerson(slug: string) {
         }
         notice.value = t("c.n.deleted", { name: target.name });
       } catch (e) {
-        notice.value = t("c.n.deleteError", { error: errorText(e) });
+        notice.value = t("c.n.deleteError", { error: errorText(e, t) });
       }
     },
   };
@@ -952,7 +926,7 @@ async function togglePerson(slug: string) {
     }
     notice.value = next ? t("c.n.restored", { name: target.name }) : t("c.n.revoked", { name: target.name });
   } catch (e) {
-    notice.value = t("c.n.toggleError", { error: errorText(e) });
+    notice.value = t("c.n.toggleError", { error: errorText(e, t) });
   }
 }
 
@@ -1033,7 +1007,7 @@ async function regenerateLink(slug: string) {
         const url = guestUrl(rotated.slug, status.value?.externalUrl ?? null);
         if (await copyLinkText(url)) notice.value = t("c.n.linkRegenerated");
       } catch (e) {
-        notice.value = t("c.n.regenerateError", { error: errorText(e) });
+        notice.value = t("c.n.regenerateError", { error: errorText(e, t) });
       }
     },
   };
@@ -1063,7 +1037,7 @@ async function startDiscovery() {
     const result = await api<{ candidates: DiscoverCandidate[] }>("/api/giltza/devices/discover");
     discoveredDevices.value = result.candidates;
   } catch (e) {
-    notice.value = t("c.n.discoverError", { error: errorText(e) });
+    notice.value = t("c.n.discoverError", { error: errorText(e, t) });
     discoveredDevices.value = [];
   } finally {
     scanning.value = false;
@@ -1084,7 +1058,7 @@ async function addDevice(candidate: DiscoverCandidate) {  try {
     discoveredDevices.value = (discoveredDevices.value ?? []).filter((item) => item.entity_id !== candidate.entity_id);
     notice.value = t("c.n.deviceAdded", { name: candidate.friendly_name });
   } catch (e) {
-    notice.value = t("c.n.createError", { error: errorText(e) });
+    notice.value = t("c.n.createError", { error: errorText(e, t) });
   }
 }
 
@@ -1102,7 +1076,7 @@ async function removeDevice(device: Device) {
         await Promise.all([loadDevices(), loadGuests()]);
         notice.value = t("c.n.deviceRemoved", { name: device.name });
       } catch (e) {
-        notice.value = t("c.n.removeError", { error: errorText(e) });
+        notice.value = t("c.n.removeError", { error: errorText(e, t) });
       }
     },
   };
@@ -1117,7 +1091,7 @@ async function renameDevice(device: Device, name: string) {
     await Promise.all([loadDevices(), loadGuests()]);
     notice.value = t("c.n.deviceRenamed", { name });
   } catch (e) {
-    notice.value = t("c.n.renameError", { error: errorText(e) });
+    notice.value = t("c.n.renameError", { error: errorText(e, t) });
   }
 }
 

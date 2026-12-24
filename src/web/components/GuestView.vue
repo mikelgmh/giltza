@@ -4,6 +4,7 @@ import Icon from "./Icon.vue";
 import { apiUrl } from "../lib/api";
 import { useI18n } from "../lib/i18n";
 import { formatExpiryLabel } from "../lib/expiry-label";
+import { codedError, errorText } from "../lib/errors";
 
 const props = defineProps<{ slug: string }>();
 
@@ -49,6 +50,11 @@ interface AccessInfo {
 
 const loading = ref(true);
 const notFound = ref(false);
+const loadError = ref("");
+const loadRetryLeft = ref(0);
+const retrying = ref(false);
+let loadRetryTimer: number | undefined;
+let effectiveSlug = "";
 const info = ref<AccessInfo | null>(null);
 const deviceKey = ref("");
 const linking = ref(false);
@@ -77,57 +83,37 @@ function getDeviceKey(slug: string): string {
   }
 }
 
+const ACCESS_TIMEOUT_MS = 10_000;
+
 async function fetchAccess(slug: string, key: string): Promise<void> {
   // The device key travels in a header, never in the URL (server access logs
   // and browser history must not see it). The server still accepts the legacy
   // `?deviceKey=` query for older cached clients.
-  const res = await fetch(apiUrl(`/api/giltza/guests/${encodeURIComponent(slug)}/access`), {
-    headers: { "X-Device-Key": key },
-  });
+  // Client timeout ~10 s: a hung connection lands on the load-error card
+  // (with Reintentar) instead of spinning forever.
+  const ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
+  const timer = ctrl ? window.setTimeout(() => ctrl.abort(), ACCESS_TIMEOUT_MS) : undefined;
+  let res: Response;
+  try {
+    res = await fetch(apiUrl(`/api/giltza/guests/${encodeURIComponent(slug)}/access`), {
+      headers: { "X-Device-Key": key },
+      signal: ctrl?.signal,
+    });
+  } finally {
+    if (timer !== undefined) window.clearTimeout(timer);
+  }
   if (res.status === 404) {
     notFound.value = true;
     return;
   }
-  if (!res.ok) throw codedError(await res.text().catch(() => ""), `HTTP ${res.status}`);
+  if (!res.ok) throw codedError(await res.text().catch(() => ""), `HTTP ${res.status}`, res.status);
   info.value = (await res.json()) as AccessInfo;
-}
-
-/** Parse a `{ error, code, retryAfter }` JSON body into an Error carrying
- * `code` (+ `retryAfter` when the server sends one, e.g. rate limits).
- * Proxy/ingress failures come back as HTML pages: those are never shown. */
-function codedError(raw: string, fallback: string): Error {
-  const looksHtml = /^\s*</.test(raw);
-  let code: string | undefined;
-  let retryAfter: number | undefined;
-  let detail = looksHtml ? "" : raw;
-  if (!looksHtml) {
-    try {
-      const parsed = JSON.parse(raw) as { code?: unknown; error?: unknown; retryAfter?: unknown };
-      if (typeof parsed?.code === "string") code = parsed.code;
-      if (typeof parsed?.error === "string") detail = parsed.error;
-      if (typeof parsed?.retryAfter === "number" && Number.isFinite(parsed.retryAfter)) {
-        retryAfter = Math.max(1, Math.ceil(parsed.retryAfter));
-      }
-    } catch {
-      /* non-JSON error body: keep raw text. */
-    }
-  }
-  const err = new Error(detail || fallback) as Error & { code?: string; retryAfter?: number };
-  if (code) err.code = code;
-  if (retryAfter !== undefined) err.retryAfter = retryAfter;
-  return err;
-}
-
-/** Server `code` → localized string; falls back to the server detail text. */
-function errorText(e: unknown): string {
-  const err = e as (Error & { code?: string }) | null;
-  const code = err?.code;
-  if (code) {
-    const key = `err.${code}`;
-    const localized = t(key);
-    if (localized !== key) return localized;
-  }
-  return err?.message || t("err.unknown");
+  // A successful (re)load clears the not-found and load-error states.
+  notFound.value = false;
+  loadError.value = "";
+  loadRetryLeft.value = 0;
+  window.clearInterval(loadRetryTimer);
+  loadRetryTimer = undefined;
 }
 
 const localizedExpiryLabel = computed(() =>
@@ -225,17 +211,50 @@ async function slideConfirmed(entityId: string): Promise<void> {
   }
 }
 
-onMounted(async () => {
-  const slug = props.slug || slugFromLocation();
-  deviceKey.value = getDeviceKey(slug);
+/** Tras un 429 al cargar, deshabilita Reintentar con cuenta atrás
+ *  (respeta el `retryAfter` del servidor). */
+function startLoadRetryCooldown(seconds: number): void {
+  window.clearInterval(loadRetryTimer);
+  loadRetryLeft.value = Math.max(1, Math.min(600, Math.ceil(seconds)));
+  loadRetryTimer = window.setInterval(() => {
+    loadRetryLeft.value -= 1;
+    if (loadRetryLeft.value <= 0) {
+      window.clearInterval(loadRetryTimer);
+      loadRetryTimer = undefined;
+      loadRetryLeft.value = 0;
+    }
+  }, 1000);
+}
+
+/** Initial (or retry) load. A real 404 keeps the not-found card; network
+ *  failures, timeouts, 429 and 5xx land on the load-error card instead —
+ *  never on "invalid link". */
+async function loadInitial(): Promise<void> {
   try {
-    await fetchAccess(slug, deviceKey.value);
-    if (info.value?.hasGeo) void requestGeo();
-  } catch {
-    notFound.value = true;
+    await fetchAccess(effectiveSlug, deviceKey.value);
+    if (!notFound.value && info.value?.hasGeo) void requestGeo();
+  } catch (e) {
+    notFound.value = false;
+    const err = e as (Error & { code?: string; retryAfter?: number }) | null;
+    loadError.value = err?.code ? errorText(e, t) : t("g.loadError.body");
+    if (err?.retryAfter) startLoadRetryCooldown(err.retryAfter);
   } finally {
     loading.value = false;
+    retrying.value = false;
   }
+}
+
+async function retryLoad(): Promise<void> {
+  if (retrying.value || loadRetryLeft.value > 0) return;
+  retrying.value = true;
+  loadError.value = "";
+  await loadInitial();
+}
+
+onMounted(async () => {
+  effectiveSlug = props.slug || slugFromLocation();
+  deviceKey.value = getDeviceKey(effectiveSlug);
+  await loadInitial();
 });
 
 const slug = computed(() => props.slug || "");
@@ -276,7 +295,7 @@ async function linkDevice(password?: string) {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ deviceKey: deviceKey.value, ...(password ? { password } : {}) }),
     });
-    if (!res.ok) throw codedError(await res.text().catch(() => ""), `HTTP ${res.status}`);
+    if (!res.ok) throw codedError(await res.text().catch(() => ""), `HTTP ${res.status}`, res.status);
     linkDone.value = true;
     multiPassword.value = "";
     await fetchAccess(slug.value, deviceKey.value);
@@ -291,8 +310,8 @@ async function linkDevice(password?: string) {
       if (code === "rate_limited") startLinkCooldown(err.retryAfter ?? 60);
       linkError.value =
         code === "invalid_password" || code === "password_required"
-          ? t("g.multi.fail", { error: errorText(e) })
-          : t("g.unlinked.fail", { error: errorText(e) });
+          ? t("g.multi.fail", { error: errorText(e, t) })
+          : t("g.unlinked.fail", { error: errorText(e, t) });
     }
   } finally {
     linking.value = false;
@@ -339,6 +358,7 @@ function startOpenCooldown(seconds: number): void {
 onBeforeUnmount(() => {
   window.clearInterval(linkCooldownTimer);
   window.clearInterval(openCooldownTimer);
+  window.clearInterval(loadRetryTimer);
 });
 
 function getPosition(timeoutMs = 20000): Promise<{ lat: number; lng: number; accuracy: number | null }> {
@@ -504,12 +524,12 @@ async function unlock(entityId: string): Promise<boolean> {
       } catch {
         /* refresh is best-effort. */
       }
-      openMessage.value = errorText(e);
+      openMessage.value = errorText(e, t);
     } else if (code === "rate_limited") {
       startOpenCooldown(rateRetryAfter ?? 60);
-      openMessage.value = t("g.openFail", { error: errorText(e) });
+      openMessage.value = t("g.openFail", { error: errorText(e, t) });
     } else {
-      openMessage.value = t("g.openFail", { error: errorText(e) });
+      openMessage.value = t("g.openFail", { error: errorText(e, t) });
     }
     return false;
   } finally {
@@ -561,13 +581,21 @@ const geoAlert = ref(false);
       <span class="secure-label"><Icon name="shield-check" :size="15" /> {{ t("g.demo") }}</span>
     </header>
     <section class="guest-content">
-      <div v-if="loading" class="guest-card">
+      <div v-if="loading || retrying" class="guest-card">
         <h1>{{ t("g.loading") }}</h1>
       </div>
       <div v-else-if="notFound" class="guest-card">
         <span class="guest-icon denied"><Icon name="lock-keyhole" :size="22" /></span>
         <h1>{{ t("g.notfound.title") }}</h1>
         <p>{{ t("g.notfound.body") }}</p>
+      </div>
+      <div v-else-if="loadError" class="guest-card">
+        <span class="guest-icon denied"><Icon name="lock-keyhole" :size="22" /></span>
+        <h1>{{ t("g.loadError.title") }}</h1>
+        <p>{{ loadError }}</p>
+        <button class="unlock-button" type="button" :disabled="retrying || loadRetryLeft > 0" @click="retryLoad">
+          {{ loadRetryLeft > 0 ? t("g.retry.wait", { n: loadRetryLeft }) : retrying ? t("g.loading") : t("g.retry") }}
+        </button>
       </div>
       <div v-else-if="showRevoked" class="guest-card">
         <span class="guest-icon denied"><Icon name="lock-keyhole" :size="22" /></span>
