@@ -18,7 +18,6 @@
   --color-input: var(--input);
   --color-ring: var(--ring);
   --font-sans: Arial, Helvetica, sans-serif;
-  --font-mono: 'Geist Mono', monospace;
 }
 :root {
   color-scheme: light;
