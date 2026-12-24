@@ -38,6 +38,103 @@ export interface HaStateEntry {
   friendly_name: string | null;
 }
 
+// ── B05 verified opening ────────────────────────────────────────────────────
+
+/**
+ * Verification budgets (ms), next to HA_TIMEOUTS as the single documented
+ * source. The door action itself is NEVER gated on these: prior capture is
+ * capped at priorFetchMs, the post-action poll stops at deadlineMs, and the
+ * first poll runs immediately so the normal (already-moved) case adds no
+ * perceptible delay.
+ */
+export const VERIFY_TIMEOUTS = {
+  priorFetchMs: 2_000,
+  deadlineMs: 2_500,
+  intervalMs: 500,
+  pollFetchMs: 1_500,
+} as const;
+
+/**
+ * B05: expected HA `state` after a successful service call, by domain/service
+ * as observable in HA. `null` = no reliable state change exists (momentary
+ * domains, toggles, stop) — those degrade to accepted-unverified, never to a
+ * simulated "verified".
+ */
+export function expectedStateAfter(domain: string, service: string): string | null {
+  switch (domain) {
+    case "lock":
+      if (service === "lock") return "locked";
+      if (service === "unlock" || service === "open") return "unlocked";
+      return null; // toggle
+    case "cover":
+      if (service === "open_cover" || service === "open") return "open";
+      if (service === "close_cover" || service === "close") return "closed";
+      return null; // stop keeps whatever position; toggle is transient
+    case "switch":
+    case "input_boolean":
+      if (service === "turn_on") return "on";
+      if (service === "turn_off") return "off";
+      return null; // toggle
+    case "valve":
+      if (service === "open") return "open";
+      if (service === "close") return "closed";
+      return null; // toggle
+    // Momentary / no reliable resulting state in HA:
+    //  button.press, input_button.press (momentary),
+    //  automation.trigger (enable state unaffected),
+    //  scene.turn_on ("scenic" is not a dependable post-state),
+    //  script.turn_on (runs, then falls back to off).
+    default:
+      return null;
+  }
+}
+
+export interface HaVerifyResult {
+  verified: boolean;
+  expected: string | null;
+}
+
+/**
+ * B05: after ONE successful actuation, poll the entity state (reads only —
+ * never re-act) until it shows the expected post-state or the bounded
+ * deadline passes. "Verified" requires an observable CHANGE into the
+ * expected state: no prior state, an already-matching prior state, an
+ * unknown/unavailable prior state, or no expectation (momentary domain)
+ * all degrade to accepted-unverified instead of claiming success.
+ */
+export async function verifyHaAction(
+  url: string,
+  token: string,
+  entityId: string,
+  domain: string,
+  service: string,
+  priorState: string | null,
+  opts: { deadlineMs?: number; intervalMs?: number; pollFetchMs?: number } = {},
+): Promise<HaVerifyResult> {
+  const expected = expectedStateAfter(domain, service);
+  if (
+    !expected ||
+    priorState === null ||
+    priorState === "unknown" ||
+    priorState === "unavailable" ||
+    priorState === expected
+  ) {
+    return { verified: false, expected };
+  }
+  const deadlineMs = opts.deadlineMs ?? VERIFY_TIMEOUTS.deadlineMs;
+  const intervalMs = opts.intervalMs ?? VERIFY_TIMEOUTS.intervalMs;
+  const pollFetchMs = opts.pollFetchMs ?? VERIFY_TIMEOUTS.pollFetchMs;
+  const deadline = Date.now() + deadlineMs;
+  for (;;) {
+    const states = await fetchHaStates(url, token, pollFetchMs);
+    const current = states?.find((s) => s.entity_id === entityId)?.state;
+    if (current === expected) return { verified: true, expected };
+    const remaining = deadline - Date.now();
+    if (remaining <= 0) return { verified: false, expected };
+    await new Promise((r) => setTimeout(r, Math.min(intervalMs, remaining)));
+  }
+}
+
 export async function fetchHaStates(
   url: string,
   token: string,

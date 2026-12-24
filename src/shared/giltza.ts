@@ -182,7 +182,11 @@ export {
   checkHaConnection,
   HA_TIMEOUTS,
   DOMAIN_SERVICE_MAP,
+  expectedStateAfter,
+  verifyHaAction,
+  VERIFY_TIMEOUTS,
   type HaStateEntry,
+  type HaVerifyResult,
 } from "./ha-client";
 
 // ── Misc ──

@@ -16,6 +16,10 @@ import {
   resolveHaConfig,
   callHaAction,
   haActionCode,
+  fetchHaStates,
+  expectedStateAfter,
+  verifyHaAction,
+  VERIFY_TIMEOUTS,
   openRateLimiter,
   ensureTrustedProxies,
   getClientIp,
@@ -138,12 +142,39 @@ export const POST: APIRoute = async ({ request, clientAddress }) => {
     return fail(403, "Entity usage limit reached", "entity_exhausted");
   }
 
+  // B05: capture the prior state ONLY when this domain/service has a
+  // reliable expected post-state (momentary domains skip the fetch). Best
+  // effort under a short cap — a slow states endpoint degrades the
+  // verification below, it never blocks or delays the actuation itself.
+  const expected = expectedStateAfter(entity.domain, entity.service);
+  let priorState: string | null = null;
+  if (expected) {
+    const pre = await fetchHaStates(url, token, VERIFY_TIMEOUTS.priorFetchMs);
+    priorState = pre?.find((s) => s.entity_id === entity_id)?.state ?? null;
+  }
+
+  // Exactly ONE actuation. Verification afterwards only reads state.
   const result = await callHaAction(url, token, entity_id, entity.domain, entity.service);
+
+  let verified = false;
+  if (result.success) {
+    verified = (
+      await verifyHaAction(url, token, entity_id, entity.domain, entity.service, priorState)
+    ).verified;
+  }
+
   try {
-    // B01: success rows keep registering as before (success flag) plus the
-    // new fields — errorCode "ok" on success, the coarse ha_* code otherwise
-    // (B06 will refine these in block 2; the column is free TEXT).
-    await logGuestAccess({ guestSlug: slug, entityId: entity_id, success: result.success, ip, errorCode: haActionCode(result), deviceLabel });
+    // B01+B06+B05 audit code: fine ha_* on failure; on success the row keeps
+    // registering as before (success flag) plus ok_verified /
+    // ok_unverified so Activity/B03 can tell the two apart.
+    await logGuestAccess({
+      guestSlug: slug,
+      entityId: entity_id,
+      success: result.success,
+      ip,
+      errorCode: result.success ? (verified ? "ok_verified" : "ok_unverified") : haActionCode(result),
+      deviceLabel,
+    });
   } catch {}
   if (result.success) {
     try {
@@ -168,5 +199,8 @@ export const POST: APIRoute = async ({ request, clientAddress }) => {
     console.error(`llave open failed [${fineCode}]: ${entity.domain}/${entity.service} ${entity_id}: ${result.error}`);
     return json({ success: false, error: "Home Assistant could not complete the action", code: "ha_error" }, 500);
   }
-  return json(result, 200);
+  // B05 response contract: `verified` (boolean) + `verification`
+  // ("verified" | "accepted_unverified"). Accepted-but-unverified is still
+  // a 200 — HA took the action; we just could not observe the new state.
+  return json({ ...result, verified, verification: verified ? "verified" : "accepted_unverified" }, 200);
 };

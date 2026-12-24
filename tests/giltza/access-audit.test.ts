@@ -208,7 +208,9 @@ describe("POST /api/giltza/open audit motive + device label (B01)", () => {
 
       const row = await latestLogFor(s);
       expect(row!.success).toBe(1);
-      expect(row!.errorCode).toBe("ok");
+      // B05: this stub's /api/states 404s, so no prior state can be captured
+      // and the accepted action degrades to ok_unverified (never simulated).
+      expect(row!.errorCode).toBe("ok_unverified");
       expect(row!.deviceLabel).toBe("Móvil de Ana");
 
       const grants = await getGuestEntities(s.guest.slug);
@@ -228,7 +230,7 @@ describe("POST /api/giltza/open audit motive + device label (B01)", () => {
       expect(status).toBe(200);
       const row = await latestLogFor(s);
       expect(row!.success).toBe(1);
-      expect(row!.errorCode).toBe("ok");
+      expect(row!.errorCode).toBe("ok_unverified"); // B05 degradation, see above
       expect(row!.deviceLabel).toBeNull();
     } finally {
       await cleanup(s);
