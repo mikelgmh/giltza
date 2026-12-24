@@ -240,11 +240,38 @@ export async function callHaAction(
   }
 }
 
-/** Map a failed HA action to a stable API error code. */
+/**
+ * B06: map a failed HA action to a FINE audit code, persisted verbatim in
+ * access_log.error_code. The guest never sees this detail (open.ts answers
+ * with a generic message) — these codes are for the server log / Activity:
+ *   ha_unauthorized  401 (invalid/expired token)
+ *   ha_forbidden     403
+ *   ha_not_found     404 (entity/service unknown to HA)
+ *   ha_bad_request   400 (invalid service call, e.g. bad service/data)
+ *   ha_timeout       abort/timeout while calling
+ *   ha_unreachable   network failure / no HA URL configured
+ *   ha_error         any other HTTP failure (5xx…)
+ * Success stays "ok" here; B05 refines the persisted code by verification.
+ */
 export function haActionCode(result: { success: boolean; error?: string; timedOut?: boolean }): string {
   if (result.success) return "ok";
   const msg = result.error ?? "";
   if (result.timedOut || /timed out|timeout/i.test(msg)) return "ha_timeout";
+  const http = /^HTTP (\d{3})\b/.exec(msg);
+  if (http) {
+    switch (Number(http[1])) {
+      case 401:
+        return "ha_unauthorized";
+      case 403:
+        return "ha_forbidden";
+      case 404:
+        return "ha_not_found";
+      case 400:
+        return "ha_bad_request";
+      default:
+        return "ha_error";
+    }
+  }
   if (msg.startsWith("Fetch error") || msg.includes("HA_URL")) return "ha_unreachable";
   return "ha_error";
 }

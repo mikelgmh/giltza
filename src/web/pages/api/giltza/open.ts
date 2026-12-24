@@ -161,9 +161,12 @@ export const POST: APIRoute = async ({ request, clientAddress }) => {
   }
 
   if (!result.success) {
-    // Server-side trace (no secrets): the add-on log shows what failed.
-    console.error(`llave open failed: ${entity.domain}/${entity.service} ${entity_id}: ${result.error}`);
-    return json({ ...result, code: haActionCode(result) }, 500);
+    // B06: fine code + HA excerpt stay server-side only (audit log above +
+    // this trace). The guest gets a generic message and generic code — no
+    // HTTP status, no HA response body, nothing about tokens/entities.
+    const fineCode = haActionCode(result);
+    console.error(`llave open failed [${fineCode}]: ${entity.domain}/${entity.service} ${entity_id}: ${result.error}`);
+    return json({ success: false, error: "Home Assistant could not complete the action", code: "ha_error" }, 500);
   }
   return json(result, 200);
 };
