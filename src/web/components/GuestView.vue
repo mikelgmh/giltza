@@ -215,6 +215,47 @@ function slideMove(entityId: string, e: PointerEvent): void {
   slideX.value = { ...slideX.value, [entityId]: x };
 }
 
+function slidePercent(entityId: string): number {
+  const max = maxSlide(entityId);
+  if (max <= 0) return 0;
+  return Math.round(((slideX.value[entityId] ?? 0) / max) * 100);
+}
+
+/** APG slider keyboard support: arrows step 10 %, PageUp/PageDown 25 %,
+ *  Home/End jump to the ends. Reaching the same 90 % threshold as the touch
+ *  gesture confirms the slide. */
+function slideKeydown(entityId: string, e: KeyboardEvent): void {
+  if (sliderMode(entityId) !== "armed" || !!opening.value[entityId]) return;
+  let pct = slidePercent(entityId);
+  switch (e.key) {
+    case "ArrowRight":
+    case "ArrowUp":
+      pct = Math.min(100, pct + 10);
+      break;
+    case "ArrowLeft":
+    case "ArrowDown":
+      pct = Math.max(0, pct - 10);
+      break;
+    case "PageUp":
+      pct = Math.min(100, pct + 25);
+      break;
+    case "PageDown":
+      pct = Math.max(0, pct - 25);
+      break;
+    case "Home":
+      pct = 0;
+      break;
+    case "End":
+      pct = 100;
+      break;
+    default:
+      return;
+  }
+  e.preventDefault();
+  slideX.value = { ...slideX.value, [entityId]: Math.round((pct / 100) * maxSlide(entityId)) };
+  if (pct >= 90) void slideConfirmed(entityId);
+}
+
 async function slideEnd(entityId: string): Promise<void> {
   if (!sliding.value[entityId]) return;
   sliding.value = { ...sliding.value, [entityId]: false };
@@ -779,6 +820,7 @@ const geoAlert = ref(false);
             :ref="(el) => { sliderTrack[entity.entity_id] = el as HTMLElement | null }"
             class="slide-track"
             :class="{ sliding: !!sliding[entity.entity_id] }"
+            :aria-busy="!!opening[entity.entity_id]"
           >
             <div class="slide-fill" :style="{ width: `${(slideX[entity.entity_id] ?? 0) + 52}px` }"></div>
             <span class="slide-label">{{ t("g.slide") }}</span>
@@ -786,6 +828,14 @@ const geoAlert = ref(false);
               class="slide-knob"
               :class="{ busy: !!opening[entity.entity_id] }"
               :style="{ transform: `translateX(${slideX[entity.entity_id] ?? 0}px)` }"
+              tabindex="0"
+              role="slider"
+              :aria-label="t('g.slide')"
+              :aria-valuemin="0"
+              :aria-valuemax="100"
+              :aria-valuenow="slidePercent(entity.entity_id)"
+              :aria-valuetext="`${slidePercent(entity.entity_id)}%`"
+              @keydown="(e) => slideKeydown(entity.entity_id, e)"
               @pointerdown="(e) => slideStart(entity.entity_id, e)"
               @pointermove="(e) => slideMove(entity.entity_id, e)"
               @pointerup="() => slideEnd(entity.entity_id)"

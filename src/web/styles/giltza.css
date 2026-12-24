@@ -271,3 +271,4 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .guest-entity-msg { font-size: 12px; line-height: 1.45; margin-top: 10px; }
 .guest-msg-error { color: #B42318; }
 .guest-msg-ok { color: #256029; }
+.slide-knob:focus-visible { outline: 3px solid #2F4A63; outline-offset: 2px; }
