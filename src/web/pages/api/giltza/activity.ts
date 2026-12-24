@@ -21,7 +21,9 @@ export const GET: APIRoute = async ({ request, cookies, clientAddress }) => {
       const guestName = l.guestSlug ? (names.get(l.guestSlug) ?? null) : null;
       const who = guestName ?? "—";
       const label = `${l.success ? "Apertura correcta" : "Intento fallido"} · ${l.entityId} · ${who}`;
-      return { ...l, guestName, label };
+      // B01: motive code + device label ride along per row (null on legacy
+      // rows predating the migration). B03 will surface them in the UI.
+      return { ...l, guestName, errorCode: l.errorCode ?? null, deviceLabel: l.deviceLabel ?? null, label };
     }),
   );
 };

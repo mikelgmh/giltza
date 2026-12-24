@@ -29,6 +29,7 @@ export {
   hashDeviceKey,
   registerDevice,
   isDeviceRegistered,
+  getDeviceLabel,
   countGuestDevices,
   unlinkGuestDevices,
   logGuestAccess,

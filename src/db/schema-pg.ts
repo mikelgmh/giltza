@@ -23,6 +23,10 @@ export const accessLog = pgTable("access_log", {
   success: integer("success").notNull(),
   ip: text("ip"),
   guestSlug: text("guest_slug"),
+  // B01: audit reason/detail (see schema-sqlite.ts). TEXT admits the finer
+  // codes B06 will add; NULL on legacy rows.
+  errorCode: text("error_code"),
+  deviceLabel: text("device_label"),
   createdAt: text("created_at").notNull().default(sql`TO_CHAR(NOW(), 'YYYY-MM-DD HH24:MI:SS')`),
 });
 

@@ -7,6 +7,7 @@ import {
   consumeGuestEntityUse,
   getAllEntities,
   isDeviceRegistered,
+  getDeviceLabel,
   isGuestAccessValid,
   logGuestAccess,
 } from "@/db";
@@ -48,9 +49,17 @@ export const POST: APIRoute = async ({ request, clientAddress }) => {
   }
   const { slug, deviceKey, entity_id, lat, lng, accuracy } = parsed.value;
 
+  // B01: device label snapshot for the audit row (best effort — the audit
+  // motive code below is what distinguishes the failure; the label is null
+  // for unregistered/unlabelled devices and must never block the flow).
+  let deviceLabel: string | null = null;
+  try {
+    deviceLabel = await getDeviceLabel(slug, deviceKey);
+  } catch {}
+
   const fail = async (status: number, error: string, code: string) => {
     try {
-      await logGuestAccess({ guestSlug: slug, entityId: entity_id, success: false, ip });
+      await logGuestAccess({ guestSlug: slug, entityId: entity_id, success: false, ip, errorCode: code, deviceLabel });
     } catch {}
     return json({ error, code }, status);
   };
@@ -116,7 +125,7 @@ export const POST: APIRoute = async ({ request, clientAddress }) => {
   const { url, token } = await resolveHaConfig();
   if (!token) {
     try {
-      await logGuestAccess({ guestSlug: slug, entityId: entity_id, success: false, ip });
+      await logGuestAccess({ guestSlug: slug, entityId: entity_id, success: false, ip, errorCode: "ha_token_missing", deviceLabel });
     } catch {}
     return json({ error: "HA token is not set", code: "ha_token_missing" }, 500);
   }
@@ -131,7 +140,10 @@ export const POST: APIRoute = async ({ request, clientAddress }) => {
 
   const result = await callHaAction(url, token, entity_id, entity.domain, entity.service);
   try {
-    await logGuestAccess({ guestSlug: slug, entityId: entity_id, success: result.success, ip });
+    // B01: success rows keep registering as before (success flag) plus the
+    // new fields — errorCode "ok" on success, the coarse ha_* code otherwise
+    // (B06 will refine these in block 2; the column is free TEXT).
+    await logGuestAccess({ guestSlug: slug, entityId: entity_id, success: result.success, ip, errorCode: haActionCode(result), deviceLabel });
   } catch {}
   if (result.success) {
     try {

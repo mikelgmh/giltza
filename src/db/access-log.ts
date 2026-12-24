@@ -9,6 +9,10 @@ export interface AccessLogRow {
   success: number;
   ip: string | null;
   guestSlug: string | null;
+  /** B01 motive/outcome code (outside_area, entity_exhausted, ha_error, ok…); null on legacy rows. */
+  errorCode: string | null;
+  /** B01 device label snapshot at attempt time; null when unknown/unlabelled. */
+  deviceLabel: string | null;
   createdAt: string;
 }
 
@@ -19,6 +23,8 @@ export async function logAccess(params: {
   success: boolean;
   ip?: string | null;
   guestSlug?: string | null;
+  errorCode?: string | null;
+  deviceLabel?: string | null;
 }): Promise<void> {
   const db = await getDb();
   await db.insert(accessLogTable).values({
@@ -28,6 +34,8 @@ export async function logAccess(params: {
     success: params.success ? 1 : 0,
     ip: params.ip ?? null,
     guestSlug: params.guestSlug ?? null,
+    errorCode: params.errorCode ?? null,
+    deviceLabel: params.deviceLabel ?? null,
   });
 }
 

@@ -814,6 +814,10 @@ export async function logGuestAccess(params: {
   entityId: string;
   success: boolean;
   ip?: string | null;
+  /** B01 motive code persisted with the attempt (null = no detail). */
+  errorCode?: string | null;
+  /** B01 device label snapshot (see getDeviceLabel). */
+  deviceLabel?: string | null;
 }): Promise<void> {
   await logAccess({
     userId: null,
@@ -821,7 +825,28 @@ export async function logGuestAccess(params: {
     success: params.success,
     ip: params.ip ?? null,
     guestSlug: params.guestSlug,
+    errorCode: params.errorCode ?? null,
+    deviceLabel: params.deviceLabel ?? null,
   });
+}
+
+/**
+ * B01: stored label for a bound device key, or null when the device is not
+ * registered for this guest or was bound without a label. Read-only; the
+ * key is hashed the same way as everywhere else (never persisted raw).
+ */
+export async function getDeviceLabel(guestSlug: string, deviceKey: string): Promise<string | null> {
+  if (!deviceKey) return null;
+  const db = await getDb();
+  const deviceHash = hashDeviceKey(deviceKey);
+  const rows = await db
+    .select({ label: guestDevicesTable.label })
+    .from(guestDevicesTable)
+    .where(and(eq(guestDevicesTable.guestSlug, guestSlug), eq(guestDevicesTable.deviceHash, deviceHash)))
+    .limit(1);
+  if (rows.length === 0) return null;
+  const label = (rows[0] as any).label;
+  return typeof label === "string" && label.trim() !== "" ? label : null;
 }
 
 // ── Schedule / validity ──
