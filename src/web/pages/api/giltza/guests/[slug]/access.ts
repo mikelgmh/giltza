@@ -78,6 +78,11 @@ export const GET: APIRoute = async ({ params, request, clientAddress }) => {
     entities: grants.map((g) => ({
       name: g.name,
       entity_id: g.entityId,
+      // G07: public contract now exposes the linked device's HA domain/service
+      // (additive/optional fields — older clients ignore them). The guest view
+      // uses them instead of deriving the domain from `entity_id`.
+      domain: g.domain,
+      service: g.service,
       state: stateMap.get(g.entityId) ?? "unknown",
       maxUses: g.maxUses,
       uses: g.uses,
