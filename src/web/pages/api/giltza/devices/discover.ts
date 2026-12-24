@@ -1,6 +1,6 @@
 import type { APIRoute } from "astro";
 import { getAllEntities } from "@/db";
-import { DOMAIN_SERVICE_MAP } from "@/homeassistant";
+import { DOMAIN_SERVICE_MAP } from "@/shared/ha-client";
 import { isFromHa, getAdminUserId } from "@/shared/admin-auth";
 import { resolveHaConfig, fetchHaStates, json } from "@/shared/giltza";
 

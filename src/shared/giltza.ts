@@ -171,110 +171,19 @@ export async function resolveHaConfig(): Promise<HaCreds> {
   }
 }
 
-export interface HaStateEntry {
-  entity_id: string;
-  state: string;
-  friendly_name: string | null;
-}
-
-export async function fetchHaStates(url: string, token: string): Promise<HaStateEntry[] | null> {
-  if (!url) return null;
-  try {
-    const res = await fetch(`${url}/api/states`, {
-      headers: { Authorization: `Bearer ${token}` },
-      signal: AbortSignal.timeout(15_000),
-    });
-    if (!res.ok) return null;
-    const states = (await res.json()) as any[];
-    return states.map((s) => ({
-      entity_id: String(s.entity_id ?? ""),
-      state: String(s.state ?? "unknown"),
-      friendly_name: (s.attributes?.friendly_name as string | undefined) ?? null,
-    }));
-  } catch {
-    return null;
-  }
-}
-
-export async function fetchHaVersion(url: string, token: string): Promise<string | null> {
-  if (!url) return null;
-  try {
-    const res = await fetch(`${url}/api/config`, {
-      headers: { Authorization: `Bearer ${token}` },
-      signal: AbortSignal.timeout(10_000),
-    });
-    if (!res.ok) return null;
-    const cfg = (await res.json()) as any;
-    return typeof cfg.version === "string" ? cfg.version : null;
-  } catch {
-    return null;
-  }
-}
-
-export async function callHaAction(
-  url: string,
-  token: string,
-  entityId: string,
-  domain: string,
-  service: string,
-  timeoutMs = 30_000,
-): Promise<{ success: boolean; error?: string; timedOut?: boolean }> {
-  if (!url) return { success: false, error: "HA_URL is not set" };
-  try {
-    const res = await fetch(`${url}/api/services/${domain}/${service}`, {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${token}`,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({ entity_id: entityId }),
-      signal: AbortSignal.timeout(timeoutMs),
-    });
-    if (res.ok) return { success: true };
-    const body = await res.text().catch(() => "");
-    return { success: false, error: `HTTP ${res.status}: ${body.slice(0, 200)}` };
-  } catch (e) {
-    const msg = (e as Error)?.message || String(e);
-    const timedOut = /timed out|timeout|aborted/i.test(msg);
-    return { success: false, error: `Fetch error: ${msg}`, timedOut };
-  }
-}
-
-/**
- * B06: map a failed HA action to a FINE audit code, persisted verbatim in
- * access_log.error_code. The guest never sees this detail (open.ts answers
- * with a generic message) — these codes are for the server log / Activity:
- *   ha_unauthorized  401 (invalid/expired token)
- *   ha_forbidden     403
- *   ha_not_found     404 (entity/service unknown to HA)
- *   ha_bad_request   400 (invalid service call, e.g. bad service/data)
- *   ha_timeout       abort/timeout while calling
- *   ha_unreachable   network failure / no HA URL configured
- *   ha_error         any other HTTP failure (5xx…)
- * Success stays "ok" here; B05 refines the persisted code by verification.
- */
-export function haActionCode(result: { success: boolean; error?: string; timedOut?: boolean }): string {
-  if (result.success) return "ok";
-  const msg = result.error ?? "";
-  if (result.timedOut || /timed out|timeout/i.test(msg)) return "ha_timeout";
-  const http = /^HTTP (\d{3})\b/.exec(msg);
-  if (http) {
-    switch (Number(http[1])) {
-      case 401:
-        return "ha_unauthorized";
-      case 403:
-        return "ha_forbidden";
-      case 404:
-        return "ha_not_found";
-      case 400:
-        return "ha_bad_request";
-      default:
-        return "ha_error";
-    }
-  }
-  if (msg.startsWith("Fetch error") || msg.includes("HA_URL")) return "ha_unreachable";
-  return "ha_error";
-}
+// B07: the HA client itself (timeouts, domain map, calls, probe, B06 codes)
+// lives in ./ha-client — the single HA surface. Re-exported here so existing
+// `@/shared/giltza` importers keep working unchanged.
+export {
+  callHaAction,
+  haActionCode,
+  fetchHaStates,
+  fetchHaVersion,
+  checkHaConnection,
+  HA_TIMEOUTS,
+  DOMAIN_SERVICE_MAP,
+  type HaStateEntry,
+} from "./ha-client";
 
 // ── Misc ──
 
