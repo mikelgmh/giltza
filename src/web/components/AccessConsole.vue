@@ -9,7 +9,7 @@ import { apiUrl, guestUrl } from "../lib/api";
 import { checkPublicHealth, PUBLIC_HEALTH_DOC_URL, type PublicHealthState } from "../lib/public-health";
 import { useI18n } from "../lib/i18n";
 import { formatExpiryLabel } from "../lib/expiry-label";
-import { activateModalTrap, type ModalTrapHandle } from "../lib/focus-trap";
+import { activateModalTrap, nextTrapIndex, type ModalTrapHandle } from "../lib/focus-trap";
 import { isStrongGuestPassword } from "@/shared/guest-password";
 import { isValidTrustedProxies } from "@/shared/trusted-proxies";
 import GeoMapPicker from "./GeoMapPicker.vue";
@@ -778,12 +778,65 @@ async function runConfirm(): Promise<void> {
   }
 }
 
+/* ── Row menu keyboard support (X01, APG menu pattern) ── */
+let lastMenuTrigger: HTMLElement | null = null;
+
 function toggleMenu(slug: string): void {
+  if (openMenuSlug.value !== slug) lastMenuTrigger = document.activeElement as HTMLElement | null;
   openMenuSlug.value = openMenuSlug.value === slug ? null : slug;
 }
 
 function closeMenu(): void {
   openMenuSlug.value = null;
+}
+
+function menuItemsOf(slug: string): HTMLButtonElement[] {
+  const escaped = typeof CSS !== "undefined" ? CSS.escape(slug) : slug;
+  const trigger = document.querySelector<HTMLElement>(`[data-menu-trigger="${escaped}"]`);
+  const wrap = trigger?.closest(".menu-wrap");
+  return wrap ? Array.from(wrap.querySelectorAll<HTMLButtonElement>(".menu-item:not([disabled])")) : [];
+}
+
+function focusMenuTrigger(slug: string): void {
+  const escaped = typeof CSS !== "undefined" ? CSS.escape(slug) : slug;
+  const el = document.querySelector<HTMLElement>(`[data-menu-trigger="${escaped}"]`) ?? lastMenuTrigger;
+  if (el && document.contains(el)) el.focus({ preventScroll: true });
+}
+
+async function onMenuTriggerKeydown(e: KeyboardEvent, slug: string): Promise<void> {
+  if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+  e.preventDefault();
+  if (openMenuSlug.value !== slug) {
+    lastMenuTrigger = document.activeElement as HTMLElement | null;
+    openMenuSlug.value = slug;
+    await nextTick();
+  }
+  const items = menuItemsOf(slug);
+  if (items.length === 0) return;
+  (e.key === "ArrowDown" ? items[0] : items[items.length - 1])?.focus({ preventScroll: true });
+}
+
+function onMenuKeydown(e: KeyboardEvent, slug: string): void {
+  if (e.key === "Escape") {
+    e.preventDefault();
+    closeMenu();
+    focusMenuTrigger(slug);
+    return;
+  }
+  const items = menuItemsOf(slug);
+  if (items.length === 0) return;
+  if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+    e.preventDefault();
+    const current = items.indexOf(document.activeElement as HTMLButtonElement);
+    const next = nextTrapIndex(current, items.length, e.key === "ArrowUp");
+    items[next]?.focus({ preventScroll: true });
+  } else if (e.key === "Home") {
+    e.preventDefault();
+    items[0]?.focus({ preventScroll: true });
+  } else if (e.key === "End") {
+    e.preventDefault();
+    items[items.length - 1]?.focus({ preventScroll: true });
+  }
 }
 
 async function unlinkDevice(): Promise<void> {
@@ -1121,6 +1174,8 @@ async function togglePerson(slug: string) {
   } catch (e) {
     showErrorNotice(t("c.n.toggleError", { error: errorText(e) }));
   }
+  // Menu selection without a dialog: focus returns to the menu trigger (X01).
+  focusMenuTrigger(slug);
 }
 
 async function copyLinkText(url: string): Promise<boolean> {
@@ -1868,6 +1923,7 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
                   :key="item.value"
                   type="button"
                   :class="filter === item.value ? 'filter-tab selected' : 'filter-tab'"
+                  :aria-pressed="filter === item.value"
                   @click="filter = item.value"
                 >
                   {{ t(item.labelKey) }}<span v-if="item.value === 'all'">{{ guests.length }}</span>
@@ -1923,7 +1979,9 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
                       :title="t('c.row.menu', { name: person.name })"
                       :aria-expanded="openMenuSlug === person.slug ? 'true' : 'false'"
                       aria-haspopup="menu"
+                      :data-menu-trigger="person.slug"
                       @click="toggleMenu(person.slug)"
+                      @keydown="onMenuTriggerKeydown($event, person.slug)"
                     >
                       <Icon name="ellipsis" :size="16" />
                     </button>
@@ -1931,7 +1989,7 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
                       v-if="openMenuSlug === person.slug"
                       class="row-menu"
                       role="menu"
-                      @keydown.escape="closeMenu"
+                      @keydown="onMenuKeydown($event, person.slug)"
                     >
                       <button
                         class="menu-item"
@@ -1980,11 +2038,11 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
                   </div>
                 </div>
               </div>
-              <div v-if="loaded && visibleGuests.length === 0" class="empty-state">{{ guests.length === 0 && !query ? t("c.empty.none") : t("c.empty") }}</div>
-              <div v-if="!loaded" class="empty-state">{{ t("c.n.loading") }}</div>
+              <div v-if="loaded && visibleGuests.length === 0" class="empty-state" role="status">{{ guests.length === 0 && !query ? t("c.empty.none") : t("c.empty") }}</div>
+              <div v-if="!loaded" class="empty-state" role="status">{{ t("c.n.loading") }}</div>
             </div>
             <div class="table-foot">
-              <span>{{ t("c.foot.showing", { shown: visibleGuests.length, total: guests.length }) }}</span>
+              <span role="status">{{ t("c.foot.showing", { shown: visibleGuests.length, total: guests.length }) }}</span>
               <button class="text-button" type="button" @click="setViewAndTop('actividad')">{{ t("c.foot.log") }} <Icon name="arrow-up-right" :size="14" /></button>
             </div>
           </section>
@@ -2021,6 +2079,7 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
                 :key="item.value"
                 type="button"
                 :class="discFilter === item.value ? 'filter-tab selected' : 'filter-tab'"
+                :aria-pressed="discFilter === item.value"
                 @click="discFilter = item.value; discExpanded = false"
               >
                 {{ t(item.labelKey) }}
