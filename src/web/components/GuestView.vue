@@ -55,6 +55,9 @@ const loadRetryLeft = ref(0);
 const retrying = ref(false);
 let loadRetryTimer: number | undefined;
 let effectiveSlug = "";
+let accessInFlight: Promise<void> | null = null;
+let lastAccessAt = 0;
+let nextAutoRefreshAt = 0;
 const info = ref<AccessInfo | null>(null);
 const deviceKey = ref("");
 const linking = ref(false);
@@ -85,7 +88,23 @@ function getDeviceKey(slug: string): string {
 
 const ACCESS_TIMEOUT_MS = 10_000;
 
-async function fetchAccess(slug: string, key: string): Promise<void> {
+/** Coalesce concurrent access loads: callers that arrive while a fetch is
+ *  already in flight share that same request instead of stacking new ones
+ *  (the endpoint is rate-limited to 30 req/min/IP). */
+function fetchAccess(slug: string, key: string): Promise<void> {
+  if (accessInFlight) return accessInFlight;
+  accessInFlight = (async () => {
+    lastAccessAt = Date.now();
+    try {
+      await fetchAccessOnce(slug, key);
+    } finally {
+      accessInFlight = null;
+    }
+  })();
+  return accessInFlight;
+}
+
+async function fetchAccessOnce(slug: string, key: string): Promise<void> {
   // The device key travels in a header, never in the URL (server access logs
   // and browser history must not see it). The server still accepts the legacy
   // `?deviceKey=` query for older cached clients.
@@ -251,9 +270,52 @@ async function retryLoad(): Promise<void> {
   await loadInitial();
 }
 
+/** Refetch when the guest comes back to the page (tab visible again, window
+ *  focused, connection back online) so revocations/expiry/limits show up
+ *  without a manual reload. Throttled to ≥10 s between automatic fetches,
+ *  coalesced with any request already in flight, and paused while hidden
+ *  or while a slider is armed/opening. A 429 pushes the next automatic
+ *  refresh out by the server's `retryAfter`. No fixed-interval polling:
+ *  the access endpoint allows only 30 req/min/IP. */
+const AUTO_REFRESH_THROTTLE_MS = 10_000;
+
+function sliderBusy(): boolean {
+  return (
+    Object.values(sliderState.value).some((s) => s === "armed") ||
+    Object.values(opening.value).some(Boolean)
+  );
+}
+
+async function refreshSilent(): Promise<void> {
+  try {
+    await fetchAccess(effectiveSlug, deviceKey.value);
+  } catch (e) {
+    const ra = (e as { retryAfter?: number })?.retryAfter;
+    if (ra) nextAutoRefreshAt = Date.now() + ra * 1000;
+    /* keep the current info on screen: background refresh is best-effort. */
+  }
+}
+
+function maybeAutoRefresh(): void {
+  if (loading.value || retrying.value) return;
+  if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
+  if (sliderBusy()) return;
+  const now = Date.now();
+  if (now - lastAccessAt < AUTO_REFRESH_THROTTLE_MS) return;
+  if (now < nextAutoRefreshAt) return;
+  void refreshSilent();
+}
+
+function onVisibilityChange(): void {
+  if (document.visibilityState === "visible") maybeAutoRefresh();
+}
+
 onMounted(async () => {
   effectiveSlug = props.slug || slugFromLocation();
   deviceKey.value = getDeviceKey(effectiveSlug);
+  document.addEventListener("visibilitychange", onVisibilityChange);
+  window.addEventListener("focus", maybeAutoRefresh);
+  window.addEventListener("online", maybeAutoRefresh);
   await loadInitial();
 });
 
@@ -359,6 +421,9 @@ onBeforeUnmount(() => {
   window.clearInterval(linkCooldownTimer);
   window.clearInterval(openCooldownTimer);
   window.clearInterval(loadRetryTimer);
+  document.removeEventListener("visibilitychange", onVisibilityChange);
+  window.removeEventListener("focus", maybeAutoRefresh);
+  window.removeEventListener("online", maybeAutoRefresh);
 });
 
 function getPosition(timeoutMs = 20000): Promise<{ lat: number; lng: number; accuracy: number | null }> {
