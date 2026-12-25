@@ -246,6 +246,116 @@ test("modal dark 390: selects clásicos con la misma caja y chevron (consola adm
   expect(g.bgColor).toBe("rgb(255, 255, 255)");
 });
 
+test("outline completo: el anillo de foco no se recorta en Nombre (clic y Tab) ni en Caducidad/límites, en reposo y scrolleado", async ({ page }) => {
+  await page.emulateMedia({ colorScheme: "light", reducedMotion: "no-preference" });
+  // El anillo global mide 3px + 2px de offset = 5px_lado fuera de la
+  // caja. Un contenedor con scroll recorta en su padding box: el
+  // anillo solo se pinta entero si hay ≥5px de padding entre el campo
+  // y el borde del padding box de CADA scroll que lo contiene. Esa
+  // distancia es exactamente lo que se mide aquí (antes: Nombre a
+  // 0px del panel → segmento izquierdo invisible; Caducidad a 2px →
+  // 3px recortados a la derecha).
+  const RING = 5;
+  for (const width of [390, 1280]) {
+    await openModal(page, width, 3);
+
+    const gaps = () => page.evaluate(() => {
+      const panel = document.querySelector(".form-dialog .create-panel") as HTMLElement;
+      const pr = panel.getBoundingClientRect();
+      const right = pr.x + panel.clientWidth;
+      const name = document.getElementById("guest-name-input")!.getBoundingClientRect();
+      const expiry = document.querySelectorAll(".form-grid > label select")[1].getBoundingClientRect();
+      const header = document.querySelector(".form-dialog .form-header strong")!.getBoundingClientRect();
+      const pc = getComputedStyle(panel);
+      const nc = getComputedStyle(document.getElementById("guest-name-input")!);
+      return {
+        nameLeftGap: name.x - pr.x,
+        expiryRightGap: right - (expiry.x + expiry.width),
+        headerX: header.x,
+        nameX: name.x,
+        panelPadding: [pc.paddingLeft, pc.paddingRight, pc.paddingBottom],
+        scrollPaddingTop: pc.scrollPaddingTop,
+        scrollPaddingBottom: pc.scrollPaddingBottom,
+        nameOutline: { style: nc.outlineStyle, width: nc.outlineWidth, offset: nc.outlineOffset },
+        panelBorder: pc.borderTopWidth,
+      };
+    });
+
+    // En reposo no hay marco doble: sin foco no hay outline y el
+    // panel no tiene borde propio. (Al abrir, el modal enfoca Nombre
+    // por autofocus; se desenfoca clicando la cabecera.)
+    await page.locator(".form-dialog .form-header strong").click();
+    await page.waitForTimeout(100);
+    await expect(page.locator("#guest-name-input")).not.toBeFocused();
+    let g = await gaps();
+    expect(g.nameOutline.style).toBe("none");
+    expect(g.panelBorder).toBe("0px");
+
+    // Clic en Nombre: :focus-visible con el anillo global y hueco
+    // completo a la izquierda dentro del padding box del panel.
+    await page.locator("#guest-name-input").click();
+    await expect(page.locator("#guest-name-input")).toBeFocused();
+    g = await gaps();
+    expect(g.nameOutline).toEqual({ style: "solid", width: "3px", offset: "2px" });
+    expect(g.nameLeftGap).toBeGreaterThanOrEqual(RING);
+    expect(g.expiryRightGap).toBeGreaterThanOrEqual(RING);
+    expect(g.panelPadding).toEqual(["6px", "6px", "6px"]);
+    expect(g.scrollPaddingTop).toBe("6px");
+    expect(g.scrollPaddingBottom).toBe("6px");
+    // Alineación visual intacta pese al padding: Nombre sigue a la
+    // misma x que el título de la cabecera (inset del diálogo).
+    expect(Math.abs(g.nameX - g.headerX)).toBeLessThanOrEqual(1);
+
+    // Por teclado (Tab y vuelta con Shift+Tab) el anillo es el mismo.
+    await page.keyboard.press("Tab");
+    await expect(page.locator(".form-grid > label select").nth(0)).toBeFocused();
+    await page.keyboard.press("Shift+Tab");
+    await expect(page.locator("#guest-name-input")).toBeFocused();
+    g = await gaps();
+    expect(g.nameOutline.style).toBe("solid");
+    expect(g.nameLeftGap).toBeGreaterThanOrEqual(RING);
+
+    // Scrolleado y con el scroll anidado de límites: el input de
+    // límite (borde izquierdo) y el select de reset (derecho) también
+    // dejan el anillo entero dentro de AMBOS padding box.
+    await page.locator(".device-card input[type='checkbox']").first().check();
+    await page.locator(".adv-toggle", { hasText: "Límites por puerta" }).click();
+    await page.locator("#guest-limit-1").click();
+    const inner = await page.evaluate(() => {
+      const list = document.querySelector(".adv-limits-list") as HTMLElement;
+      const panel = document.querySelector(".form-dialog .create-panel") as HTMLElement;
+      const lr = list.getBoundingClientRect();
+      const pr = panel.getBoundingClientRect();
+      const input = document.getElementById("guest-limit-1")!.getBoundingClientRect();
+      const reset = document.querySelector(".limit-item select")!.getBoundingClientRect();
+      const ic = getComputedStyle(document.getElementById("guest-limit-1")!);
+      return {
+        inputLeftGapInList: input.x - lr.x,
+        inputLeftGapInPanel: input.x - pr.x,
+        resetRightGapInList: lr.x + list.clientWidth - (reset.x + reset.width),
+        listPaddingLeft: getComputedStyle(list).paddingLeft,
+        listPaddingRight: getComputedStyle(list).paddingRight,
+        outlineStyle: ic.outlineStyle,
+        panelScrollTop: panel.scrollTop,
+      };
+    });
+    expect(inner.outlineStyle).toBe("solid");
+    expect(inner.inputLeftGapInList).toBeGreaterThanOrEqual(RING);
+    expect(inner.inputLeftGapInPanel).toBeGreaterThanOrEqual(RING);
+    expect(inner.resetRightGapInList).toBeGreaterThanOrEqual(RING);
+    expect(inner.listPaddingLeft).toBe("6px");
+    expect(inner.listPaddingRight).toBe("6px");
+
+    // Cerrar limpio y repetir en el otro ancho sin rutas duplicadas.
+    await page.keyboard.press("Escape");
+    await page.waitForTimeout(200);
+    const discard = page.getByRole("button", { name: "Descartar cambios" });
+    if (await discard.isVisible().catch(() => false)) await discard.click();
+    await expect(page.locator(".form-dialog")).toHaveCount(0);
+    await page.unrouteAll({ behavior: "wait" });
+  }
+});
+
 test("modal reduced-motion: sin animación nueva en diálogo, subpaneles ni selects", async ({ page }) => {
   await page.emulateMedia({ colorScheme: "light", reducedMotion: "reduce" });
   await openModal(page, 390, 3);

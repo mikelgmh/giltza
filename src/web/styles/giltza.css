@@ -980,8 +980,20 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   flex: 1 1 auto;
   min-height: 0;
   overflow-y: auto;
-  margin: 0;
-  padding: 10px 2px 0 0;
+  /* El anillo de foco global (3px + offset 2px = 5px fuera de la caja)
+   * se recortaba a la izquierda en Nombre (y a la derecha en
+   * Caducidad): el contenedor con scroll recorta en su padding box
+   * y el contenido iba pegado a ese borde (padding 0 a la izquierda,
+   * 2px a la derecha), medido en Chromium. Padding de 6px en los
+   * tres lados expuestos deja pintar el anillo entero dentro del
+   * padding box; el margen negativo igual compensa para que el
+   * contenido siga alineado con cabecera y pie (mismo inset visual
+   * que antes, sin marco doble en reposo). scroll-padding-block
+   * deja además hueco al anillo cuando Tab/scrollIntoView revela un
+   * campo pegado al borde superior o inferior del panel. */
+  margin: 0 -6px -6px;
+  padding: 10px 6px 6px;
+  scroll-padding: 6px 0;
   border: 0;
   background: transparent;
 }
@@ -1333,7 +1345,13 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   max-height: min(320px, 45dvh);
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding-right: 2px;
+  /* Mismo recorte que en el panel: este scroll anidado pegaba el
+   * input de límite al borde izquierdo (anillo cortado) y el select
+   * de reset al derecho con solo 2px. Padding inline 6px (≥5px del
+   * anillo) con margen negativo para no desplazar el contenido
+   * respecto al resto de campos de la modal. */
+  margin-inline: -6px;
+  padding-inline: 6px;
 }
 /* T8: toggles avanzados con área táctil ≥44px en móvil y resumen sin
  * ellipsis (puede partir en dos líneas; las fechas se leen enteras). */
