@@ -502,6 +502,55 @@ test("dark guest header: giltza-dark.svg carga (200) y marca/secure/home-label/l
   }
 });
 
+test("dark guest: h2 de instalacion y parrafo del dialogo geo >=4,5:1 sobre card", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 900 });
+  await page.emulateMedia({ colorScheme: "dark", reducedMotion: "no-preference" });
+  await mockAccess(page, async (route) => {
+    await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(accessPayload()) });
+  });
+  // Mocked /open failure that opens the geo alertdialog (never real HA).
+  await page.route("**/api/giltza/open", async (route) => {
+    await route.fulfill({
+      status: 403,
+      contentType: "application/json",
+      body: JSON.stringify({ error: "Outside the allowed area", code: "outside_area" }),
+    });
+  });
+
+  const pair = async (sel: string) =>
+    page.evaluate((s) => {
+      const el = document.querySelector(s) as HTMLElement | null;
+      if (!el) throw new Error(`missing ${s}`);
+      let bgEl: HTMLElement | null = el;
+      let bg = "rgb(0, 0, 0)";
+      while (bgEl) {
+        const b = getComputedStyle(bgEl).backgroundColor;
+        const nums = (b.match(/[\d.]+/g) ?? []).map(Number);
+        if (nums.length === 3 || (nums.length === 4 && nums[3] > 0)) { bg = b; break; }
+        bgEl = bgEl.parentElement;
+      }
+      return { name: s, color: getComputedStyle(el).color, bg };
+    }, sel);
+
+  await page.goto(`/guest/${SLUG}`);
+  await expect(page.getByText("Front door")).toBeVisible();
+
+  // Install card (device already registered): .guest-install h2 inherits
+  // the dark .guest-page colour and sits on the card background.
+  await page.evaluate(() => { window.dispatchEvent(new Event("beforeinstallprompt")); });
+  await expect(page.locator(".guest-install h2")).toBeVisible();
+  const installH2 = await pair(".guest-install h2");
+  expect(contrast(parseRgb(installH2.color), parseRgb(installH2.bg)), `${installH2.name} ${installH2.color} on ${installH2.bg}`).toBeGreaterThanOrEqual(4.5);
+
+  // Geo dialog: paragraph on the card background after a mocked
+  // outside_area failure on a full drag.
+  await armSlider(page);
+  await dragKnob(page, 0.97);
+  await expect(page.locator(".qr-dialog .qr-heading p")).toBeVisible();
+  const geoP = await pair(".qr-dialog .qr-heading p");
+  expect(contrast(parseRgb(geoP.color), parseRgb(geoP.bg)), `${geoP.name} ${geoP.color} on ${geoP.bg}`).toBeGreaterThanOrEqual(4.5);
+});
+
 test("glare pausado con el knob enfocado y en none con reduced-motion", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 900 });
   await page.emulateMedia({ colorScheme: "light", reducedMotion: "no-preference" });
