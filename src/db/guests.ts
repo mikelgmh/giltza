@@ -952,3 +952,67 @@ export function isGuestAccessValid(guest: GuestLike, now: Date = new Date()): bo
       return true;
   }
 }
+
+/**
+ * A06: derived guest access status — a STABLE CODE for display, computed
+ * from the same data and rules as isGuestAccessValid above (no rule
+ * changes: derivation never mutates anything, and the expiry cron may keep
+ * deactivating rows). Field name in APIs: `accessStatus`.
+ *
+ * Precedence when several states coincide (highest first):
+ *   1. "caducado"        expires_at set and now > expires_at (or unparsable,
+ *                        mirroring validity). Wins over "revocado" so a
+ *                        guest the cron deactivated for EXPIRY never reads
+ *                        as revoked.
+ *   2. "revocado"        active = 0 (and not expired).
+ *   3. "programado"      once-mode window still in the future (start ahead).
+ *   4. "fuera_de_horario" started but outside today's window/day (daily,
+ *                        weekdays, custom, or a once window already ended).
+ *   5. "vigente"         valid right now (isGuestAccessValid === true).
+ * Labels/texts are UX's job; these codes are the contract.
+ */
+export type GuestAccessStatus = "vigente" | "programado" | "fuera_de_horario" | "caducado" | "revocado";
+
+export function deriveGuestAccessStatus(guest: GuestLike, now: Date = new Date()): GuestAccessStatus {
+  const g = guest as any;
+
+  const expiresAt: string | null = g.expiresAt ?? g.expires_at ?? null;
+  if (expiresAt) {
+    const exp = parseDbDatetime(expiresAt);
+    if (!exp || now > exp) return "caducado";
+  }
+
+  if (!g.active) return "revocado";
+
+  const schedule = parseSchedule(g.schedule);
+  if (!schedule) return "vigente";
+
+  const startMin = parseTimeToMinutes(schedule.startTime);
+  const endMin = parseTimeToMinutes(schedule.endTime);
+  const nowMinutes = now.getHours() * 60 + now.getMinutes();
+
+  switch (schedule.mode) {
+    case "once": {
+      const start = buildDateTime(schedule.startDate, schedule.startTime, "00:00:00");
+      if (start && now < start) return "programado";
+      const end = buildDateTime(schedule.endDate ?? schedule.startDate, schedule.endTime, "23:59:59");
+      if (end && now > end) return "fuera_de_horario";
+      return "vigente";
+    }
+    case "daily":
+      return inTimeWindow(startMin, endMin, nowMinutes) ? "vigente" : "fuera_de_horario";
+    case "weekdays": {
+      const jsDay = now.getDay();
+      if (jsDay < 1 || jsDay > 5) return "fuera_de_horario";
+      return inTimeWindow(startMin, endMin, nowMinutes) ? "vigente" : "fuera_de_horario";
+    }
+    case "custom": {
+      if (!Array.isArray(schedule.days) || schedule.days.length === 0) return "fuera_de_horario";
+      const mondayBased = (now.getDay() + 6) % 7;
+      if (!schedule.days.includes(mondayBased)) return "fuera_de_horario";
+      return inTimeWindow(startMin, endMin, nowMinutes) ? "vigente" : "fuera_de_horario";
+    }
+    default:
+      return "vigente";
+  }
+}

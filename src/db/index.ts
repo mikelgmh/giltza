@@ -45,10 +45,11 @@ export {
   logGuestAccess,
   generateGuestSlug,
   isGuestAccessValid,
+  deriveGuestAccessStatus,
   hashGuestPassword,
   verifyGuestPassword,
   getGuestPasswordHash,
   setGuestPasswordHash,
   setGuestMultiDevice,
 } from "./guests";
-export type { Guest, GuestSchedule, GuestScheduleMode, GuestExpiryPreset, GuestEntityInfo, GuestEntityGrant, GuestDevice, CreateGuestParams, UpdateGuestPatch, RegisterDeviceOpts, ConsumeUseResult, ResetPolicy } from "./guests";
+export type { Guest, GuestSchedule, GuestScheduleMode, GuestExpiryPreset, GuestEntityInfo, GuestEntityGrant, GuestDevice, CreateGuestParams, UpdateGuestPatch, RegisterDeviceOpts, ConsumeUseResult, ResetPolicy, GuestAccessStatus } from "./guests";
