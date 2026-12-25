@@ -1,3 +1,12 @@
+## [2.24.1](https://github.com/mikelgmh/giltza/compare/v2.24.0...v2.24.1) (2026-12-25)
+
+
+### Bug Fixes
+
+* **form:** add scroll-padding-block to the nested limits list so revealed fields keep the full focus ring ([6943f6c](https://github.com/mikelgmh/giltza/commit/6943f6c707a9e76cb4f954d369e537c55e0abe3d))
+* **form:** drop base-select for classic selects with background chevron in create modal ([db49fb3](https://github.com/mikelgmh/giltza/commit/db49fb3863397a720870e7679c3c2f48cacd4b3b))
+* **form:** give the focus ring room inside scroll panels so it is not clipped ([7a58545](https://github.com/mikelgmh/giltza/commit/7a585455803cd5b864ba297d302270577ccd72e0))
+
 # [2.24.0](https://github.com/mikelgmh/giltza/compare/v2.23.0...v2.24.0) (2026-12-25)
 
 
