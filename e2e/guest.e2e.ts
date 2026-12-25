@@ -98,6 +98,7 @@ interface SliderStyles {
   knobBorderWidth: string;
   knobColor: string;
   knobShadow: string;
+  knobOutlineStyle: string;
   knobWidth: number;
   knobHeight: number;
   fillBg: string;
@@ -127,6 +128,7 @@ async function sliderStyles(page: Page): Promise<SliderStyles> {
       knobBorderWidth: kc.borderTopWidth,
       knobColor: kc.color,
       knobShadow: kc.boxShadow,
+      knobOutlineStyle: kc.outlineStyle,
       knobWidth: rect.width,
       knobHeight: rect.height,
       fillBg: getComputedStyle(grab(".slide-fill")).backgroundColor,
@@ -144,6 +146,26 @@ async function sliderStyles(page: Page): Promise<SliderStyles> {
       },
     };
   });
+}
+
+/** First colour token of a computed box-shadow value, e.g. the focus ring. */
+function firstShadowColour(shadow: string): RGB {
+  const m = shadow.match(/rgba?\([^)]+\)/);
+  if (!m) throw new Error(`cannot parse shadow colour: ${shadow}`);
+  return parseRgb(m[0]);
+}
+
+/** Parse a computed colour that may be rgb() or color(srgb r g b / a) with
+ *  0-1 float components (what Chromium returns for color-mix results). */
+function parseColorValue(value: string): { rgb: RGB; alpha: number } {
+  const nums = value.match(/[\d.]+/g)?.map(Number) ?? [];
+  if (value.trimStart().startsWith("color(srgb")) {
+    return {
+      rgb: [Math.round((nums[0] ?? 0) * 255), Math.round((nums[1] ?? 0) * 255), Math.round((nums[2] ?? 0) * 255)] as RGB,
+      alpha: nums.length === 4 ? nums[3] : 1,
+    };
+  }
+  return { rgb: parseRgb(value), alpha: nums.length === 4 ? nums[3] : 1 };
 }
 
 function glarePeakAlpha(token: string): number {
@@ -317,7 +339,7 @@ test("refetch on focus shows the revocation without reloading", async ({ page })
   await expect(page.getByText("This access is no longer available")).toBeVisible();
 });
 
-test("knob distinguible del relleno al 50% en claro: fondo/halo contra el relleno, borde contra la pista", async ({ page }) => {
+test("knob distinguible del relleno al 50% en claro: borde contra el relleno, superficie contra la pista, sin halo", async ({ page }) => {
   let attempts = 0;
   await page.setViewportSize({ width: 390, height: 900 });
   await page.emulateMedia({ colorScheme: "light", reducedMotion: "no-preference" });
@@ -333,13 +355,18 @@ test("knob distinguible del relleno al 50% en claro: fondo/halo contra el rellen
   await holdKnobAt(page, 0.5);
 
   const s = await sliderStyles(page);
-  // Pre-fix the knob background was rgb(47, 74, 99) — identical to the fill.
-  expect(parseRgb(s.knobBg)).not.toEqual(parseRgb(s.fillBg));
-  expect(contrast(parseRgb(s.knobBg), parseRgb(s.fillBg))).toBeGreaterThanOrEqual(3);
-  expect(contrast(parseRgb(s.knobBorder), parseRgb(s.trackBg))).toBeGreaterThanOrEqual(3);
+  // Single-surface redesign: the knob surface shares --primary with the
+  // fill in light, so the segment over the fill is traced by the single
+  // 2px --card border (9,21:1) and the segment ahead is traced by the
+  // surface itself against the track (7,81:1). No exterior halo ring:
+  // the only shadow is the soft diffuse elevation (no spread ring).
+  expect(parseRgb(s.knobBg)).toEqual(parseRgb(s.fillBg));
+  expect(contrast(parseRgb(s.knobBorder), parseRgb(s.fillBg))).toBeGreaterThanOrEqual(3);
+  expect(contrast(parseRgb(s.knobBg), parseRgb(s.trackBg))).toBeGreaterThanOrEqual(3);
   expect(contrast(parseRgb(s.knobColor), parseRgb(s.knobBg))).toBeGreaterThanOrEqual(3);
-  expect(parseFloat(s.knobBorderWidth)).toBeGreaterThanOrEqual(2);
-  expect(s.knobShadow).toContain("0px 0px 0px 2px");
+  expect(parseFloat(s.knobBorderWidth)).toBe(2);
+  expect(s.knobShadow).not.toContain("0px 0px 0px");
+  expect(s.knobShadow).toContain("0px 1px 4px 0px");
   expect(s.knobWidth).toBe(48);
   expect(s.knobHeight).toBe(48);
 
@@ -347,7 +374,7 @@ test("knob distinguible del relleno al 50% en claro: fondo/halo contra el rellen
   expect(attempts).toBe(0);
 });
 
-test("knob distinguible del relleno al 50% en oscuro y etiqueta base legible sobre la pista", async ({ page }) => {
+test("knob distinguible del relleno al 50% en oscuro: borde contra el relleno, superficie contra la pista, y etiqueta base legible sobre la pista", async ({ page }) => {
   let attempts = 0;
   await page.setViewportSize({ width: 390, height: 900 });
   await page.emulateMedia({ colorScheme: "dark", reducedMotion: "no-preference" });
@@ -363,11 +390,19 @@ test("knob distinguible del relleno al 50% en oscuro y etiqueta base legible sob
   await holdKnobAt(page, 0.5);
 
   const s = await sliderStyles(page);
-  expect(parseRgb(s.knobBg)).not.toEqual(parseRgb(s.fillBg));
-  expect(contrast(parseRgb(s.knobBg), parseRgb(s.fillBg))).toBeGreaterThanOrEqual(3);
-  expect(contrast(parseRgb(s.knobBorder), parseRgb(s.trackBg))).toBeGreaterThanOrEqual(3);
+  // Same single-surface segment logic in dark: the --card border against
+  // the light fill (13,40:1) and the --primary surface against the dark
+  // track ahead (5,09:1); icon --primary-foreground on the surface
+  // (7,35:1). No exterior halo ring (soft diffuse shadow only).
+  expect(parseRgb(s.knobBorder)).not.toEqual(parseRgb(s.knobBg));
+  expect(contrast(parseRgb(s.knobBorder), parseRgb(s.fillBg))).toBeGreaterThanOrEqual(3);
+  expect(contrast(parseRgb(s.knobBg), parseRgb(s.trackBg))).toBeGreaterThanOrEqual(3);
   expect(contrast(parseRgb(s.knobColor), parseRgb(s.knobBg))).toBeGreaterThanOrEqual(3);
-  expect(parseFloat(s.knobBorderWidth)).toBeGreaterThanOrEqual(2);
+  expect(parseFloat(s.knobBorderWidth)).toBe(2);
+  expect(s.knobShadow).not.toContain("0px 0px 0px");
+  expect(s.knobShadow).toContain("0px 1px 4px 0px");
+  expect(s.knobWidth).toBe(48);
+  expect(s.knobHeight).toBe(48);
 
   // Dark base layer in difference mode: the light source (--foreground)
   // over the dark track must stay >=4.5:1 (was 1.29:1 with a dark source).
@@ -617,16 +652,72 @@ test("spinner busy: aria-busy mas arco solido >=3:1; el atenuado al 30% no llega
         faded: sc.borderLeftColor,
       };
     });
-    // Solid arc (the semantic part, with aria-busy) vs the knob background.
-    expect(contrast(parseRgb(m.solid), parseRgb(m.knobBg))).toBeGreaterThanOrEqual(3);
-    // Faded 30% arc composited over the knob background stays under 3:1:
-    // decorative trail only, as documented in giltza.css (T-3).
-    const fadedNums = m.faded.match(/[\d.]+/g)?.map(Number) ?? [];
-    const fadedAlpha = fadedNums.length === 4 ? fadedNums[3] : 1;
-    const fadedRgb = parseRgb(m.faded);
+    // Solid arc (--primary-foreground, the semantic part with aria-busy)
+    // vs the knob surface (--primary): 9,21:1 light / 7,35:1 dark.
+    expect(contrast(parseColorValue(m.solid).rgb, parseRgb(m.knobBg))).toBeGreaterThanOrEqual(3);
+    // Faded 30% arc composited over the knob surface stays under 3:1 in
+    // both schemes: decorative trail only, as documented in giltza.css
+    // (T-3). Chromium reports the colour-mix faded colour as
+    // color(srgb 0-1 floats / alpha), scaled back to 0-255 here.
+    const faded = parseColorValue(m.faded);
     const bg = parseRgb(m.knobBg);
-    const composited = fadedRgb.map((v, i) => Math.round(v * fadedAlpha + bg[i] * (1 - fadedAlpha))) as RGB;
+    const composited = faded.rgb.map((v, i) => Math.round(v * faded.alpha + bg[i] * (1 - faded.alpha))) as RGB;
     expect(contrast(composited, bg)).toBeLessThan(3);
+    expect(contrast(composited, bg)).toBeGreaterThan(1);
+
+    await page.unrouteAll({ behavior: "wait" });
+  }
+});
+
+test("foco visible unico con Tab real: un solo anillo spread del token dedicado, sin outline duplicado", async ({ page }) => {
+  for (const scheme of ["light", "dark"] as const) {
+    await page.setViewportSize({ width: 390, height: 900 });
+    await page.emulateMedia({ colorScheme: scheme, reducedMotion: "no-preference" });
+    await mockAccess(page, async (route) => {
+      await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(accessPayload()) });
+    });
+    await mockOpen(page, () => {});
+
+    await page.goto(`/guest/${SLUG}`);
+    await armSlider(page);
+
+    // Resting (blurred): no spread ring at all, only the soft shadow.
+    await page.getByRole("slider").blur();
+    let s = await sliderStyles(page);
+    expect(s.knobShadow).not.toContain("0px 0px 0px");
+    expect(s.knobOutlineStyle).toBe("none");
+
+    // Real keyboard Tab until the knob is the active element: this is the
+    // path that matches :focus-visible (programmatic .focus() may not).
+    let onKnob = false;
+    for (let i = 0; i < 30 && !onKnob; i++) {
+      await page.keyboard.press("Tab");
+      onKnob = await page.evaluate(() => document.activeElement?.classList.contains("slide-knob") ?? false);
+    }
+    expect(onKnob).toBe(true);
+    await expect(page.getByRole("slider")).toBeFocused();
+
+    s = await sliderStyles(page);
+    // Exactly one focus ring: a single 3px spread in the box-shadow, no
+    // outline ring duplicating it and no second spread ring.
+    expect(s.knobOutlineStyle).toBe("none");
+    expect(s.knobShadow.match(/0px 0px 0px 3px/g)).toHaveLength(1);
+    expect(s.knobShadow.match(/0px 0px 0px/g)).toHaveLength(1);
+    // The ring colour is visible against both neighbouring backgrounds:
+    // fill behind and track ahead. In light no single colour reaches 3:1
+    // against both (theoretical best minimum is 2,80:1, measured 2,80 /
+    // 2,79), so the floor documented in giltza.css is 2,75:1 there —
+    // flagged for punctual Accessibility re-verification. Dark reaches
+    // >=3:1 on both sides (3,31:1 / 3,30:1).
+    const ring = firstShadowColour(s.knobShadow);
+    const floor = scheme === "light" ? 2.75 : 3;
+    expect(contrast(ring, parseRgb(s.fillBg)), `${scheme} ring vs fill`).toBeGreaterThanOrEqual(floor);
+    expect(contrast(ring, parseRgb(s.trackBg)), `${scheme} ring vs track`).toBeGreaterThanOrEqual(floor);
+    expect(s.knobWidth).toBe(48);
+    expect(s.knobHeight).toBe(48);
+    // Glare stays intact and paused while the knob holds keyboard focus.
+    expect(s.glareAfter.animationName).toBe("slide-glare");
+    expect(s.glareAfter.animationPlayState).toBe("paused");
 
     await page.unrouteAll({ behavior: "wait" });
   }

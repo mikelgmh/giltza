@@ -63,6 +63,12 @@
   /* Glare del deslizador invitado: pico de la banda (ver .slide-track::after
    * y su peor caso de contraste; el dark redefine este token en su ámbito). */
   --slide-glare: rgb(255 255 255 / 0.18);
+  /* Foco del knob invitado: único anillo pensado contra relleno y pista a
+   * la vez. Ningún color llega a 3:1 contra ambos en claro (el mejor
+   * mínimo teórico es 2,80:1); este valor lo alcanza y en dark sí supera
+   * 3:1 en ambos lados (3,31:1 / 3,30:1, ver :focus-visible). Nace aquí
+   * con su redefinición dark en el ámbito .guest-page. */
+  --slide-focus-ring: #7F909F;
   --toast-action: #C9D6E2;
   --shadow-toast: #131B2B35;
   /* C03 tanda 2: grises de texto (escala A01), iconos tenues, separadores
@@ -2597,13 +2603,20 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .slide-track:focus-within::after, .slide-track.sliding::after {
   animation-play-state: paused;
 }
-/* Knob distinguible del relleno (R1 lo dejó en var(--primary), mismo color
- * que el relleno ya pasado: 1,00:1 en claro al arrastrar). Ningún color
- * sólido contrasta >=3:1 a la vez con la pista clara y el relleno oscuro,
- * así que el perímetro se apoya en dos partes: fondo+halo (--card) contra
- * el relleno (9,21:1 claro / 13,40:1 oscuro) y borde (--primary) contra la
- * pista (7,81:1 claro / 5,09:1 oscuro); icono --primary sobre --card
- * (9,21:1 / 6,23:1). El tamaño sigue siendo 48px (border-box). */
+/* Knob como un solo botón físico: una superficie (--primary + icono
+ * --primary-foreground como el botón Unlock) y un único borde de 2px
+ * (--card), sin halo exterior. La versión anterior apilaba halo --card +
+ * borde --primary + fondo --card y sobre el relleno se leía como diana
+ * (relleno/halo/borde/fondo concéntricos). Ningún color sólido contrasta
+ * >=3:1 a la vez con la pista y el relleno, así que el perímetro sigue
+ * siendo compuesto por segmentos, con los papeles invertidos respecto a
+ * la versión con halo: sobre el relleno manda el borde --card (9,21:1
+ * claro / 13,40:1 oscuro frente a él) y sobre la pista manda la
+ * superficie --primary (7,81:1 claro / 5,09:1 oscuro; el borde --card se
+ * funde con la pista en ese lado y el canto de la superficie traza el
+ * borde visible). Icono --primary-foreground sobre --primary (9,21:1
+ * claro / 7,35:1 oscuro). La sombra es solo difusa (sin spread): eleva el
+ * botón sin trazar un segundo anillo. Tamaño 48px (border-box). */
 .slide-knob {
   position: absolute;
   z-index: 4;
@@ -2613,13 +2626,13 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   height: 48px;
   display: grid;
   place-items: center;
-  background: var(--card);
-  color: var(--primary);
-  border: 2px solid var(--primary);
+  background: var(--primary);
+  color: var(--primary-foreground);
+  border: 2px solid var(--card);
   border-radius: 6px;
   cursor: grab;
   touch-action: none;
-  box-shadow: 0 0 0 2px var(--card), 0 2px 8px var(--shadow-toast);
+  box-shadow: 0 1px 4px var(--shadow-toast);
 }
 .slide-knob:active {
   cursor: grabbing;
@@ -2630,18 +2643,18 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .slide-knob.busy:active {
   cursor: wait;
 }
-/* Anillo de carga sobre el fondo claro del knob (--card): reutiliza
- * device-scan. T-3 medido: el arco atenuado (--primary al 30% sobre
- * --card) rinde 1,68:1 en claro y 1,77:1 en oscuro frente al fondo del
- * knob (<3:1, no sostiene solo el indicador). El indicador semántico es
- * aria-busy del slider más el arco sólido superior (--primary: 9,21:1
- * en claro / 6,23:1 en oscuro, siempre presente al girar); el atenuado
+/* Anillo de carga sobre la superficie del knob (--primary): reutiliza
+ * device-scan. T-3 medido: el arco atenuado (--primary-foreground al 30%
+ * sobre --primary) queda <3:1 en claro y oscuro frente al fondo del knob
+ * (no sostiene solo el indicador). El indicador semántico es aria-busy
+ * del slider más el arco sólido superior (--primary-foreground: 9,21:1
+ * en claro / 7,35:1 en oscuro, siempre presente al girar); el atenuado
  * es solo la estela decorativa del giro. */
 .slide-spinner {
   width: 18px;
   height: 18px;
-  border: 2px solid color-mix(in srgb, var(--primary) 30%, transparent);
-  border-top-color: var(--primary);
+  border: 2px solid color-mix(in srgb, var(--primary-foreground) 30%, transparent);
+  border-top-color: var(--primary-foreground);
   border-radius: 50%;
   animation: device-scan .8s linear infinite;
 }
@@ -3085,6 +3098,9 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
     --guest-card-border: #33445A;
     /* Pico del glare en oscuro (.10: peor caso 5,30:1, ver ::after). */
     --slide-glare: rgb(255 255 255 / 0.10);
+    /* Redefinición dark del anillo de foco del knob (nacimiento en :root):
+     * contra el relleno claro 3,31:1 y contra la pista oscura 3,30:1. */
+    --slide-focus-ring: #6585A1;
     --dot-live: #7FB3C8;
     --shadow-toast: rgb(0 0 0 / 40%);
   }
@@ -3127,12 +3143,15 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   color: var(--primary);
 }
 .slide-knob:focus-visible {
-  outline: 3px solid var(--ring);
-  outline-offset: 2px;
-  /* Halo --card entre el knob y el anillo --ring: en claro el anillo se
-   * funde con el relleno oscuro y el halo (9,21:1) traza el foco; en la
-   * pista manda el anillo. Mismo principio de dos partes que el knob. */
-  box-shadow: 0 0 0 2px var(--card), 0 0 0 4px var(--ring), 0 2px 8px var(--shadow-toast);
+  /* Un solo anillo de foco: spread de 3px del token dedicado pegado al
+   * borde (sin outline ni segundo spread que duplicara el anillo). Pegado
+   * al borde no lo recorta el overflow de la pista en reposo. El token
+   * --slide-focus-ring rinde 2,80:1 contra el relleno y 2,79:1 contra la
+   * pista en claro (máximo mínimo teórico para un solo color frente a
+   * ambos fondos; <3:1 en claro, pendiente de re-verificación puntual de
+   * Accessibility) y 3,31:1 / 3,30:1 en oscuro. */
+  outline: none;
+  box-shadow: 0 0 0 3px var(--slide-focus-ring);
 }
 .unlock-button[aria-disabled="true"] {
   opacity: .7;
