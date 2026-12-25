@@ -1392,11 +1392,16 @@ async function removeDevice(device: Device) {
   };
 }
 
-async function renameDevice(device: Device, name: string) {
+async function renameDevice(device: Device, name: string, payload?: string | null) {
   try {
+    // B10: payload omitted unless the edit touched it (undefined = server
+    // leaves the stored payload untouched, null clears, string sets it).
+    // Payload validation already happened in DeviceRow with the server
+    // criterion; a server 400 still lands here and only toasts (no reload,
+    // so DeviceRow keeps the edit open).
     await api(`/api/giltza/devices/${device.id}`, {
       method: "PUT",
-      body: JSON.stringify({ name }),
+      body: JSON.stringify(payload === undefined ? { name } : { name, payload }),
     });
     await Promise.all([loadDevices(), loadGuests()]);
     notice.value = t("c.n.deviceRenamed", { name });

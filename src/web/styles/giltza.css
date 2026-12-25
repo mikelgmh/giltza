@@ -168,6 +168,11 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .view-panel-intro p { margin: 0; color: var(--muted-foreground); font-size: 11px; }
 .view-panel .device-row { min-height: 82px; }
 .device-row-detailed .device-access { width: auto; margin-left: auto; }
+.device-row:has(> .device-payload-edit) { flex-wrap: wrap; row-gap: 8px; }
+.device-payload-edit { flex: 1 1 100%; display: flex; flex-direction: column; gap: 6px; padding: 0 4px 6px 44px; }
+.device-payload-edit label { display: flex; flex-direction: column; gap: 4px; font-size: 11px; font-weight: 600; color: #4A5A6E; }
+.device-payload-input { width: 100%; max-width: 440px; padding: 8px; border: 1px solid var(--input); border-radius: 5px; background: #fff; color: var(--foreground); font-size: 12px; font-family: ui-monospace, monospace; }
+.device-payload-input[aria-invalid="true"] { border-color: #b42318; background: #fffafa; }
 .device-connection { display: flex; align-items: center; gap: 7px; color: #5B6B7A; font-size: 11px; margin: 0 24px; }
 .device-note { display: flex; align-items: center; gap: 9px; padding: 16px 18px; color: var(--muted-foreground); background: var(--secondary); font-size: 11px; }
 .device-note svg { flex: 0 0 auto; color: var(--primary); }
