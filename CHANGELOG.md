@@ -1,3 +1,17 @@
+# [2.20.0](https://github.com/mikelgmh/giltza/compare/v2.19.0...v2.20.0) (2026-12-25)
+
+
+### Bug Fixes
+
+* **guest:** color heredado --foreground en dark para h1 y tarjetas ([06cba8a](https://github.com/mikelgmh/giltza/commit/06cba8a061f5459b04d5e5c2a5e93963fe378078)), closes [#10161F](https://github.com/mikelgmh/giltza/issues/10161F) [#1A2431](https://github.com/mikelgmh/giltza/issues/1A2431)
+* **guest:** glare en pausa con el slider enfocado o en arrastre ([4a45a18](https://github.com/mikelgmh/giltza/commit/4a45a184f16e14790615f1a02b39222d8539b971))
+* **guest:** knob distinguible del relleno en claro y oscuro ([f2ce0f6](https://github.com/mikelgmh/giltza/commit/f2ce0f630538baf832ed0d04a64c541ffa205515))
+
+
+### Features
+
+* **guest:** glare clasico sobre Desliza para abrir ([ee178ac](https://github.com/mikelgmh/giltza/commit/ee178ac988ce50b1968a1abd1dbe7ed9c2b04d2c))
+
 # [2.19.0](https://github.com/mikelgmh/giltza/compare/v2.18.1...v2.19.0) (2026-12-25)
 
 
