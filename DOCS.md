@@ -21,15 +21,15 @@ guest links (`/guest/<slug>`).
 - **Add-on:** open via Ingress. The Supervisor authenticates your HA user
   before proxying, so no login is needed (header alone from outside is
   rejected — see `admin-auth.ts`).
-- **Standalone:** sign in on the console itself with your Home Assistant
-  URL + long-lived token (`POST /api/giltza/auth/login`). The server
-  validates the credential live against `GET {haUrl}/api/config` and answers
-  with an HttpOnly `session` cookie (signed with `SESSION_SECRET`, 12 h).
-  When the websocket check (`auth/current_user` → `is_admin`) can run,
-  non-admin HA users are rejected with 403; when it cannot run (no WS
-  support on that path), any valid HA token is accepted — the REST API
-  alone cannot tell admins apart. The console shows a notice in that case
-  (`c.auth.unrestricted`). Treat a HA token like an admin password.
+- **Standalone:** sign in at `/login` with the local Giltza administrator
+  account created in the first-run wizard (username + password,
+  `POST /api/giltza/auth/login`); the server answers with an HttpOnly
+  `session` cookie (signed with `SESSION_SECRET`, 12 h). The Home
+  Assistant URL + token are asked exactly once, in the wizard. A legacy
+  install created before local accounts existed signs in one last time
+  with its stored HA token (validated live: proven HA administrator
+  required) to create the local account, and only then is the console
+  opened. Treat a HA token like an admin password while it exists.
 - **Dev only:** with `ALLOW_DEV_ADMIN=1` (and no `SUPERVISOR_TOKEN`) the
   console skips the login check for local browsing. Never set it in
   production.
@@ -98,7 +98,11 @@ Security notes:
 - The admin console (`/`) is only served through Home Assistant Ingress.
   Direct hits get a neutral public landing instead: with exactly one
   stored guest key the browser jumps straight to that guest page, with
-  several it lists them to choose from.
+  several it lists them to choose from. Standalone behaves the same way
+  at `/` for a visitor without an administrator session: the guest
+  landing (same localStorage behaviour, header link to the sign-in),
+  the console at `/` once signed in, and the sign-in form itself at
+  `/login`. In add-on mode `/login` just redirects back to `/`.
 - Admin endpoints additionally require the request to arrive from the
   Supervisor ingress proxy (header alone is not enough), so exposing the
   port does not grant admin access.

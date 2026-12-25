@@ -129,8 +129,11 @@ bun run dev:cron     # expiry cron with watch mode
 
 Open http://localhost:8099, complete the first-run wizard — step 1 creates
 your local Giltza administrator account (username + password), step 2 asks
-for the Home Assistant URL + token once — then sign in with that local
-account from then on.
+for the Home Assistant URL + token once. From then on, `/` is the public
+guest home (the saved accesses of the browser importing it; with a valid
+administrator session it opens the console instead) and the administrator
+signs in at http://localhost:8099/login with that local account — the
+home header links there ("Sign in" / "Iniciar sesión").
 
 > ⚠️ **Finish the wizard before exposing the port.** On a virgin install,
 > wizard step 1 necessarily starts unauthenticated, so anyone who can
