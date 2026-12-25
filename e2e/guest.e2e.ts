@@ -61,6 +61,17 @@ async function armSlider(page: Page): Promise<void> {
   await expect(page.getByRole("slider")).toBeVisible();
 }
 
+/** Real keyboard Tab until the knob is the active element: this is the
+ *  path that matches :focus-visible (programmatic .focus() may not). */
+async function tabToKnob(page: Page): Promise<boolean> {
+  for (let i = 0; i < 30; i++) {
+    await page.keyboard.press("Tab");
+    const onKnob = await page.evaluate(() => document.activeElement?.classList.contains("slide-knob") ?? false);
+    if (onKnob) return true;
+  }
+  return false;
+}
+
 type RGB = [number, number, number];
 
 function parseRgb(value: string): RGB {
@@ -158,6 +169,7 @@ interface BoxRect {
 interface SliderGeometry {
   track: BoxRect;
   knob: BoxRect;
+  fill: BoxRect;
   trackBorderTopWidth: number;
 }
 
@@ -176,9 +188,47 @@ async function sliderGeometry(page: Page): Promise<SliderGeometry> {
     return {
       track: box(track),
       knob: box(knob),
+      fill: box(document.querySelector(".slide-fill") as HTMLElement),
       trackBorderTopWidth: parseFloat(getComputedStyle(track).borderTopWidth),
     };
   });
+}
+
+/**
+ * Real side gaps around the knob, measured from layout boxes: track inner
+ * border (padding box) to knob on left/top/bottom, knob right edge to the
+ * track inner right edge, knob right edge to the fill end (the right-hand
+ * breathing room against the fill, 0 by construction when the fill width
+ * is exactly slideX + left + knobWidth), and fill end to the inner right.
+ */
+function sideGaps(g: SliderGeometry) {
+  const b = g.trackBorderTopWidth;
+  const innerRight = g.track.x + g.track.width - b;
+  const innerBottom = g.track.y + g.track.height - b;
+  return {
+    left: g.knob.x - (g.track.x + b),
+    top: g.knob.y - (g.track.y + b),
+    bottom: innerBottom - (g.knob.y + g.knob.height),
+    rightToTrack: innerRight - (g.knob.x + g.knob.width),
+    rightKnobToFill: g.fill.x + g.fill.width - (g.knob.x + g.knob.width),
+    fillEndToInnerRight: innerRight - (g.fill.x + g.fill.width),
+  };
+}
+
+/** Assert the unfocused knob breathing room: top 6px, bottom 4px, 4px of
+ *  fill visible right of the knob at every position (mirroring the 4px
+ *  fill strip left of the knob at rest), and the fill never spilling past
+ *  the track padding box. */
+async function expectSideGaps(page: Page, where: string, expectedLeft?: number) {
+  const gaps = sideGaps(await sliderGeometry(page));
+  expect(gaps.top, `${where} top gap`).toBeCloseTo(6, 0);
+  expect(gaps.bottom, `${where} bottom gap`).toBeCloseTo(4, 0);
+  expect(gaps.rightKnobToFill, `${where} knob-to-fill-end gap`).toBeCloseTo(4, 0);
+  expect(gaps.fillEndToInnerRight, `${where} fill inside padding box`).toBeGreaterThanOrEqual(-0.01);
+  if (expectedLeft !== undefined) {
+    expect(gaps.left, `${where} left gap`).toBeCloseTo(expectedLeft, 0);
+  }
+  return gaps;
 }
 
 type RingSide = "top" | "bottom" | "left" | "right";
@@ -243,6 +293,7 @@ async function expectCompleteRing(
   styles: SliderStyles,
   png: Buffer,
   where: string,
+  atEnd = false,
 ): Promise<void> {
   const g = await sliderGeometry(page);
   const border = g.trackBorderTopWidth;
@@ -250,16 +301,21 @@ async function expectCompleteRing(
   expect(g.knob.width, `${where} knob width`).toBe(48);
   expect(g.knob.height, `${where} knob height`).toBe(48);
 
-  const gapTop = g.knob.y - (g.track.y + border);
-  const gapBottom = g.track.y + g.track.height - border - (g.knob.y + g.knob.height);
-  const gapLeft = g.knob.x - (g.track.x + border);
-  const gapRight = g.track.x + g.track.width - border - (g.knob.x + g.knob.width);
+  const gaps = sideGaps(g);
   // Exact design gaps (top 6, bottom 4) and every side >= the 4px spread:
   // nothing the ring paints can fall outside the clipping padding box.
-  expect(gapTop, `${where} top gap`).toBeCloseTo(6, 0);
-  expect(gapBottom, `${where} bottom gap`).toBeCloseTo(4, 0);
-  for (const [side, gap] of [["top", gapTop], ["bottom", gapBottom], ["left", gapLeft], ["right", gapRight]] as const) {
+  expect(gaps.top, `${where} top gap`).toBeCloseTo(6, 0);
+  expect(gaps.bottom, `${where} bottom gap`).toBeCloseTo(4, 0);
+  for (const [side, gap] of [["top", gaps.top], ["bottom", gaps.bottom], ["left", gaps.left], ["right", gaps.rightToTrack]] as const) {
     expect(gap, `${where} ${side} gap >= spread`).toBeGreaterThanOrEqual(3.99);
+  }
+  // Right-hand symmetry against the fill: the fill ends 4px past the knob
+  // right edge at every position (never flush, never past the padding
+  // box), and at 100% it lands exactly flush with the inner right edge.
+  expect(gaps.rightKnobToFill, `${where} knob-to-fill-end gap`).toBeCloseTo(4, 0);
+  expect(gaps.fillEndToInnerRight, `${where} fill inside padding box`).toBeGreaterThanOrEqual(-0.01);
+  if (atEnd) {
+    expect(gaps.fillEndToInnerRight, `${where} fill flush at 100%`).toBeCloseTo(0, 0);
   }
 
   const kx = g.knob.x - g.track.x;
@@ -853,15 +909,12 @@ for (const viewportWidth of [1024, 390] as const) {
       expect(s.knobShadow).toContain("0px 1px 4px 0px");
       expect(s.knobOutlineStyle).toBe("none");
       expect(s.knobBorderWidth).toBe("2px");
+      // Unfocused side gaps at rest: left 4px (border to knob), top 6px,
+      // bottom 4px, and 4px of fill past the knob right edge (mirroring
+      // the left strip) instead of the fill ending flush with the knob.
+      await expectSideGaps(page, `${scheme} rest 0% blurred`, 4);
 
-      // Real keyboard Tab until the knob is the active element: this is the
-      // path that matches :focus-visible (programmatic .focus() may not).
-      let onKnob = false;
-      for (let i = 0; i < 30 && !onKnob; i++) {
-        await page.keyboard.press("Tab");
-        onKnob = await page.evaluate(() => document.activeElement?.classList.contains("slide-knob") ?? false);
-      }
-      expect(onKnob).toBe(true);
+      expect(await tabToKnob(page)).toBe(true);
       await expect(page.getByRole("slider")).toBeFocused();
 
       // Two-layer ring mirroring the composed perimeter: first listed (top
@@ -893,11 +946,11 @@ for (const viewportWidth of [1024, 390] as const) {
         expect(styles.glareAfter.animationPlayState).toBe("paused");
       };
 
-      const captureAndCheckRing = async (where: string, shotName: string) => {
+      const captureAndCheckRing = async (where: string, shotName: string, atEnd = false) => {
         const styles = await sliderStyles(page);
         expectRingStyles(styles, where);
         const shot = await page.locator(".slide-track").screenshot({ path: testInfo.outputPath(shotName) });
-        await expectCompleteRing(page, styles, shot, `${scheme} ${where}`);
+        await expectCompleteRing(page, styles, shot, `${scheme} ${where}`, atEnd);
       };
 
       // At rest (0%) the knob sits over the fill: capture + measure the
@@ -916,6 +969,18 @@ for (const viewportWidth of [1024, 390] as const) {
       await captureAndCheckRing("mid-track 50%", `knob-focus-${scheme}-${viewportWidth}-mid.png`);
       expect(attempts).toBe(0);
 
+      // Same 50% position without the ring: blur, re-measure the side gaps
+      // (travel is symmetric: left border-to-knob equals knob-to-right
+      // inner edge) with no spread shadow, then Tab back to the knob so
+      // :focus-visible holds again for the End jump below.
+      await page.getByRole("slider").blur();
+      s = await sliderStyles(page);
+      expect(s.knobShadow).not.toContain("0px 0px 0px");
+      const gapsAt50 = await expectSideGaps(page, `${scheme} mid-track 50% blurred`);
+      expect(gapsAt50.left, `${scheme} mid-track 50% travel symmetry`).toBeCloseTo(gapsAt50.rightToTrack, 0);
+      expect(await tabToKnob(page)).toBe(true);
+      await expect(page.getByRole("slider")).toBeFocused();
+
       // End (100%) by real keyboard: the delayed /open keeps the busy knob
       // focused while the transform settles, so the right-hand gap (4px at
       // max travel) is measured with real ring pixels too. The confirmed
@@ -924,7 +989,7 @@ for (const viewportWidth of [1024, 390] as const) {
       await expect(page.getByRole("slider")).toHaveAttribute("aria-valuenow", "100");
       await page.waitForTimeout(350);
       await expect(page.getByRole("slider")).toBeFocused();
-      await captureAndCheckRing("end 100%", `knob-focus-${scheme}-${viewportWidth}-end.png`);
+      await captureAndCheckRing("end 100%", `knob-focus-${scheme}-${viewportWidth}-end.png`, true);
       await expect(page.getByText("Front door is open.")).toBeVisible();
       expect(attempts).toBe(1);
 

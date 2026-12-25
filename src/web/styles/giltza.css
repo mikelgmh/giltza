@@ -2533,7 +2533,9 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   left: 0;
   top: 0;
   bottom: 0;
-  width: 52px;
+  /* 56px por defecto (el inline de slideFillWidth en GuestView manda):
+   * knob en left 4px + 48px + 4px de relleno tras el canto derecho. */
+  width: 56px;
   /* A01/G05: relleno visible — primario sobre la pista #E8EDF1 = 7,81:1
    * (antes mismo color que la pista, invisible). */
   background: var(--primary);

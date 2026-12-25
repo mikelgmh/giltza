@@ -284,6 +284,19 @@ function slideMove(entityId: string, e: PointerEvent): void {
   slideX.value = { ...slideX.value, [entityId]: x };
 }
 
+/** Visible fill width in px: slideX + 56 = knob left offset (4) + knob
+ *  width (48) + 4px of fill ending past the knob right edge. The +4px
+ *  overhang is uniform at every position (mirrors the 4px fill strip
+ *  left of the knob at rest) so the knob never sits flush with the fill
+ *  end on its right; at 100% the fill lands exactly on the track inner
+ *  right edge (maxSlide leaves a 4px knob-to-border gap for the focus
+ *  ring). Semántica intacta: el porcentaje, el umbral del 90% y maxSlide
+ *  se calculan desde slideX, no desde este ancho; --slide-fill usa el
+ *  mismo valor para que la etiqueta recortada siga la frontera visual. */
+function slideFillWidth(entityId: string): number {
+  return (slideX.value[entityId] ?? 0) + 56;
+}
+
 function slidePercent(entityId: string): number {
   const max = maxSlide(entityId);
   if (max <= 0) return 0;
@@ -1157,10 +1170,10 @@ async function retryGeoReading(): Promise<void> {
             :ref="(el) => { sliderTrack[entity.entity_id] = el as HTMLElement | null }"
             class="slide-track"
             :class="{ sliding: !!sliding[entity.entity_id] }"
-            :style="{ '--slide-fill': `${(slideX[entity.entity_id] ?? 0) + 52}px` }"
+            :style="{ '--slide-fill': `${slideFillWidth(entity.entity_id)}px` }"
             @keydown.esc.prevent="cancelSlider(entity.entity_id)"
           >
-            <div class="slide-fill" :style="{ width: `${(slideX[entity.entity_id] ?? 0) + 52}px` }"></div>
+            <div class="slide-fill" :style="{ width: `${slideFillWidth(entity.entity_id)}px` }"></div>
             <span class="slide-label" aria-hidden="true">{{ t("g.slide") }}</span>
             <span class="slide-label slide-label-fill" aria-hidden="true">{{ t("g.slide") }}</span>
             <div
