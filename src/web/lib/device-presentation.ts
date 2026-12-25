@@ -7,11 +7,11 @@
  * `unknown`/`unavailable`/vacío nunca se presenta como listo: etiqueta
  * «Estado desconocido», icono circle-help y punto hueco.
  *
- * TEMP-G07 (eliminar al integrar G07): la API pública de acceso aún no
- * devuelve `domain`/`service` por entidad, así que el mapper deriva el
- * dominio del entity_id SOLO aquí dentro como fallback temporal. Cuando
- * G07 esté en la API, las vistas pasarán `domain` y este fallback se borra;
- * ningún componente debe derivar el dominio por su cuenta.
+ * El dominio viene del contrato G07 (`domain`/`service` por entidad en la
+ * respuesta pública de acceso, y `domain` en admin/discovery): este mapper
+ * NO deriva el dominio del entity_id, ni aquí ni en ninguna vista. Si un
+ * cliente/cache antiguo no trajera `domain`, la presentación cae a genérica
+ * (on/off/desconocido) sin inventar el dominio.
  */
 
 export interface PresentableDevice {
@@ -48,12 +48,9 @@ const DOMAIN_ICONS: Record<string, string> = {
   input_boolean: "toggle-left",
 };
 
-/** TEMP-G07: fallback a retirar cuando la API pública devuelva `domain`. */
+/** Dominio SOLO desde el contrato (G07/admin); nunca desde entity_id. */
 function domainOf(device: PresentableDevice): string {
-  const explicit = (device.domain ?? "").trim().toLowerCase();
-  if (explicit) return explicit;
-  const prefix = device.entity_id.split(".")[0]?.trim().toLowerCase() ?? "";
-  return prefix;
+  return (device.domain ?? "").trim().toLowerCase();
 }
 
 const DOMAIN_ACTIONS: Record<string, string> = {

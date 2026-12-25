@@ -14,8 +14,8 @@ const logoUrl = computed(() => apiUrl("/giltza.svg"));
 interface GuestEntity {
   name: string;
   entity_id: string;
-  // G07 (pendiente de integración): la API pública aún no los devuelve;
-  // presentDevice consumirá `domain` cuando exista (fallback TEMP-G07).
+  // G07: la API pública de acceso los devuelve por entidad;
+  // presentDevice consume `domain` sin derivarlo del entity_id.
   domain?: string | null;
   service?: string | null;
   state: string;
