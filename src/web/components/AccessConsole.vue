@@ -9,6 +9,11 @@ import { apiUrl, guestUrl } from "../lib/api";
 import { checkPublicHealth, PUBLIC_HEALTH_DOC_URL, type PublicHealthState } from "../lib/public-health";
 import { useI18n } from "../lib/i18n";
 import { formatExpiryLabel } from "../lib/expiry-label";
+import {
+  buildActivityQuery,
+  resolveActivitySearch,
+  type ActivityQueryParams,
+} from "../lib/activity-query";
 import { isStrongGuestPassword } from "@/shared/guest-password";
 import { isValidTrustedProxies } from "@/shared/trusted-proxies";
 import GeoMapPicker from "./GeoMapPicker.vue";
@@ -54,9 +59,14 @@ interface Guest {
 interface ActivityItem {
   id: number;
   entityId: string;
+  /** B03: friendly door name (entities.name), fallback entityId server-side. */
+  doorName?: string | null;
   success: number | boolean;
   guestSlug: string | null;
   guestName: string | null;
+  /** B01 raw outcome code (e.g. outside_area); null on success/legacy rows. */
+  errorCode?: string | null;
+  deviceLabel?: string | null;
   label: string;
   createdAt: string;
 }
@@ -241,8 +251,141 @@ async function loadGuests(): Promise<void> {
   guests.value = await api<Guest[]>("/api/giltza/guests");
 }
 
+/* ── Activity (B03 filters/pagination/CSV; client only) ── */
+const ACT_PAGE = 100;
+const actQuery = ref("");
+const actSuccess = ref<"all" | "true" | "false">("all");
+const actFrom = ref("");
+const actTo = ref("");
+const actLoading = ref(false);
+const actExporting = ref(false);
+const actError = ref("");
+const actUnmatched = ref(false);
+const actHasMore = ref(false);
+/** Filters of the last applied load (load-more/export reuse them verbatim). */
+let actApplied: Omit<ActivityQueryParams, "limit" | "offset" | "format"> | null = null;
+
+const actFilteredActive = computed(
+  () => actQuery.value.trim() !== "" || actSuccess.value !== "all" || actFrom.value !== "" || actTo.value !== "",
+);
+
+function actParamsFromControls(): { params: Omit<ActivityQueryParams, "limit" | "offset" | "format">; unmatched: boolean } {
+  const r = resolveActivitySearch(actQuery.value, guests.value, devices.value);
+  return {
+    unmatched: r.status === "unmatched",
+    params: {
+      guestSlug: r.guestSlug,
+      entityId: r.entityId,
+      success: actSuccess.value === "all" ? null : actSuccess.value === "true",
+      from: actFrom.value || null,
+      to: actTo.value || null,
+      lang: lang.value,
+    },
+  };
+}
+
+async function fetchActivityPage(
+  params: Omit<ActivityQueryParams, "limit" | "offset" | "format">,
+  offset: number,
+): Promise<ActivityItem[]> {
+  return api<ActivityItem[]>(`/api/giltza/activity?${buildActivityQuery({ ...params, limit: ACT_PAGE, offset })}`);
+}
+
+/** Initial unfiltered first page (loadAll path; rethrows like before). */
 async function loadActivity(): Promise<void> {
-  activity.value = await api<ActivityItem[]>("/api/giltza/activity?limit=100");
+  actApplied = { lang: lang.value };
+  actUnmatched.value = false;
+  const rows = await fetchActivityPage(actApplied, 0);
+  activity.value = rows;
+  actHasMore.value = rows.length === ACT_PAGE;
+}
+
+/** Refresh with the current controls. On failure the previous list stays
+ *  (error shown above it); an unmatched search text never hits the server. */
+async function refreshActivity(): Promise<void> {
+  if (actLoading.value) return;
+  const { params, unmatched } = actParamsFromControls();
+  if (unmatched) {
+    actUnmatched.value = true;
+    actApplied = null;
+    activity.value = [];
+    actHasMore.value = false;
+    actError.value = "";
+    return;
+  }
+  actUnmatched.value = false;
+  actApplied = params;
+  actLoading.value = true;
+  actError.value = "";
+  try {
+    const rows = await fetchActivityPage(params, 0);
+    activity.value = rows;
+    actHasMore.value = rows.length === ACT_PAGE;
+  } catch (e) {
+    actError.value = t("c.act.loadError", { error: errorText(e) });
+  } finally {
+    actLoading.value = false;
+  }
+}
+
+/** Append the next page of the applied filters (stable server ordering). */
+async function loadMoreActivity(): Promise<void> {
+  if (actLoading.value || !actHasMore.value || !actApplied) return;
+  actLoading.value = true;
+  actError.value = "";
+  try {
+    const rows = await fetchActivityPage(actApplied, activity.value.length);
+    activity.value = [...activity.value, ...rows];
+    actHasMore.value = rows.length === ACT_PAGE;
+  } catch (e) {
+    actError.value = t("c.act.loadError", { error: errorText(e) });
+  } finally {
+    actLoading.value = false;
+  }
+}
+
+/** Export exactly the currently-resolved filters as CSV (server default
+ *  limit applies; no screen page limit is sent). Failures only toast. */
+async function exportActivity(): Promise<void> {
+  if (actExporting.value) return;
+  const { params, unmatched } = actParamsFromControls();
+  if (unmatched) {
+    notice.value = t("c.act.noMatch", { q: actQuery.value.trim() });
+    return;
+  }
+  actExporting.value = true;
+  try {
+    const res = await fetch(apiUrl(`/api/giltza/activity?${buildActivityQuery({ ...params, format: "csv" })}`));
+    if (!res.ok) {
+      const text = await res.text().catch(() => "");
+      let code: string | undefined;
+      let detail = text;
+      try {
+        const parsed = JSON.parse(text) as { code?: unknown; error?: unknown };
+        if (typeof parsed?.code === "string") code = parsed.code;
+        if (typeof parsed?.error === "string") detail = parsed.error;
+      } catch {
+        /* non-JSON error body: keep raw/empty text */
+      }
+      const err = new Error(detail || `HTTP ${res.status}`) as Error & { code?: string };
+      if (code) err.code = code;
+      throw err;
+    }
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "giltza-activity.csv";
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    notice.value = t("c.act.exported");
+  } catch (e) {
+    notice.value = t("c.act.exportError", { error: errorText(e) });
+  } finally {
+    actExporting.value = false;
+  }
 }
 
 async function loadStatus(): Promise<void> {
@@ -1335,6 +1478,14 @@ function eventIcon(success: number | boolean): string {
   return success ? "unlock" : "lock";
 }
 
+/** B01 errorCode → localized err.* text when a key exists; otherwise the
+ *  raw server code (shown secondarily, never an invented translation). */
+function errorCodeText(code: string): string {
+  const key = `err.${code}`;
+  const localized = t(key);
+  return localized !== key ? localized : code;
+}
+
 function eventIconName(icon: string): string {
   if (icon === "unlock") return "door-open";
   if (icon === "lock") return "lock-keyhole";
@@ -1373,6 +1524,11 @@ const expiryOptions: Array<{ value: ExpiryPreset; labelKey: string }> = [
   { value: "7d", labelKey: "c.exp.7d" },
   { value: "permanent", labelKey: "c.exp.perm" },
   { value: "custom", labelKey: "c.exp.custom" },
+];
+const actSuccessOptions: Array<{ value: "all" | "true" | "false"; labelKey: string }> = [
+  { value: "all", labelKey: "c.act.filter.all" },
+  { value: "true", labelKey: "c.act.filter.success" },
+  { value: "false", labelKey: "c.act.filter.fail" },
 ];
 const filterOptions: Array<{ value: Filter; labelKey: string }> = [
   { value: "all", labelKey: "c.filter.all" },
@@ -2021,18 +2177,65 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
               <h2>{{ t("c.act.title") }}</h2>
               <p>{{ t("c.act.sub") }}</p>
             </div>
+            <button class="subtle-button" type="button" :disabled="actLoading" @click="refreshActivity">
+              <Icon name="refresh-cw" :size="14" /> {{ actLoading ? t("c.act.loading") : t("c.act.refresh") }}
+            </button>
+            <button class="subtle-button" type="button" :disabled="actExporting" @click="exportActivity">
+              <Icon name="download" :size="14" /> {{ actExporting ? t("c.act.loading") : t("c.act.export") }}
+            </button>
           </div>
+          <div class="act-filters">
+            <label class="search-box"
+              ><Icon name="search" :size="15" /><input
+                v-model="actQuery"
+                :placeholder="t('c.act.searchPh')"
+                :aria-label="t('c.act.searchPh')"
+                @keyup.enter="refreshActivity"
+            /></label>
+            <span class="act-success-group" role="group" :aria-label="t('c.act.resultGroup')">
+              <button
+                v-for="opt in actSuccessOptions"
+                :key="opt.value"
+                type="button"
+                class="subtle-button"
+                :aria-pressed="actSuccess === opt.value ? 'true' : 'false'"
+                @click="actSuccess = opt.value"
+              >
+                {{ t(opt.labelKey) }}
+              </button>
+            </span>
+            <label class="act-date"
+              >{{ t("c.act.from") }}<input v-model="actFrom" type="date" :aria-label="t('c.act.from')" @keyup.enter="refreshActivity"
+            /></label>
+            <label class="act-date"
+              >{{ t("c.act.to") }}<input v-model="actTo" type="date" :aria-label="t('c.act.to')" @keyup.enter="refreshActivity"
+            /></label>
+          </div>
+          <p v-if="actError" class="login-error act-error" role="alert"><Icon name="x" :size="14" /> {{ actError }}</p>
           <div v-if="activity.length > 0" class="event-list">
             <article v-for="event in activity" :key="event.id" class="event-row">
               <span class="event-icon"><Icon :name="eventIconName(eventIcon(Boolean(event.success)))" :size="17" /></span>
               <span class="event-copy"
-                ><strong>{{ event.label }}</strong
+                ><strong :title="event.entityId">{{ event.doorName ?? event.entityId }}</strong
+                ><small>{{ event.label }}</small
+                ><small v-if="event.errorCode || event.deviceLabel"
+                  ><template v-if="event.errorCode"
+                    >{{ errorCodeText(event.errorCode) }}<code v-if="errorCodeText(event.errorCode) !== event.errorCode"> ({{ event.errorCode }})</code></template
+                  ><template v-if="event.errorCode && event.deviceLabel"> · </template
+                  ><template v-if="event.deviceLabel">{{ event.deviceLabel }}</template></small
                 ><small>{{ formatEventDate(event.createdAt) }}</small></span
               >
-              <Icon name="arrow-up-right" :size="15" class="event-arrow" />
             </article>
           </div>
-          <div v-else class="empty-state">{{ loaded ? t("c.act.empty") : t("c.n.loading") }}</div>
+          <div v-if="actHasMore && activity.length > 0" class="act-more">
+            <button class="subtle-button" type="button" :disabled="actLoading" @click="loadMoreActivity">
+              {{ t("c.act.loadMore") }}
+            </button>
+          </div>
+          <div v-else-if="actUnmatched" class="empty-state">{{ t("c.act.noMatch", { q: actQuery.trim() }) }}</div>
+          <div v-else-if="activity.length === 0" class="empty-state">
+            {{ loaded ? (actFilteredActive ? t("c.act.emptyFiltered") : t("c.act.empty")) : t("c.n.loading") }}
+          </div>
           <p class="schedule-hint">{{ t("c.act.demo") }}</p>
         </section>
 

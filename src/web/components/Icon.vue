@@ -9,6 +9,7 @@ import circleHelp from "lucide-static/icons/circle-help.svg?raw";
 import clock3 from "lucide-static/icons/clock-3.svg?raw";
 import copy from "lucide-static/icons/copy.svg?raw";
 import doorOpen from "lucide-static/icons/door-open.svg?raw";
+import download from "lucide-static/icons/download.svg?raw";
 import ellipsis from "lucide-static/icons/ellipsis.svg?raw";
 import externalLink from "lucide-static/icons/external-link.svg?raw";
 import keyRound from "lucide-static/icons/key-round.svg?raw";
@@ -44,6 +45,7 @@ const sources: Record<string, string> = {
   "clock-3": clock3,
   copy,
   "door-open": doorOpen,
+  download,
   ellipsis,
   "external-link": externalLink,
   "key-round": keyRound,

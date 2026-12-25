@@ -180,6 +180,16 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .event-copy small { color: var(--muted-foreground); font-size: 10px; }
 .event-arrow { color: var(--muted-foreground); }
 .activity-panel > .schedule-hint { margin: 0; padding: 14px 18px; border-top: 1px solid var(--border); }
+.act-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 0 18px 14px; }
+.act-filters .search-box { flex: 1 1 180px; height: 34px; }
+.act-filters .search-box input { flex: 1; width: auto; min-width: 0; font-size: 12px; }
+.act-success-group { display: flex; flex-wrap: wrap; gap: 6px; }
+.act-success-group .subtle-button[aria-pressed="true"] { background: #E8EDF1; color: #2F4A63; border-color: #C9D6E2; }
+.act-date { display: flex; align-items: center; gap: 6px; font-size: 11px; color: var(--muted-foreground); }
+.act-date input { height: 34px; padding: 0 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--card); color: inherit; font-size: 12px; }
+.act-error { margin: 0 18px 14px; }
+.act-more { display: flex; justify-content: center; padding: 4px 18px 14px; }
+.event-copy code { font-size: 10px; }
 .schedule-panel { margin-top: 14px; padding: 14px; border: 1px solid var(--border); background: var(--card); border-radius: 7px; }
 .schedule-heading { display: flex; align-items: baseline; gap: 9px; margin-bottom: 12px; }
 .schedule-heading strong { font-size: 12px; }
