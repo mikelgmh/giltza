@@ -187,6 +187,20 @@ test("modal: selects con estilos computados, foco por teclado, picker abierto y 
     await expect(relationSel).toHaveAttribute("title", "Visita");
     // Keyboard selection inside the open picker still drives v-model.
     await page.keyboard.press("ArrowDown");
+    // C: la opción enfocada lleva anillo inset en --primary (rgb(47,74,99)),
+    // no solo el tinte de superficie casi imperceptible del hover.
+    const amigoOption = page.locator(".form-dialog select option", { hasText: "Amigo" }).first();
+    await expect.poll(async () => amigoOption.evaluate((el) => ({
+      focused: el.matches(":focus"),
+      shadow: getComputedStyle(el).boxShadow,
+      color: getComputedStyle(el).color,
+    })), { timeout: 5_000 }).toMatchObject({ focused: true });
+    const focusStyle = await amigoOption.evaluate((el) => ({
+      shadow: getComputedStyle(el).boxShadow,
+      color: getComputedStyle(el).color,
+    }));
+    expect(focusStyle.shadow).toContain("rgb(47, 74, 99)");
+    expect(focusStyle.shadow).toContain("inset");
     await page.keyboard.press("Enter");
     await expect.poll(() => relationSel.inputValue()).toBe("Amigo");
     await expect(relationSel).toHaveAttribute("title", "Amigo");
