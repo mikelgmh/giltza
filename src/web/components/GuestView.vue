@@ -470,6 +470,43 @@ const showTaken = computed(
   () => showContent.value && !info.value!.linkable && !info.value!.deviceRegistered && !linkDone.value,
 );
 
+/** «Invitado tomado» escape hatch: a ready-to-send message asking the admin
+ *  to unlink this link so it can be linked again on this device/browser.
+ *  Copies with the async clipboard API, falls back to a textarea copy, and
+ *  if that also fails the message stays visible for manual copying. */
+const takenCopied = ref(false);
+const takenCopyFallback = ref(false);
+const takenAdminMessage = computed(() => t("g.taken.adminMsg", { name: info.value?.guestName ?? "" }));
+
+async function copyTakenMessage(): Promise<void> {
+  const text = takenAdminMessage.value;
+  let ok = false;
+  try {
+    if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(text);
+      ok = true;
+    }
+  } catch {
+    /* fall through to the textarea fallback */
+  }
+  if (!ok) {
+    try {
+      const ta = document.createElement("textarea");
+      ta.value = text;
+      ta.style.position = "fixed";
+      ta.style.opacity = "0";
+      document.body.appendChild(ta);
+      ta.select();
+      ok = document.execCommand("copy");
+      ta.remove();
+    } catch {
+      ok = false;
+    }
+  }
+  takenCopied.value = ok;
+  takenCopyFallback.value = !ok;
+}
+
 async function linkDevice(password?: string) {
   if (linkCooldownLeft.value > 0) return;
   linking.value = true;
@@ -824,6 +861,18 @@ const geoAlert = ref(false);
         <span class="guest-icon denied"><Icon name="lock-keyhole" :size="22" /></span>
         <h1>{{ t("g.taken.title") }}</h1>
         <p>{{ t("g.taken.body") }}</p>
+        <button class="unlock-button" type="button" @click="copyTakenMessage">
+          <Icon name="copy" :size="17" /> {{ t("g.taken.copyAdminMsg") }}
+        </button>
+        <p v-if="takenCopied" role="status">{{ t("g.taken.copied") }}</p>
+        <textarea
+          v-if="takenCopyFallback"
+          class="guest-taken-fallback"
+          readonly
+          rows="4"
+          :value="takenAdminMessage"
+          @focus="(e) => (e.currentTarget as HTMLTextAreaElement).select()"
+        />
       </div>
       <template v-else-if="showContent && info">
         <h1>{{ t("g.hello", { name: info.guestName }) }}</h1>
