@@ -13,6 +13,24 @@ import { codedError, errorText } from "../lib/errors";
 import { presentDevice } from "../lib/device-presentation";
 import { smoothBehavior } from "../lib/reduced-motion";
 import { activateModalTrap, nextTrapIndex, type ModalTrapHandle } from "../lib/focus-trap";
+import { shareOrCopy } from "../lib/share";
+import {
+  buildActivityQuery,
+  resolveActivitySearch,
+  type ActivityQueryParams,
+} from "../lib/activity-query";
+import {
+  discFilterOptions as buildDiscFilterOptions,
+  discCountFor,
+  resolveDiscoveryMeta,
+  type DiscFilter,
+} from "../lib/discovery";
+import {
+  ACCESS_STATUS_META,
+  isAccessTerminal,
+  matchesAccessFilter,
+  resolveAccessStatus,
+} from "../lib/access-status";
 import { isStrongGuestPassword } from "@/shared/guest-password";
 import { isValidTrustedProxies } from "@/shared/trusted-proxies";
 import GeoMapPicker from "./GeoMapPicker.vue";
@@ -47,6 +65,8 @@ interface Guest {
   schedule: Schedule | null;
   active: number | boolean;
   valid: boolean;
+  /** A06 server-derived status code (vigente/programado/fuera_de_horario/caducado/revocado); absent on pre-A06 servers. */
+  accessStatus?: string | null;
   allowMultiDevice?: number | boolean;
   hasPassword?: boolean;
   geoLat?: number | null;
@@ -58,9 +78,14 @@ interface Guest {
 interface ActivityItem {
   id: number;
   entityId: string;
+  /** B03: friendly door name (entities.name), fallback entityId server-side. */
+  doorName?: string | null;
   success: number | boolean;
   guestSlug: string | null;
   guestName: string | null;
+  /** B01 raw outcome code (e.g. outside_area); null on success/legacy rows. */
+  errorCode?: string | null;
+  deviceLabel?: string | null;
   label: string;
   createdAt: string;
 }
@@ -344,8 +369,141 @@ async function loadGuests(): Promise<void> {
   guests.value = await api<Guest[]>("/api/giltza/guests");
 }
 
+/* ── Activity (B03 filters/pagination/CSV; client only) ── */
+const ACT_PAGE = 100;
+const actQuery = ref("");
+const actSuccess = ref<"all" | "true" | "false">("all");
+const actFrom = ref("");
+const actTo = ref("");
+const actLoading = ref(false);
+const actExporting = ref(false);
+const actError = ref("");
+const actUnmatched = ref(false);
+const actHasMore = ref(false);
+/** Filters of the last applied load (load-more/export reuse them verbatim). */
+let actApplied: Omit<ActivityQueryParams, "limit" | "offset" | "format"> | null = null;
+
+const actFilteredActive = computed(
+  () => actQuery.value.trim() !== "" || actSuccess.value !== "all" || actFrom.value !== "" || actTo.value !== "",
+);
+
+function actParamsFromControls(): { params: Omit<ActivityQueryParams, "limit" | "offset" | "format">; unmatched: boolean } {
+  const r = resolveActivitySearch(actQuery.value, guests.value, devices.value);
+  return {
+    unmatched: r.status === "unmatched",
+    params: {
+      guestSlug: r.guestSlug,
+      entityId: r.entityId,
+      success: actSuccess.value === "all" ? null : actSuccess.value === "true",
+      from: actFrom.value || null,
+      to: actTo.value || null,
+      lang: lang.value,
+    },
+  };
+}
+
+async function fetchActivityPage(
+  params: Omit<ActivityQueryParams, "limit" | "offset" | "format">,
+  offset: number,
+): Promise<ActivityItem[]> {
+  return api<ActivityItem[]>(`/api/giltza/activity?${buildActivityQuery({ ...params, limit: ACT_PAGE, offset })}`);
+}
+
+/** Initial unfiltered first page (loadAll path; rethrows like before). */
 async function loadActivity(): Promise<void> {
-  activity.value = await api<ActivityItem[]>("/api/giltza/activity?limit=100");
+  actApplied = { lang: lang.value };
+  actUnmatched.value = false;
+  const rows = await fetchActivityPage(actApplied, 0);
+  activity.value = rows;
+  actHasMore.value = rows.length === ACT_PAGE;
+}
+
+/** Refresh with the current controls. On failure the previous list stays
+ *  (error shown above it); an unmatched search text never hits the server. */
+async function refreshActivity(): Promise<void> {
+  if (actLoading.value) return;
+  const { params, unmatched } = actParamsFromControls();
+  if (unmatched) {
+    actUnmatched.value = true;
+    actApplied = null;
+    activity.value = [];
+    actHasMore.value = false;
+    actError.value = "";
+    return;
+  }
+  actUnmatched.value = false;
+  actApplied = params;
+  actLoading.value = true;
+  actError.value = "";
+  try {
+    const rows = await fetchActivityPage(params, 0);
+    activity.value = rows;
+    actHasMore.value = rows.length === ACT_PAGE;
+  } catch (e) {
+    actError.value = t("c.act.loadError", { error: errorText(e, t) });
+  } finally {
+    actLoading.value = false;
+  }
+}
+
+/** Append the next page of the applied filters (stable server ordering). */
+async function loadMoreActivity(): Promise<void> {
+  if (actLoading.value || !actHasMore.value || !actApplied) return;
+  actLoading.value = true;
+  actError.value = "";
+  try {
+    const rows = await fetchActivityPage(actApplied, activity.value.length);
+    activity.value = [...activity.value, ...rows];
+    actHasMore.value = rows.length === ACT_PAGE;
+  } catch (e) {
+    actError.value = t("c.act.loadError", { error: errorText(e, t) });
+  } finally {
+    actLoading.value = false;
+  }
+}
+
+/** Export exactly the currently-resolved filters as CSV (server default
+ *  limit applies; no screen page limit is sent). Failures only toast. */
+async function exportActivity(): Promise<void> {
+  if (actExporting.value) return;
+  const { params, unmatched } = actParamsFromControls();
+  if (unmatched) {
+    showNotice(t("c.act.noMatch", { q: actQuery.value.trim() }), "error");
+    return;
+  }
+  actExporting.value = true;
+  try {
+    const res = await fetch(apiUrl(`/api/giltza/activity?${buildActivityQuery({ ...params, format: "csv" })}`));
+    if (!res.ok) {
+      const text = await res.text().catch(() => "");
+      let code: string | undefined;
+      let detail = text;
+      try {
+        const parsed = JSON.parse(text) as { code?: unknown; error?: unknown };
+        if (typeof parsed?.code === "string") code = parsed.code;
+        if (typeof parsed?.error === "string") detail = parsed.error;
+      } catch {
+        /* non-JSON error body: keep raw/empty text */
+      }
+      const err = new Error(detail || `HTTP ${res.status}`) as Error & { code?: string };
+      if (code) err.code = code;
+      throw err;
+    }
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "giltza-activity.csv";
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    showNotice(t("c.act.exported"), "success");
+  } catch (e) {
+    showNotice(t("c.act.exportError", { error: errorText(e, t) }), "error");
+  } finally {
+    actExporting.value = false;
+  }
 }
 
 async function loadStatus(): Promise<void> {
@@ -605,6 +763,14 @@ function onSetupDone(): void {
   void loadSetup().then(() => prefillSettings());
 }
 
+/** A07: wizard post-save «add first door» — close wizard, go to Devices and
+ *  open discovery (same startDiscovery entry point as the Devices view). */
+function onSetupAddFirstDoor(): void {
+  onSetupDone();
+  setViewAndTop("dispositivos");
+  void startDiscovery();
+}
+
 onMounted(async () => {
   await loadSetup();
   prefillSettings();
@@ -627,20 +793,22 @@ function guestActive(g: Guest): boolean {
   return Boolean(g.active) && g.valid;
 }
 
-/** A05 (corta de A06): estado para pintar — revocado si está desactivado;
- *  caducado si sigue activo pero fuera de validez (caducidad/horario). */
-type GuestDisplayStatus = "active" | "expired" | "revoked";
-function guestDisplayStatus(g: Guest): GuestDisplayStatus {
-  if (!g.active) return "revoked";
-  if (!g.valid) return "expired";
-  return "active";
+/** A06: pill meta for a guest (server accessStatus, never the raw code;
+ *  pre-A06 payloads fall back inside resolveAccessStatus). */
+function guestStatusMeta(g: Guest) {
+  return ACCESS_STATUS_META[resolveAccessStatus(g)];
+}
+
+function guestIsTerminal(g: Guest): boolean {
+  return isAccessTerminal(resolveAccessStatus(g));
 }
 
 const visibleGuests = computed(() =>
   guests.value.filter((guest) => {
     const matchesSearch = guest.name.toLowerCase().includes(query.value.toLowerCase());
-    const matchesFilter =
-      filter.value === "all" || guestDisplayStatus(guest) === filter.value;
+    // A06 filter mapping: Activos = only vigente; Revocados = revocado +
+    // caducado (programado/fuera_de_horario stay out of Revocados).
+    const matchesFilter = matchesAccessFilter(resolveAccessStatus(guest), filter.value);
     return matchesSearch && matchesFilter;
   }),
 );
@@ -745,6 +913,52 @@ function openEdit(person: Guest): void {
   formSnapshot.value = formStateSnapshot();
   showForm.value = true;
   void refreshBindInfo(person.slug);
+}
+
+/** A10: duplicate — preload a CREATE form (editingSlug stays null) with the
+ *  source guest's doors, per-entity limits/resets, relation, expiry+schedule
+ *  and geo. Name and multi password start empty (password is re-required on
+ *  create by multiPasswordNeedsValue); no device binding is inherited and
+ *  the source guest is left untouched. */
+function openDuplicate(person: Guest): void {
+  closeMenu();
+  name.value = "";
+  relation.value = person.relation;
+  expires.value = (person.expiryPreset ?? "permanent") as ExpiryPreset;
+  selectedDevices.value = person.entities.map((e) => e.id);
+  schedule.value = person.schedule
+    ? { ...initialSchedule(), ...person.schedule, days: [...(person.schedule.days ?? [])] }
+    : initialSchedule();
+  editingSlug.value = null;
+  entityLimits.value = {};
+  entityResets.value = {};
+  for (const e of person.entities) {
+    if (typeof e.maxUses === "number" && Number.isInteger(e.maxUses) && e.maxUses >= 1) {
+      entityLimits.value[e.id] = String(e.maxUses);
+      if (e.resetPolicy === "daily" || e.resetPolicy === "weekly") {
+        entityResets.value[e.id] = e.resetPolicy;
+      }
+    }
+  }
+  bindInfo.value = null;
+  allowMulti.value = Boolean(person.allowMultiDevice);
+  multiPassword.value = "";
+  multiPasswordConfirm.value = "";
+  showMultiPw.value = false;
+  formErrs.value = {};
+  if (person.hasGeo && typeof person.geoLat === "number" && typeof person.geoLng === "number") {
+    geoEnabled.value = true;
+    geoLat.value = String(person.geoLat);
+    geoLng.value = String(person.geoLng);
+    geoRadius.value = String(person.geoRadiusM ?? 100);
+  } else {
+    geoEnabled.value = false;
+    geoLat.value = "";
+    geoLng.value = "";
+    geoRadius.value = "100";
+  }
+  showForm.value = true;
+  // Name input carries autofocus and mounts with the dialog; focus is there.
 }
 
 async function refreshBindInfo(slug: string): Promise<void> {
@@ -902,6 +1116,45 @@ function cancelForm(): void {
   resetGeo();
 }
 
+/** A07 (minimum viable): is there anything typed in the form that leaving
+ *  for Devices would lose? Full dirty/discard guard is A04 (Accessibility). */
+function formHasUnsavedChanges(): boolean {
+  return (
+    name.value.trim() !== "" ||
+    relation.value !== "Visita" ||
+    expires.value !== "24h" ||
+    allowMulti.value ||
+    geoEnabled.value ||
+    multiPassword.value !== "" ||
+    multiPasswordConfirm.value !== "" ||
+    selectedDevices.value.length > 0 ||
+    Object.keys(entityLimits.value).length > 0 ||
+    Object.keys(entityResets.value).length > 0
+  );
+}
+
+/** A07: no devices yet — CTA from the form to Devices/discovery. Warns first
+ *  when there are unsaved changes, navigates directly otherwise. */
+function goAddDeviceFromForm(): void {
+  if (confirmDialog.value) return;
+  const navigate = (): void => {
+    setViewAndTop("dispositivos");
+    void startDiscovery();
+  };
+  if (!formHasUnsavedChanges()) {
+    navigate();
+    return;
+  }
+  confirmDialog.value = {
+    title: t("c.form.addDeviceTitle"),
+    body: t("c.form.addDeviceConfirm"),
+    confirmLabel: t("c.dev.add"),
+    run: async () => {
+      navigate();
+    },
+  };
+}
+
 const multiPasswordNeedsValue = computed(() => {
   if (!allowMulti.value) return false;
   if (!isEditing.value) return true;
@@ -1031,7 +1284,7 @@ async function createPerson() {
   }
   try {
     const geo = geoEnabled.value ? geoValues() : null;
-    await api<Guest>("/api/giltza/guests", {
+    const created = await api<Guest>("/api/giltza/guests", {
       method: "POST",
       body: JSON.stringify({
         name: name.value.trim(),
@@ -1058,6 +1311,9 @@ async function createPerson() {
     resetForm();
     showForm.value = false;
     showNotice(t("c.n.created"), "success");
+    // S01: straight to sharing the just-created guest (slug from the POST
+    // response, never a lookup by name).
+    qrSlug.value = created.slug;
   } catch (e) {
     showNotice(t("c.n.createError", { error: errorText(e, t) }), "error");
   }
@@ -1199,6 +1455,21 @@ async function copyLink(slug: string) {
 
 const qrGuest = computed(() => guests.value.find((g) => g.slug === qrSlug.value) ?? null);
 
+/** Share-time warnings for the QR dialog, derived from the guest + effective
+ *  public URL (status.externalUrl). Password/location are never put in the
+ *  link: both must be communicated out-of-band. */
+const qrWarnings = computed<string[]>(() => {
+  const g = qrGuest.value;
+  if (!g) return [];
+  const out: string[] = [];
+  if (!(status.value?.externalUrl ?? "").trim()) out.push(t("c.qr.noPublicUrl"));
+  if (Boolean(g.allowMultiDevice)) out.push(t("c.qr.multiWarn"));
+  if (Boolean(g.hasGeo) || (typeof g.geoLat === "number" && typeof g.geoLng === "number")) {
+    out.push(t("c.qr.geoWarn"));
+  }
+  return out;
+});
+
 const qrUrl = computed(() =>
   qrGuest.value ? guestUrl(qrGuest.value.slug, status.value?.externalUrl ?? null) : "",
 );
@@ -1252,9 +1523,16 @@ function closeQr(): void {
   qrSlug.value = null;
 }
 
+// S01+S03 cableados: share nativo si existe; si no, portapapeles.
+// shared -> silencioso; copied -> aviso de éxito breve; cancelled ->
+// nada (el usuario cerró la hoja de compartir); failed -> fallback
+// visible con la URL (linkFallback), como antes de S03.
 async function copyQrLink(): Promise<void> {
-  if (!qrUrl.value) return;
-  if (await copyLinkText(qrUrl.value)) showNotice(t("c.n.linkCopied"), "success");
+  const url = qrUrl.value;
+  if (!url) return;
+  const outcome = await shareOrCopy({ url });
+  if (outcome === "copied") showNotice(t("c.n.linkCopied"), "success");
+  else if (outcome === "failed") showNotice(t("c.n.linkFallback", { url }), "error");
 }
 
 async function regenerateLink(slug: string) {
@@ -1311,13 +1589,28 @@ async function startDiscovery() {
   discFilter.value = "lock";
   discExpanded.value = false;
   discoveredDevices.value = null;
+  discTotal.value = null;
+  discDomainCounts.value = {};
   scanning.value = true;
   try {
-    const result = await api<{ candidates: DiscoverCandidate[] }>("/api/giltza/devices/discover");
+    const result = await api<{
+      candidates: DiscoverCandidate[];
+      total?: number | null;
+      domainCounts?: Record<string, number> | null;
+    }>("/api/giltza/devices/discover");
     discoveredDevices.value = result.candidates;
+    const meta = resolveDiscoveryMeta(result);
+    discTotal.value = meta.total;
+    discDomainCounts.value = meta.domainCounts;
+    // Default filter stays "lock" only when it actually has candidates;
+    // otherwise fall back to "all" so the panel never opens on an
+    // invisible empty domain while other domains have results.
+    if ((meta.domainCounts.lock ?? 0) === 0) discFilter.value = "all";
   } catch (e) {
     showNotice(t("c.n.discoverError", { error: errorText(e, t) }), "error");
     discoveredDevices.value = [];
+    discTotal.value = 0;
+    discDomainCounts.value = {};
   } finally {
     scanning.value = false;
   }
@@ -1336,6 +1629,13 @@ async function addDevice(candidate: DiscoverCandidate) {  try {
     await loadDevices();
     discoveredDevices.value = (discoveredDevices.value ?? []).filter((item) => item.entity_id !== candidate.entity_id);
     showNotice(t("c.n.deviceAdded", { name: candidate.friendly_name }), "success");
+    if (discTotal.value !== null) discTotal.value = Math.max(0, discTotal.value - 1);
+    if (candidate.domain in discDomainCounts.value) {
+      discDomainCounts.value = {
+        ...discDomainCounts.value,
+        [candidate.domain]: Math.max(0, (discDomainCounts.value[candidate.domain] ?? 0) - 1),
+      };
+    }
   } catch (e) {
     showNotice(t("c.n.createError", { error: errorText(e, t) }), "error");
   }
@@ -1362,11 +1662,16 @@ async function removeDevice(device: Device) {
   };
 }
 
-async function renameDevice(device: Device, name: string) {
+async function renameDevice(device: Device, name: string, payload?: string | null) {
   try {
+    // B10: payload omitted unless the edit touched it (undefined = server
+    // leaves the stored payload untouched, null clears, string sets it).
+    // Payload validation already happened in DeviceRow with the server
+    // criterion; a server 400 still lands here and only toasts (no reload,
+    // so DeviceRow keeps the edit open).
     await api(`/api/giltza/devices/${device.id}`, {
       method: "PUT",
-      body: JSON.stringify({ name }),
+      body: JSON.stringify(payload === undefined ? { name } : { name, payload }),
     });
     await Promise.all([loadDevices(), loadGuests()]);
     showNotice(t("c.n.deviceRenamed", { name }), "success");
@@ -1375,17 +1680,18 @@ async function renameDevice(device: Device, name: string) {
   }
 }
 
-type DiscFilter = "all" | "lock" | "button" | "switch";
 const DISC_PAGE = 5;
 const discFilter = ref<DiscFilter>("lock");
 const discExpanded = ref(false);
+/** B09 server meta (total/domainCounts as returned; absent domain = 0). */
+const discTotal = ref<number | null>(null);
+const discDomainCounts = ref<Record<string, number>>({});
 
-const discFilterOptions: Array<{ value: DiscFilter; labelKey: string }> = [
-  { value: "all", labelKey: "c.disc.filter.all" },
-  { value: "lock", labelKey: "c.disc.filter.lock" },
-  { value: "button", labelKey: "c.disc.filter.button" },
-  { value: "switch", labelKey: "c.disc.filter.switch" },
-];
+const discFilterOptions = buildDiscFilterOptions();
+
+function discCount(value: DiscFilter): number {
+  return discCountFor(value, discTotal.value ?? discoveredDevices.value?.length ?? 0, discDomainCounts.value);
+}
 
 const availableDevices = computed(() =>
   (discoveredDevices.value ?? []).filter(
@@ -1477,6 +1783,14 @@ function eventIcon(success: number | boolean): string {
   return success ? "unlock" : "lock";
 }
 
+/** B01 errorCode → localized err.* text when a key exists; otherwise the
+ *  raw server code (shown secondarily, never an invented translation). */
+function errorCodeText(code: string): string {
+  const key = `err.${code}`;
+  const localized = t(key);
+  return localized !== key ? localized : code;
+}
+
 function eventIconName(icon: string): string {
   if (icon === "unlock") return "door-open";
   if (icon === "lock") return "lock-keyhole";
@@ -1504,12 +1818,22 @@ const relationOptions = [
   { value: "Familia", labelKey: "c.rel.family" },
   { value: "Servicio", labelKey: "c.rel.service" },
 ];
+/** Stored relation value → localized label (fallback: the raw value). */
+function relationLabel(value: string): string {
+  const opt = relationOptions.find((o) => o.value === value);
+  return opt ? t(opt.labelKey) : value;
+}
 const expiryOptions: Array<{ value: ExpiryPreset; labelKey: string }> = [
   { value: "24h", labelKey: "c.exp.24h" },
   { value: "today22", labelKey: "c.exp.today" },
   { value: "7d", labelKey: "c.exp.7d" },
   { value: "permanent", labelKey: "c.exp.perm" },
   { value: "custom", labelKey: "c.exp.custom" },
+];
+const actSuccessOptions: Array<{ value: "all" | "true" | "false"; labelKey: string }> = [
+  { value: "all", labelKey: "c.act.filter.all" },
+  { value: "true", labelKey: "c.act.filter.success" },
+  { value: "false", labelKey: "c.act.filter.fail" },
 ];
 const filterOptions: Array<{ value: Filter; labelKey: string }> = [
   { value: "all", labelKey: "c.filter.all" },
@@ -1560,6 +1884,9 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
               <p v-if="loginUnrestricted" class="login-note">
                 <Icon name="shield-check" :size="14" /> {{ t("c.auth.unrestricted") }}
               </p>
+              <p v-if="setupStatus && !setupStatus.complete" class="login-note">
+                <Icon name="key-round" :size="14" /> {{ t("c.setup.doubleTokenNote") }}
+              </p>
               <p v-if="notice" class="login-error" role="alert"><Icon name="x" :size="14" /> {{ notice }}</p>
               <div class="login-actions">
                 <button
@@ -1602,8 +1929,8 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
           <div><strong>Home Assistant</strong><small>{{ haLine }}</small></div>
         </div>
         <div class="profile">
-          <div class="avatar avatar-owner">MG</div>
-          <span><strong>Mikel Granero</strong><small>{{ t("c.role.admin") }}</small></span>
+          <div class="avatar avatar-owner"><Icon name="shield-check" :size="16" /></div>
+          <span><strong>{{ t("c.role.admin") }}</strong></span>
         </div>
       </div>
     </aside>
@@ -1829,6 +2156,11 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
                     </div>
                   </div>
                   <p v-if="formErrs.devices" id="guest-devices-error" class="field-error" role="alert">{{ formErrs.devices }}</p>
+                  <div v-if="devices.length === 0">
+                    <button class="primary-button" type="button" @click="goAddDeviceFromForm">
+                      <Icon name="plus" :size="16" /> {{ t("c.dev.add") }}
+                    </button>
+                  </div>
                   <small class="field-hint">{{ t("c.form.devicesHint") }}</small>
                 </fieldset>
                 <fieldset class="device-permission-field">
@@ -1981,12 +2313,12 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
                 </tr>
               </thead>
               <tbody>
-              <tr v-for="person in visibleGuests" :key="person.slug" :class="`person-row${guestDisplayStatus(person) === 'revoked' ? ' revoked-row' : ''}`">
+              <tr v-for="person in visibleGuests" :key="person.slug" :class="`person-row${guestIsTerminal(person) ? ' revoked-row' : ''}`">
                 <td class="person-cell">
                   <div :class="`avatar avatar-${colorOf(person.slug)}`">{{ initialsOf(person.name) }}</div>
                   <div>
                     <strong>{{ person.name }}</strong
-                    ><small>{{ person.relation }}</small>
+                    ><small>{{ relationLabel(person.relation) }}</small>
                   </div>
                 </td>
                 <td class="permission-cell">
@@ -1996,7 +2328,7 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
                 </td>
                 <td class="expiry-cell"><Icon name="clock-3" :size="14" /><span>{{ expiryLabel(person) }}</span></td>
                 <td class="status-cell">
-                  <span :class="guestDisplayStatus(person) === 'active' ? 'status-pill' : guestDisplayStatus(person) === 'expired' ? 'status-pill pending' : 'status-pill revoked'"><span /> {{ guestDisplayStatus(person) === 'active' ? t("c.status.active") : guestDisplayStatus(person) === 'expired' ? t("c.status.expired") : t("c.status.revoked") }}</span>
+                  <span :class="guestStatusMeta(person).pillClass"><span /> {{ t(guestStatusMeta(person).labelKey) }}</span>
                 </td>
                 <td class="row-actions">
                   <button
@@ -2060,6 +2392,14 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
                         @click="openEditDevices(person)"
                       >
                         <Icon name="smartphone" :size="15" /> {{ t("c.menu.devices") }}
+                      </button>
+                      <button
+                        class="menu-item"
+                        type="button"
+                        role="menuitem"
+                        @click="openDuplicate(person)"
+                      >
+                        <Icon name="copy" :size="15" /> {{ t("c.menu.duplicate") }}
                       </button>
                       <button
                         class="menu-item"
@@ -2133,7 +2473,7 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
                 :aria-pressed="discFilter === item.value"
                 @click="discFilter = item.value; discExpanded = false"
               >
-                {{ t(item.labelKey) }}
+                {{ t(item.labelKey) }}<span>{{ discCount(item.value) }}</span>
               </button>
             </div>
             <label class="device-search"
@@ -2170,6 +2510,7 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
             </div>
             <div class="discovery-footer">
               <span>{{ t("c.disc.footer") }}</span>
+              <span v-if="!scanning">{{ t("c.disc.total", { n: discTotal ?? discoveredDevices?.length ?? 0 }) }}</span>
               <button class="text-button" type="button" @click="startDiscovery"><Icon name="activity" :size="14" /> {{ t("c.disc.retry") }}</button>
             </div>
           </section>
@@ -2182,18 +2523,65 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
               <h2>{{ t("c.act.title") }}</h2>
               <p>{{ t("c.act.sub") }}</p>
             </div>
+            <button class="subtle-button" type="button" :disabled="actLoading" @click="refreshActivity">
+              <Icon name="refresh-cw" :size="14" /> {{ actLoading ? t("c.act.loading") : t("c.act.refresh") }}
+            </button>
+            <button class="subtle-button" type="button" :disabled="actExporting" @click="exportActivity">
+              <Icon name="download" :size="14" /> {{ actExporting ? t("c.act.loading") : t("c.act.export") }}
+            </button>
           </div>
+          <div class="act-filters">
+            <label class="search-box"
+              ><Icon name="search" :size="15" /><input
+                v-model="actQuery"
+                :placeholder="t('c.act.searchPh')"
+                :aria-label="t('c.act.searchPh')"
+                @keyup.enter="refreshActivity"
+            /></label>
+            <span class="act-success-group" role="group" :aria-label="t('c.act.resultGroup')">
+              <button
+                v-for="opt in actSuccessOptions"
+                :key="opt.value"
+                type="button"
+                class="subtle-button"
+                :aria-pressed="actSuccess === opt.value ? 'true' : 'false'"
+                @click="actSuccess = opt.value"
+              >
+                {{ t(opt.labelKey) }}
+              </button>
+            </span>
+            <label class="act-date"
+              >{{ t("c.act.from") }}<input v-model="actFrom" type="date" :aria-label="t('c.act.from')" @keyup.enter="refreshActivity"
+            /></label>
+            <label class="act-date"
+              >{{ t("c.act.to") }}<input v-model="actTo" type="date" :aria-label="t('c.act.to')" @keyup.enter="refreshActivity"
+            /></label>
+          </div>
+          <p v-if="actError" class="login-error act-error" role="alert"><Icon name="x" :size="14" /> {{ actError }}</p>
           <div v-if="activity.length > 0" class="event-list">
             <article v-for="event in activity" :key="event.id" class="event-row">
               <span class="event-icon"><Icon :name="eventIconName(eventIcon(Boolean(event.success)))" :size="17" /></span>
               <span class="event-copy"
-                ><strong>{{ event.label }}</strong
+                ><strong :title="event.entityId">{{ event.doorName ?? event.entityId }}</strong
+                ><small>{{ event.label }}</small
+                ><small v-if="event.errorCode || event.deviceLabel"
+                  ><template v-if="event.errorCode"
+                    >{{ errorCodeText(event.errorCode) }}<code v-if="errorCodeText(event.errorCode) !== event.errorCode"> ({{ event.errorCode }})</code></template
+                  ><template v-if="event.errorCode && event.deviceLabel"> · </template
+                  ><template v-if="event.deviceLabel">{{ event.deviceLabel }}</template></small
                 ><small>{{ formatEventDate(event.createdAt) }}</small></span
               >
-              <Icon name="arrow-up-right" :size="15" class="event-arrow" />
             </article>
           </div>
-          <div v-else class="empty-state">{{ loaded ? t("c.act.empty") : t("c.n.loading") }}</div>
+          <div v-if="actHasMore && activity.length > 0" class="act-more">
+            <button class="subtle-button" type="button" :disabled="actLoading" @click="loadMoreActivity">
+              {{ t("c.act.loadMore") }}
+            </button>
+          </div>
+          <div v-else-if="actUnmatched" class="empty-state">{{ t("c.act.noMatch", { q: actQuery.trim() }) }}</div>
+          <div v-else-if="activity.length === 0" class="empty-state">
+            {{ loaded ? (actFilteredActive ? t("c.act.emptyFiltered") : t("c.act.empty")) : t("c.n.loading") }}
+          </div>
           <p class="schedule-hint">{{ t("c.act.demo") }}</p>
         </section>
 
@@ -2317,6 +2705,9 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
         </div>
         <div class="qr-code" v-html="qrSvg"></div>
         <p class="qr-url">{{ qrUrl }}</p>
+        <p v-for="warning in qrWarnings" :key="warning" class="login-note pub-banner" role="status">
+          <Icon name="shield-check" :size="14" /><span class="pub-text">{{ warning }}</span>
+        </p>
         <div class="qr-actions">
           <button class="subtle-button" type="button" @click="copyQrLink"><Icon name="link-2" :size="15" /> {{ t("c.qr.copy") }}</button>
           <button class="subtle-button" type="button" @click="downloadQr"><Icon name="download" :size="15" /> {{ t("c.qr.download") }}</button>
@@ -2352,7 +2743,7 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
       <Icon :name="noticeKind === 'error' ? 'x' : 'check'" :size="16" />{{ notice
       }}<button type="button" :aria-label="t('c.toast.close')" @click="dismissNotice"><Icon name="x" :size="15" /></button>
     </div>
-    <SetupWizard v-if="showWizard && setupStatus" :initial="setupStatus.values" :dismissible="setupForceOpen" @done="onSetupDone" @close="setupForceOpen = false" />
+    <SetupWizard v-if="showWizard && setupStatus" :initial="setupStatus.values" :dismissible="setupForceOpen" @done="onSetupDone" @add-first-door="onSetupAddFirstDoor" @close="setupForceOpen = false" />
     </template>
   </main>
 </template>
