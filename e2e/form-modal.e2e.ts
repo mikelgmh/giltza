@@ -303,3 +303,49 @@ test("T1 geo P0: sin fijar punto no se crea en 0,0 (0 POST, error en el campo va
   await expect.poll(() => posts.length).toBe(1);
   expect(posts[0]).toMatchObject({ geoLat: 0, geoLng: 0, geoRadiusM: 100 });
 });
+
+test("T3 duplicar: Escape sin tocar nada cierra sin confirm; tras teclear sí confirma", async ({ page }) => {
+  const guest = {
+    slug: "ana-duplicada", name: "Ana Duplicada", relation: "family",
+    expiresAt: null, expiresLabel: "", expiryPreset: "permanent", schedule: null,
+    active: true, valid: true, accessStatus: "vigente",
+    entities: [{ id: 1, name: "Puerta 001 zona", entityId: "lock.puerta_1", domain: "lock", service: "unlock", maxUses: null, uses: 0, remaining: null, resetPolicy: null }],
+  };
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.emulateMedia({ colorScheme: "light", reducedMotion: "no-preference" });
+  await page.route("**/api/giltza/**", async (route) => {
+    const p = new URL(route.request().url()).pathname;
+    const json = (body: unknown, status = 200) =>
+      route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
+    if (p.endsWith("/auth/status")) return json({ admin: true });
+    if (p.endsWith("/setup")) return json({ complete: true, missing: [], values: { haUrl: "", externalUrl: "", trustedProxies: "", suggestedProxy: "", haToken: "", managedByAddon: false, localAccountSet: true } });
+    if (p.endsWith("/devices")) return json(makeDevices(1));
+    if (p.endsWith("/guests")) return json([guest]);
+    if (p.endsWith("/activity")) return json([]);
+    if (p.endsWith("/status")) return json({ haConnected: true, haVersion: "2026.1", appVersion: "2.23.0", externalUrl: "", counts: { guests: 1, activeGuests: 1, devices: 1, todayAccesses: 0 } });
+    return json({});
+  });
+  await page.goto("/", { waitUntil: "networkidle" });
+  await expect(page.locator(".person-row")).toBeVisible();
+
+  const openDuplicate = async () => {
+    await page.getByRole("button", { name: /Más acciones para/ }).click();
+    await page.getByRole("menuitem", { name: /Duplicar acceso/ }).click();
+    await expect(page.locator(".form-dialog")).toBeVisible();
+  };
+
+  // Camino limpio: Escape directo, sin diálogo de descarte (pre-fix el
+  // snapshot ausente marcaba el formulario precargado como sucio).
+  await openDuplicate();
+  await page.keyboard.press("Escape");
+  await expect(page.locator(".form-dialog")).toHaveCount(0);
+  await expect(page.getByText("¿Descartar cambios?")).toBeHidden();
+
+  // Camino sucio: teclear y Escape sí pide confirmación.
+  await openDuplicate();
+  await page.locator("#guest-name-input").fill("Copia");
+  await page.keyboard.press("Escape");
+  await expect(page.getByText("¿Descartar cambios?")).toBeVisible();
+  await page.getByRole("button", { name: "Descartar cambios" }).click();
+  await expect(page.locator(".form-dialog")).toHaveCount(0);
+});

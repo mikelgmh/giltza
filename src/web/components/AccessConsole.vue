@@ -1282,6 +1282,7 @@ function openEdit(person: Guest): void {
 function openDuplicate(person: Guest): void {
   closeAdvSections();
   formDeviceQuery.value = "";
+  formReturnTo = currentInvoker();
   closeMenu();
   name.value = "";
   relation.value = person.relation;
@@ -1318,6 +1319,10 @@ function openDuplicate(person: Guest): void {
     geoLng.value = "";
     geoRadius.value = "100";
   }
+  // T3: snapshot inicial como openCreate/openEdit — sin esto, el estado
+  // precargado divergía de un snapshot viejo y Escape pedía descartar
+  // cambios sin haber tocado nada.
+  formSnapshot.value = formStateSnapshot();
   showForm.value = true;
   // Name input carries autofocus and mounts with the dialog; focus is there.
 }
