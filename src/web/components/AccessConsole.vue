@@ -2596,7 +2596,8 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
                         <label class="limit-item">
                           <span class="limit-title">{{ t("c.form.resetLabel") }}</span>
                           <select
-                            v-model="entityResets[device.id]"
+                            :value="entityResets[device.id] ?? ''"
+                            @change="entityResets[device.id] = ($event.target as HTMLSelectElement).value"
                             :disabled="String(entityLimits[device.id] ?? '').trim() === ''"
                             :aria-label="`${device.name} — ${t('c.form.resetLabel')}`"
                             :title="String(entityLimits[device.id] ?? '').trim() === '' ? t('c.form.resetNeed') : t('c.form.resetHint')"
