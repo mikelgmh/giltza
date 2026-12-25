@@ -60,6 +60,9 @@
   --danger-input-bg: #fffafa;
   --guest-denied-icon: #8c625d;
   --guest-card-border: #e4e9e5;
+  /* Glare del deslizador invitado: pico de la banda (ver .slide-track::after
+   * y su peor caso de contraste; el dark redefine este token en su ámbito). */
+  --slide-glare: rgb(255 255 255 / 0.18);
   --toast-action: #C9D6E2;
   --shadow-toast: #131B2B35;
   /* C03 tanda 2: grises de texto (escala A01), iconos tenues, separadores
@@ -2526,6 +2529,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 }
 .slide-fill {
   position: absolute;
+  z-index: 1;
   left: 0;
   top: 0;
   bottom: 0;
@@ -2537,6 +2541,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 }
 .slide-label {
   position: absolute;
+  z-index: 2;
   inset: 0;
   display: flex;
   align-items: center;
@@ -2559,6 +2564,33 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   mix-blend-mode: normal;
   clip-path: inset(0 calc(100% - var(--slide-fill, 0px)) 0 0);
 }
+/* Glare clásico sobre la etiqueta: banda blanca translúcida que barre la
+ * pista POR ENCIMA de las dos capas de texto (z 2) y por debajo del knob
+ * (z 4), sin puntero ni layout (solo transform). Como lava glifo y fondo
+ * hacia blanco a la vez, el peor caso es el pico del degradado:
+ * claro alfa .18 -> 5,55:1 sobre el relleno (9,40:1 sobre la pista);
+ * oscuro alfa .10 -> 5,30:1 sobre la pista (12,28:1 sobre el relleno).
+ * Siempre >=4,5:1 en todas las fases. Barrido de 1,5 s y pausa fuera de
+ * pantalla hasta completar el ciclo de 6 s; @media reduced-motion lo
+ * desactiva del todo (abajo). */
+.slide-track::after {
+  content: "";
+  position: absolute;
+  z-index: 3;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 55%;
+  pointer-events: none;
+  background: linear-gradient(90deg, transparent, var(--slide-glare), transparent);
+  transform: translateX(-130%) skewX(-12deg);
+  animation: slide-glare 6s ease-in-out infinite;
+}
+@keyframes slide-glare {
+  0% { transform: translateX(-130%) skewX(-12deg); }
+  25% { transform: translateX(270%) skewX(-12deg); }
+  100% { transform: translateX(270%) skewX(-12deg); }
+}
 /* Knob distinguible del relleno (R1 lo dejó en var(--primary), mismo color
  * que el relleno ya pasado: 1,00:1 en claro al arrastrar). Ningún color
  * sólido contrasta >=3:1 a la vez con la pista clara y el relleno oscuro,
@@ -2568,6 +2600,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
  * (9,21:1 / 6,23:1). El tamaño sigue siendo 48px (border-box). */
 .slide-knob {
   position: absolute;
+  z-index: 4;
   left: 4px;
   top: 4px;
   width: 48px;
@@ -2976,6 +3009,12 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   .scan-indicator, .slide-spinner {
     animation: none !important;
   }
+  /* El glare queda desactivado del todo (no solo acortado) y aparcado
+   * fuera de la pista a la izquierda. */
+  .slide-track::after {
+    animation: none !important;
+    transform: translateX(-130%) skewX(-12deg);
+  }
 }
 /* C04: dark primera pasada — SOLO página de invitado.
  * Admin queda en light forzado declarado (:root color-scheme: light;
@@ -3030,6 +3069,8 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
     --danger-input-bg: #3D2726;
     --guest-denied-icon: #E3A79E;
     --guest-card-border: #33445A;
+    /* Pico del glare en oscuro (.10: peor caso 5,30:1, ver ::after). */
+    --slide-glare: rgb(255 255 255 / 0.10);
     --dot-live: #7FB3C8;
     --shadow-toast: rgb(0 0 0 / 40%);
   }
@@ -3037,6 +3078,14 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
    * para que la etiqueta en difference siga legible sobre ambos. */
   .guest-page .slide-fill {
     background: var(--foreground);
+  }
+  /* La capa base en difference necesita una fuente clara en oscuro: con
+   * --primary-foreground (#0D141D) el glifo resultante sobre la pista era
+   * casi el fondo (1,29:1 medido). --foreground da 6,71:1 sobre la pista.
+   * La capa recortada al relleno conserva --primary-foreground (15,83:1
+   * sobre el relleno claro); :not() deja esa regla intacta. */
+  .guest-page .slide-label:not(.slide-label-fill) {
+    color: var(--foreground);
   }
   .guest-page .brand-logo-light {
     display: none;
