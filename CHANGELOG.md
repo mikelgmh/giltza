@@ -1,3 +1,10 @@
+# [2.23.0](https://github.com/mikelgmh/giltza/compare/v2.22.0...v2.23.0) (2026-12-25)
+
+
+### Features
+
+* **home:** standalone root is the guest landing, admin login moves to /login ([360d076](https://github.com/mikelgmh/giltza/commit/360d076287a25110c30e17168ef766e33b9716aa))
+
 # [2.22.0](https://github.com/mikelgmh/giltza/compare/v2.21.1...v2.22.0) (2026-12-25)
 
 
