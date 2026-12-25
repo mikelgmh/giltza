@@ -365,3 +365,90 @@ test("T7 preselección: con 3 dispositivos arranca 0 de 3 y Crear sin puerta enf
   await expect(page.locator("#guest-devices")).toBeFocused();
   await expect(page.locator(".devices-count")).toContainText("0 de 3 seleccionados");
 });
+
+/** T2: tras auto-abrir y enfocar, campo y error quedan dentro del rect
+ *  visible del panel sin scroll manual (poll: el scroll es smooth). */
+async function expectFieldAndErrorInPanel(page: Page, fieldSel: string, errorSel: string): Promise<void> {
+  const panel = page.locator(".form-dialog .create-panel");
+  const inside = async () => {
+    const [p, f, e] = await Promise.all([
+      panel.boundingBox(),
+      page.locator(fieldSel).boundingBox(),
+      page.locator(errorSel).boundingBox(),
+    ]);
+    if (!p || !f || !e) return false;
+    return f.y >= p.y - 2 && f.y + f.height <= p.y + p.height + 2 && e.y >= p.y - 2 && e.y + e.height <= p.y + p.height + 2;
+  };
+  await expect.poll(inside, { timeout: 10_000 }).toBe(true);
+  await expect(page.locator(fieldSel)).toBeFocused();
+  await expect(page.locator(errorSel)).toBeVisible();
+}
+
+async function abortMapTiles(page: Page): Promise<void> {
+  await page.route("**tiles.basemaps.cartocdn.com/**", (route) => route.abort());
+  await page.route("**demotiles.maplibre.org/**", (route) => route.abort());
+  await page.route("**photon.komoot.io/**", (route) => route.abort());
+}
+
+test("T2 foco visible geo @1280x950/3 y @390x900/100: auto-apertura desplaza panel hasta lat+error", async ({ page }) => {
+  for (const [width, count] of [[1280, 3], [390, 100]] as const) {
+    await abortMapTiles(page);
+    await page.emulateMedia({ colorScheme: "light", reducedMotion: "no-preference" });
+    await openModal(page, width, count);
+    await page.locator("#guest-name-input").fill("Geo Foco");
+    await page.locator(".device-card input[type='checkbox']").first().check();
+    const toggle = page.locator(".adv-toggle", { hasText: "Ubicación" });
+    await toggle.click();
+    await page.locator(".device-choice", { hasText: "Limitar por ubicación" }).locator("input[type='checkbox']").check();
+    await expect(page.locator("#guest-geo-lat")).toBeVisible();
+    await toggle.click(); // colapsar: al validar debe reabrir y desplazar
+    await page.locator(".form-dialog .form-footer .primary-button").click();
+    await expectFieldAndErrorInPanel(page, "#guest-geo-lat", "#guest-geo-error");
+    await page.keyboard.press("Escape");
+    await page.waitForTimeout(200);
+    const discard = page.getByRole("button", { name: "Descartar cambios" });
+    if (await discard.isVisible().catch(() => false)) await discard.click();
+    await expect(page.locator(".form-dialog")).toHaveCount(0);
+    await page.unrouteAll({ behavior: "wait" });
+  }
+});
+
+test("T2 foco visible límite @390 y multi @1280/100: error dentro del panel sin scroll manual", async ({ page }) => {
+  // Límite inválido en sección colapsada.
+  await page.emulateMedia({ colorScheme: "light", reducedMotion: "no-preference" });
+  await openModal(page, 390, 3);
+  await page.locator("#guest-name-input").fill("Limite Foco");
+  await page.locator(".device-card input[type='checkbox']").first().check();
+  const limitsToggle = page.locator(".adv-toggle", { hasText: "Límites por puerta" });
+  await limitsToggle.click();
+  await page.locator("#guest-limit-1").fill("0");
+  await limitsToggle.click();
+  await page.locator(".form-dialog .form-footer .primary-button").click();
+  await expectFieldAndErrorInPanel(page, "#guest-limit-1", "#guest-limit-1-error");
+  await page.unrouteAll({ behavior: "wait" });
+
+  // Multi sin contraseña con 100 dispositivos.
+  await openModal(page, 1280, 100);
+  await page.locator("#guest-name-input").fill("Multi Foco");
+  await page.locator(".device-card input[type='checkbox']").first().check();
+  const multiToggle = page.locator(".adv-toggle", { hasText: "Varios dispositivos" });
+  await multiToggle.click();
+  await page.locator(".device-choice", { hasText: "Permitir más de un dispositivo" }).locator("input[type='checkbox']").check();
+  await multiToggle.click();
+  await page.locator(".form-dialog .form-footer .primary-button").click();
+  await expectFieldAndErrorInPanel(page, "#guest-multi-password", "#guest-multi-password-error");
+});
+
+test("T2 foco visible rango @390: error de fechas dentro del panel tras auto-abrir horario", async ({ page }) => {
+  await page.emulateMedia({ colorScheme: "light", reducedMotion: "no-preference" });
+  await openModal(page, 390, 3);
+  await page.locator("#guest-name-input").fill("Rango Foco");
+  await page.locator(".device-card input[type='checkbox']").first().check();
+  await page.locator(".form-grid > label select").nth(1).selectOption("custom");
+  const toggle = page.locator(".adv-toggle", { hasText: "Horario del acceso" });
+  await toggle.click();
+  await page.locator("#guest-sch-end-date").fill("2020-01-01");
+  await toggle.click();
+  await page.locator(".form-dialog .form-footer .primary-button").click();
+  await expectFieldAndErrorInPanel(page, "#guest-sch-end-date", "#guest-sch-range-error");
+});

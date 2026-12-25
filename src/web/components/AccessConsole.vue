@@ -257,7 +257,13 @@ async function focusFirstInvalidField(): Promise<void> {
   const section = sectionForFieldId(id);
   if (section) advOpen.value[section] = true;
   await nextTick();
-  document.getElementById(id)?.focus({ preventScroll: true });
+  const el = document.getElementById(id);
+  if (!el) return;
+  el.focus({ preventScroll: true });
+  // T2: llevar el panel hasta el campo (y su error, renderizado junto a
+  // él) sin scroll manual, centrado y respetando reduced-motion vía
+  // smoothBehavior() — el patrón Y02 ya usado para scrolls JS.
+  el.scrollIntoView({ behavior: smoothBehavior(), block: "center" });
 }
 /** Serialized form state at open time; divergence from it means "dirty" (A04 discard guard). */
 const formSnapshot = ref("");
