@@ -114,6 +114,21 @@ type ExpiryPreset = "24h" | "today22" | "7d" | "permanent" | "custom";
 type Filter = "all" | "active" | "expired" | "revoked";
 type View = "accesos" | "dispositivos" | "actividad" | "ajustes";
 
+const props = defineProps<{ entry?: "console" | "login" }>();
+/**
+ * Entry point: `"console"` (default, served at `/`) vs `"login"` (served at
+ * `/login`). This one component hosts the password gate, the first-run
+ * wizard and the dashboard; the routes only decide where each of those is
+ * reached from. On the login entry a successful sign-in hands over to the
+ * console route (`/`) instead of opening the dashboard in place, and a
+ * visitor who already holds a session (or a virgin install that belongs in
+ * the wizard at `/`) is redirected there too. On the console entry an
+ * unauthenticated visitor (installed/legacy, setup already started) sees
+ * the public guest home instead of the login form — the login form lives
+ * at `/login` now. A virgin install still gets the wizard directly at `/`.
+ */
+const isLoginEntry = props.entry === "login";
+
 const { t, lang, toggleLang } = useI18n();
 const logoUrl = computed(() => apiUrl("/giltza.svg"));
 
@@ -851,7 +866,55 @@ async function saveSettings(): Promise<void> {
  * legacy install without a local account logs in once with its stored HA
  * token (`legacy-ha` mode) and then creates the local account. */
 
-type AuthState = "checking" | "login" | "create-account" | "ok";
+type AuthState = "checking" | "login" | "create-account" | "guest-home" | "ok";
+
+/** Console route (`/`), ingress-prefixed via the `<base href>` when behind HA. */
+function goToConsole(): void {
+  window.location.href = apiUrl("/");
+}
+
+/* Public guest home (unauthenticated standalone `/`): same behaviour and
+ * texts as the add-on direct-access landing in `pages/index.astro` — the
+ * saved accesses are the `giltza.device.<slug>` keys in this browser's
+ * localStorage, validated against the public guest-access endpoint.
+ * Exactly one live access redirects straight to it; several are listed;
+ * none shows the empty state. No admin endpoint is ever called here. */
+const guestHomeLinks = ref<{ slug: string; name: string }[]>([]);
+const guestHomeLoaded = ref(false);
+
+async function loadGuestHome(): Promise<void> {
+  const slugs: string[] = [];
+  try {
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (k && k.indexOf("giltza.device.") === 0 && localStorage.getItem(k)) {
+        slugs.push(k.slice("giltza.device.".length));
+      }
+    }
+  } catch {
+    /* localStorage unavailable: fall through to the empty state. */
+  }
+  const rows = await Promise.all(
+    slugs.map(async (slug) => {
+      try {
+        const r = await fetch(apiUrl(`/api/giltza/guests/${encodeURIComponent(slug)}/access`), { cache: "no-store" });
+        if (!r.ok) return null;
+        const d = (await r.json()) as { valid?: boolean; active?: boolean; guestName?: string };
+        if (!d || !d.valid || !d.active) return null;
+        return { slug, name: d.guestName || slug };
+      } catch {
+        return null;
+      }
+    }),
+  );
+  const alive = rows.filter((r): r is { slug: string; name: string } => !!r);
+  if (alive.length === 1) {
+    window.location.href = apiUrl(`/guest/${encodeURIComponent(alive[0]!.slug)}`);
+    return;
+  }
+  guestHomeLinks.value = alive;
+  guestHomeLoaded.value = true;
+}
 
 const authState = ref<AuthState>("checking");
 const loginMode = ref<"local" | "legacy-ha">("local");
@@ -919,6 +982,13 @@ async function doLogin(): Promise<void> {
       authState.value = "create-account";
       return;
     }
+    // From `/login` the session hands over to the console route; the
+    // console entry itself only reaches enterConsole with a session from
+    // an older flow (the login form no longer renders at `/`).
+    if (isLoginEntry) {
+      goToConsole();
+      return;
+    }
     await enterConsole();
   } catch (e) {
     showNotice(errorText(e, t), "error");
@@ -952,6 +1022,10 @@ async function doCreateLocalAccount(): Promise<void> {
     newPassword.value = "";
     newPasswordConfirm.value = "";
     createErrors.value = {};
+    if (isLoginEntry) {
+      goToConsole();
+      return;
+    }
     await enterConsole();
   } catch (e) {
     const err = e as Error & { field?: string };
@@ -976,6 +1050,12 @@ async function loadAll(): Promise<void> {
 }
 
 function onSetupDone(): void {
+  // The wizard never renders on the login entry (a virgin install is sent
+  // to `/` first); if it ever finishes there, hand over to the console.
+  if (isLoginEntry) {
+    goToConsole();
+    return;
+  }
   if (setupStatus.value) setupStatus.value.complete = true;
   setupForceOpen.value = false;
   void loadStatus().catch(() => {});
@@ -1021,19 +1101,32 @@ onMounted(async () => {
     // without asking for the HA token again.
     authState.value = "create-account";
   } else if (admin) {
-    await enterConsole();
+    // Already signed in: `/login` hands over to the console route, the
+    // console entry opens the dashboard (wizard first when setup is
+    // incomplete — see enterConsole).
+    if (isLoginEntry) goToConsole();
+    else await enterConsole();
   } else if (freshStandalone) {
-    authState.value = "ok";
+    // Virgin install: the wizard is the first step, at the console route.
+    // A direct hit on `/login` is sent there so there is exactly one
+    // wizard home and no loop (the wizard at `/` does not bounce back).
+    if (isLoginEntry) goToConsole();
+    else authState.value = "ok";
     // Console data loads when the wizard finishes (onSetupDone): until
     // the save issues the session every admin API would 403.
-  } else if (needsLocalAccount) {
+  } else if (isLoginEntry) {
     // Legacy install without a session: one-time HA-token login (the URL
     // is already stored and only shown), then create the local account.
-    loginMode.value = "legacy-ha";
+    // Installed: local username/password. Both live at `/login` only.
+    loginMode.value = needsLocalAccount ? "legacy-ha" : "local";
     authState.value = "login";
   } else {
-    loginMode.value = "local";
-    authState.value = "login";
+    // Unauthenticated at `/` (standalone): the public guest home, exactly
+    // like the add-on direct-access landing — saved accesses from this
+    // browser's localStorage, no dashboard data, no login form. The
+    // administrator sign-in is one click away in the home header.
+    authState.value = "guest-home";
+    await loadGuestHome();
   }
 });
 
@@ -2101,6 +2194,31 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
           <div class="empty-state">{{ t("c.n.loading") }}</div>
         </div>
       </section>
+    </template>
+    <template v-else-if="authState === 'guest-home'">
+      <div class="guest-page">
+        <header class="guest-header">
+          <a class="brand" :href="apiUrl('/')" :aria-label="t('g.brand.home')"><img class="brand-logo" :src="logoUrl" alt="giltza" width="32" height="32" /><span>giltza<span class="brand-dot">.</span></span></a>
+          <span class="guest-nav-actions">
+            <span class="secure-label"><Icon name="shield-check" :size="15" /> {{ t("g.home.title") }}</span>
+            <a class="guest-login-link" :href="apiUrl('/login')">{{ t("g.home.login") }}</a>
+          </span>
+        </header>
+        <section class="guest-content">
+          <div class="guest-home-label"><span class="live-dot" /> {{ t("g.home.title") }}</div>
+          <h1>{{ t("g.home.title") }}</h1>
+          <p class="guest-lead">{{ t("g.home.lead") }}</p>
+          <div v-if="guestHomeLinks.length > 1" class="guest-card">
+            <div class="guest-card-head">
+              <span><strong>{{ t("g.home.choose") }}</strong></span>
+            </div>
+            <div class="guest-home-list">
+              <a v-for="link in guestHomeLinks" :key="link.slug" class="guest-link-item" :href="apiUrl(`/guest/${encodeURIComponent(link.slug)}`)">{{ link.name }}</a>
+            </div>
+          </div>
+          <p v-else-if="guestHomeLoaded" class="guest-note">{{ t("g.home.none") }}</p>
+        </section>
+      </div>
     </template>
     <template v-else-if="authState === 'login'">
       <section class="workspace">

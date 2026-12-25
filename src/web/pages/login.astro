@@ -1,0 +1,27 @@
+---
+import GiltzaLayout from "../layouts/GiltzaLayout.astro";
+import AccessConsole from "../components/AccessConsole.vue";
+import { IS_ADDON } from "@/env";
+import { hasAdminSession } from "@/shared/admin-auth";
+
+// Administrator sign-in lives at `/login` (standalone). The public home at
+// `/` is the guest landing; a valid session there opens the console, which
+// keeps its existing route. In add-on mode there is no local login
+// (ingress is the admin path and the login endpoint answers `not_needed`):
+// `/login` goes back to the root — the console through ingress, the guest
+// landing on a direct hit — preserving the ingress prefix when present.
+const ingressPath = Astro.request.headers.get("X-Ingress-Path") || "";
+if (IS_ADDON) {
+  return Astro.redirect(ingressPath ? `${ingressPath}/` : "/");
+}
+// Already signed in (standalone): skip the form entirely. A scoped
+// migration session is not an admin session, so the create-account step
+// below still gets its chance in AccessConsole.
+if (await hasAdminSession(Astro.cookies)) {
+  return Astro.redirect("/");
+}
+---
+
+<GiltzaLayout>
+  <AccessConsole client:load entry="login" />
+</GiltzaLayout>
