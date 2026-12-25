@@ -9,6 +9,7 @@ import circleHelp from "lucide-static/icons/circle-help.svg?raw";
 import clock3 from "lucide-static/icons/clock-3.svg?raw";
 import copy from "lucide-static/icons/copy.svg?raw";
 import doorOpen from "lucide-static/icons/door-open.svg?raw";
+import download from "lucide-static/icons/download.svg?raw";
 import ellipsis from "lucide-static/icons/ellipsis.svg?raw";
 import externalLink from "lucide-static/icons/external-link.svg?raw";
 import keyRound from "lucide-static/icons/key-round.svg?raw";
@@ -17,6 +18,7 @@ import lockKeyhole from "lucide-static/icons/lock-keyhole.svg?raw";
 import mapPin from "lucide-static/icons/map-pin.svg?raw";
 import pencil from "lucide-static/icons/pencil.svg?raw";
 import plus from "lucide-static/icons/plus.svg?raw";
+import printer from "lucide-static/icons/printer.svg?raw";
 import qrCode from "lucide-static/icons/qr-code.svg?raw";
 import refreshCw from "lucide-static/icons/refresh-cw.svg?raw";
 import search from "lucide-static/icons/search.svg?raw";
@@ -44,6 +46,7 @@ const sources: Record<string, string> = {
   "clock-3": clock3,
   copy,
   "door-open": doorOpen,
+  download,
   ellipsis,
   "external-link": externalLink,
   "key-round": keyRound,
@@ -52,6 +55,7 @@ const sources: Record<string, string> = {
   "map-pin": mapPin,
   pencil,
   plus,
+  printer,
   "qr-code": qrCode,
   "refresh-cw": refreshCw,
   search,

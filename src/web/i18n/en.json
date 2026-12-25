@@ -118,6 +118,8 @@
   "c.qr.title": "Access QR code",
   "c.qr.copy": "Copy link",
   "c.qr.close": "Close",
+  "c.qr.download": "Download QR",
+  "c.qr.print": "Print",
   "c.row.copied": "Copied",
   "c.row.revoke": "Revoke access for {name}",
   "c.row.restore": "Restore access for {name}",

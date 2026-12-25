@@ -279,3 +279,10 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .guest-taken-fallback { width: 100%; margin-top: 10px; font: inherit; font-size: 12px; border: 1px solid var(--border); border-radius: 6px; padding: 8px; resize: vertical; }
 .guest-pw-toggle { margin: 4px 0 2px; }
 .toast { overflow-wrap: anywhere; }
+/* Print only the QR dialog (S02b): triggered by its own print button. */
+@media print {
+  body * { visibility: hidden; }
+  .qr-print-area, .qr-print-area * { visibility: visible; }
+  .qr-print-area { position: absolute; inset: 0; }
+  .qr-print-area .qr-actions, .qr-print-area .close-button { display: none !important; }
+}

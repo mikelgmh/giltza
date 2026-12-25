@@ -979,18 +979,44 @@ const qrUrl = computed(() =>
   qrGuest.value ? guestUrl(qrGuest.value.slug, status.value?.externalUrl ?? null) : "",
 );
 
-/** Inline SVG of the current guest link (same absolute URL as copy-link). */
-const qrSvg = computed(() => {
-  if (!qrUrl.value) return "";
+function buildQrSvg(url: string, opts: { cellSize: number; margin: number; scalable?: boolean }): string {
   try {
     const qr = qrcode(0, "M");
-    qr.addData(qrUrl.value);
+    qr.addData(url);
     qr.make();
-    return qr.createSvgTag({ scalable: true, margin: 0 });
+    return qr.createSvgTag({ cellSize: opts.cellSize, margin: opts.margin, scalable: opts.scalable });
   } catch {
     return "";
   }
-});
+}
+
+/** Inline SVG of the current guest link (same absolute URL as copy-link).
+ *  Margin 0: the dialog frame provides the visual padding on screen. */
+const qrSvg = computed(() => (qrUrl.value ? buildQrSvg(qrUrl.value, { cellSize: 2, margin: 0, scalable: true }) : ""));
+
+/** Download the QR as a standalone SVG file: same generator, fixed size
+ *  with a 4-module white quiet zone (margin = cellSize × 4) plus the white
+ *  background rect the generator already emits, so the file scans anywhere. */
+function downloadQr(): void {
+  const slug = qrSlug.value;
+  if (!slug || !qrUrl.value) return;
+  const svg = buildQrSvg(qrUrl.value, { cellSize: 4, margin: 16 });
+  if (!svg) return;
+  const blob = new Blob([svg], { type: "image/svg+xml;charset=utf-8" });
+  const objectUrl = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = objectUrl;
+  a.download = `giltza-${slug}.svg`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(objectUrl);
+}
+
+/** Print only the QR dialog (scoped by the @media print rules in giltza.css). */
+function printQr(): void {
+  window.print();
+}
 
 function openQr(slug: string): void {
   closeMenu();
@@ -2006,7 +2032,7 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
         </footer>
       </div>
     </section>
-    <div v-if="qrGuest" class="qr-overlay" @click.self="closeQr" @keydown.escape="closeQr">
+    <div v-if="qrGuest" class="qr-overlay qr-print-area" @click.self="closeQr" @keydown.escape="closeQr">
       <div class="qr-dialog" role="dialog" aria-modal="true" :aria-label="t('c.qr.title')">
         <div class="qr-heading">
           <div>
@@ -2019,6 +2045,8 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
         <p class="qr-url">{{ qrUrl }}</p>
         <div class="qr-actions">
           <button class="subtle-button" type="button" @click="copyQrLink"><Icon name="link-2" :size="15" /> {{ t("c.qr.copy") }}</button>
+          <button class="subtle-button" type="button" @click="downloadQr"><Icon name="download" :size="15" /> {{ t("c.qr.download") }}</button>
+          <button class="subtle-button" type="button" @click="printQr"><Icon name="printer" :size="15" /> {{ t("c.qr.print") }}</button>
           <button class="primary-button" type="button" @click="closeQr">{{ t("c.qr.close") }}</button>
         </div>
       </div>
