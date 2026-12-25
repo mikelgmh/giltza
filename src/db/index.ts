@@ -10,7 +10,7 @@ export {
   type PayloadValidation,
 } from "./entities";
 export { getConfig, setConfig, getReceiveRequests, setReceiveRequests } from "./config";
-export { logAccess, getRecentLogs, getRecentLogsWithUsers, getActivityLogs, type ActivityFilters } from "./access-log";
+export { logAccess, getRecentLogs, getRecentLogsWithUsers, getActivityLogs, countActivityLogs, type ActivityFilters } from "./access-log";
 export {
   createGuest,
   getGuestBySlug,

@@ -1,5 +1,5 @@
 import type { APIRoute } from "astro";
-import { getActivityLogs, listGuests, getAllEntities, type ActivityFilters } from "@/db";
+import { getActivityLogs, countActivityLogs, listGuests, getAllEntities, type ActivityFilters } from "@/db";
 import { isFromHa, getAdminUserId } from "@/shared/admin-auth";
 import { json } from "@/shared/giltza";
 
@@ -26,6 +26,15 @@ import { json } from "@/shared/giltza";
  *                       limit default 1000, max 5000; offset ignored.
  * Invalid success/from/to/format values -> 400 invalid_body.
  *
+ * Total for numbered pagination: every 200 JSON and CSV response carries
+ * `X-Total-Count: <n>` (see ACTIVITY_TOTAL_HEADER) — the SQL COUNT(*) of
+ * ALL rows matching the filters (same WHERE as the page query), ignoring
+ * limit/offset (and the CSV export cap). It is additive only: the JSON
+ * body stays the bare array and a request without new params returns
+ * exactly the previous body/shape/caps. In CSV, X-Total-Count is the
+ * full filtered total, which may exceed the exported rows when the
+ * export limit caps them.
+ *
  * Label (localized): "<result> · <doorName> · <who>[ · <errorCode>][ · <deviceLabel>]"
  * where doorName = entities.name ?? entity_id (DB snapshot, never a live HA
  * call per request) and deviceLabel is the B01 persisted device label.
@@ -35,6 +44,8 @@ export const ACTIVITY_DEFAULT_LIMIT = 100;
 export const ACTIVITY_MAX_LIMIT = 100;
 export const ACTIVITY_EXPORT_DEFAULT_LIMIT = 1000;
 export const ACTIVITY_EXPORT_MAX_LIMIT = 5000;
+/** Header carrying the filtered total row count (SQL COUNT) on 200 responses. */
+export const ACTIVITY_TOTAL_HEADER = "X-Total-Count";
 
 type Lang = "es" | "en";
 
@@ -110,6 +121,7 @@ export const GET: APIRoute = async ({ request, cookies, clientAddress }) => {
   const offset = isExport ? 0 : parseCount(url.searchParams.get("offset"), 0, 0, 1_000_000);
 
   const logs = await getActivityLogs(filters, limit, offset);
+  const total = await countActivityLogs(filters);
   const guests = await listGuests();
   const names = new Map(guests.map((g) => [g.slug, g.name]));
   const doorNames = new Map((await getAllEntities()).map((e) => [e.entity_id, e.name]));
@@ -126,7 +138,9 @@ export const GET: APIRoute = async ({ request, cookies, clientAddress }) => {
   });
 
   if (!isExport) {
-    return json(rows);
+    const res = json(rows);
+    res.headers.set(ACTIVITY_TOTAL_HEADER, String(total));
+    return res;
   }
 
   const header = ["id", "created_at", "guest_name", "guest_slug", "entity_id", "door_name", "success", "error_code", "device_label", "ip", "label"];
@@ -155,6 +169,7 @@ export const GET: APIRoute = async ({ request, cookies, clientAddress }) => {
     headers: {
       "Content-Type": "text/csv; charset=utf-8",
       "Content-Disposition": 'attachment; filename="giltza-activity.csv"',
+      [ACTIVITY_TOTAL_HEADER]: String(total),
     },
   });
 };

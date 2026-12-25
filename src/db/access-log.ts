@@ -1,4 +1,4 @@
-import { and, desc, eq, gte, lte } from "drizzle-orm";
+import { and, desc, eq, gte, lte, sql } from "drizzle-orm";
 import { getDb, accessLogTable } from "./connection";
 
 export interface AccessLogRow {
@@ -67,12 +67,9 @@ export interface ActivityFilters {
   to?: string | null;
 }
 
-export async function getActivityLogs(
-  filters: ActivityFilters,
-  limit: number,
-  offset: number = 0,
-): Promise<AccessLogRow[]> {
-  const db = await getDb();
+/** Single WHERE builder shared by the page query and the total count, so
+ *  both always apply exactly the same filters. */
+function buildActivityWhere(filters: ActivityFilters) {
   const conds = [];
   if (filters.guestSlug) conds.push(eq(accessLogTable.guestSlug, filters.guestSlug));
   if (filters.success !== null && filters.success !== undefined) {
@@ -81,7 +78,33 @@ export async function getActivityLogs(
   if (filters.entityId) conds.push(eq(accessLogTable.entityId, filters.entityId));
   if (filters.from) conds.push(gte(accessLogTable.createdAt, filters.from));
   if (filters.to) conds.push(lte(accessLogTable.createdAt, filters.to));
+  return conds.length > 0 ? and(...conds) : undefined;
+}
+
+export async function getActivityLogs(
+  filters: ActivityFilters,
+  limit: number,
+  offset: number = 0,
+): Promise<AccessLogRow[]> {
+  const db = await getDb();
   let q = db.select().from(accessLogTable);
-  if (conds.length > 0) q = q.where(and(...conds));
+  const where = buildActivityWhere(filters);
+  if (where) q = q.where(where);
   return await q.orderBy(desc(accessLogTable.createdAt), desc(accessLogTable.id)).limit(limit).offset(offset);
+}
+
+/**
+ * Total rows matching `filters`, computed in SQL with COUNT(*) over the
+ * same WHERE as getActivityLogs (buildActivityWhere) — never by counting
+ * loaded rows. `count(*)` is dialect-portable in the shared Drizzle layer
+ * (SQLite returns a number; Postgres may return the int8 as a string, so
+ * the result is coerced with Number()).
+ */
+export async function countActivityLogs(filters: ActivityFilters): Promise<number> {
+  const db = await getDb();
+  let q = db.select({ total: sql<number>`count(*)` }).from(accessLogTable);
+  const where = buildActivityWhere(filters);
+  if (where) q = q.where(where);
+  const rows = await q;
+  return Number(rows[0]?.total ?? 0);
 }
