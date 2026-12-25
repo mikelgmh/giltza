@@ -719,6 +719,11 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   white-space: nowrap;
   border: 0;
 }
+/* <=700px per-cell field labels mirror thead order (td2 perms, td3 expiry,
+ * td4 status); hidden from 701px, where the real thead labels the columns. */
+.cell-field-label {
+  display: none;
+}
 .table-head th {
   text-align: left;
   border-bottom: 1px solid var(--secondary);
@@ -2261,7 +2266,36 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
     display: none;
   }
   .table-head {
-    display: none;
+    display: block;
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    min-height: 0;
+    margin: -1px;
+    padding: 0;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+    border: 0;
+  }
+  .cell-field-label {
+    display: block;
+    margin-bottom: 4px;
+    color: var(--text-faint);
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: .6px;
+  }
+  .cell-field-label-sr {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    padding: 0;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+    border: 0;
   }
   .people-table, .people-table tbody, .people-table tr {
     display: block;

@@ -2384,14 +2384,16 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
                   </div>
                 </td>
                 <td class="permission-cell">
+                  <span class="cell-field-label">{{ t("c.th.perms") }}</span>
                   <div class="permission-inner">
                     <span v-for="entity in person.entities" :key="entity.id" class="permission-chip"
                       ><Icon :name="presentDevice({ entity_id: entity.entityId, domain: entity.domain, state: null }).icon" :size="12" />{{ entity.name }}</span
                     >
                   </div>
                 </td>
-                <td class="expiry-cell"><span class="expiry-inner"><Icon name="clock-3" :size="14" /><span>{{ expiryLabel(person) }}</span></span></td>
+                <td class="expiry-cell"><span class="cell-field-label">{{ t("c.th.expiry") }}</span><span class="expiry-inner"><Icon name="clock-3" :size="14" /><span>{{ expiryLabel(person) }}</span></span></td>
                 <td class="status-cell">
+                  <span class="cell-field-label cell-field-label-sr">{{ t("c.th.status") }}</span>
                   <span :class="guestStatusMeta(person).pillClass"><span /> {{ t(guestStatusMeta(person).labelKey) }}</span>
                 </td>
                 <td class="row-actions">

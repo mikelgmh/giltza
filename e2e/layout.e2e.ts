@@ -170,6 +170,53 @@ test("Personas 390: row actions do not overlap permission chips", async ({ page 
   expect(overlap).toBe(0);
 });
 
+test("Personas 390 (1.3.1): thead stays in the tree sr-only and each mobile cell carries its field label", async ({ page }) => {
+  await openConsole(page, 390);
+  expect(await hOverflow(page)).toBeLessThanOrEqual(1);
+
+  // Thead must NOT be display:none (that removed headers from the a11y tree);
+  // pattern A keeps it visually-hidden but present, mapping td2->th2 PERMISOS,
+  // td3->th3 CADUCIDAD, td4->th4 ESTADO (real AccessConsole column order).
+  const head = await page.evaluate(() => {
+    const el = document.querySelector(".people-table thead");
+    if (!el) return null;
+    const r = el.getBoundingClientRect();
+    return { display: getComputedStyle(el).display, height: r.height, width: r.width };
+  });
+  expect(head).not.toBeNull();
+  expect(head?.display).not.toBe("none");
+  expect(head?.height).toBeLessThanOrEqual(2);
+
+  const perms = page.locator(".person-row .permission-cell .cell-field-label").first();
+  await expect(perms).toHaveText("PERMISOS");
+  expect(((await perms.boundingBox()) as Box).height).toBeGreaterThan(0);
+
+  const expiry = page.locator(".person-row .expiry-cell .cell-field-label").first();
+  await expect(expiry).toHaveText("CADUCIDAD");
+  expect(((await expiry.boundingBox()) as Box).height).toBeGreaterThan(0);
+
+  const status = page.locator(".person-row .status-cell .cell-field-label").first();
+  await expect(status).toHaveText("ESTADO");
+  // Status label is sr-only even on mobile (the pill already reads its value).
+  expect(((await status.boundingBox()) as Box).height).toBeLessThanOrEqual(2);
+});
+
+test("Personas 1024: per-cell labels hidden, real thead visible", async ({ page }) => {
+  await openConsole(page, 1024);
+  const labelDisplay = await page
+    .locator(".person-row .permission-cell .cell-field-label")
+    .first()
+    .evaluate((el) => getComputedStyle(el).display);
+  expect(labelDisplay).toBe("none");
+  const head = await page.evaluate(() => {
+    const el = document.querySelector(".people-table thead");
+    if (!el) return null;
+    return { display: getComputedStyle(el).display, height: el.getBoundingClientRect().height };
+  });
+  expect(head?.display).not.toBe("none");
+  expect(head?.height).toBeGreaterThan(10);
+});
+
 async function openActivity(page: Page, width: number): Promise<void> {
   await openConsole(page, width);
   await page.locator(".nav-item", { hasText: "Actividad" }).click();
