@@ -278,3 +278,4 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .guest-expiry-page { margin-top: 14px; }
 .guest-taken-fallback { width: 100%; margin-top: 10px; font: inherit; font-size: 12px; border: 1px solid var(--border); border-radius: 6px; padding: 8px; resize: vertical; }
 .guest-pw-toggle { margin: 4px 0 2px; }
+.toast { overflow-wrap: anywhere; }

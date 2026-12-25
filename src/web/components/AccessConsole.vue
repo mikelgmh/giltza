@@ -150,6 +150,32 @@ const geoPickerRadius = computed(() => {
   return Number.isFinite(v) && v > 0 ? v : 100;
 });
 const notice = ref("");
+const noticeKind = ref<"success" | "error">("success");
+let noticeTimer: number | undefined;
+
+/** Toast with explicit kind (A04 semantics): errors render role=alert +
+ *  error icon and PERSIST until dismissed (login/CRUD errors must be read);
+ *  successes render role=status + check icon and auto-dismiss after ~4 s.
+ *  Showing a new notice always cancels the previous auto-dismiss timer. */
+function showNotice(text: string, kind: "success" | "error" = "success"): void {
+  noticeKind.value = kind;
+  notice.value = text;
+  window.clearTimeout(noticeTimer);
+  noticeTimer = undefined;
+  if (kind === "success") {
+    noticeTimer = window.setTimeout(() => {
+      notice.value = "";
+      noticeTimer = undefined;
+    }, 4000);
+  }
+}
+
+function dismissNotice(): void {
+  window.clearTimeout(noticeTimer);
+  noticeTimer = undefined;
+  notice.value = "";
+}
+
 const qrSlug = ref<string | null>(null);
 
 /** Con el dialog abierto, la página de detrás no hace scroll. */
@@ -159,6 +185,7 @@ watch(showForm, (open) => {
 });
 onBeforeUnmount(() => {
   document.body.style.overflow = "";
+  window.clearTimeout(noticeTimer);
 });
 interface ConfirmDialog {
   title: string;
@@ -396,13 +423,13 @@ async function saveSettings(): Promise<void> {
       /* counts refresh is best-effort. */
     }
     void refreshPublicHealth();
-    notice.value = t("c.set.saved");
+    showNotice(t("c.set.saved"), "success");
   } catch (e) {
     const err = e as Error & { code?: string; field?: string };
     if (err.field) {
       setErr.value = { ...setErr.value, [err.field]: t("c.setup.saveError", { error: errorText(e, t) }) };
     } else {
-      notice.value = t("c.setup.saveError", { error: errorText(e, t) });
+      showNotice(t("c.setup.saveError", { error: errorText(e, t) }), "error");
     }
   } finally {
     setSaving.value = false;
@@ -429,7 +456,7 @@ async function checkAuth(): Promise<boolean> {
 }
 
 async function doLogin(): Promise<void> {
-  notice.value = "";
+  dismissNotice();
   loginBusy.value = true;
   try {
     const r = await api<{ ok: boolean; adminRestricted?: boolean }>("/api/giltza/auth/login", {
@@ -442,7 +469,7 @@ async function doLogin(): Promise<void> {
     await loadSetup();
     await loadAll();
   } catch (e) {
-    notice.value = t("c.setup.saveError", { error: errorText(e, t) });
+    showNotice(t("c.setup.saveError", { error: errorText(e, t) }), "error");
   } finally {
     loginBusy.value = false;
   }
@@ -454,7 +481,7 @@ async function loadAll(): Promise<void> {
     loadingError.value = false;
   } catch {
     loadingError.value = true;
-    notice.value = t("c.n.loadError");
+    showNotice(t("c.n.loadError"), "error");
   } finally {
     loaded.value = true;
     void refreshPublicHealth();
@@ -652,9 +679,9 @@ async function unlinkDevice(): Promise<void> {
       try {
         await api(`/api/giltza/guests/${encodeURIComponent(slug)}/devices`, { method: "DELETE" });
         await refreshBindInfo(slug);
-        notice.value = t("c.n.deviceUnbound");
+        showNotice(t("c.n.deviceUnbound"), "success");
       } catch (e) {
-        notice.value = t("c.n.unlinkError", { error: errorText(e, t) });
+        showNotice(t("c.n.unlinkError", { error: errorText(e, t) }), "error");
       }
     },
   };
@@ -730,7 +757,7 @@ function validateForm(): boolean {
   formErrs.value = {};
   if (!name.value.trim()) return false;
   if (selectedDevices.value.length === 0) {
-    notice.value = t("c.n.needDevice");
+    showNotice(t("c.n.needDevice"), "error");
     return false;
   }
   for (const id of selectedDevices.value) {
@@ -739,12 +766,12 @@ function validateForm(): boolean {
     // muere en silencio con el dialog abierto.
     const raw = String(entityLimits.value[id] ?? "").trim();
     if (raw !== "" && (!/^\d+$/.test(raw) || Number(raw) < 1)) {
-      notice.value = t("c.n.badLimit");
+      showNotice(t("c.n.badLimit"), "error");
       return false;
     }
   }
   if (geoEnabled.value && !geoValues()) {
-    notice.value = t("c.n.badGeo");
+    showNotice(t("c.n.badGeo"), "error");
     return false;
   }
   if (allowMulti.value) {
@@ -765,11 +792,11 @@ function validateForm(): boolean {
     new Date(`${schedule.value.endDate}T${schedule.value.endTime}`) <=
       new Date(`${schedule.value.startDate}T${schedule.value.startTime}`)
   ) {
-    notice.value = t("c.n.badRange");
+    showNotice(t("c.n.badRange"), "error");
     return false;
   }
   if (expires.value === "custom" && ["weekdays", "custom"].includes(schedule.value.mode) && schedule.value.days.length === 0) {
-    notice.value = t("c.n.needDays");
+    showNotice(t("c.n.needDays"), "error");
     return false;
   }
   return true;
@@ -780,7 +807,7 @@ async function createPerson() {
   try {
     valid = validateForm();
   } catch (e) {
-    notice.value = t("c.n.createError", { error: errorText(e, t) });
+    showNotice(t("c.n.createError", { error: errorText(e, t) }), "error");
     return;
   }
   if (!valid) return;
@@ -812,9 +839,9 @@ async function createPerson() {
     }
     resetForm();
     showForm.value = false;
-    notice.value = t("c.n.created");
+    showNotice(t("c.n.created"), "success");
   } catch (e) {
-    notice.value = t("c.n.createError", { error: errorText(e, t) });
+    showNotice(t("c.n.createError", { error: errorText(e, t) }), "error");
   }
 }
 
@@ -825,7 +852,7 @@ async function updatePerson() {
   try {
     valid = validateForm();
   } catch (e) {
-    notice.value = t("c.n.updateError", { error: errorText(e, t) });
+    showNotice(t("c.n.updateError", { error: errorText(e, t) }), "error");
     return;
   }
   if (!valid) return;
@@ -866,9 +893,9 @@ async function updatePerson() {
     }
     const displayName = updated.name;
     cancelForm();
-    notice.value = t("c.n.updated", { name: displayName });
+    showNotice(t("c.n.updated", { name: displayName }), "success");
   } catch (e) {
-    notice.value = t("c.n.updateError", { error: errorText(e, t) });
+    showNotice(t("c.n.updateError", { error: errorText(e, t) }), "error");
   }
 }
 
@@ -890,9 +917,9 @@ async function deletePerson(slug: string) {
         } catch {
           /* counts refresh is best-effort. */
         }
-        notice.value = t("c.n.deleted", { name: target.name });
+        showNotice(t("c.n.deleted", { name: target.name }), "success");
       } catch (e) {
-        notice.value = t("c.n.deleteError", { error: errorText(e, t) });
+        showNotice(t("c.n.deleteError", { error: errorText(e, t) }), "error");
       }
     },
   };
@@ -924,9 +951,9 @@ async function togglePerson(slug: string) {
     } catch {
       /* counts refresh is best-effort. */
     }
-    notice.value = next ? t("c.n.restored", { name: target.name }) : t("c.n.revoked", { name: target.name });
+    showNotice(next ? t("c.n.restored", { name: target.name }) : t("c.n.revoked", { name: target.name }), "success");
   } catch (e) {
-    notice.value = t("c.n.toggleError", { error: errorText(e, t) });
+    showNotice(t("c.n.toggleError", { error: errorText(e, t) }), "error");
   }
 }
 
@@ -935,7 +962,7 @@ async function copyLinkText(url: string): Promise<boolean> {
     await navigator.clipboard.writeText(url);
     return true;
   } catch {
-    notice.value = t("c.n.linkFallback", { url });
+    showNotice(t("c.n.linkFallback", { url }), "error");
     return false;
   }
 }
@@ -943,7 +970,7 @@ async function copyLinkText(url: string): Promise<boolean> {
 async function copyLink(slug: string) {
   closeMenu();
   const url = guestUrl(slug, status.value?.externalUrl ?? null);
-  if (await copyLinkText(url)) notice.value = t("c.n.linkCopied");
+  if (await copyLinkText(url)) showNotice(t("c.n.linkCopied"), "success");
 }
 
 const qrGuest = computed(() => guests.value.find((g) => g.slug === qrSlug.value) ?? null);
@@ -976,7 +1003,7 @@ function closeQr(): void {
 
 async function copyQrLink(): Promise<void> {
   if (!qrUrl.value) return;
-  if (await copyLinkText(qrUrl.value)) notice.value = t("c.n.linkCopied");
+  if (await copyLinkText(qrUrl.value)) showNotice(t("c.n.linkCopied"), "success");
 }
 
 async function regenerateLink(slug: string) {
@@ -1005,9 +1032,9 @@ async function regenerateLink(slug: string) {
           /* counts refresh is best-effort. */
         }
         const url = guestUrl(rotated.slug, status.value?.externalUrl ?? null);
-        if (await copyLinkText(url)) notice.value = t("c.n.linkRegenerated");
+        if (await copyLinkText(url)) showNotice(t("c.n.linkRegenerated"), "success");
       } catch (e) {
-        notice.value = t("c.n.regenerateError", { error: errorText(e, t) });
+        showNotice(t("c.n.regenerateError", { error: errorText(e, t) }), "error");
       }
     },
   };
@@ -1037,7 +1064,7 @@ async function startDiscovery() {
     const result = await api<{ candidates: DiscoverCandidate[] }>("/api/giltza/devices/discover");
     discoveredDevices.value = result.candidates;
   } catch (e) {
-    notice.value = t("c.n.discoverError", { error: errorText(e, t) });
+    showNotice(t("c.n.discoverError", { error: errorText(e, t) }), "error");
     discoveredDevices.value = [];
   } finally {
     scanning.value = false;
@@ -1056,9 +1083,9 @@ async function addDevice(candidate: DiscoverCandidate) {  try {
     });
     await loadDevices();
     discoveredDevices.value = (discoveredDevices.value ?? []).filter((item) => item.entity_id !== candidate.entity_id);
-    notice.value = t("c.n.deviceAdded", { name: candidate.friendly_name });
+    showNotice(t("c.n.deviceAdded", { name: candidate.friendly_name }), "success");
   } catch (e) {
-    notice.value = t("c.n.createError", { error: errorText(e, t) });
+    showNotice(t("c.n.createError", { error: errorText(e, t) }), "error");
   }
 }
 
@@ -1074,9 +1101,9 @@ async function removeDevice(device: Device) {
         await api(`/api/giltza/devices/${device.id}`, { method: "DELETE" });
         selectedDevices.value = selectedDevices.value.filter((id) => id !== device.id);
         await Promise.all([loadDevices(), loadGuests()]);
-        notice.value = t("c.n.deviceRemoved", { name: device.name });
+        showNotice(t("c.n.deviceRemoved", { name: device.name }), "success");
       } catch (e) {
-        notice.value = t("c.n.removeError", { error: errorText(e, t) });
+        showNotice(t("c.n.removeError", { error: errorText(e, t) }), "error");
       }
     },
   };
@@ -1089,9 +1116,9 @@ async function renameDevice(device: Device, name: string) {
       body: JSON.stringify({ name }),
     });
     await Promise.all([loadDevices(), loadGuests()]);
-    notice.value = t("c.n.deviceRenamed", { name });
+    showNotice(t("c.n.deviceRenamed", { name }), "success");
   } catch (e) {
-    notice.value = t("c.n.renameError", { error: errorText(e, t) });
+    showNotice(t("c.n.renameError", { error: errorText(e, t) }), "error");
   }
 }
 
@@ -2019,9 +2046,9 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
       </div>
     </div>
     <div v-if="openMenuSlug" class="menu-backdrop" @click="closeMenu" />
-    <div v-if="notice" role="status" class="toast">
-      <Icon name="check" :size="16" />{{ notice
-      }}<button type="button" :aria-label="t('c.toast.close')" @click="notice = ''"><Icon name="x" :size="15" /></button>
+    <div v-if="notice" :role="noticeKind === 'error' ? 'alert' : 'status'" class="toast">
+      <Icon :name="noticeKind === 'error' ? 'x' : 'check'" :size="16" />{{ notice
+      }}<button type="button" :aria-label="t('c.toast.close')" @click="dismissNotice"><Icon name="x" :size="15" /></button>
     </div>
     <SetupWizard v-if="showWizard && setupStatus" :initial="setupStatus.values" :dismissible="setupForceOpen" @done="onSetupDone" @close="setupForceOpen = false" />
     </template>
