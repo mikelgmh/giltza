@@ -3323,3 +3323,16 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   padding: 6px 8px;
   min-height: 24px;
 }
+/* iOS Safari hace zoom automático al enfocar un campo de texto cuyo
+ * font-size computado es <16px. En móvil todo campo enfocable (input,
+ * select, textarea, buscadores) sube a 16px; la escala de textos no
+ * interactivos (mínimos 11px de A02) y el escritorio quedan intactos.
+ * !important: debe imponerse a los tamaños por componente de la escala
+ * A02 (11–13px) y a los estilos scoped (p. ej. el asistente) sin tocarlos.
+ * No se usa maximum-scale/user-scalable: la corrección es el tamaño,
+ * no prohibir el zoom del usuario. */
+@media (max-width: 700px) {
+  input, select, textarea {
+    font-size: 16px !important;
+  }
+}
