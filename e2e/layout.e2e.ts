@@ -94,6 +94,19 @@ async function hOverflow(page: Page): Promise<number> {
   return page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
 }
 
+async function chipOverflowOfFirstRow(page: Page): Promise<number> {
+  return page.evaluate(() => {
+    const cell = document.querySelector(".person-row .permission-cell");
+    if (!cell) return -1;
+    const cellRight = cell.getBoundingClientRect().right;
+    let max = 0;
+    for (const chip of cell.querySelectorAll(".permission-chip")) {
+      max = Math.max(max, chip.getBoundingClientRect().right - cellRight);
+    }
+    return max;
+  });
+}
+
 type Box = { x: number; y: number; width: number; height: number };
 const right = (b: Box) => b.x + b.width;
 const bottom = (b: Box) => b.y + b.height;
@@ -312,3 +325,19 @@ test("Guest 390: long entity name does not overflow horizontally", async ({ page
   await expect(page.getByText(LONG_DOOR)).toBeVisible();
   expect(await hOverflow(page)).toBeLessThanOrEqual(1);
 });
+
+for (const width of [768, 900]) {
+  test(`Personas ${width}: no horizontal overflow, chips inside PERMISOS column`, async ({ page }) => {
+    await openConsole(page, width);
+    expect(await hOverflow(page)).toBeLessThanOrEqual(1);
+    expect(await chipOverflowOfFirstRow(page)).toBeLessThanOrEqual(1);
+    await expect(page.locator(".person-row .permission-chip").first()).toBeVisible();
+  });
+
+  test(`Actividad ${width}: no horizontal overflow, filters visible`, async ({ page }) => {
+    await openActivity(page, width);
+    expect(await hOverflow(page)).toBeLessThanOrEqual(1);
+    await expect(page.locator(".act-filters .search-box")).toBeVisible();
+    await expect(page.locator(".act-filters .act-date input").first()).toBeVisible();
+  });
+}
