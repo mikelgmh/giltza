@@ -169,21 +169,21 @@ describe("computeActivityPagination (237 rows at 100/page = 3 pages)", () => {
   });
 });
 
-describe("extractActivityTotal / extractActivityRows (defensive total contract)", () => {
-  it("reads the total from object fields and from a header string", () => {
-    expect(extractActivityTotal({ total: 237 })).toBe(237);
-    expect(extractActivityTotal({ totalCount: 12 })).toBe(12);
-    expect(extractActivityTotal({ rows: [], count: 3 })).toBe(3);
-    expect(extractActivityTotal([], "237")).toBe(237);
-    expect(extractActivityTotal({ total: 5 }, "9")).toBe(9); // header wins (documented precedence)
+describe("extractActivityTotal / extractActivityRows (X-Total-Count contract, 73f8553)", () => {
+  it("parses the X-Total-Count header value (string from Headers.get, or number)", () => {
+    expect(extractActivityTotal("237")).toBe(237);
+    expect(extractActivityTotal(237)).toBe(237);
+    expect(extractActivityTotal("0")).toBe(0);
+    expect(extractActivityTotal("79")).toBe(79);
   });
 
-  it("bare array without a total header yields null (degraded mode, never invented)", () => {
-    expect(extractActivityTotal([1, 2, 3])).toBeNull();
-    expect(extractActivityTotal({ rows: [1] })).toBeNull();
-    expect(extractActivityTotal({ total: -1 })).toBeNull();
+  it("absent/invalid header yields null (old-base fallback, never invented)", () => {
     expect(extractActivityTotal(null)).toBeNull();
-    expect(extractActivityTotal({ total: "abc" })).toBeNull();
+    expect(extractActivityTotal(undefined)).toBeNull();
+    expect(extractActivityTotal()).toBeNull();
+    expect(extractActivityTotal("-1")).toBeNull();
+    expect(extractActivityTotal("abc")).toBeNull();
+    expect(extractActivityTotal("")).toBeNull();
   });
 
   it("rows come from a bare array or an object-wrapped payload", () => {

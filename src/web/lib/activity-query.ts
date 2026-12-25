@@ -39,10 +39,10 @@ export function buildActivityQuery(p: ActivityQueryParams): string {
 /**
  * Numbered-pagination math for the Activity screen (pure, no Vue/fetch).
  *
- * The filtered total is owned by the backend endpoint (parallel work; its
- * exact field/header contract is NOT wired yet — see `extractActivityTotal`
- * call site in AccessConsole `fetchActivityPage`, the single cableado point).
- * Until the total arrives, `total: null` is a first-class input: pageCount
+ * The filtered total comes from the endpoint's `X-Total-Count` header
+ * (Backend contract, commit 73f8553: SQL COUNT(*) of all filtered rows,
+ * ignoring limit/offset; JSON body unchanged). `total: null` stays a
+ * first-class input for bases that do not send the header yet: pageCount
  * stays null and hasNext is inferred from the last fetched page being full
  * (the degraded pre-total behaviour), never fabricated.
  */
@@ -76,8 +76,9 @@ function saneLimit(limit: number): number {
   return Number.isFinite(limit) && limit > 0 ? Math.floor(limit) : 100;
 }
 
-function saneTotal(total: number | null | undefined): number | null {
+function saneTotal(total: number | string | null | undefined): number | null {
   if (total === null || total === undefined) return null;
+  if (typeof total === "string" && total.trim() === "") return null;
   const n = Number(total);
   return Number.isFinite(n) && n >= 0 ? Math.floor(n) : null;
 }
@@ -137,26 +138,16 @@ export function computeActivityPagination(input: ActivityPaginationInput): Activ
 }
 
 /**
- * Defensive total extraction. Accepts every retrocompatible shape the backend
- * could plausibly ship, in this precedence:
- *   1. headerTotal (e.g. `X-Total-Count` response header, when readable)
- *   2. object payload fields `total`, `totalCount`, `count`, `totalRecords`
- * A bare array payload (today's contract) yields null — the caller keeps the
- * degraded no-total pagination instead of inventing a count.
- * CABLEADO PENDIENTE: when Backend documents the exact field/header, set
- * `headerTotal` (or prune to that single field) at the one call site in
- * AccessConsole.fetchActivityPage; no other code needs to change.
+ * Parse the filtered total from the endpoint's `X-Total-Count` header
+ * (Backend contract: every 200 JSON and CSV response; COUNT(*) of all rows
+ * matching the filters, ignoring limit/offset — and the CSV export cap).
+ * Absent/invalid (old bases without the header) yields null — the caller
+ * keeps the degraded no-total pagination instead of inventing a count.
+ * The caller reads the header before parsing the JSON array; this helper
+ * is the single parsing point for the header value.
  */
-export function extractActivityTotal(payload: unknown, headerTotal?: string | number | null): number | null {
-  const fromHeader = saneTotal(headerTotal ?? null);
-  if (fromHeader !== null) return fromHeader;
-  if (payload === null || typeof payload !== "object" || Array.isArray(payload)) return null;
-  const rec = payload as Record<string, unknown>;
-  for (const key of ["total", "totalCount", "count", "totalRecords"] as const) {
-    const v = saneTotal(rec[key] as number | null | undefined);
-    if (v !== null) return v;
-  }
-  return null;
+export function extractActivityTotal(headerTotal?: string | number | null): number | null {
+  return saneTotal(headerTotal ?? null);
 }
 
 /** Rows from either today's bare-array payload or an object-wrapped payload. */

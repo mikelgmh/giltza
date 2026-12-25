@@ -5,8 +5,10 @@ import { readFile } from "node:fs/promises";
  * Numbered Activity pagination (237 mocked rows, page.route only — no DB,
  * HA never touched). The mock mirrors the real endpoint contract: JSON cap
  * 100/request with limit/offset, CSV export without a screen limit. Total
- * delivery is exercised defensively: the primary mock sends X-Total-Count
- * alongside today's bare-array body; the fallback mock sends no total at all.
+ * delivery follows the Backend contract exactly (73f8553): X-Total-Count
+ * header on 200 JSON (and CSV) with the filtered COUNT ignoring limit/offset,
+ * body unchanged as a bare array; the fallback mock sends no header at all
+ * (old base) and must still page in degraded mode.
  * Sensitivity: with the old «Cargar más» UI the «Página X de Y» / Anterior /
  * «Siguiente deshabilitado en la última» assertions do not exist (there was no
  * numbered control), so those tests fail there; the export test, by contrast,
@@ -84,7 +86,12 @@ async function mockApi(page: Page, opts: { sendTotal: boolean }, seen: { activit
         const body = "id,label\n" + rows.map((r) => `${r.id},${r.label}`).join("\n") + "\n";
         return route.fulfill({
           status: 200, contentType: "text/csv",
-          headers: { "Content-Disposition": 'attachment; filename="giltza-activity.csv"' }, body,
+          headers: {
+            "Content-Disposition": 'attachment; filename="giltza-activity.csv"',
+            // CSV also carries the full filtered total (may exceed exported
+            // rows when the server export cap truncates; here it is all rows).
+            ...(opts.sendTotal ? { "X-Total-Count": String(rows.length) } : {}),
+          }, body,
         });
       }
       const limit = Number(url.searchParams.get("limit") ?? 100);
