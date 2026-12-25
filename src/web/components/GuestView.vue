@@ -355,7 +355,7 @@ async function slideConfirmed(entityId: string): Promise<void> {
     slideX.value = { ...slideX.value, [entityId]: 0 };
     // With the geo alertdialog open, the focus trap owns focus (and its
     // return-to-invoker on close); do not steal it back to the arm button.
-    if (!geoAlert.value) nextTick(() => focusRef(armButtonRefs.value[entityId]));
+    if (!geoAlert.value && !geoAccuracyAlert.value) nextTick(() => focusRef(armButtonRefs.value[entityId]));
   }
 }
 
@@ -598,6 +598,8 @@ onBeforeUnmount(() => {
   Object.values(armTimers.value).forEach((timer) => window.clearTimeout(timer));
   geoTrap?.release();
   geoTrap = null;
+  geoAccuracyTrap?.release();
+  geoAccuracyTrap = null;
 });
 
 function getPosition(timeoutMs = 20000): Promise<{ lat: number; lng: number; accuracy: number | null }> {
@@ -788,7 +790,13 @@ async function unlock(entityId: string): Promise<"confirmed" | "sent" | false> {
     return "sent";
   } catch (e) {
     const code = (e as Error & { code?: string })?.code;
-    if (code === "outside_area") {
+    if (code === "gps_inaccurate") {
+      // A09: own code for imprecise GPS (checked BEFORE outside_area). The
+      // server never sends coordinates here; neither do we show any.
+      geoAccuracyReturnToEl = sliderKnobRefs.value[entityId] ?? armButtonRefs.value[entityId] ?? null;
+      geoEntityId = entityId;
+      geoAccuracyAlert.value = true;
+    } else if (code === "outside_area") {
       // Invoker for the geo dialog's focus trap, captured before it opens.
       geoReturnToEl = sliderKnobRefs.value[entityId] ?? armButtonRefs.value[entityId] ?? null;
       geoEntityId = entityId;
@@ -879,6 +887,56 @@ watch(geoAlert, async (open) => {
     });
   }
 });
+
+/** A09 imprecise-GPS alertdialog: same focus-trap treatment as the geo
+ *  dialog. Its primary action retries with a FRESH reading and the dialog
+ *  only closes once a fix is granted (or via X/Escape/overlay click). */
+const geoAccuracyAlert = ref(false);
+const geoAccuracyDialogRef = ref<HTMLElement | null>(null);
+let geoAccuracyTrap: ModalTrapHandle | null = null;
+let geoAccuracyReturnToEl: HTMLElement | null = null;
+const geoRetrying = ref(false);
+
+watch(geoAccuracyAlert, async (open) => {
+  if (open) {
+    await nextTick();
+    const el = geoAccuracyDialogRef.value;
+    if (el) {
+      geoAccuracyTrap = activateModalTrap(el, {
+        returnTo: geoAccuracyReturnToEl,
+        onEscape: () => {
+          geoAccuracyAlert.value = false;
+        },
+      });
+    }
+  } else {
+    geoAccuracyTrap?.release();
+    geoAccuracyTrap = null;
+    const entityId = geoEntityId;
+    nextTick(() => {
+      if (entityId && (document.activeElement === null || document.activeElement === document.body)) {
+        focusRef(armButtonRefs.value[entityId]);
+      }
+    });
+  }
+});
+
+/** Retry button of the imprecise-GPS dialog: fresh reading; closes only
+ *  with a granted fix. Coordinates are never displayed anywhere. */
+async function retryGeoReading(): Promise<void> {
+  if (geoRetrying.value) return;
+  geoRetrying.value = true;
+  try {
+    const coords = await getPosition(10000);
+    geoCoords.value = coords;
+    geoStatus.value = "granted";
+    geoAccuracyAlert.value = false;
+  } catch {
+    /* still no usable fix: keep the dialog open for another retry. */
+  } finally {
+    geoRetrying.value = false;
+  }
+}
 </script>
 
 <template>
@@ -1093,6 +1151,27 @@ watch(geoAlert, async (open) => {
         </div>
         <div class="qr-actions">
           <button class="primary-button" type="button" data-focus-initial :aria-label="t('g.geo.okLabel')" @click="geoAlert = false">{{ t("g.geo.ok") }}</button>
+        </div>
+      </div>
+    </div>
+    <div v-if="geoAccuracyAlert" class="qr-overlay" @click.self="geoAccuracyAlert = false">
+      <div
+        ref="geoAccuracyDialogRef"
+        class="qr-dialog"
+        role="alertdialog"
+        aria-modal="true"
+        tabindex="-1"
+        :aria-label="t('g.geo.lowAccuracyTitle')"
+      >
+        <div class="qr-heading">
+          <div>
+            <strong>{{ t("g.geo.lowAccuracyTitle") }}</strong>
+            <p>{{ t("g.geo.lowAccuracyBody") }}</p>
+          </div>
+          <button class="close-button" type="button" :aria-label="t('g.geo.closeNotice')" @click="geoAccuracyAlert = false"><Icon name="x" :size="18" /></button>
+        </div>
+        <div class="qr-actions">
+          <button class="primary-button" type="button" data-focus-initial :disabled="geoRetrying" @click="retryGeoReading">{{ t("g.geo.retryReading") }}</button>
         </div>
       </div>
     </div>
