@@ -41,6 +41,8 @@ interface AccessInfo {
   schedule: GuestSchedule | null;
   valid: boolean;
   active: boolean;
+  /** A06 server-derived status code (additive, optional for old servers). */
+  accessStatus?: string | null;
   linkable: boolean;
   deviceRegistered: boolean;
   allowMultiDevice?: boolean;
@@ -449,13 +451,28 @@ onMounted(async () => {
 });
 
 const slug = computed(() => props.slug || "");
-const showRevoked = computed(() => !loading.value && !notFound.value && info.value !== null && !info.value.active);
-const showExpired = computed(
-  () => !loading.value && !notFound.value && info.value !== null && info.value.active && !info.value.valid,
-);
-const showContent = computed(
-  () => !loading.value && !notFound.value && info.value !== null && info.value.active && info.value.valid,
-);
+type GuestAccessStatus = "vigente" | "programado" | "fuera_de_horario" | "caducado" | "revocado";
+
+/** A06: server-derived status code when the access payload carries it;
+ *  defensive fallback to the legacy active/valid derivation when absent
+ *  (active+invalid still shows the expired card, exactly as before). This
+ *  only chooses which explanatory card renders — no access rule changes;
+ *  the server re-verifies on every open regardless. */
+const effectiveAccessStatus = computed<GuestAccessStatus | null>(() => {
+  if (info.value === null) return null;
+  const s = info.value.accessStatus;
+  if (s === "vigente" || s === "programado" || s === "fuera_de_horario" || s === "caducado" || s === "revocado") {
+    return s;
+  }
+  if (!info.value.active) return "revocado";
+  return info.value.valid ? "vigente" : "caducado";
+});
+const statusBase = computed(() => !loading.value && !notFound.value && info.value !== null);
+const showRevoked = computed(() => statusBase.value && effectiveAccessStatus.value === "revocado");
+const showExpired = computed(() => statusBase.value && effectiveAccessStatus.value === "caducado");
+const showScheduled = computed(() => statusBase.value && effectiveAccessStatus.value === "programado");
+const showOutsideSchedule = computed(() => statusBase.value && effectiveAccessStatus.value === "fuera_de_horario");
+const showContent = computed(() => statusBase.value && effectiveAccessStatus.value === "vigente");
 const showLinkWarning = computed(
   () =>
     showContent.value &&
@@ -971,6 +988,16 @@ async function retryGeoReading(): Promise<void> {
         <span class="guest-icon denied"><Icon name="lock-keyhole" :size="22" /></span>
         <h1>{{ t("g.expired.title") }}</h1>
         <p>{{ t("g.expired.body") }}</p>
+      </div>
+      <div v-else-if="showScheduled" class="guest-card">
+        <span class="guest-icon denied"><Icon name="clock-3" :size="22" /></span>
+        <h1>{{ t("g.scheduled.title") }}</h1>
+        <p>{{ t("g.scheduled.body") }}</p>
+      </div>
+      <div v-else-if="showOutsideSchedule" class="guest-card">
+        <span class="guest-icon denied"><Icon name="lock-keyhole" :size="22" /></span>
+        <h1>{{ t("g.outsideSchedule.title") }}</h1>
+        <p>{{ t("g.outsideSchedule.body") }}</p>
       </div>
       <div v-else-if="showTaken" class="guest-card">
         <span class="guest-icon denied"><Icon name="lock-keyhole" :size="22" /></span>
