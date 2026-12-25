@@ -2591,6 +2591,12 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   25% { transform: translateX(270%) skewX(-12deg); }
   100% { transform: translateX(270%) skewX(-12deg); }
 }
+/* T-2: con el slider enfocado (el knob recibe el foco al armar y al
+ * interactuar por puntero) o en arrastre, el glare se pausa: nada se
+ * mueve bajo el foco ni bajo el dedo. Reduced-motion lo anula aparte. */
+.slide-track:focus-within::after, .slide-track.sliding::after {
+  animation-play-state: paused;
+}
 /* Knob distinguible del relleno (R1 lo dejó en var(--primary), mismo color
  * que el relleno ya pasado: 1,00:1 en claro al arrastrar). Ningún color
  * sólido contrasta >=3:1 a la vez con la pista clara y el relleno oscuro,

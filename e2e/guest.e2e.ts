@@ -105,7 +105,7 @@ interface SliderStyles {
   baseLabelColor: string;
   fillLabelColor: string;
   glareToken: string;
-  glareAfter: { content: string; animationName: string; animationDuration: string; backgroundImage: string; pointerEvents: string };
+  glareAfter: { content: string; animationName: string; animationDuration: string; animationPlayState: string; backgroundImage: string; pointerEvents: string };
 }
 
 async function sliderStyles(page: Page): Promise<SliderStyles> {
@@ -138,6 +138,7 @@ async function sliderStyles(page: Page): Promise<SliderStyles> {
         content: after.content,
         animationName: after.animationName,
         animationDuration: after.animationDuration,
+        animationPlayState: after.animationPlayState,
         backgroundImage: after.backgroundImage,
         pointerEvents: after.pointerEvents,
       },
@@ -492,4 +493,36 @@ test("dark guest header: giltza-dark.svg carga (200) y marca/secure/home-label/l
   for (const m of measured) {
     expect(contrast(parseRgb(m.color), parseRgb(m.bg)), `${m.name} ${m.color} on ${m.bg}`).toBeGreaterThanOrEqual(4.5);
   }
+});
+
+test("glare pausado con el knob enfocado y en none con reduced-motion", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 900 });
+  await page.emulateMedia({ colorScheme: "light", reducedMotion: "no-preference" });
+  await mockAccess(page, async (route) => {
+    await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(accessPayload()) });
+  });
+  await mockOpen(page, () => {});
+
+  await page.goto(`/guest/${SLUG}`);
+  await armSlider(page);
+  // Arming moves focus to the knob: focus-within on the track pauses glare.
+  await expect(page.getByRole("slider")).toBeFocused();
+  let s = await sliderStyles(page);
+  expect(s.glareAfter.animationName).toBe("slide-glare");
+  expect(s.glareAfter.animationPlayState).toBe("paused");
+
+  // Blurring the knob resumes the animation.
+  await page.getByRole("slider").blur();
+  s = await sliderStyles(page);
+  expect(s.glareAfter.animationPlayState).toBe("running");
+
+  // Refocusing pauses again.
+  await page.getByRole("slider").focus();
+  s = await sliderStyles(page);
+  expect(s.glareAfter.animationPlayState).toBe("paused");
+
+  // Reduced motion still disables it outright (not just paused).
+  await page.emulateMedia({ colorScheme: "light", reducedMotion: "reduce" });
+  s = await sliderStyles(page);
+  expect(s.glareAfter.animationName).toBe("none");
 });
