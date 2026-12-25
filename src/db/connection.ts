@@ -448,6 +448,17 @@ async function init() {
     // best effort: login falls back to SESSION_SECRET at request time
   }
 
+  // b3: pre-warm the local-account dummy scrypt hash at startup so the
+  // first unknown-user login pays the same single compare as any other
+  // failure (no first-probe timing oracle). Dynamic import: local-account
+  // imports this module, so a static cycle would deadlock init.
+  try {
+    const { warmLocalAccountDummyHash } = await import("./local-account");
+    warmLocalAccountDummyHash();
+  } catch {
+    /* best effort: verifyLocalAccount still warms lazily on first use */
+  }
+
   console.log(`🗄️  Database: ${prov} — ${url}`);
 }
 

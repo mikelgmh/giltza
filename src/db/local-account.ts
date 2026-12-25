@@ -115,6 +115,20 @@ function dummyHash(): string {
   return _dummyHash;
 }
 
+/**
+ * Pre-warm the dummy hash at startup (called from DB init): the FIRST
+ * unknown-user login must pay exactly one scrypt compare — the same work
+ * as a known user with a wrong password — not hash-generation + compare,
+ * which would make the first probe measurably slower and leak existence.
+ */
+export function warmLocalAccountDummyHash(): void {
+  dummyHash();
+}
+
+export function hasWarmedDummyHash(): boolean {
+  return _dummyHash !== null;
+}
+
 /** Verify credentials against the local hash. Unknown user and wrong
  *  password are indistinguishable (same scrypt work, same boolean false). */
 export async function verifyLocalAccount(username: string, password: string): Promise<boolean> {

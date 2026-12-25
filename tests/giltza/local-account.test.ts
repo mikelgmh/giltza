@@ -87,6 +87,30 @@ describe("local account store (db/local-account)", () => {
     expect(await verifyLocalAccount("owner", "")).toBe(false);
   });
 
+  it("dummy hash is warmed at startup and both failure paths pay the same scrypt work (b3)", async () => {
+    const { createLocalAccount, verifyLocalAccount, warmLocalAccountDummyHash, hasWarmedDummyHash } =
+      await import("@/db/local-account");
+    await createLocalAccount("timing-owner", STRONG);
+    warmLocalAccountDummyHash();
+    expect(hasWarmedDummyHash()).toBe(true);
+
+    const t0 = performance.now();
+    expect(await verifyLocalAccount("no-such-user", STRONG)).toBe(false);
+    const unknownMs = performance.now() - t0;
+
+    const t1 = performance.now();
+    expect(await verifyLocalAccount("timing-owner", "WrongPass1!")).toBe(false);
+    const knownMs = performance.now() - t1;
+
+    // Same measured work (one scrypt compare each), within a generous
+    // band so loaded CI machines do not flake.
+    expect(unknownMs).toBeGreaterThan(5);
+    expect(knownMs).toBeGreaterThan(5);
+    const ratio = unknownMs / knownMs;
+    expect(ratio).toBeGreaterThan(0.33);
+    expect(ratio).toBeLessThan(3);
+  });
+
   it("enforces unique username case-insensitively and rejects weak passwords", async () => {
     const { createLocalAccount } = await import("@/db/local-account");
     await createLocalAccount("dup", STRONG);
