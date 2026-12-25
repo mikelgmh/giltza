@@ -252,3 +252,54 @@ test("modal: al validar, la sección avanzada colapsada se abre sola y el foco c
   await expect(page.locator("#guest-multi-password-error")).toBeVisible();
   await expect(page.locator("#guest-multi-password")).toHaveAttribute("aria-describedby", /guest-multi-password-error/);
 });
+
+test("T1 geo P0: sin fijar punto no se crea en 0,0 (0 POST, error en el campo vacío); 0 explícito sí vale", async ({ page }) => {
+  const posts: Array<Record<string, unknown>> = [];
+  await page.route("**tiles.basemaps.cartocdn.com/**", (route) => route.abort());
+  await page.route("**demotiles.maplibre.org/**", (route) => route.abort());
+  await page.route("**photon.komoot.io/**", (route) => route.abort());
+  await page.setViewportSize({ width: 390, height: 900 });
+  await page.emulateMedia({ colorScheme: "light", reducedMotion: "no-preference" });
+  await page.route("**/api/giltza/**", async (route) => {
+    const url = new URL(route.request().url());
+    const p = url.pathname;
+    const json = (body: unknown, status = 200) =>
+      route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
+    if (route.request().method() === "POST" && p.endsWith("/guests")) {
+      posts.push(route.request().postDataJSON() as Record<string, unknown>);
+      return json({ slug: "geo-cero", name: "Ana Geo", relation: "Visita", expiresAt: null, expiresLabel: "", expiryPreset: "24h", schedule: null, active: true, valid: true, entities: [] });
+    }
+    if (p.endsWith("/auth/status")) return json({ admin: true });
+    if (p.endsWith("/setup")) return json({ complete: true, missing: [], values: { haUrl: "", externalUrl: "", trustedProxies: "", suggestedProxy: "", haToken: "", managedByAddon: false, localAccountSet: true } });
+    if (p.endsWith("/devices")) return json(makeDevices(1));
+    if (p.endsWith("/guests")) return json([]);
+    if (p.endsWith("/activity")) return json([]);
+    if (p.endsWith("/status")) return json({ haConnected: true, haVersion: "2026.1", appVersion: "2.23.0", externalUrl: "", counts: { guests: 0, activeGuests: 0, devices: 1, todayAccesses: 0 } });
+    return json({});
+  });
+  await page.goto("/", { waitUntil: "networkidle" });
+  await page.locator(".page-heading .primary-button").first().click();
+  await expect(page.locator(".form-dialog")).toBeVisible();
+  await page.locator("#guest-name-input").fill("Ana Geo");
+  await page.locator(".adv-toggle", { hasText: "Ubicación" }).click();
+  await page.locator(".device-choice", { hasText: "Limitar por ubicación" }).locator("input[type='checkbox']").check();
+  await expect(page.locator("#guest-geo-lat")).toBeVisible();
+
+  // Sin punto: ni un POST (pre-fix Number("")===0 creaba el acceso en 0,0).
+  await page.locator(".form-dialog .form-footer .primary-button").click();
+  await expect(page.locator("#guest-geo-error")).toBeVisible();
+  await expect(page.locator("#guest-geo-lat")).toBeFocused();
+  expect(posts).toHaveLength(0);
+
+  // Solo lat=0 explícito: sigue faltando lng, el error/foco va a lng.
+  await page.locator("#guest-geo-lat").fill("0");
+  await page.locator(".form-dialog .form-footer .primary-button").click();
+  await expect(page.locator("#guest-geo-lng")).toBeFocused();
+  expect(posts).toHaveLength(0);
+
+  // 0,0 explícito: válido y se envía como 0 (no como vacío).
+  await page.locator("#guest-geo-lng").fill("0");
+  await page.locator(".form-dialog .form-footer .primary-button").click();
+  await expect.poll(() => posts.length).toBe(1);
+  expect(posts[0]).toMatchObject({ geoLat: 0, geoLng: 0, geoRadiusM: 100 });
+});

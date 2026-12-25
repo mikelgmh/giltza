@@ -15,6 +15,7 @@ import { smoothBehavior } from "../lib/reduced-motion";
 import { activateModalTrap, nextTrapIndex, type ModalTrapHandle } from "../lib/focus-trap";
 import { shareOrCopy } from "../lib/share";
 import { sectionForFieldId, type AdvSectionId } from "../lib/form-sections";
+import { firstEmptyGeoField, parseGeoValues } from "../lib/geo-values";
 import {
   buildActivityQuery,
   clampActivityPage,
@@ -198,15 +199,17 @@ const geoLng = ref("");
 const geoRadius = ref("100");
 /** Punto numérico para el mapa (null = sin fijar: el mapa muestra vista general). */
 const geoPickerLat = computed(() => {
-  const v = Number(geoLat.value);
-  return geoLat.value !== "" && Number.isFinite(v) ? v : null;
+  const text = String(geoLat.value ?? "").trim();
+  const v = Number(text);
+  return text !== "" && Number.isFinite(v) ? v : null;
 });
 const geoPickerLng = computed(() => {
-  const v = Number(geoLng.value);
-  return geoLng.value !== "" && Number.isFinite(v) ? v : null;
+  const text = String(geoLng.value ?? "").trim();
+  const v = Number(text);
+  return text !== "" && Number.isFinite(v) ? v : null;
 });
 const geoPickerRadius = computed(() => {
-  const v = Number(geoRadius.value);
+  const v = Number(String(geoRadius.value ?? "").trim());
   return Number.isFinite(v) && v > 0 ? v : 100;
 });
 const notice = ref("");
@@ -303,7 +306,7 @@ const limitsSummary = computed(() => {
 });
 const multiSummary = computed(() => t(allowMulti.value ? "c.form.advMultiOn" : "c.form.advMultiOff"));
 const geoSummary = computed(() =>
-  geoEnabled.value ? t("c.form.advGeoOn", { r: geoRadius.value.trim() || "—" }) : t("c.form.advGeoOff"),
+  geoEnabled.value ? t("c.form.advGeoOn", { r: String(geoRadius.value ?? "").trim() || "—" }) : t("c.form.advGeoOff"),
 );
 const qrSlug = ref<string | null>(null);
 
@@ -1523,17 +1526,9 @@ const multiPasswordNeedsValue = computed(() => {
 });
 
 function geoValues(): { lat: number; lng: number; r: number } | null {
-  const lat = Number(geoLat.value);
-  const lng = Number(geoLng.value);
-  const r = Number(geoRadius.value);
-  if (
-    !Number.isFinite(lat) || lat < -90 || lat > 90 ||
-    !Number.isFinite(lng) || lng < -180 || lng > 180 ||
-    !Number.isFinite(r) || r < 10 || r > 5000
-  ) {
-    return null;
-  }
-  return { lat, lng, r };
+  // lib/geo-values: vacío ≠ 0 (sin punto fijado no se crea el acceso en
+  // 0,0) y coerción String() para valores number|string (T1/T4).
+  return parseGeoValues(geoLat.value, geoLng.value, geoRadius.value);
 }
 
 // Mapa (mapcn-vue): click/drag mueve el marcador; el círculo muestra el radio.
@@ -1593,7 +1588,8 @@ function validateForm(): boolean {
   }
   if (geoEnabled.value && !geoValues()) {
     formErrs.value = { geo: t("c.n.badGeo") };
-    firstInvalidField.value = "guest-geo-lat";
+    // Error asociado al campo vacío (lat primero; 0 explícito no es vacío).
+    firstInvalidField.value = firstEmptyGeoField(geoLat.value, geoLng.value) === "lng" ? "guest-geo-lng" : "guest-geo-lat";
     return false;
   }
   if (allowMulti.value) {
