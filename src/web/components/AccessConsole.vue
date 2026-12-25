@@ -37,6 +37,7 @@ import {
   resolveAccessStatus,
 } from "../lib/access-status";
 import { isStrongGuestPassword } from "@/shared/guest-password";
+import { isValidLocalPassword, isValidLocalUsername } from "@/shared/local-account";
 import { isValidTrustedProxies } from "@/shared/trusted-proxies";
 import GeoMapPicker from "./GeoMapPicker.vue";
 
@@ -842,42 +843,111 @@ async function saveSettings(): Promise<void> {
   }
 }
 
-/* ── Standalone admin login (Home Assistant) ── */
+/* ── Standalone admin login (local Giltza account) ──
+ * Normal path: username + password against the local account created in
+ * the first-run wizard. The HA token is never asked here again. Two
+ * one-time exceptions: a fresh install goes straight to the wizard (which
+ * asks HA URL+token once and creates the account in the same save), and a
+ * legacy install without a local account logs in once with its stored HA
+ * token (`legacy-ha` mode) and then creates the local account. */
 
-type AuthState = "checking" | "login" | "ok";
+type AuthState = "checking" | "login" | "create-account" | "ok";
 
 const authState = ref<AuthState>("checking");
-const loginHaUrl = ref("");
+const loginMode = ref<"local" | "legacy-ha">("local");
+const loginUsername = ref("");
+const loginPassword = ref("");
 const loginHaToken = ref("");
 const loginBusy = ref(false);
-const loginUnrestricted = ref(false);
 
-async function checkAuth(): Promise<boolean> {
+const newUsername = ref("");
+const newPassword = ref("");
+const newPasswordConfirm = ref("");
+const createBusy = ref(false);
+const createErrors = ref<Record<string, string>>({});
+
+async function checkAuth(): Promise<{ admin: boolean; needsLocalAccount: boolean }> {
   try {
-    const s = await api<{ admin: boolean }>("/api/giltza/auth/status");
-    return s.admin === true;
+    const s = await api<{ admin: boolean; needsLocalAccount?: boolean }>("/api/giltza/auth/status");
+    return { admin: s.admin === true, needsLocalAccount: s.needsLocalAccount === true };
   } catch {
-    return false;
+    return { admin: false, needsLocalAccount: false };
   }
 }
+
+async function enterConsole(): Promise<void> {
+  authState.value = "ok";
+  await loadSetup();
+  prefillSettings();
+  await loadAll();
+}
+
+const loginValid = computed(() =>
+  loginMode.value === "legacy-ha"
+    ? loginHaToken.value.trim() !== ""
+    : loginUsername.value.trim() !== "" && loginPassword.value !== "",
+);
 
 async function doLogin(): Promise<void> {
   dismissNotice();
   loginBusy.value = true;
   try {
-    const r = await api<{ ok: boolean; adminRestricted?: boolean }>("/api/giltza/auth/login", {
+    const body =
+      loginMode.value === "legacy-ha"
+        ? { haToken: loginHaToken.value }
+        : { username: loginUsername.value.trim(), password: loginPassword.value };
+    const r = await api<{ ok: boolean; needsLocalAccount?: boolean }>("/api/giltza/auth/login", {
       method: "POST",
-      body: JSON.stringify({ haUrl: loginHaUrl.value.trim(), haToken: loginHaToken.value }),
+      body: JSON.stringify(body),
     });
-    loginUnrestricted.value = r.adminRestricted === true;
+    loginPassword.value = "";
     loginHaToken.value = "";
-    authState.value = "ok";
-    await loadSetup();
-    await loadAll();
+    if (r.needsLocalAccount === true) {
+      // Legacy migration: the session proves HA ownership; the local
+      // account must be created before the console opens.
+      authState.value = "create-account";
+      return;
+    }
+    await enterConsole();
   } catch (e) {
-    showNotice(t("c.setup.saveError", { error: errorText(e, t) }), "error");
+    showNotice(errorText(e, t), "error");
   } finally {
     loginBusy.value = false;
+  }
+}
+
+const createValid = computed(
+  () =>
+    isValidLocalUsername(newUsername.value) &&
+    isValidLocalPassword(newPassword.value) &&
+    newPasswordConfirm.value === newPassword.value &&
+    newPassword.value !== "",
+);
+
+async function doCreateLocalAccount(): Promise<void> {
+  const errs: Record<string, string> = {};
+  if (!isValidLocalUsername(newUsername.value)) errs.localUsername = t("c.setup.err.localUsername");
+  if (!isValidLocalPassword(newPassword.value)) errs.localPassword = t("c.setup.err.localPassword");
+  if (newPasswordConfirm.value !== newPassword.value) errs.localPasswordConfirm = t("c.setup.err.localPasswordConfirm");
+  createErrors.value = errs;
+  if (Object.keys(errs).length > 0) return;
+  dismissNotice();
+  createBusy.value = true;
+  try {
+    await api("/api/giltza/auth/create-local-account", {
+      method: "POST",
+      body: JSON.stringify({ username: newUsername.value.trim(), password: newPassword.value }),
+    });
+    newPassword.value = "";
+    newPasswordConfirm.value = "";
+    createErrors.value = {};
+    await enterConsole();
+  } catch (e) {
+    const err = e as Error & { field?: string };
+    if (err.field) createErrors.value = { ...createErrors.value, [err.field]: errorText(e, t) };
+    else showNotice(errorText(e, t), "error");
+  } finally {
+    createBusy.value = false;
   }
 }
 
@@ -900,6 +970,9 @@ function onSetupDone(): void {
   void loadStatus().catch(() => {});
   void refreshPublicHealth();
   void loadSetup().then(() => prefillSettings());
+  // Fresh standalone: the wizard save just issued the session, so the
+  // console data can (and must) load now.
+  void loadAll();
 }
 
 /** A07: wizard post-save «add first door» — close wizard, go to Devices and
@@ -913,17 +986,38 @@ function onSetupAddFirstDoor(): void {
 onMounted(async () => {
   await loadSetup();
   prefillSettings();
-  const admin = await checkAuth();
-  if (admin) {
+  const { admin, needsLocalAccount } = await checkAuth();
+  const values = setupStatus.value?.values;
+  // Fresh standalone install: no HA config anywhere and no local account.
+  // The wizard is public and is the ONLY place HA URL+token are asked
+  // (its save also creates the local account and issues the session), so
+  // skip the login gate entirely and show the wizard over the console.
+  const freshStandalone =
+    !!setupStatus.value &&
+    !setupStatus.value.complete &&
+    !!values &&
+    !values.managedByAddon &&
+    values.localAccountSet === false &&
+    !values.haTokenSet &&
+    !values.haUrl;
+  if (admin && needsLocalAccount) {
+    // Legacy install with a live session: keep the session, but the local
+    // account must be created once before the console opens.
+    authState.value = "create-account";
+  } else if (admin) {
     authState.value = "ok";
     await loadAll();
-  } else if (setupStatus.value && !setupStatus.value.complete) {
-    // Fresh standalone install: the wizard is public, but saving needs a
-    // session — stay on the login gate until the HA login succeeds.
-    loginHaUrl.value = setupStatus.value.values.haUrl ?? "";
+  } else if (freshStandalone) {
+    authState.value = "ok";
+    // Console data loads when the wizard finishes (onSetupDone): until
+    // the save issues the session every admin API would 403.
+  } else if (needsLocalAccount) {
+    // Legacy install without a session: one-time HA-token login (the URL
+    // is already stored and only shown), then create the local account.
+    loginMode.value = "legacy-ha";
     authState.value = "login";
   } else {
-    loginHaUrl.value = setupStatus.value?.values.haUrl ?? "";
+    loginMode.value = "local";
     authState.value = "login";
   }
 });
@@ -2001,44 +2095,115 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
               <span class="lock-icon"><Icon name="key-round" :size="18" /></span>
               <div>
                 <h1>{{ t("c.auth.title") }}</h1>
-                <p>{{ t("c.auth.sub") }}</p>
+                <p>{{ loginMode === "legacy-ha" ? t("c.auth.legacySub") : t("c.auth.sub") }}</p>
               </div>
             </div>
             <div class="login-body">
-              <label class="login-field">{{ t("c.setup.haUrlLabel") }}
+              <template v-if="loginMode === 'legacy-ha'">
+                <p v-if="setupStatus?.values.haUrl" class="login-note">
+                  <Icon name="link-2" :size="14" /> {{ t("c.setup.haUrlLabel") }}: {{ setupStatus.values.haUrl }}
+                </p>
+                <label class="login-field">{{ t("c.setup.haTokenLabel") }}
+                  <input
+                    v-model="loginHaToken"
+                    type="password"
+                    autocomplete="current-password"
+                    :placeholder="t('c.setup.haTokenPh')"
+                    @keyup.enter="doLogin"
+                  />
+                </label>
+              </template>
+              <template v-else>
+                <label class="login-field">{{ t("c.auth.username") }}
+                  <input
+                    v-model="loginUsername"
+                    type="text"
+                    autocomplete="username"
+                    spellcheck="false"
+                    @keyup.enter="doLogin"
+                  />
+                </label>
+                <label class="login-field">{{ t("c.auth.password") }}
+                  <input
+                    v-model="loginPassword"
+                    type="password"
+                    autocomplete="current-password"
+                    @keyup.enter="doLogin"
+                  />
+                </label>
+              </template>
+              <p v-if="notice" class="login-error" role="alert"><Icon name="x" :size="14" /> {{ notice }}</p>
+              <div class="login-actions">
+                <button
+                  type="button"
+                  class="primary-button"
+                  :disabled="loginBusy || !loginValid"
+                  @click="doLogin"
+                >
+                  <Icon name="key-round" :size="15" />
+                  {{ loginBusy ? t("c.auth.loggingIn") : t("c.auth.login") }}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+    </template>
+    <template v-else-if="authState === 'create-account'">
+      <section class="workspace">
+        <div class="content">
+          <div class="view-panel login-panel">
+            <div class="view-panel-intro">
+              <span class="lock-icon"><Icon name="shield-check" :size="18" /></span>
+              <div>
+                <h1>{{ t("c.auth.createTitle") }}</h1>
+                <p>{{ t("c.auth.createSub") }}</p>
+              </div>
+            </div>
+            <div class="login-body">
+              <label class="login-field">{{ t("c.auth.username") }}
                 <input
-                  v-model="loginHaUrl"
-                  type="url"
-                  autocomplete="off"
+                  v-model="newUsername"
+                  type="text"
+                  autocomplete="username"
                   spellcheck="false"
-                  :placeholder="t('c.setup.haUrlPh')"
+                  @input="delete createErrors.localUsername"
                 />
               </label>
-              <label class="login-field">{{ t("c.setup.haTokenLabel") }}
+              <p v-if="createErrors.localUsername" class="login-error" role="alert"><Icon name="x" :size="14" /> {{ createErrors.localUsername }}</p>
+              <label class="login-field">{{ t("c.auth.password") }}
                 <input
-                  v-model="loginHaToken"
+                  v-model="newPassword"
                   type="password"
-                  autocomplete="off"
-                  :placeholder="t('c.setup.haTokenPh')"
-                  @keyup.enter="doLogin"
+                  autocomplete="new-password"
+                  @input="delete createErrors.localPassword"
+                  @keyup.enter="doCreateLocalAccount"
                 />
               </label>
-              <p v-if="loginUnrestricted" class="login-note">
-                <Icon name="shield-check" :size="14" /> {{ t("c.auth.unrestricted") }}
-              </p>
-              <p v-if="setupStatus && !setupStatus.complete" class="login-note">
-                <Icon name="key-round" :size="14" /> {{ t("c.setup.doubleTokenNote") }}
+              <p v-if="createErrors.localPassword" class="login-error" role="alert"><Icon name="x" :size="14" /> {{ createErrors.localPassword }}</p>
+              <label class="login-field">{{ t("c.auth.confirmPassword") }}
+                <input
+                  v-model="newPasswordConfirm"
+                  type="password"
+                  autocomplete="new-password"
+                  @input="delete createErrors.localPasswordConfirm"
+                  @keyup.enter="doCreateLocalAccount"
+                />
+              </label>
+              <p v-if="createErrors.localPasswordConfirm" class="login-error" role="alert"><Icon name="x" :size="14" /> {{ createErrors.localPasswordConfirm }}</p>
+              <p class="login-note">
+                <Icon name="key-round" :size="14" /> {{ t("c.setup.localNote") }}
               </p>
               <p v-if="notice" class="login-error" role="alert"><Icon name="x" :size="14" /> {{ notice }}</p>
               <div class="login-actions">
                 <button
                   type="button"
                   class="primary-button"
-                  :disabled="loginBusy || !loginHaUrl.trim() || !loginHaToken.trim()"
-                  @click="doLogin"
+                  :disabled="createBusy || !createValid"
+                  @click="doCreateLocalAccount"
                 >
-                  <Icon name="key-round" :size="15" />
-                  {{ loginBusy ? t("c.auth.loggingIn") : t("c.auth.login") }}
+                  <Icon name="shield-check" :size="15" />
+                  {{ createBusy ? t("c.auth.creating") : t("c.auth.createButton") }}
                 </button>
               </div>
             </div>
