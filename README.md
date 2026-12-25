@@ -290,6 +290,20 @@ what each mechanism protects, and what it does **not**.
   admin requests must arrive through the Supervisor ingress proxy (peer-IP
   checked, fail-closed: unresolvable Supervisor IPs deny, never trust), so a
   forged `X-Ingress-Path` header from outside is rejected.
+- **Legacy migration behind a websocket-blocking proxy** — The one-time
+  legacy migration (creating the first local account on an install that
+  predates local accounts) requires a *proven* Home Assistant
+  administrator, checked live against the stored HA URL. If your reverse
+  proxy strips websocket upgrades (`Upgrade`/`Connection` headers), that
+  check cannot complete and the migration correctly fails closed with
+  `403` — even with the right token. This is deliberate: the migration
+  claims the first administrator account, so an unverifiable role must
+  never pass, and this must not be "worked around" by disabling the
+  check. To migrate legitimately in that situation, either allow the
+  websocket upgrade on the proxy path to Home Assistant, or temporarily
+  point the stored HA URL at Home Assistant's direct LAN address,
+  perform the migration (create the local account), and restore the
+  public HA URL afterwards.
 - **Rate limits** — Opens (5/min/IP), device binds (20/min/IP), guest-status
   reads (30/min/IP), and guest passwords are throttled in memory. The client IP
   comes from the socket peer; `X-Forwarded-For` is only trusted from loopback
