@@ -1,9 +1,12 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import Icon from "./Icon.vue";
 import { apiUrl } from "../lib/api";
 import { useI18n } from "../lib/i18n";
 import { formatExpiryLabel } from "../lib/expiry-label";
+import { codedError, errorText } from "../lib/errors";
+import { openOutcomeFromBody } from "../lib/open-outcome";
+import { activateModalTrap, type ModalTrapHandle } from "../lib/focus-trap";
 
 const props = defineProps<{ slug: string }>();
 
@@ -38,6 +41,8 @@ interface AccessInfo {
   schedule: GuestSchedule | null;
   valid: boolean;
   active: boolean;
+  /** A06 server-derived status code (additive, optional for old servers). */
+  accessStatus?: string | null;
   linkable: boolean;
   deviceRegistered: boolean;
   allowMultiDevice?: boolean;
@@ -49,14 +54,36 @@ interface AccessInfo {
 
 const loading = ref(true);
 const notFound = ref(false);
+const loadError = ref("");
+const loadRetryLeft = ref(0);
+const retrying = ref(false);
+let loadRetryTimer: number | undefined;
+let effectiveSlug = "";
+let accessInFlight: Promise<void> | null = null;
+let lastAccessAt = 0;
+let nextAutoRefreshAt = 0;
 const info = ref<AccessInfo | null>(null);
 const deviceKey = ref("");
 const linking = ref(false);
 const linkDone = ref(false);
 const linkError = ref("");
+const passwordInvalid = ref(false);
 const multiPassword = ref("");
+const showMultiPw = ref(false);
 const opening = ref<Record<string, boolean>>({});
-const openMessage = ref("");
+/** Per-entity result message, rendered inside that entity's card. */
+const entityMessages = ref<Record<string, { text: string; kind: "ok" | "error" | "neutral" }>>({});
+
+function setEntityMessage(entityId: string, text: string, kind: "ok" | "error" | "neutral"): void {
+  entityMessages.value = { ...entityMessages.value, [entityId]: { text, kind } };
+}
+
+function clearEntityMessage(entityId: string): void {
+  if (!(entityId in entityMessages.value)) return;
+  const next = { ...entityMessages.value };
+  delete next[entityId];
+  entityMessages.value = next;
+}
 
 function slugFromLocation(): string {
   const parts = window.location.pathname.split("/").filter(Boolean);
@@ -77,57 +104,53 @@ function getDeviceKey(slug: string): string {
   }
 }
 
-async function fetchAccess(slug: string, key: string): Promise<void> {
+const ACCESS_TIMEOUT_MS = 10_000;
+
+/** Coalesce concurrent access loads: callers that arrive while a fetch is
+ *  already in flight share that same request instead of stacking new ones
+ *  (the endpoint is rate-limited to 30 req/min/IP). */
+function fetchAccess(slug: string, key: string): Promise<void> {
+  if (accessInFlight) return accessInFlight;
+  accessInFlight = (async () => {
+    lastAccessAt = Date.now();
+    try {
+      await fetchAccessOnce(slug, key);
+    } finally {
+      accessInFlight = null;
+    }
+  })();
+  return accessInFlight;
+}
+
+async function fetchAccessOnce(slug: string, key: string): Promise<void> {
   // The device key travels in a header, never in the URL (server access logs
   // and browser history must not see it). The server still accepts the legacy
   // `?deviceKey=` query for older cached clients.
-  const res = await fetch(apiUrl(`/api/giltza/guests/${encodeURIComponent(slug)}/access`), {
-    headers: { "X-Device-Key": key },
-  });
+  // Client timeout ~10 s: a hung connection lands on the load-error card
+  // (with Reintentar) instead of spinning forever.
+  const ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
+  const timer = ctrl ? window.setTimeout(() => ctrl.abort(), ACCESS_TIMEOUT_MS) : undefined;
+  let res: Response;
+  try {
+    res = await fetch(apiUrl(`/api/giltza/guests/${encodeURIComponent(slug)}/access`), {
+      headers: { "X-Device-Key": key },
+      signal: ctrl?.signal,
+    });
+  } finally {
+    if (timer !== undefined) window.clearTimeout(timer);
+  }
   if (res.status === 404) {
     notFound.value = true;
     return;
   }
-  if (!res.ok) throw codedError(await res.text().catch(() => ""), `HTTP ${res.status}`);
+  if (!res.ok) throw codedError(await res.text().catch(() => ""), `HTTP ${res.status}`, res.status);
   info.value = (await res.json()) as AccessInfo;
-}
-
-/** Parse a `{ error, code, retryAfter }` JSON body into an Error carrying
- * `code` (+ `retryAfter` when the server sends one, e.g. rate limits).
- * Proxy/ingress failures come back as HTML pages: those are never shown. */
-function codedError(raw: string, fallback: string): Error {
-  const looksHtml = /^\s*</.test(raw);
-  let code: string | undefined;
-  let retryAfter: number | undefined;
-  let detail = looksHtml ? "" : raw;
-  if (!looksHtml) {
-    try {
-      const parsed = JSON.parse(raw) as { code?: unknown; error?: unknown; retryAfter?: unknown };
-      if (typeof parsed?.code === "string") code = parsed.code;
-      if (typeof parsed?.error === "string") detail = parsed.error;
-      if (typeof parsed?.retryAfter === "number" && Number.isFinite(parsed.retryAfter)) {
-        retryAfter = Math.max(1, Math.ceil(parsed.retryAfter));
-      }
-    } catch {
-      /* non-JSON error body: keep raw text. */
-    }
-  }
-  const err = new Error(detail || fallback) as Error & { code?: string; retryAfter?: number };
-  if (code) err.code = code;
-  if (retryAfter !== undefined) err.retryAfter = retryAfter;
-  return err;
-}
-
-/** Server `code` → localized string; falls back to the server detail text. */
-function errorText(e: unknown): string {
-  const err = e as (Error & { code?: string }) | null;
-  const code = err?.code;
-  if (code) {
-    const key = `err.${code}`;
-    const localized = t(key);
-    if (localized !== key) return localized;
-  }
-  return err?.message || t("err.unknown");
+  // A successful (re)load clears the not-found and load-error states.
+  notFound.value = false;
+  loadError.value = "";
+  loadRetryLeft.value = 0;
+  window.clearInterval(loadRetryTimer);
+  loadRetryTimer = undefined;
 }
 
 const localizedExpiryLabel = computed(() =>
@@ -148,6 +171,59 @@ const slideX = ref<Record<string, number>>({});
 const sliding = ref<Record<string, boolean>>({});
 const sliderTrack = ref<Record<string, HTMLElement | null>>({});
 const openedTimer = ref<Record<string, number | undefined>>({});
+const armTimers = ref<Record<string, number | undefined>>({});
+const armButtonRefs = ref<Record<string, HTMLButtonElement | null>>({});
+const sliderKnobRefs = ref<Record<string, HTMLElement | null>>({});
+const openedButtonRefs = ref<Record<string, HTMLButtonElement | null>>({});
+
+/** How long an armed slider stays armed before auto-disarming (announced). */
+const ARM_TIMEOUT_MS = 20_000;
+
+function focusRef(el: HTMLElement | null | undefined): void {
+  try {
+    el?.focus();
+  } catch {
+    /* element gone (state changed): nothing to focus. */
+  }
+}
+
+/** Protected haptics: one short pulse only on a verified success, a
+ *  double one only on failure — never before the outcome is known.
+ *  Never allowed to break the gesture (unsupported / blocked contexts). */
+function vibrate(pattern: number | number[]): void {
+  try {
+    if (typeof navigator !== "undefined" && typeof navigator.vibrate === "function") {
+      navigator.vibrate(pattern);
+    }
+  } catch {
+    /* vibration unavailable: continue silently. */
+  }
+}
+
+function clearArmTimer(entityId: string): void {
+  window.clearTimeout(armTimers.value[entityId]);
+}
+
+function startArmTimer(entityId: string): void {
+  clearArmTimer(entityId);
+  armTimers.value[entityId] = window.setTimeout(() => {
+    if (sliderMode(entityId) === "armed" && !opening.value[entityId]) {
+      cancelSlider(entityId, "timeout");
+    }
+  }, ARM_TIMEOUT_MS);
+}
+
+/** Disarm a slider without actuating: back to idle, announced in the
+ *  entity's live message, focus returned to the arm button. */
+function cancelSlider(entityId: string, reason: "cancel" | "timeout" = "cancel"): void {
+  if (opening.value[entityId]) return;
+  clearArmTimer(entityId);
+  sliding.value = { ...sliding.value, [entityId]: false };
+  sliderState.value = { ...sliderState.value, [entityId]: "idle" };
+  slideX.value = { ...slideX.value, [entityId]: 0 };
+  setEntityMessage(entityId, t(reason === "timeout" ? "g.slideTimeout" : "g.slideCancelled"), "neutral");
+  nextTick(() => focusRef(armButtonRefs.value[entityId]));
+}
 
 function sliderMode(entityId: string): "idle" | "armed" | "opened" {
   return sliderState.value[entityId] ?? "idle";
@@ -162,8 +238,13 @@ function armSlider(entityId: string): void {
   const ent = findEntity(entityId);
   if (ent && isExhausted(ent)) return;
   window.clearTimeout(openedTimer.value[entityId]);
+  clearEntityMessage(entityId);
   sliderState.value = { ...sliderState.value, [entityId]: "armed" };
   slideX.value = { ...slideX.value, [entityId]: 0 };
+  startArmTimer(entityId);
+  // Focus moves to the slider knob so keyboard/screen-reader users land on
+  // the control they just armed; it stays there across slideX updates.
+  nextTick(() => focusRef(sliderKnobRefs.value[entityId]));
 }
 
 function maxSlide(entityId: string): number {
@@ -176,6 +257,7 @@ function maxSlide(entityId: string): number {
 
 function slideStart(entityId: string, e: PointerEvent): void {
   if (sliderMode(entityId) !== "armed" || !!opening.value[entityId]) return;
+  startArmTimer(entityId);
   sliding.value = { ...sliding.value, [entityId]: true };
   // Synthetic dispatches (tests) have no active pointer: never let capture
   // break the gesture — sliding is already armed above.
@@ -197,6 +279,48 @@ function slideMove(entityId: string, e: PointerEvent): void {
   slideX.value = { ...slideX.value, [entityId]: x };
 }
 
+function slidePercent(entityId: string): number {
+  const max = maxSlide(entityId);
+  if (max <= 0) return 0;
+  return Math.round(((slideX.value[entityId] ?? 0) / max) * 100);
+}
+
+/** APG slider keyboard support: arrows step 10 %, PageUp/PageDown 25 %,
+ *  Home/End jump to the ends. Reaching the same 90 % threshold as the touch
+ *  gesture confirms the slide. */
+function slideKeydown(entityId: string, e: KeyboardEvent): void {
+  if (sliderMode(entityId) !== "armed" || !!opening.value[entityId]) return;
+  let pct = slidePercent(entityId);
+  switch (e.key) {
+    case "ArrowRight":
+    case "ArrowUp":
+      pct = Math.min(100, pct + 10);
+      break;
+    case "ArrowLeft":
+    case "ArrowDown":
+      pct = Math.max(0, pct - 10);
+      break;
+    case "PageUp":
+      pct = Math.min(100, pct + 25);
+      break;
+    case "PageDown":
+      pct = Math.max(0, pct - 25);
+      break;
+    case "Home":
+      pct = 0;
+      break;
+    case "End":
+      pct = 100;
+      break;
+    default:
+      return;
+  }
+  e.preventDefault();
+  startArmTimer(entityId);
+  slideX.value = { ...slideX.value, [entityId]: Math.round((pct / 100) * maxSlide(entityId)) };
+  if (pct >= 90) void slideConfirmed(entityId);
+}
+
 async function slideEnd(entityId: string): Promise<void> {
   if (!sliding.value[entityId]) return;
   sliding.value = { ...sliding.value, [entityId]: false };
@@ -211,41 +335,159 @@ async function slideEnd(entityId: string): Promise<void> {
 }
 
 async function slideConfirmed(entityId: string): Promise<void> {
-  const ok = await unlock(entityId);
-  if (ok) {
+  clearArmTimer(entityId);
+  const result = await unlock(entityId);
+  if (result === "confirmed") {
+    vibrate(25);
     sliderState.value = { ...sliderState.value, [entityId]: "opened" };
     window.clearTimeout(openedTimer.value[entityId]);
     openedTimer.value[entityId] = window.setTimeout(() => {
+      const openedEl = openedButtonRefs.value[entityId];
+      const hadFocus = !!openedEl && document.activeElement === openedEl;
       sliderState.value = { ...sliderState.value, [entityId]: "idle" };
       slideX.value = { ...slideX.value, [entityId]: 0 };
+      if (hadFocus) nextTick(() => focusRef(armButtonRefs.value[entityId]));
     }, 3000);
+    nextTick(() => focusRef(openedButtonRefs.value[entityId]));
   } else {
+    // "sent" (order accepted, state not confirmed open) and failure both go
+    // back to idle; the per-entity message explains what actually happened.
+    if (result === false) vibrate([40, 80, 40]);
     sliderState.value = { ...sliderState.value, [entityId]: "idle" };
     slideX.value = { ...slideX.value, [entityId]: 0 };
+    // With the geo alertdialog open, the focus trap owns focus (and its
+    // return-to-invoker on close); do not steal it back to the arm button.
+    if (!geoAlert.value && !geoAccuracyAlert.value) nextTick(() => focusRef(armButtonRefs.value[entityId]));
   }
 }
 
-onMounted(async () => {
-  const slug = props.slug || slugFromLocation();
-  deviceKey.value = getDeviceKey(slug);
+/** Tras un 429 al cargar, deshabilita Reintentar con cuenta atrás
+ *  (respeta el `retryAfter` del servidor). */
+function startLoadRetryCooldown(seconds: number): void {
+  window.clearInterval(loadRetryTimer);
+  loadRetryLeft.value = Math.max(1, Math.min(600, Math.ceil(seconds)));
+  loadRetryTimer = window.setInterval(() => {
+    loadRetryLeft.value -= 1;
+    if (loadRetryLeft.value <= 0) {
+      window.clearInterval(loadRetryTimer);
+      loadRetryTimer = undefined;
+      loadRetryLeft.value = 0;
+    }
+  }, 1000);
+}
+
+/** Initial (or retry) load. A real 404 keeps the not-found card; network
+ *  failures, timeouts, 429 and 5xx land on the load-error card instead —
+ *  never on "invalid link". */
+async function loadInitial(): Promise<void> {
   try {
-    await fetchAccess(slug, deviceKey.value);
-    if (info.value?.hasGeo) void requestGeo();
-  } catch {
-    notFound.value = true;
+    await fetchAccess(effectiveSlug, deviceKey.value);
+    if (!notFound.value && info.value?.hasGeo) void requestGeo();
+  } catch (e) {
+    notFound.value = false;
+    const err = e as (Error & { code?: string; retryAfter?: number }) | null;
+    loadError.value = err?.code ? errorText(e, t) : t("g.loadError.body");
+    if (err?.retryAfter) startLoadRetryCooldown(err.retryAfter);
   } finally {
     loading.value = false;
+    retrying.value = false;
   }
+}
+
+async function retryLoad(): Promise<void> {
+  if (retrying.value || loadRetryLeft.value > 0) return;
+  retrying.value = true;
+  loadError.value = "";
+  await loadInitial();
+}
+
+/** Refetch when the guest comes back to the page (tab visible again, window
+ *  focused, connection back online) so revocations/expiry/limits show up
+ *  without a manual reload. Throttled to ≥10 s between automatic fetches,
+ *  coalesced with any request already in flight, and paused while hidden
+ *  or while a slider is armed/opening. A 429 pushes the next automatic
+ *  refresh out by the server's `retryAfter`. No fixed-interval polling:
+ *  the access endpoint allows only 30 req/min/IP. */
+const AUTO_REFRESH_THROTTLE_MS = 10_000;
+
+function sliderBusy(): boolean {
+  return (
+    Object.values(sliderState.value).some((s) => s === "armed") ||
+    Object.values(opening.value).some(Boolean)
+  );
+}
+
+async function refreshSilent(): Promise<void> {
+  try {
+    await fetchAccess(effectiveSlug, deviceKey.value);
+  } catch (e) {
+    const ra = (e as { retryAfter?: number })?.retryAfter;
+    if (ra) nextAutoRefreshAt = Date.now() + ra * 1000;
+    /* keep the current info on screen: background refresh is best-effort. */
+  }
+}
+
+function maybeAutoRefresh(): void {
+  if (loading.value || retrying.value) return;
+  if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
+  if (sliderBusy()) return;
+  const now = Date.now();
+  if (now - lastAccessAt < AUTO_REFRESH_THROTTLE_MS) return;
+  if (now < nextAutoRefreshAt) return;
+  void refreshSilent();
+}
+
+function onVisibilityChange(): void {
+  if (document.visibilityState === "visible") maybeAutoRefresh();
+}
+
+onMounted(async () => {
+  effectiveSlug = props.slug || slugFromLocation();
+  deviceKey.value = getDeviceKey(effectiveSlug);
+  try {
+    installDismissed.value = localStorage.getItem(`giltza.pwa.dismissed.${effectiveSlug}`) === "1";
+  } catch {
+    installDismissed.value = false;
+  }
+  window.addEventListener("beforeinstallprompt", onBeforeInstallPrompt);
+  document.addEventListener("visibilitychange", onVisibilityChange);
+  window.addEventListener("focus", maybeAutoRefresh);
+  window.addEventListener("online", maybeAutoRefresh);
+  // PWA (P01): register the network-passthrough service worker (it never
+  // caches /api/giltza/*). Best-effort: unavailable on insecure contexts.
+  try {
+    if ("serviceWorker" in navigator) {
+      void navigator.serviceWorker.register(apiUrl("/sw.js")).catch(() => {});
+    }
+  } catch {
+    /* service workers unavailable: the guest page works without them. */
+  }
+  await loadInitial();
 });
 
 const slug = computed(() => props.slug || "");
-const showRevoked = computed(() => !loading.value && !notFound.value && info.value !== null && !info.value.active);
-const showExpired = computed(
-  () => !loading.value && !notFound.value && info.value !== null && info.value.active && !info.value.valid,
-);
-const showContent = computed(
-  () => !loading.value && !notFound.value && info.value !== null && info.value.active && info.value.valid,
-);
+type GuestAccessStatus = "vigente" | "programado" | "fuera_de_horario" | "caducado" | "revocado";
+
+/** A06: server-derived status code when the access payload carries it;
+ *  defensive fallback to the legacy active/valid derivation when absent
+ *  (active+invalid still shows the expired card, exactly as before). This
+ *  only chooses which explanatory card renders — no access rule changes;
+ *  the server re-verifies on every open regardless. */
+const effectiveAccessStatus = computed<GuestAccessStatus | null>(() => {
+  if (info.value === null) return null;
+  const s = info.value.accessStatus;
+  if (s === "vigente" || s === "programado" || s === "fuera_de_horario" || s === "caducado" || s === "revocado") {
+    return s;
+  }
+  if (!info.value.active) return "revocado";
+  return info.value.valid ? "vigente" : "caducado";
+});
+const statusBase = computed(() => !loading.value && !notFound.value && info.value !== null);
+const showRevoked = computed(() => statusBase.value && effectiveAccessStatus.value === "revocado");
+const showExpired = computed(() => statusBase.value && effectiveAccessStatus.value === "caducado");
+const showScheduled = computed(() => statusBase.value && effectiveAccessStatus.value === "programado");
+const showOutsideSchedule = computed(() => statusBase.value && effectiveAccessStatus.value === "fuera_de_horario");
+const showContent = computed(() => statusBase.value && effectiveAccessStatus.value === "vigente");
 const showLinkWarning = computed(
   () =>
     showContent.value &&
@@ -266,19 +508,58 @@ const showTaken = computed(
   () => showContent.value && !info.value!.linkable && !info.value!.deviceRegistered && !linkDone.value,
 );
 
+/** «Invitado tomado» escape hatch: a ready-to-send message asking the admin
+ *  to unlink this link so it can be linked again on this device/browser.
+ *  Copies with the async clipboard API, falls back to a textarea copy, and
+ *  if that also fails the message stays visible for manual copying. */
+const takenCopied = ref(false);
+const takenCopyFallback = ref(false);
+const takenAdminMessage = computed(() => t("g.taken.adminMsg", { name: info.value?.guestName ?? "" }));
+
+async function copyTakenMessage(): Promise<void> {
+  const text = takenAdminMessage.value;
+  let ok = false;
+  try {
+    if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(text);
+      ok = true;
+    }
+  } catch {
+    /* fall through to the textarea fallback */
+  }
+  if (!ok) {
+    try {
+      const ta = document.createElement("textarea");
+      ta.value = text;
+      ta.style.position = "fixed";
+      ta.style.opacity = "0";
+      document.body.appendChild(ta);
+      ta.select();
+      ok = document.execCommand("copy");
+      ta.remove();
+    } catch {
+      ok = false;
+    }
+  }
+  takenCopied.value = ok;
+  takenCopyFallback.value = !ok;
+}
+
 async function linkDevice(password?: string) {
   if (linkCooldownLeft.value > 0) return;
   linking.value = true;
   linkError.value = "";
+  passwordInvalid.value = false;
   try {
     const res = await fetch(apiUrl(`/api/giltza/guests/${encodeURIComponent(slug.value)}/devices`), {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ deviceKey: deviceKey.value, ...(password ? { password } : {}) }),
     });
-    if (!res.ok) throw codedError(await res.text().catch(() => ""), `HTTP ${res.status}`);
+    if (!res.ok) throw codedError(await res.text().catch(() => ""), `HTTP ${res.status}`, res.status);
     linkDone.value = true;
     multiPassword.value = "";
+    showMultiPw.value = false;
     await fetchAccess(slug.value, deviceKey.value);
   } catch (e) {
     const err = e as Error & { code?: string; retryAfter?: number };
@@ -289,10 +570,11 @@ async function linkDevice(password?: string) {
       await fetchAccess(slug.value, deviceKey.value);
     } else {
       if (code === "rate_limited") startLinkCooldown(err.retryAfter ?? 60);
+      if (code === "invalid_password" || code === "password_required") passwordInvalid.value = true;
       linkError.value =
         code === "invalid_password" || code === "password_required"
-          ? t("g.multi.fail", { error: errorText(e) })
-          : t("g.unlinked.fail", { error: errorText(e) });
+          ? t("g.multi.fail", { error: errorText(e, t) })
+          : t("g.unlinked.fail", { error: errorText(e, t) });
     }
   } finally {
     linking.value = false;
@@ -326,6 +608,7 @@ function startOpenCooldown(seconds: number): void {
   sliderState.value = Object.fromEntries(
     Object.keys(sliderState.value).map((k) => [k, "idle" as const]),
   );
+  Object.keys(armTimers.value).forEach((k) => clearArmTimer(k));
   slideX.value = {};
   openCooldownTimer = window.setInterval(() => {
     openCooldownLeft.value -= 1;
@@ -339,6 +622,17 @@ function startOpenCooldown(seconds: number): void {
 onBeforeUnmount(() => {
   window.clearInterval(linkCooldownTimer);
   window.clearInterval(openCooldownTimer);
+  window.clearInterval(loadRetryTimer);
+  document.removeEventListener("visibilitychange", onVisibilityChange);
+  window.removeEventListener("focus", maybeAutoRefresh);
+  window.removeEventListener("online", maybeAutoRefresh);
+  Object.values(openedTimer.value).forEach((timer) => window.clearTimeout(timer));
+  Object.values(armTimers.value).forEach((timer) => window.clearTimeout(timer));
+  geoTrap?.release();
+  geoTrap = null;
+  geoAccuracyTrap?.release();
+  geoAccuracyTrap = null;
+  window.removeEventListener("beforeinstallprompt", onBeforeInstallPrompt);
 });
 
 function getPosition(timeoutMs = 20000): Promise<{ lat: number; lng: number; accuracy: number | null }> {
@@ -406,6 +700,55 @@ const isIOSDevice = computed(() => {
   return navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1;
 });
 
+/** P02 install prompt: captured `beforeinstallprompt` (Chromium) or manual
+ *  iOS instructions. Shown ONLY after the first bind for this access
+ *  (deviceRegistered/linkDone), never before; dismissal persists per slug;
+ *  never shown when already installed (standalone display-mode). */
+interface BeforeInstallPromptEvent extends Event {
+  prompt: () => Promise<void>;
+  userChoice: Promise<{ outcome: "accepted" | "dismissed" }>;
+}
+const deferredInstallPrompt = ref<BeforeInstallPromptEvent | null>(null);
+const installDismissed = ref(false);
+const isStandaloneApp = computed(() => {
+  if (typeof window === "undefined") return false;
+  if (window.matchMedia?.("(display-mode: standalone)").matches) return true;
+  return (navigator as { standalone?: boolean }).standalone === true;
+});
+const showInstallPrompt = computed(
+  () =>
+    (info.value?.deviceRegistered || linkDone.value) &&
+    !installDismissed.value &&
+    !isStandaloneApp.value &&
+    (deferredInstallPrompt.value !== null || isIOSDevice.value),
+);
+
+function onBeforeInstallPrompt(e: Event): void {
+  e.preventDefault();
+  deferredInstallPrompt.value = e as BeforeInstallPromptEvent;
+}
+
+async function promptInstall(): Promise<void> {
+  const ev = deferredInstallPrompt.value;
+  if (!ev) return;
+  deferredInstallPrompt.value = null;
+  try {
+    await ev.prompt();
+    await ev.userChoice;
+  } catch {
+    /* the prompt is gone (already shown/dismissed natively): banner hides. */
+  }
+}
+
+function dismissInstallPrompt(): void {
+  installDismissed.value = true;
+  try {
+    localStorage.setItem(`giltza.pwa.dismissed.${effectiveSlug}`, "1");
+  } catch {
+    /* storage unavailable: dismissal lasts for this page only. */
+  }
+}
+
 function isSecureGeoContext(): boolean {
   if (typeof window === "undefined") return false;
   if (window.isSecureContext) return true;
@@ -435,10 +778,31 @@ async function requestGeo(): Promise<void> {
   }
 }
 
-async function unlock(entityId: string): Promise<boolean> {
+/** Fallback confirmation heuristic, used only when the 200 response carries
+ *  no B05 `verified`/`verification` fields (older server): HA states that
+ *  look open for the domains derivable from the entity_id (the public
+ *  access payload has no `domain` yet — that contract is G07). When the
+ *  server fields are present they are the source of truth and this refetch
+ *  check never overrides them. */
+function isConfirmedOpenState(entityId: string, state: string | undefined): boolean {
+  if (!state) return false;
+  const domain = entityId.split(".")[0] ?? "";
+  if (domain === "lock") return state === "unlocked";
+  if (domain === "cover") return state === "open" || state === "opening";
+  return false;
+}
+
+/** Actuate one entity. Returns "confirmed" when the opening is verified —
+ *  by the server's B05 `verified`/`verification` 200 fields when present
+ *  (source of truth: `accepted_unverified` is never claimed as open), else
+ *  by the post-open refetch showing that entity in an open state. Returns
+ *  "sent" when HA accepted the order but it is not verified; false on
+ *  failure. The outcome message is per-entity and names the door either way. */
+async function unlock(entityId: string): Promise<"confirmed" | "sent" | false> {
   if (openCooldownLeft.value > 0) return false;
   opening.value = { ...opening.value, [entityId]: true };
-  openMessage.value = "";
+  clearEntityMessage(entityId);
+  const entityName = findEntity(entityId)?.name ?? entityId;
   let rateRetryAfter: number | undefined;
   try {
     // Geofencing: la ubicación se pide al cargar (requestGeo); al abrir se
@@ -453,7 +817,7 @@ async function unlock(entityId: string): Promise<boolean> {
         geoCoords.value = coords;
       } catch {
         if (!geoCoords.value) {
-          openMessage.value = t("g.geo.denied");
+          setEntityMessage(entityId, t("g.geo.denied"), "error");
           return false;
         }
         coords = geoCoords.value;
@@ -487,16 +851,37 @@ async function unlock(entityId: string): Promise<boolean> {
       if (code) err.code = code;
       throw err;
     }
-    openMessage.value = t("g.opened");
+    // B05: the 200 fields are the source of truth when present. The refetch
+    // below still runs (counters/state refresh, best-effort) but only serves
+    // as the confirmation heuristic when the fields are absent — it must
+    // never contradict `accepted_unverified` with an "open" claim.
+    const serverOutcome = openOutcomeFromBody(body);
     try {
       await fetchAccess(slug.value, deviceKey.value);
     } catch {
-      /* counter refresh is best-effort. */
+      /* counter/state refresh is best-effort. */
     }
-    return true;
+    const outcome =
+      serverOutcome ??
+      (isConfirmedOpenState(entityId, findEntity(entityId)?.state) ? "confirmed" : "sent");
+    if (outcome === "confirmed") {
+      setEntityMessage(entityId, t("g.opened", { name: entityName }), "ok");
+      return "confirmed";
+    }
+    setEntityMessage(entityId, t("g.openSent", { name: entityName }), "ok");
+    return "sent";
   } catch (e) {
     const code = (e as Error & { code?: string })?.code;
-    if (code === "outside_area") {
+    if (code === "gps_inaccurate") {
+      // A09: own code for imprecise GPS (checked BEFORE outside_area). The
+      // server never sends coordinates here; neither do we show any.
+      geoAccuracyReturnToEl = sliderKnobRefs.value[entityId] ?? armButtonRefs.value[entityId] ?? null;
+      geoEntityId = entityId;
+      geoAccuracyAlert.value = true;
+    } else if (code === "outside_area") {
+      // Invoker for the geo dialog's focus trap, captured before it opens.
+      geoReturnToEl = sliderKnobRefs.value[entityId] ?? armButtonRefs.value[entityId] ?? null;
+      geoEntityId = entityId;
       geoAlert.value = true;
     } else if (code === "entity_exhausted") {
       try {
@@ -504,12 +889,12 @@ async function unlock(entityId: string): Promise<boolean> {
       } catch {
         /* refresh is best-effort. */
       }
-      openMessage.value = errorText(e);
+      setEntityMessage(entityId, errorText(e, t), "error");
     } else if (code === "rate_limited") {
       startOpenCooldown(rateRetryAfter ?? 60);
-      openMessage.value = t("g.openFail", { error: errorText(e) });
+      setEntityMessage(entityId, t("g.openFail", { error: errorText(e, t) }), "error");
     } else {
-      openMessage.value = t("g.openFail", { error: errorText(e) });
+      setEntityMessage(entityId, t("g.openFail", { error: errorText(e, t) }), "error");
     }
     return false;
   } finally {
@@ -535,7 +920,7 @@ function exhaustedText(entity: GuestEntity): string {
 function remainingText(entity: GuestEntity): string {
   const key =
     entity.resetPolicy === "daily" ? "g.remainingDay" : entity.resetPolicy === "weekly" ? "g.remainingWeek" : "g.remaining";
-  return t(key, { n: entity.remaining ?? 0, max: entity.maxUses ?? 0 });
+  return t(key, { n: entity.remaining ?? 0, m: entity.maxUses ?? 0 });
 }
 
 function stateLabel(state: string): string {
@@ -552,22 +937,112 @@ const showEntities = computed(
 
 /** Aviso de fuera de área tras deslizar: nunca revela dónde hay que estar. */
 const geoAlert = ref(false);
+const geoDialogRef = ref<HTMLElement | null>(null);
+let geoTrap: ModalTrapHandle | null = null;
+let geoReturnToEl: HTMLElement | null = null;
+let geoEntityId: string | null = null;
+
+/** A03 focus trap for the geo alertdialog (shared helper from Accessibility):
+ *  Tab cycles inside, Escape closes, focus returns to the invoking control
+ *  on close. The invoker knob unmounts when the failed slider disarms, so
+ *  on close with focus lost to <body> we land on that entity's arm button. */
+watch(geoAlert, async (open) => {
+  if (open) {
+    await nextTick();
+    const el = geoDialogRef.value;
+    if (el) {
+      geoTrap = activateModalTrap(el, {
+        returnTo: geoReturnToEl,
+        onEscape: () => {
+          geoAlert.value = false;
+        },
+      });
+    }
+  } else {
+    geoTrap?.release();
+    geoTrap = null;
+    const entityId = geoEntityId;
+    nextTick(() => {
+      if (entityId && (document.activeElement === null || document.activeElement === document.body)) {
+        focusRef(armButtonRefs.value[entityId]);
+      }
+    });
+  }
+});
+
+/** A09 imprecise-GPS alertdialog: same focus-trap treatment as the geo
+ *  dialog. Its primary action retries with a FRESH reading and the dialog
+ *  only closes once a fix is granted (or via X/Escape/overlay click). */
+const geoAccuracyAlert = ref(false);
+const geoAccuracyDialogRef = ref<HTMLElement | null>(null);
+let geoAccuracyTrap: ModalTrapHandle | null = null;
+let geoAccuracyReturnToEl: HTMLElement | null = null;
+const geoRetrying = ref(false);
+
+watch(geoAccuracyAlert, async (open) => {
+  if (open) {
+    await nextTick();
+    const el = geoAccuracyDialogRef.value;
+    if (el) {
+      geoAccuracyTrap = activateModalTrap(el, {
+        returnTo: geoAccuracyReturnToEl,
+        onEscape: () => {
+          geoAccuracyAlert.value = false;
+        },
+      });
+    }
+  } else {
+    geoAccuracyTrap?.release();
+    geoAccuracyTrap = null;
+    const entityId = geoEntityId;
+    nextTick(() => {
+      if (entityId && (document.activeElement === null || document.activeElement === document.body)) {
+        focusRef(armButtonRefs.value[entityId]);
+      }
+    });
+  }
+});
+
+/** Retry button of the imprecise-GPS dialog: fresh reading; closes only
+ *  with a granted fix. Coordinates are never displayed anywhere. */
+async function retryGeoReading(): Promise<void> {
+  if (geoRetrying.value) return;
+  geoRetrying.value = true;
+  try {
+    const coords = await getPosition(10000);
+    geoCoords.value = coords;
+    geoStatus.value = "granted";
+    geoAccuracyAlert.value = false;
+  } catch {
+    /* still no usable fix: keep the dialog open for another retry. */
+  } finally {
+    geoRetrying.value = false;
+  }
+}
 </script>
 
 <template>
   <main class="guest-page">
     <header class="guest-header">
-      <a class="brand" :href="apiUrl('/')"><img class="brand-logo" :src="logoUrl" alt="giltza" width="32" height="32" /><span>giltza<span class="brand-dot">.</span></span></a>
+      <a class="brand" :href="apiUrl('/')" :aria-label="t('g.brand.home')"><img class="brand-logo" :src="logoUrl" alt="giltza" width="32" height="32" /><span>giltza<span class="brand-dot">.</span></span></a>
       <span class="secure-label"><Icon name="shield-check" :size="15" /> {{ t("g.demo") }}</span>
     </header>
     <section class="guest-content">
-      <div v-if="loading" class="guest-card">
+      <div v-if="loading || retrying" class="guest-card">
         <h1>{{ t("g.loading") }}</h1>
       </div>
       <div v-else-if="notFound" class="guest-card">
         <span class="guest-icon denied"><Icon name="lock-keyhole" :size="22" /></span>
         <h1>{{ t("g.notfound.title") }}</h1>
         <p>{{ t("g.notfound.body") }}</p>
+      </div>
+      <div v-else-if="loadError" class="guest-card">
+        <span class="guest-icon denied"><Icon name="lock-keyhole" :size="22" /></span>
+        <h1>{{ t("g.loadError.title") }}</h1>
+        <p role="alert">{{ loadError }}</p>
+        <button class="unlock-button" type="button" :disabled="retrying || loadRetryLeft > 0" @click="retryLoad">
+          {{ loadRetryLeft > 0 ? t("g.retry.wait", { n: loadRetryLeft }) : retrying ? t("g.loading") : t("g.retry") }}
+        </button>
       </div>
       <div v-else-if="showRevoked" class="guest-card">
         <span class="guest-icon denied"><Icon name="lock-keyhole" :size="22" /></span>
@@ -579,10 +1054,32 @@ const geoAlert = ref(false);
         <h1>{{ t("g.expired.title") }}</h1>
         <p>{{ t("g.expired.body") }}</p>
       </div>
+      <div v-else-if="showScheduled" class="guest-card">
+        <span class="guest-icon denied"><Icon name="clock-3" :size="22" /></span>
+        <h1>{{ t("g.scheduled.title") }}</h1>
+        <p>{{ t("g.scheduled.body") }}</p>
+      </div>
+      <div v-else-if="showOutsideSchedule" class="guest-card">
+        <span class="guest-icon denied"><Icon name="lock-keyhole" :size="22" /></span>
+        <h1>{{ t("g.outsideSchedule.title") }}</h1>
+        <p>{{ t("g.outsideSchedule.body") }}</p>
+      </div>
       <div v-else-if="showTaken" class="guest-card">
         <span class="guest-icon denied"><Icon name="lock-keyhole" :size="22" /></span>
         <h1>{{ t("g.taken.title") }}</h1>
         <p>{{ t("g.taken.body") }}</p>
+        <button class="unlock-button" type="button" @click="copyTakenMessage">
+          <Icon name="copy" :size="17" /> {{ t("g.taken.copyAdminMsg") }}
+        </button>
+        <p v-if="takenCopied" role="status">{{ t("g.taken.copied") }}</p>
+        <textarea
+          v-if="takenCopyFallback"
+          class="guest-taken-fallback"
+          readonly
+          rows="4"
+          :value="takenAdminMessage"
+          @focus="(e) => (e.currentTarget as HTMLTextAreaElement).select()"
+        />
       </div>
       <template v-else-if="showContent && info">
         <h1>{{ t("g.hello", { name: info.guestName }) }}</h1>
@@ -592,7 +1089,7 @@ const geoAlert = ref(false);
           <Icon v-else-if="geoStatus === 'granted'" name="check" :size="15" />
           <Icon v-else-if="geoStatus === 'denied'" name="x" :size="15" />
           <Icon v-else name="map-pin" :size="14" />
-          <span>{{ geoBannerText }}</span>
+          <span :role="geoStatus === 'denied' ? 'alert' : 'status'">{{ geoBannerText }}</span>
           <button v-if="geoStatus === 'denied'" class="text-button" type="button" @click="requestGeo()">{{ t("g.geo.retry") }}</button>
         </div>
         <div v-if="showLinkWarning" class="guest-card">
@@ -603,7 +1100,7 @@ const geoAlert = ref(false);
           <button class="unlock-button" type="button" :disabled="linking || linkCooldownLeft > 0" @click="linkDevice()">
             <Icon name="key-round" :size="17" /> {{ linkCooldownLeft > 0 ? t("g.unlinked.wait", { n: linkCooldownLeft }) : linking ? t("g.pairing") : t("g.unlinked.link") }}
           </button>
-          <div v-if="linkError" class="guest-expiry"><span>{{ linkError }}</span></div>
+          <div v-if="linkError" class="guest-expiry guest-entity-msg guest-msg-error" role="alert"><span>{{ linkError }}</span></div>
         </div>
         <div v-if="showMultiLink" class="guest-card">
           <div class="guest-card-head">
@@ -613,16 +1110,27 @@ const geoAlert = ref(false);
           <label class="guest-pw-field">{{ t("g.multi.pwLabel") }}
             <input
               v-model="multiPassword"
-              type="password"
+              :type="showMultiPw ? 'text' : 'password'"
               autocomplete="current-password"
               :placeholder="t('g.multi.pwPh')"
+              :aria-invalid="passwordInvalid ? 'true' : undefined"
+              :aria-describedby="passwordInvalid && linkError ? 'guest-pw-error' : undefined"
+              @input="passwordInvalid = false"
               @keyup.enter="linkDevice(multiPassword)"
             />
           </label>
+          <button
+            type="button"
+            class="text-button guest-pw-toggle"
+            :aria-pressed="showMultiPw"
+            @click="showMultiPw = !showMultiPw"
+          >
+            {{ showMultiPw ? t("g.multi.pwHide") : t("g.multi.pwShow") }}
+          </button>
           <button class="unlock-button" type="button" :disabled="linking || linkCooldownLeft > 0 || !multiPassword" @click="linkDevice(multiPassword)">
             <Icon name="key-round" :size="17" /> {{ linkCooldownLeft > 0 ? t("g.multi.wait", { n: linkCooldownLeft }) : linking ? t("g.pairing") : t("g.multi.link") }}
           </button>
-          <div v-if="linkError" class="guest-expiry"><span>{{ linkError }}</span></div>
+          <div v-if="linkError" id="guest-pw-error" class="guest-expiry guest-entity-msg guest-msg-error" role="alert"><span>{{ linkError }}</span></div>
         </div>
         <template v-if="showEntities">
         <div v-for="entity in info!.entities" :key="entity.entity_id" class="guest-card">
@@ -634,6 +1142,7 @@ const geoAlert = ref(false);
           <div v-else-if="typeof entity.maxUses === 'number' && (entity.remaining ?? 0) > 0" class="guest-expiry"><span>{{ remainingText(entity) }}</span></div>
           <button
             v-if="sliderMode(entity.entity_id) === 'idle'"
+            :ref="(el) => { armButtonRefs[entity.entity_id] = el as HTMLButtonElement | null }"
             class="unlock-button"
             type="button"
             :disabled="!!opening[entity.entity_id] || (!info.deviceRegistered && !linkDone) || (info.hasGeo && geoStatus !== 'granted') || isExhausted(entity) || openCooldownLeft > 0"
@@ -641,18 +1150,32 @@ const geoAlert = ref(false);
           >
             <Icon name="door-open" :size="17" /> {{ openCooldownLeft > 0 ? t("g.open.wait", { n: openCooldownLeft }) : t("g.open") }}
           </button>
+          <template v-else-if="sliderMode(entity.entity_id) === 'armed' && !isExhausted(entity)">
           <div
-            v-else-if="sliderMode(entity.entity_id) === 'armed' && !isExhausted(entity)"
             :ref="(el) => { sliderTrack[entity.entity_id] = el as HTMLElement | null }"
             class="slide-track"
             :class="{ sliding: !!sliding[entity.entity_id] }"
+            :style="{ '--slide-fill': `${(slideX[entity.entity_id] ?? 0) + 52}px` }"
+            @keydown.esc.prevent="cancelSlider(entity.entity_id)"
           >
             <div class="slide-fill" :style="{ width: `${(slideX[entity.entity_id] ?? 0) + 52}px` }"></div>
-            <span class="slide-label">{{ t("g.slide") }}</span>
+            <span class="slide-label" aria-hidden="true">{{ t("g.slide") }}</span>
+            <span class="slide-label slide-label-fill" aria-hidden="true">{{ t("g.slide") }}</span>
             <div
+              :ref="(el) => { sliderKnobRefs[entity.entity_id] = el as HTMLElement | null }"
               class="slide-knob"
               :class="{ busy: !!opening[entity.entity_id] }"
               :style="{ transform: `translateX(${slideX[entity.entity_id] ?? 0}px)` }"
+              :tabindex="opening[entity.entity_id] ? -1 : 0"
+              role="slider"
+              :aria-label="t('g.slide')"
+              :aria-busy="!!opening[entity.entity_id]"
+              :aria-disabled="opening[entity.entity_id] ? 'true' : undefined"
+              :aria-valuemin="0"
+              :aria-valuemax="100"
+              :aria-valuenow="slidePercent(entity.entity_id)"
+              :aria-valuetext="`${slidePercent(entity.entity_id)}%`"
+              @keydown="(e) => slideKeydown(entity.entity_id, e)"
               @pointerdown="(e) => slideStart(entity.entity_id, e)"
               @pointermove="(e) => slideMove(entity.entity_id, e)"
               @pointerup="() => slideEnd(entity.entity_id)"
@@ -662,13 +1185,37 @@ const geoAlert = ref(false);
               <Icon v-else name="door-open" :size="18" />
             </div>
           </div>
-          <button v-else class="unlock-button" type="button" disabled>
+          <button
+            type="button"
+            class="text-button slide-cancel"
+            :disabled="!!opening[entity.entity_id]"
+            @click="cancelSlider(entity.entity_id)"
+            @keydown.esc.prevent="cancelSlider(entity.entity_id)"
+          >
+            {{ t("g.slideCancel") }}
+          </button>
+          </template>
+          <button
+            v-else
+            :ref="(el) => { openedButtonRefs[entity.entity_id] = el as HTMLButtonElement | null }"
+            class="unlock-button"
+            type="button"
+            tabindex="-1"
+            aria-disabled="true"
+          >
             <Icon name="check" :size="17" /> {{ t("g.openedBtn") }}
           </button>
-          <div class="guest-expiry"><Icon name="clock-3" :size="14" /><span>{{ localizedExpiryLabel }}</span></div>
+          <div
+            v-if="entityMessages[entity.entity_id]"
+            class="guest-expiry guest-entity-msg"
+            :class="entityMessages[entity.entity_id]!.kind === 'error' ? 'guest-msg-error' : entityMessages[entity.entity_id]!.kind === 'ok' ? 'guest-msg-ok' : 'guest-msg-neutral'"
+            :role="entityMessages[entity.entity_id]!.kind === 'error' ? 'alert' : 'status'"
+          >
+            <span>{{ entityMessages[entity.entity_id]!.text }}</span>
+          </div>
         </div>
         </template>
-        <div v-if="openMessage" class="guest-expiry"><span>{{ openMessage }}</span></div>
+        <div v-if="localizedExpiryLabel" class="guest-expiry guest-expiry-page"><Icon name="clock-3" :size="14" /><span>{{ localizedExpiryLabel }}</span></div>
         <div class="guest-trust">
           <span class="trust-mark"><Icon name="check" :size="14" /></span>
           <span
@@ -676,19 +1223,58 @@ const geoAlert = ref(false);
             ><small>{{ linkDone ? t("g.unlinked.done") : t("g.pairNote") }}</small></span
           >
         </div>
+        <div v-if="showInstallPrompt" class="guest-card guest-install">
+          <h2>{{ t("g.pwa.title") }}</h2>
+          <p v-if="isIOSDevice">{{ t("g.pwa.iosBody") }}</p>
+          <p v-else>{{ t("g.pwa.body") }}</p>
+          <div class="guest-install-actions">
+            <button v-if="deferredInstallPrompt" class="unlock-button guest-install-button" type="button" @click="promptInstall">
+              {{ t("g.pwa.install") }}
+            </button>
+            <button class="text-button guest-install-dismiss" type="button" @click="dismissInstallPrompt">{{ t("g.pwa.dismiss") }}</button>
+          </div>
+        </div>
       </template>
     </section>
     <div v-if="geoAlert" class="qr-overlay" @click.self="geoAlert = false">
-      <div class="qr-dialog" role="alertdialog" aria-modal="true" :aria-label="t('g.geo.outsideTitle')">
+      <div
+        ref="geoDialogRef"
+        class="qr-dialog"
+        role="alertdialog"
+        aria-modal="true"
+        tabindex="-1"
+        :aria-label="t('g.geo.outsideTitle')"
+      >
         <div class="qr-heading">
           <div>
             <strong>{{ t("g.geo.outsideTitle") }}</strong>
             <p>{{ t("g.geo.outsideBody") }}</p>
           </div>
-          <button class="close-button" type="button" :aria-label="t('g.geo.ok')" @click="geoAlert = false"><Icon name="x" :size="18" /></button>
+          <button class="close-button" type="button" :aria-label="t('g.geo.closeNotice')" @click="geoAlert = false"><Icon name="x" :size="18" /></button>
         </div>
         <div class="qr-actions">
-          <button class="primary-button" type="button" @click="geoAlert = false">{{ t("g.geo.ok") }}</button>
+          <button class="primary-button" type="button" data-focus-initial :aria-label="t('g.geo.okLabel')" @click="geoAlert = false">{{ t("g.geo.ok") }}</button>
+        </div>
+      </div>
+    </div>
+    <div v-if="geoAccuracyAlert" class="qr-overlay" @click.self="geoAccuracyAlert = false">
+      <div
+        ref="geoAccuracyDialogRef"
+        class="qr-dialog"
+        role="alertdialog"
+        aria-modal="true"
+        tabindex="-1"
+        :aria-label="t('g.geo.lowAccuracyTitle')"
+      >
+        <div class="qr-heading">
+          <div>
+            <strong>{{ t("g.geo.lowAccuracyTitle") }}</strong>
+            <p>{{ t("g.geo.lowAccuracyBody") }}</p>
+          </div>
+          <button class="close-button" type="button" :aria-label="t('g.geo.closeNotice')" @click="geoAccuracyAlert = false"><Icon name="x" :size="18" /></button>
+        </div>
+        <div class="qr-actions">
+          <button class="primary-button" type="button" data-focus-initial :disabled="geoRetrying" @click="retryGeoReading">{{ t("g.geo.retryReading") }}</button>
         </div>
       </div>
     </div>

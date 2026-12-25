@@ -115,20 +115,34 @@ function customScheduleLabel(schedule: ExpiryScheduleInput, lang: ExpiryLang): s
  *   stored Spanish `expires_label`).
  * - Unknown/missing preset → `fallbackLabel` verbatim (legacy rows), or "".
  */
+function dayDiff(from: Date, to: Date): number {
+  const a = new Date(from.getFullYear(), from.getMonth(), from.getDate()).getTime();
+  const b = new Date(to.getFullYear(), to.getMonth(), to.getDate()).getTime();
+  return Math.round((b - a) / 86_400_000);
+}
+
 export function formatExpiryLabel(
   preset: ExpiryPresetInput | string | null | undefined,
   expiresAt: string | null | undefined,
   schedule: ExpiryScheduleInput | string | null | undefined,
   lang: ExpiryLang,
   fallbackLabel = "",
+  now: Date = new Date(),
 ): string {
   switch (preset) {
     case "24h":
       return lang === "es" ? "En 24 horas" : "In 24 hours";
     case "today22": {
       const d = parseDbDatetime(expiresAt);
-      const time = d ? `${pad(d.getHours())}:${pad(d.getMinutes())}` : "22:00";
-      return lang === "es" ? `Hoy, ${time}` : `Today, ${time}`;
+      if (!d) return lang === "es" ? "Hoy, 22:00" : "Today, 22:00";
+      const time = `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+      const diff = dayDiff(now, d);
+      if (diff === 0) return lang === "es" ? `Hoy, ${time}` : `Today, ${time}`;
+      const shown = formatShortDateTime(expiresAt, lang) ?? time;
+      // Created after 22:00, the preset rolls the expiry to tomorrow: say
+      // tomorrow (with its date), never "today".
+      if (diff === 1) return lang === "es" ? `Mañana, ${shown}` : `Tomorrow, ${shown}`;
+      return lang === "es" ? `Hasta ${shown}` : `Until ${shown}`;
     }
     case "7d":
       return lang === "es" ? "En 7 días" : "In 7 days";

@@ -13,6 +13,7 @@
     "dev:cron": "bun --watch src/cron.ts",
     "build:web": "bunx --bun astro build",
     "test": "bun test",
+    "test:e2e": "playwright test",
     "db:generate": "drizzle-kit generate",
     "db:push": "drizzle-kit push",
     "db:migrate": "drizzle-kit migrate",
@@ -37,6 +38,7 @@
     "vue": "^3.5.47"
   },
   "devDependencies": {
+    "@playwright/test": "^1.66.1",
     "@semantic-release/changelog": "^7.0.0",
     "@semantic-release/exec": "^7.1.0",
     "@semantic-release/git": "^11.0.1",

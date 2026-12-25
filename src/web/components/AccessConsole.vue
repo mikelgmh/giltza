@@ -9,6 +9,7 @@ import { apiUrl, guestUrl } from "../lib/api";
 import { checkPublicHealth, PUBLIC_HEALTH_DOC_URL, type PublicHealthState } from "../lib/public-health";
 import { useI18n } from "../lib/i18n";
 import { formatExpiryLabel } from "../lib/expiry-label";
+import { codedError, errorText } from "../lib/errors";
 import { isStrongGuestPassword } from "@/shared/guest-password";
 import { isValidTrustedProxies } from "@/shared/trusted-proxies";
 import GeoMapPicker from "./GeoMapPicker.vue";
@@ -149,6 +150,32 @@ const geoPickerRadius = computed(() => {
   return Number.isFinite(v) && v > 0 ? v : 100;
 });
 const notice = ref("");
+const noticeKind = ref<"success" | "error">("success");
+let noticeTimer: number | undefined;
+
+/** Toast with explicit kind (A04 semantics): errors render role=alert +
+ *  error icon and PERSIST until dismissed (login/CRUD errors must be read);
+ *  successes render role=status + check icon and auto-dismiss after ~4 s.
+ *  Showing a new notice always cancels the previous auto-dismiss timer. */
+function showNotice(text: string, kind: "success" | "error" = "success"): void {
+  noticeKind.value = kind;
+  notice.value = text;
+  window.clearTimeout(noticeTimer);
+  noticeTimer = undefined;
+  if (kind === "success") {
+    noticeTimer = window.setTimeout(() => {
+      notice.value = "";
+      noticeTimer = undefined;
+    }, 4000);
+  }
+}
+
+function dismissNotice(): void {
+  window.clearTimeout(noticeTimer);
+  noticeTimer = undefined;
+  notice.value = "";
+}
+
 const qrSlug = ref<string | null>(null);
 
 /** Con el dialog abierto, la página de detrás no hace scroll. */
@@ -158,6 +185,7 @@ watch(showForm, (open) => {
 });
 onBeforeUnmount(() => {
   document.body.style.overflow = "";
+  window.clearTimeout(noticeTimer);
 });
 interface ConfirmDialog {
   title: string;
@@ -191,38 +219,11 @@ async function api<T>(path: string, init?: RequestInit): Promise<T> {
     headers: { "Content-Type": "application/json", ...(init?.headers ?? {}) },
   });
   if (!res.ok) {
-    const text = await res.text().catch(() => "");
-    // Proxy/ingress failures come back as HTML pages: never parse those as
-    // JSON and never show them to the user — fall back to the HTTP status.
-    const looksHtml = /^\s*</.test(text);
-    let code: string | undefined;
-    let detail = looksHtml ? "" : text;
-    if (!looksHtml) {
-      try {
-        const parsed = JSON.parse(text) as { code?: unknown; error?: unknown };
-        if (typeof parsed?.code === "string") code = parsed.code;
-        if (typeof parsed?.error === "string") detail = parsed.error;
-      } catch {
-        /* non-JSON error body: keep raw text. */
-      }
-    }
-    const err = new Error(detail || `HTTP ${res.status}`) as Error & { code?: string };
-    if (code) err.code = code;
-    throw err;
+    // Proxy/ingress failures come back as HTML pages: codedError never
+    // surfaces those — it falls back to the HTTP status.
+    throw codedError(await res.text().catch(() => ""), `HTTP ${res.status}`, res.status);
   }
   return (await res.json()) as T;
-}
-
-/** Server `code` → localized string; falls back to the server detail text. */
-function errorText(e: unknown): string {
-  const err = e as (Error & { code?: string }) | null;
-  const code = err?.code;
-  if (code) {
-    const key = `err.${code}`;
-    const localized = t(key);
-    if (localized !== key) return localized;
-  }
-  return err?.message || t("err.unknown");
 }
 
 /** Localized expiry label: preset-driven, legacy `expiresLabel` as fallback. */
@@ -422,13 +423,13 @@ async function saveSettings(): Promise<void> {
       /* counts refresh is best-effort. */
     }
     void refreshPublicHealth();
-    notice.value = t("c.set.saved");
+    showNotice(t("c.set.saved"), "success");
   } catch (e) {
     const err = e as Error & { code?: string; field?: string };
     if (err.field) {
-      setErr.value = { ...setErr.value, [err.field]: t("c.setup.saveError", { error: errorText(e) }) };
+      setErr.value = { ...setErr.value, [err.field]: t("c.setup.saveError", { error: errorText(e, t) }) };
     } else {
-      notice.value = t("c.setup.saveError", { error: errorText(e) });
+      showNotice(t("c.setup.saveError", { error: errorText(e, t) }), "error");
     }
   } finally {
     setSaving.value = false;
@@ -455,7 +456,7 @@ async function checkAuth(): Promise<boolean> {
 }
 
 async function doLogin(): Promise<void> {
-  notice.value = "";
+  dismissNotice();
   loginBusy.value = true;
   try {
     const r = await api<{ ok: boolean; adminRestricted?: boolean }>("/api/giltza/auth/login", {
@@ -468,7 +469,7 @@ async function doLogin(): Promise<void> {
     await loadSetup();
     await loadAll();
   } catch (e) {
-    notice.value = t("c.setup.saveError", { error: errorText(e) });
+    showNotice(t("c.setup.saveError", { error: errorText(e, t) }), "error");
   } finally {
     loginBusy.value = false;
   }
@@ -480,7 +481,7 @@ async function loadAll(): Promise<void> {
     loadingError.value = false;
   } catch {
     loadingError.value = true;
-    notice.value = t("c.n.loadError");
+    showNotice(t("c.n.loadError"), "error");
   } finally {
     loaded.value = true;
     void refreshPublicHealth();
@@ -678,9 +679,9 @@ async function unlinkDevice(): Promise<void> {
       try {
         await api(`/api/giltza/guests/${encodeURIComponent(slug)}/devices`, { method: "DELETE" });
         await refreshBindInfo(slug);
-        notice.value = t("c.n.deviceUnbound");
+        showNotice(t("c.n.deviceUnbound"), "success");
       } catch (e) {
-        notice.value = t("c.n.unlinkError", { error: errorText(e) });
+        showNotice(t("c.n.unlinkError", { error: errorText(e, t) }), "error");
       }
     },
   };
@@ -756,7 +757,7 @@ function validateForm(): boolean {
   formErrs.value = {};
   if (!name.value.trim()) return false;
   if (selectedDevices.value.length === 0) {
-    notice.value = t("c.n.needDevice");
+    showNotice(t("c.n.needDevice"), "error");
     return false;
   }
   for (const id of selectedDevices.value) {
@@ -765,12 +766,12 @@ function validateForm(): boolean {
     // muere en silencio con el dialog abierto.
     const raw = String(entityLimits.value[id] ?? "").trim();
     if (raw !== "" && (!/^\d+$/.test(raw) || Number(raw) < 1)) {
-      notice.value = t("c.n.badLimit");
+      showNotice(t("c.n.badLimit"), "error");
       return false;
     }
   }
   if (geoEnabled.value && !geoValues()) {
-    notice.value = t("c.n.badGeo");
+    showNotice(t("c.n.badGeo"), "error");
     return false;
   }
   if (allowMulti.value) {
@@ -791,11 +792,11 @@ function validateForm(): boolean {
     new Date(`${schedule.value.endDate}T${schedule.value.endTime}`) <=
       new Date(`${schedule.value.startDate}T${schedule.value.startTime}`)
   ) {
-    notice.value = t("c.n.badRange");
+    showNotice(t("c.n.badRange"), "error");
     return false;
   }
   if (expires.value === "custom" && ["weekdays", "custom"].includes(schedule.value.mode) && schedule.value.days.length === 0) {
-    notice.value = t("c.n.needDays");
+    showNotice(t("c.n.needDays"), "error");
     return false;
   }
   return true;
@@ -806,7 +807,7 @@ async function createPerson() {
   try {
     valid = validateForm();
   } catch (e) {
-    notice.value = t("c.n.createError", { error: errorText(e) });
+    showNotice(t("c.n.createError", { error: errorText(e, t) }), "error");
     return;
   }
   if (!valid) return;
@@ -838,9 +839,9 @@ async function createPerson() {
     }
     resetForm();
     showForm.value = false;
-    notice.value = t("c.n.created");
+    showNotice(t("c.n.created"), "success");
   } catch (e) {
-    notice.value = t("c.n.createError", { error: errorText(e) });
+    showNotice(t("c.n.createError", { error: errorText(e, t) }), "error");
   }
 }
 
@@ -851,7 +852,7 @@ async function updatePerson() {
   try {
     valid = validateForm();
   } catch (e) {
-    notice.value = t("c.n.updateError", { error: errorText(e) });
+    showNotice(t("c.n.updateError", { error: errorText(e, t) }), "error");
     return;
   }
   if (!valid) return;
@@ -892,9 +893,9 @@ async function updatePerson() {
     }
     const displayName = updated.name;
     cancelForm();
-    notice.value = t("c.n.updated", { name: displayName });
+    showNotice(t("c.n.updated", { name: displayName }), "success");
   } catch (e) {
-    notice.value = t("c.n.updateError", { error: errorText(e) });
+    showNotice(t("c.n.updateError", { error: errorText(e, t) }), "error");
   }
 }
 
@@ -916,9 +917,9 @@ async function deletePerson(slug: string) {
         } catch {
           /* counts refresh is best-effort. */
         }
-        notice.value = t("c.n.deleted", { name: target.name });
+        showNotice(t("c.n.deleted", { name: target.name }), "success");
       } catch (e) {
-        notice.value = t("c.n.deleteError", { error: errorText(e) });
+        showNotice(t("c.n.deleteError", { error: errorText(e, t) }), "error");
       }
     },
   };
@@ -950,9 +951,9 @@ async function togglePerson(slug: string) {
     } catch {
       /* counts refresh is best-effort. */
     }
-    notice.value = next ? t("c.n.restored", { name: target.name }) : t("c.n.revoked", { name: target.name });
+    showNotice(next ? t("c.n.restored", { name: target.name }) : t("c.n.revoked", { name: target.name }), "success");
   } catch (e) {
-    notice.value = t("c.n.toggleError", { error: errorText(e) });
+    showNotice(t("c.n.toggleError", { error: errorText(e, t) }), "error");
   }
 }
 
@@ -961,7 +962,7 @@ async function copyLinkText(url: string): Promise<boolean> {
     await navigator.clipboard.writeText(url);
     return true;
   } catch {
-    notice.value = t("c.n.linkFallback", { url });
+    showNotice(t("c.n.linkFallback", { url }), "error");
     return false;
   }
 }
@@ -969,7 +970,7 @@ async function copyLinkText(url: string): Promise<boolean> {
 async function copyLink(slug: string) {
   closeMenu();
   const url = guestUrl(slug, status.value?.externalUrl ?? null);
-  if (await copyLinkText(url)) notice.value = t("c.n.linkCopied");
+  if (await copyLinkText(url)) showNotice(t("c.n.linkCopied"), "success");
 }
 
 const qrGuest = computed(() => guests.value.find((g) => g.slug === qrSlug.value) ?? null);
@@ -978,18 +979,44 @@ const qrUrl = computed(() =>
   qrGuest.value ? guestUrl(qrGuest.value.slug, status.value?.externalUrl ?? null) : "",
 );
 
-/** Inline SVG of the current guest link (same absolute URL as copy-link). */
-const qrSvg = computed(() => {
-  if (!qrUrl.value) return "";
+function buildQrSvg(url: string, opts: { cellSize: number; margin: number; scalable?: boolean }): string {
   try {
     const qr = qrcode(0, "M");
-    qr.addData(qrUrl.value);
+    qr.addData(url);
     qr.make();
-    return qr.createSvgTag({ scalable: true, margin: 0 });
+    return qr.createSvgTag({ cellSize: opts.cellSize, margin: opts.margin, scalable: opts.scalable });
   } catch {
     return "";
   }
-});
+}
+
+/** Inline SVG of the current guest link (same absolute URL as copy-link).
+ *  Margin 0: the dialog frame provides the visual padding on screen. */
+const qrSvg = computed(() => (qrUrl.value ? buildQrSvg(qrUrl.value, { cellSize: 2, margin: 0, scalable: true }) : ""));
+
+/** Download the QR as a standalone SVG file: same generator, fixed size
+ *  with a 4-module white quiet zone (margin = cellSize × 4) plus the white
+ *  background rect the generator already emits, so the file scans anywhere. */
+function downloadQr(): void {
+  const slug = qrSlug.value;
+  if (!slug || !qrUrl.value) return;
+  const svg = buildQrSvg(qrUrl.value, { cellSize: 4, margin: 16 });
+  if (!svg) return;
+  const blob = new Blob([svg], { type: "image/svg+xml;charset=utf-8" });
+  const objectUrl = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = objectUrl;
+  a.download = `giltza-${slug}.svg`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(objectUrl);
+}
+
+/** Print only the QR dialog (scoped by the @media print rules in giltza.css). */
+function printQr(): void {
+  window.print();
+}
 
 function openQr(slug: string): void {
   closeMenu();
@@ -1002,7 +1029,7 @@ function closeQr(): void {
 
 async function copyQrLink(): Promise<void> {
   if (!qrUrl.value) return;
-  if (await copyLinkText(qrUrl.value)) notice.value = t("c.n.linkCopied");
+  if (await copyLinkText(qrUrl.value)) showNotice(t("c.n.linkCopied"), "success");
 }
 
 async function regenerateLink(slug: string) {
@@ -1031,9 +1058,9 @@ async function regenerateLink(slug: string) {
           /* counts refresh is best-effort. */
         }
         const url = guestUrl(rotated.slug, status.value?.externalUrl ?? null);
-        if (await copyLinkText(url)) notice.value = t("c.n.linkRegenerated");
+        if (await copyLinkText(url)) showNotice(t("c.n.linkRegenerated"), "success");
       } catch (e) {
-        notice.value = t("c.n.regenerateError", { error: errorText(e) });
+        showNotice(t("c.n.regenerateError", { error: errorText(e, t) }), "error");
       }
     },
   };
@@ -1063,7 +1090,7 @@ async function startDiscovery() {
     const result = await api<{ candidates: DiscoverCandidate[] }>("/api/giltza/devices/discover");
     discoveredDevices.value = result.candidates;
   } catch (e) {
-    notice.value = t("c.n.discoverError", { error: errorText(e) });
+    showNotice(t("c.n.discoverError", { error: errorText(e, t) }), "error");
     discoveredDevices.value = [];
   } finally {
     scanning.value = false;
@@ -1082,9 +1109,9 @@ async function addDevice(candidate: DiscoverCandidate) {  try {
     });
     await loadDevices();
     discoveredDevices.value = (discoveredDevices.value ?? []).filter((item) => item.entity_id !== candidate.entity_id);
-    notice.value = t("c.n.deviceAdded", { name: candidate.friendly_name });
+    showNotice(t("c.n.deviceAdded", { name: candidate.friendly_name }), "success");
   } catch (e) {
-    notice.value = t("c.n.createError", { error: errorText(e) });
+    showNotice(t("c.n.createError", { error: errorText(e, t) }), "error");
   }
 }
 
@@ -1100,9 +1127,9 @@ async function removeDevice(device: Device) {
         await api(`/api/giltza/devices/${device.id}`, { method: "DELETE" });
         selectedDevices.value = selectedDevices.value.filter((id) => id !== device.id);
         await Promise.all([loadDevices(), loadGuests()]);
-        notice.value = t("c.n.deviceRemoved", { name: device.name });
+        showNotice(t("c.n.deviceRemoved", { name: device.name }), "success");
       } catch (e) {
-        notice.value = t("c.n.removeError", { error: errorText(e) });
+        showNotice(t("c.n.removeError", { error: errorText(e, t) }), "error");
       }
     },
   };
@@ -1115,9 +1142,9 @@ async function renameDevice(device: Device, name: string) {
       body: JSON.stringify({ name }),
     });
     await Promise.all([loadDevices(), loadGuests()]);
-    notice.value = t("c.n.deviceRenamed", { name });
+    showNotice(t("c.n.deviceRenamed", { name }), "success");
   } catch (e) {
-    notice.value = t("c.n.renameError", { error: errorText(e) });
+    showNotice(t("c.n.renameError", { error: errorText(e, t) }), "error");
   }
 }
 
@@ -2005,7 +2032,7 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
         </footer>
       </div>
     </section>
-    <div v-if="qrGuest" class="qr-overlay" @click.self="closeQr" @keydown.escape="closeQr">
+    <div v-if="qrGuest" class="qr-overlay qr-print-area" @click.self="closeQr" @keydown.escape="closeQr">
       <div class="qr-dialog" role="dialog" aria-modal="true" :aria-label="t('c.qr.title')">
         <div class="qr-heading">
           <div>
@@ -2018,6 +2045,8 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
         <p class="qr-url">{{ qrUrl }}</p>
         <div class="qr-actions">
           <button class="subtle-button" type="button" @click="copyQrLink"><Icon name="link-2" :size="15" /> {{ t("c.qr.copy") }}</button>
+          <button class="subtle-button" type="button" @click="downloadQr"><Icon name="download" :size="15" /> {{ t("c.qr.download") }}</button>
+          <button class="subtle-button" type="button" @click="printQr"><Icon name="printer" :size="15" /> {{ t("c.qr.print") }}</button>
           <button class="primary-button" type="button" @click="closeQr">{{ t("c.qr.close") }}</button>
         </div>
       </div>
@@ -2045,9 +2074,9 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
       </div>
     </div>
     <div v-if="openMenuSlug" class="menu-backdrop" @click="closeMenu" />
-    <div v-if="notice" role="status" class="toast">
-      <Icon name="check" :size="16" />{{ notice
-      }}<button type="button" :aria-label="t('c.toast.close')" @click="notice = ''"><Icon name="x" :size="15" /></button>
+    <div v-if="notice" :role="noticeKind === 'error' ? 'alert' : 'status'" class="toast">
+      <Icon :name="noticeKind === 'error' ? 'x' : 'check'" :size="16" />{{ notice
+      }}<button type="button" :aria-label="t('c.toast.close')" @click="dismissNotice"><Icon name="x" :size="15" /></button>
     </div>
     <SetupWizard v-if="showWizard && setupStatus" :initial="setupStatus.values" :dismissible="setupForceOpen" @done="onSetupDone" @close="setupForceOpen = false" />
     </template>
