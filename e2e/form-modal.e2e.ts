@@ -753,3 +753,31 @@ test("B Tab desde tabindex=-1 (fieldset de dispositivos): continúa en orden DOM
   await page.keyboard.press("Shift+Tab");
   expect(await page.evaluate(() => (document.activeElement as HTMLElement | null)?.tagName)).toBe("SELECT");
 });
+
+test("D al deseleccionar una puerta se borra su error de límite: no reaparece al reseleccionar hasta nuevo input", async ({ page }) => {
+  await page.emulateMedia({ colorScheme: "light", reducedMotion: "no-preference" });
+  await openModal(page, 390, 1);
+  await page.locator("#guest-name-input").fill("Limite D");
+  await page.locator(".adv-toggle", { hasText: "Límites por puerta" }).click();
+  await page.locator("#guest-limit-1").fill("0");
+  await page.locator(".form-dialog .form-footer .primary-button").click();
+  await expect(page.locator("#guest-limit-1-error")).toBeVisible();
+  await expect(page.locator(".form-error-summary a")).toHaveCount(1);
+
+  // Deseleccionar: el error (y su entrada en cabecera) desaparece.
+  await page.locator(".device-card input[type='checkbox']").first().uncheck();
+  await expect(page.locator("#guest-limit-1-error")).toHaveCount(0);
+  await expect(page.locator(".form-error-summary")).toBeHidden();
+
+  // Reseleccionar: el límite vuelve vacío y SIN el error viejo…
+  await page.locator(".device-card input[type='checkbox']").first().check();
+  await expect(page.locator("#guest-limit-1")).toBeVisible();
+  await expect(page.locator("#guest-limit-1")).toHaveValue("");
+  await expect(page.locator("#guest-limit-1-error")).toHaveCount(0);
+  await expect(page.locator(".form-error-summary")).toBeHidden();
+
+  // …hasta un nuevo input inválido, que sí lo muestra de nuevo.
+  await page.locator("#guest-limit-1").fill("0");
+  await page.locator(".form-dialog .form-footer .primary-button").click();
+  await expect(page.locator("#guest-limit-1-error")).toBeVisible();
+});

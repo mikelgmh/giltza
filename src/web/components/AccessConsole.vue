@@ -2617,6 +2617,8 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
                               clearFormErr('devices');
                               if (!checked) delete entityLimits[device.id];
                               if (!checked) delete entityResets[device.id];
+                              // D: sin la puerta seleccionada, su error de límite viejo no debe reaparecer al reseleccionarla.
+                              if (!checked) clearFormErr('limit-' + device.id);
                             }
                           "
                         />
