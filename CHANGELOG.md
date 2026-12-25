@@ -1,3 +1,30 @@
+# [2.24.0](https://github.com/mikelgmh/giltza/compare/v2.23.0...v2.24.0) (2026-12-25)
+
+
+### Bug Fixes
+
+* **a11y:** clear a door's limit error when it is deselected (D) ([97bc950](https://github.com/mikelgmh/giltza/commit/97bc950e0269816bce7d2638a24df9f6c08b1531))
+* **a11y:** Escape with an open select picker only closes the picker (A) ([528e156](https://github.com/mikelgmh/giltza/commit/528e1562329437532e1b08fea6a15507bb2c7890))
+* **a11y:** focused picker option gets an inset primary ring instead of a near-white tint (C) ([5b3ed18](https://github.com/mikelgmh/giltza/commit/5b3ed18d37c4a27ba21ce224fcfad138ce3ee884))
+* **a11y:** geo search Escape closes only its results, without bubbling to the dialog trap ([eff1c32](https://github.com/mikelgmh/giltza/commit/eff1c323fa0d4cf46e574e2aa7f8dc3291abd02c))
+* **a11y:** Tab reveals focus and continues in DOM order from tabindex=-1 targets (B) ([35b7018](https://github.com/mikelgmh/giltza/commit/35b7018efcf634c819f0e7bdec32114708eddaf6))
+* **form:** align modal field labels and normalize field heights ([6dd0006](https://github.com/mikelgmh/giltza/commit/6dd00060e0c906ed0ee91252c4fa3ffce5cab4ec))
+* **form:** preselect a door only when there is exactly one device (T7) ([df08846](https://github.com/mikelgmh/giltza/commit/df088469181aed0a2e8221dc56655c68b2600406))
+* **form:** scroll the panel to the invalid field and its error on validation (T2) ([96436bb](https://github.com/mikelgmh/giltza/commit/96436bbc079f7c934f292d2a2dcca98d270d3b51))
+* **form:** snapshot and return-focus on duplicate open (T3) ([cdfeb44](https://github.com/mikelgmh/giltza/commit/cdfeb443251ed723fad1b2773eafa72dea561b26))
+* **geo:** reject empty coordinates instead of creating the access at 0,0 (T1) and tolerate number values (T4) ([59c4363](https://github.com/mikelgmh/giltza/commit/59c4363e88db19b010c9e4a3df1bc0f89c772b88))
+
+
+### Features
+
+* **form:** 44px mobile toggles, short schedule summary, selected chips and bounded limits (T8) ([2e26b30](https://github.com/mikelgmh/giltza/commit/2e26b30816cbf0ccd644229685977be6b349c2f5))
+* **form:** accumulate all field errors with a linked error summary header (T9) ([e7028db](https://github.com/mikelgmh/giltza/commit/e7028db9cbb22c9fc26e2f90155234cad3dcce8a))
+* **form:** animate advanced subpanels and field errors on entry ([c6632cf](https://github.com/mikelgmh/giltza/commit/c6632cf11d7f663175ed777b208871b1123fd1c8))
+* **form:** bound the device list with its own scroll and a search filter ([3546d5a](https://github.com/mikelgmh/giltza/commit/3546d5ab4f6d781c5af77a347f6103ac798b6ef2))
+* **form:** expose full select values via title and verify unclipped picker (selects verdict) ([cd5371b](https://github.com/mikelgmh/giltza/commit/cd5371b6414faaebb9b324a9d7ae653ba35f9278))
+* **form:** fixed footer with Cancel button and honest advanced summaries (T6) ([9dd15c3](https://github.com/mikelgmh/giltza/commit/9dd15c311a8fda37d60641385d2675ac6953fd2f))
+* **form:** style modal selects with customizable-select progressive enhancement ([8b03d81](https://github.com/mikelgmh/giltza/commit/8b03d81f9636c2b835fe78cadccc9b2d952c38ad))
+
 # [2.23.0](https://github.com/mikelgmh/giltza/compare/v2.22.0...v2.23.0) (2026-12-25)
 
 
