@@ -452,3 +452,87 @@ test("T2 foco visible rango @390: error de fechas dentro del panel tras auto-abr
   await page.locator(".form-dialog .form-footer .primary-button").click();
   await expectFieldAndErrorInPanel(page, "#guest-sch-end-date", "#guest-sch-range-error");
 });
+
+test("T6 footer fijo: Cancelar junto a Crear en desktop y visible en móvil; resúmenes honestos geo/multi", async ({ page }) => {
+  for (const width of [1280, 390]) {
+    await abortMapTiles(page);
+    await page.emulateMedia({ colorScheme: "light", reducedMotion: "no-preference" });
+    await openModal(page, width, 1);
+    const cancel = page.locator(".form-footer .form-cancel-button");
+    const primary = page.locator(".form-footer .primary-button");
+    await expect(cancel).toBeVisible();
+    await expect(primary).toBeVisible();
+    const cb = await cancel.boundingBox();
+    const pb = await primary.boundingBox();
+    const fb = await page.locator(".form-footer").boundingBox();
+    expect(cb).not.toBeNull();
+    expect(pb).not.toBeNull();
+    // Footer fijo dentro del diálogo: su caja inferior queda dentro del diálogo.
+    const dlg = await page.locator(".form-dialog").boundingBox();
+    expect((fb as { y: number; height: number }).y + (fb as { height: number }).height).toBeLessThanOrEqual((dlg as { y: number; height: number }).y + (dlg as { height: number }).height + 1);
+    if (width === 1280) {
+      // Misma fila, Cancelar inmediatamente a la izquierda de Crear.
+      expect(Math.abs((cb as { y: number }).y - (pb as { y: number }).y)).toBeLessThanOrEqual(2);
+      expect((cb as { x: number; width: number }).x + (cb as { width: number }).width).toBeLessThanOrEqual((pb as { x: number }).x + 1);
+    } else {
+      // Móvil: columna a ancho completo bajo el diálogo.
+      expect((cb as { width: number }).width).toBeGreaterThan(200);
+      expect((pb as { width: number }).width).toBeGreaterThan(200);
+    }
+    // Cancelar con el formulario limpio cierra sin confirmación.
+    await cancel.click();
+    await expect(page.locator(".form-dialog")).toHaveCount(0);
+    await page.unrouteAll({ behavior: "wait" });
+  }
+
+  // Resúmenes honestos en creación.
+  await abortMapTiles(page);
+  await openModal(page, 390, 1);
+  const geoToggle = page.locator(".adv-toggle", { hasText: "Ubicación" });
+  await expect(geoToggle.locator(".adv-summary")).toContainText("Desactivado");
+  await geoToggle.click();
+  await page.locator(".device-choice", { hasText: "Limitar por ubicación" }).locator("input[type='checkbox']").check();
+  await expect(geoToggle.locator(".adv-summary")).toContainText("sin fijar ubicación");
+  await page.locator("#guest-geo-lat").fill("40.4168");
+  await page.locator("#guest-geo-lng").fill("-3.7038");
+  await expect(geoToggle.locator(".adv-summary")).toContainText("radio 100 m");
+
+  const multiToggle = page.locator(".adv-toggle", { hasText: "Varios dispositivos" });
+  await multiToggle.click();
+  await page.locator(".device-choice", { hasText: "Permitir más de un dispositivo" }).locator("input[type='checkbox']").check();
+  await expect(multiToggle.locator(".adv-summary")).toContainText("falta la contraseña");
+  await page.locator("#guest-multi-password").fill("ClaveSegura1!");
+  await page.locator("#guest-multi-password-confirm").fill("ClaveSegura1!");
+  // Con contraseña puesta el resumen ya no dice que falta.
+  await expect(multiToggle.locator(".adv-summary")).not.toContainText("falta la contraseña");
+});
+
+test("T6 multi en edición con contraseña existente: el resumen no afirma que falte ni que se conserve", async ({ page }) => {
+  const guest = {
+    slug: "ana-multi", name: "Ana Multi", relation: "family",
+    expiresAt: null, expiresLabel: "", expiryPreset: "permanent", schedule: null,
+    active: true, valid: true, accessStatus: "vigente", allowMultiDevice: true, hasPassword: true,
+    entities: [{ id: 1, name: "Puerta 001 zona", entityId: "lock.puerta_1", domain: "lock", service: "unlock", maxUses: null, uses: 0, remaining: null, resetPolicy: null }],
+  };
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.emulateMedia({ colorScheme: "light", reducedMotion: "no-preference" });
+  await page.route("**/api/giltza/**", async (route) => {
+    const p = new URL(route.request().url()).pathname;
+    const json = (body: unknown, status = 200) =>
+      route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
+    if (p.endsWith("/auth/status")) return json({ admin: true });
+    if (p.endsWith("/setup")) return json({ complete: true, missing: [], values: { haUrl: "", externalUrl: "", trustedProxies: "", suggestedProxy: "", haToken: "", managedByAddon: false, localAccountSet: true } });
+    if (p.endsWith("/devices")) return json(makeDevices(1));
+    if (p.endsWith("/guests")) return json([guest]);
+    if (p.endsWith("/activity")) return json([]);
+    if (p.endsWith("/status")) return json({ haConnected: true, haVersion: "2026.1", appVersion: "2.23.0", externalUrl: "", counts: { guests: 1, activeGuests: 1, devices: 1, todayAccesses: 0 } });
+    if (p.includes("/devices")) return json({ count: 0, firstBoundAt: null, devices: [] });
+    return json({});
+  });
+  await page.goto("/", { waitUntil: "networkidle" });
+  await expect(page.locator(".person-row")).toBeVisible();
+  await page.getByRole("button", { name: /Editar acceso de Ana Multi/ }).click();
+  await expect(page.locator(".form-dialog")).toBeVisible();
+  const summary = page.locator(".adv-toggle", { hasText: "Varios dispositivos" }).locator(".adv-summary");
+  await expect(summary).toHaveText("Activado");
+});

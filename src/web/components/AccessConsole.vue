@@ -310,10 +310,25 @@ const limitsSummary = computed(() => {
     ? t("c.form.advLimitsSummary", { n: withLimit, total: selectedDevices.value.length })
     : t("c.form.advLimitsNone");
 });
-const multiSummary = computed(() => t(allowMulti.value ? "c.form.advMultiOn" : "c.form.advMultiOff"));
-const geoSummary = computed(() =>
-  geoEnabled.value ? t("c.form.advGeoOn", { r: String(geoRadius.value ?? "").trim() || "—" }) : t("c.form.advGeoOff"),
-);
+const multiPasswordNeedsValue = computed(() => {
+  if (!allowMulti.value) return false;
+  if (!isEditing.value) return true;
+  const person = guests.value.find((g) => g.slug === editingSlug.value);
+  // Si edita y ya tenía multi+password, la contraseña es opcional (vacío = conservar).
+  if (person && Boolean(person.allowMultiDevice) && person.hasPassword) return false;
+  return true;
+});
+const multiSummary = computed(() => {
+  if (!allowMulti.value) return t("c.form.advMultiOff");
+  // Resumen honesto (T6): activado sin contraseña puesta dice que falta;
+  // en edición conservando la existente NO se afirma que se conserve.
+  return multiPasswordNeedsValue.value && multiPassword.value === "" ? t("c.form.advMultiMissingPw") : t("c.form.advMultiOn");
+});
+const geoSummary = computed(() => {
+  if (!geoEnabled.value) return t("c.form.advGeoOff");
+  if (geoPickerLat.value === null || geoPickerLng.value === null) return t("c.form.advGeoOnMissing");
+  return t("c.form.advGeoOn", { r: String(geoRadius.value ?? "").trim() || "—" });
+});
 const qrSlug = ref<string | null>(null);
 
 /** Con el dialog abierto, la página de detrás no hace scroll. */
@@ -1529,15 +1544,6 @@ function goAddDeviceFromForm(): void {
     },
   };
 }
-
-const multiPasswordNeedsValue = computed(() => {
-  if (!allowMulti.value) return false;
-  if (!isEditing.value) return true;
-  const person = guests.value.find((g) => g.slug === editingSlug.value);
-  // Si edita y ya tenía multi+password, la contraseña es opcional (vacío = conservar).
-  if (person && Boolean(person.allowMultiDevice) && person.hasPassword) return false;
-  return true;
-});
 
 function geoValues(): { lat: number; lng: number; r: number } | null {
   // lib/geo-values: vacío ≠ 0 (sin punto fijado no se crea el acceso en
@@ -2762,6 +2768,7 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
               </div>
               </div>
               <div class="create-footer form-footer">
+                <button class="subtle-button form-cancel-button" type="button" @click="requestCloseForm">{{ t("c.confirm.cancel") }}</button>
                 <button class="primary-button" type="button" :disabled="!name.trim()" @click="savePerson">
                   {{ isEditing ? t("c.form.update") : t("c.form.create") }} <Icon name="arrow-up-right" :size="15" />
                 </button>
