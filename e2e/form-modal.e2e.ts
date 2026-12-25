@@ -536,3 +536,64 @@ test("T6 multi en edición con contraseña existente: el resumen no afirma que f
   const summary = page.locator(".adv-toggle", { hasText: "Varios dispositivos" }).locator(".adv-summary");
   await expect(summary).toHaveText("Activado");
 });
+
+test("T8 móvil 390: toggles ≥44px y resumen de horario corto sin ellipsis mostrando las fechas", async ({ page }) => {
+  await page.emulateMedia({ colorScheme: "light", reducedMotion: "no-preference" });
+  await openModal(page, 390, 1);
+  await page.locator(".form-grid > label select").nth(1).selectOption("custom");
+  const toggles = page.locator(".adv-toggle");
+  expect(await toggles.count()).toBeGreaterThanOrEqual(4);
+  for (let i = 0; i < (await toggles.count()); i++) {
+    const h = (await toggles.nth(i).boundingBox())?.height ?? 0;
+    expect(h, `toggle ${i} height`).toBeGreaterThanOrEqual(44);
+  }
+  // Abrir horario para leer las fechas reales de los inputs.
+  await toggles.first().click();
+  const startDate = await page.locator("#guest-sch-start-date").inputValue();
+  const endDate = await page.locator("#guest-sch-end-date").inputValue();
+  const summary = page.locator(".adv-toggle", { hasText: "Horario del acceso" }).locator(".adv-summary");
+  await expect(summary).toContainText(startDate);
+  await expect(summary).toContainText(endDate);
+  // Sin ellipsis: el texto no está recortado (scrollWidth ≈ clientWidth).
+  const clipped = await summary.evaluate((el) => el.scrollWidth - el.clientWidth);
+  expect(clipped).toBeLessThanOrEqual(1);
+});
+
+test("Dispositivos UX: chips 3+k visibles sobre la lista, Tab buscador→tarjeta, límites con 10 acotados a 320px", async ({ page }) => {
+  await page.emulateMedia({ colorScheme: "light", reducedMotion: "no-preference" });
+  await openModal(page, 390, 120);
+
+  // Tab desde el buscador cae en la primera tarjeta visible.
+  const search = page.locator("#guest-devices-search");
+  await search.focus();
+  await page.keyboard.press("Tab");
+  await expect(page.locator(".device-card input[type='checkbox']").first()).toBeFocused();
+
+  // Seleccionar 5 puertas (sin scroll manual: el test desplaza, no el código).
+  for (let i = 0; i < 5; i++) {
+    await page.locator(".device-card input[type='checkbox']").nth(i).check();
+  }
+  await expect(page.locator(".devices-count")).toContainText("5 de 120 seleccionados");
+  const chips = page.locator(".selected-chip");
+  await expect(chips).toHaveCount(4); // 3 nombres + «+2 más»
+  await expect(page.locator(".selected-chip-more")).toContainText("+2 más");
+  // Los chips viven fuera del área scrollable, por encima de la lista.
+  const chipBox = await page.locator(".form-selected-chips").boundingBox();
+  const listBox = await page.locator(".device-choice-list--stack").boundingBox();
+  expect((chipBox as { y: number }).y).toBeLessThan((listBox as { y: number }).y);
+  expect((listBox as { height: number }).height).toBeLessThanOrEqual(320);
+
+  // 10 seleccionados → la región de límites no supera 320px y scrollea.
+  for (let i = 5; i < 10; i++) {
+    await page.locator(".device-card input[type='checkbox']").nth(i).check();
+  }
+  await page.locator(".adv-toggle", { hasText: "Límites por puerta" }).click();
+  const limitsBox = await page.locator(".adv-limits-list").evaluate((el) => ({
+    clientH: el.clientHeight,
+    scrollH: el.scrollHeight,
+    overflowY: getComputedStyle(el).overflowY,
+  }));
+  expect(limitsBox.clientH).toBeLessThanOrEqual(320);
+  expect(limitsBox.scrollH).toBeGreaterThan(limitsBox.clientH);
+  expect(limitsBox.overflowY).toBe("auto");
+});

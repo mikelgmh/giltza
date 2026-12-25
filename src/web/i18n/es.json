@@ -83,6 +83,7 @@
   "c.form.devicesSearchPh": "Buscar puerta…",
   "c.form.devicesMatches": "{n} de {total} coinciden",
   "c.form.devicesNoMatch": "Ningún dispositivo coincide con la búsqueda.",
+  "c.form.devicesMore": "+{n} más",
   "c.form.advLimits": "Límites por puerta",
   "c.form.advLimitsNone": "Sin límites",
   "c.form.advLimitsSummary": "{n} de {total} con límite",

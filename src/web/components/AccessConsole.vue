@@ -299,8 +299,10 @@ const scheduleSummary = computed(() => {
   const s = schedule.value;
   const modeKey = { once: "c.sch.once", daily: "c.sch.daily", weekdays: "c.sch.weekdays", custom: "c.sch.custom" }[s.mode];
   const parts = [t(modeKey)];
-  if (s.startDate) parts.push(s.startTime ? `${s.startDate} ${s.startTime}` : s.startDate);
-  if (s.endDate) parts.push(s.endTime ? `${s.endDate} ${s.endTime}` : s.endDate);
+  // Resumen corto (T8): solo fechas — las horas viven dentro de la sección
+  // y alargaban el resumen hasta truncarlo con ellipsis a 390px.
+  if (s.startDate) parts.push(s.startDate);
+  if (s.endDate) parts.push(s.endDate);
   if (s.mode === "custom") parts.push(t("c.form.advScheduleDays", { n: s.days.length }));
   return parts.join(" · ");
 });
@@ -2556,6 +2558,10 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
                     <span>{{ t("c.form.devices") }}</span>
                     <span class="devices-count">{{ t("c.form.devicesCount", { n: selectedDevices.length, total: devices.length }) }}</span>
                   </legend>
+                  <div v-if="selectedDevices.length > 0" class="form-selected-chips">
+                    <span v-for="device in selectedDeviceList.slice(0, 3)" :key="device.id" class="selected-chip" :title="device.entity_id">{{ device.name }}</span>
+                    <span v-if="selectedDevices.length > 3" class="selected-chip selected-chip-more">{{ t("c.form.devicesMore", { n: selectedDevices.length - 3 }) }}</span>
+                  </div>
                   <label v-if="devices.length > 8" class="search-box form-devices-search"><Icon name="search" :size="15" /><input id="guest-devices-search" v-model="formDeviceQuery" type="search" :placeholder="t('c.form.devicesSearchPh')" :aria-label="t('c.form.devicesSearch')" /></label>
                   <p v-if="devices.length > 8 && formDeviceQuery.trim()" class="field-hint form-devices-matches" role="status">{{ t("c.form.devicesMatches", { n: filteredFormDevices.length, total: devices.length }) }}</p>
                   <div class="device-choice-list device-choice-list--stack">
@@ -2605,6 +2611,7 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
                 <h3 class="adv-heading"><button type="button" class="adv-toggle" :aria-expanded="advOpen.limits" aria-controls="adv-limits-body" @click="advOpen.limits = !advOpen.limits"><Icon name="chevron-down" :size="15" /><span>{{ t("c.form.advLimits") }}</span><span class="adv-summary">{{ limitsSummary }}</span></button></h3>
                 <div v-if="advOpen.limits" id="adv-limits-body">
                   <p v-if="selectedDeviceList.length === 0" class="field-hint">{{ t("c.form.advLimitsHint") }}</p>
+                  <div v-else class="adv-limits-list">
                   <div v-for="device in selectedDeviceList" :key="device.id" class="adv-limit-device">
                     <strong>{{ device.name }}</strong>
                       <div v-if="selectedDevices.includes(device.id)" class="device-limits">
@@ -2646,6 +2653,7 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
                           }}</small>
                         </label>
                       </div>
+                  </div>
                   </div>
                 </div>
                 </section>
