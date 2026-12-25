@@ -3295,6 +3295,19 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 #adv-schedule-body, #adv-limits-body, #adv-multi-body, #adv-geo-body {
   animation: giltza-enter 180ms var(--ease-out) backwards;
 }
+/* Subpaneles que aparecen dentro de una sección avanzada ya abierta
+ * (contraseñas multi al activar «varios dispositivos», mapa geo al
+ * activar ubicación) y errores de campo al validar: misma entrada
+ * ocasional que el cuerpo avanzado (180ms translateY/opacity ó 150ms
+ * fade), solo-from con fill backwards para que al terminar no quede
+ * transform residual sobre el mapa ni se retrase el foco del campo
+ * con error (la apertura automática de sección de A11-B no se toca). */
+.form-dialog .multi-pw-grid, .form-dialog .geo-grid {
+  animation: giltza-enter 180ms var(--ease-out) backwards;
+}
+.form-dialog .field-error {
+  animation: giltza-fade-enter 150ms var(--ease-out) backwards;
+}
 .guest-entity-msg {
   animation: giltza-fade-enter 180ms var(--ease-out) backwards;
 }
@@ -3318,7 +3331,8 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   .view-panel, .metrics, .people-section, .guest-card, .discovery-panel,
   .qr-overlay, .qr-dialog, .row-menu, .toast, .geo-search-results,
   .guest-entity-msg, #adv-schedule-body, #adv-limits-body,
-  #adv-multi-body, #adv-geo-body {
+  #adv-multi-body, #adv-geo-body, .form-dialog .multi-pw-grid,
+  .form-dialog .geo-grid, .form-dialog .field-error {
     animation: none !important;
   }
   /* Picker de select personalizable: sin animación ni desplazamiento
