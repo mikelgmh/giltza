@@ -71,6 +71,19 @@ function onDocumentKeydown(e: KeyboardEvent): void {
   const top = stack[stack.length - 1];
   if (!top) return;
   if (e.key === "Escape") {
+    // Un picker de <select> abierto consume el Escape (comportamiento
+    // UA: cierra solo el menú). Sin esta guardia el trap cerraba el
+    // diálogo (o abría su confirmación) en fase burbuja, antes de que
+    // el navegador procesara el cierre del picker. No se llama a
+    // preventDefault: el cierre del picker es la acción por defecto.
+    const selectOpen = Array.from(top.container.querySelectorAll("select")).some((el) => {
+      try {
+        return el.matches(":open");
+      } catch {
+        return false;
+      }
+    });
+    if (selectOpen) return;
     top.onEscape?.();
     return;
   }

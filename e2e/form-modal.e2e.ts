@@ -650,3 +650,31 @@ test("T9 errores acumulados: una validación muestra todos los campos y la cabec
   await page.locator("#guest-multi-password").fill("ClaveSegura1!");
   await expect(page.locator(".form-error-summary a")).toHaveCount(3);
 });
+
+test("A Escape con picker abierto: cierra solo el picker (select enfocado, diálogo presente, sin confirmación) en limpio y en sucio", async ({ page }) => {
+  await page.emulateMedia({ colorScheme: "light", reducedMotion: "no-preference" });
+  await openModal(page, 1280, 3);
+  const relationSel = page.locator(".form-grid > label select").nth(0);
+  const supports = await relationSel.evaluate(() => CSS.supports("appearance: base-select"));
+
+  const escapeWithPickerOpen = async (label: string) => {
+    await relationSel.click();
+    if (supports) {
+      await expect.poll(() => relationSel.evaluate((el) => el.matches(":open")), { timeout: 5_000 }).toBe(true);
+    }
+    await page.keyboard.press("Escape");
+    await page.waitForTimeout(300);
+    // El diálogo sigue presente y sin confirmación de descarte (en limpio
+    // el trap lo cerraría; en sucio abriría la confirmación sobre él).
+    await expect(page.locator(".form-dialog"), label).toBeVisible();
+    await expect(page.getByText("¿Descartar cambios?"), label).toBeHidden();
+    await expect(relationSel, label).toBeFocused();
+    if (supports) {
+      expect(await relationSel.evaluate((el) => el.matches(":open")), label).toBe(false);
+    }
+  };
+
+  await escapeWithPickerOpen("limpio");
+  await page.locator("#guest-name-input").fill("Ana Escape");
+  await escapeWithPickerOpen("sucio");
+});
