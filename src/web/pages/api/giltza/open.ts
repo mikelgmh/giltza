@@ -146,7 +146,15 @@ export const POST: APIRoute = async ({ request, clientAddress }) => {
         }
         const { isWithinGeo, isAccuracySufficient } = await import("@/shared/geo");
         if (!isAccuracySufficient(radius, accuracy ?? null)) {
-          return fail(403, "Location accuracy too low", "outside_area");
+          // A09: precision too poor to decide distance — its OWN code, kept
+          // distinct from outside_area in response + persisted error_code.
+          // Criterion (unchanged geo policy): isAccuracySufficient rejects
+          // only a numeric accuracy claim above max(1000m, 5*radius); an
+          // absent/garbage accuracy claim stays "sufficient" as before.
+          // Nothing here reveals the guest's point: neither response nor log
+          // carries coordinates (the log stores this code only). Missing
+          // coords entirely remain outside_area ("Location required") above.
+          return fail(403, "Location accuracy too low", "gps_inaccurate");
         }
         const ok = isWithinGeo({ lat: cLat, lng: cLng }, { lat, lng }, radius);
         if (!ok) {
