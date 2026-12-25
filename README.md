@@ -64,7 +64,7 @@
 ### Admin console
 - **Accesos / Dispositivos / Actividad / Ajustes** — People table with search + filters and an overflow menu (edit, copy link, QR, regenerate, revoke/restore, delete, linked devices), device discovery from HA, real activity log, public-URL settings.
 - **First-run setup wizard** — HA connection probe, public URL help, re-openable from settings.
-- **Standalone admin login** — Outside the HA add-on, sign in with a HA URL + long-lived token (validated live).
+- **Standalone admin login** — Outside the HA add-on, sign in with a local Giltza administrator account (username + password created in the setup wizard); the HA URL + token are asked exactly once in the wizard.
 - **Multilingual** — English (default) and Spanish, toggle in the header, dictionaries in lockstep (`src/web/i18n/`).
 
 ### Platform
@@ -127,8 +127,18 @@ bun run dev:web      # web console with hot reload
 bun run dev:cron     # expiry cron with watch mode
 ```
 
-Open http://localhost:8099, complete the first-run wizard (HA URL + token),
-then sign in with the same HA credential.
+Open http://localhost:8099, complete the first-run wizard — step 1 creates
+your local Giltza administrator account (username + password), step 2 asks
+for the Home Assistant URL + token once — then sign in with that local
+account from then on.
+
+> ⚠️ **Finish the wizard before exposing the port.** On a virgin install,
+> wizard step 1 necessarily starts unauthenticated, so anyone who can
+> reach the address while setup is incomplete could create (claim) the
+> first administrator account. Complete both wizard steps on a trusted
+> network first, and only then publish the port or attach a reverse
+> proxy/tunnel. While setup is incomplete with a public URL configured,
+> the server logs a loud warning about exactly this.
 
 ---
 
@@ -269,10 +279,13 @@ what each mechanism protects, and what it does **not**.
   The guest page sends a fresh GPS fix at open time, the server discards
   absurdly imprecise fixes, and unbound browsers get live states masked as
   `unknown`.
-- **Signed admin sessions** — Standalone admin login proves control of Home
-  Assistant (URL + token validated live) and issues an HMAC-signed `HttpOnly`,
-  `SameSite=Lax` session cookie (12h TTL), with the `Secure` flag whenever the
-  login arrived over HTTPS. Session-cookie state changes additionally pass a
+- **Signed admin sessions** — Standalone sign-in uses a local Giltza
+  administrator account (username + password, scrypt-hashed) created in
+  wizard step 1; the Home Assistant token is asked once, in wizard step 2,
+  and is never an admin credential again (legacy installs migrate once
+  with a proven-admin check against the stored HA). Login issues an
+  HMAC-signed `HttpOnly`, `SameSite=Lax` session cookie (12h TTL), with
+  the `Secure` flag whenever the login arrived over HTTPS. Session-cookie state changes additionally pass a
   same-origin check (`Origin`/`Referer` vs `Host`/`EXTERNAL_URL`). In add-on mode,
   admin requests must arrive through the Supervisor ingress proxy (peer-IP
   checked, fail-closed: unresolvable Supervisor IPs deny, never trust), so a

@@ -16,6 +16,22 @@ async function localAccountSet(): Promise<boolean> {
   return hasLocalAccount().catch(() => false);
 }
 
+// M2: on a virgin install wizard step 1 is necessarily unauthenticated, so
+// exposing the port before setup completes lets whoever arrives first
+// claim the administrator account. Warn loudly (once per public URL) in
+// the server log while that window is open — without changing the
+// virgin-install model itself.
+const warnedIncompletePublicUrls = new Set<string>();
+function warnIfIncompleteWithPublicUrl(complete: boolean, externalUrl: string): void {
+  if (complete || !externalUrl || warnedIncompletePublicUrls.has(externalUrl)) return;
+  warnedIncompletePublicUrls.add(externalUrl);
+  console.warn(
+    `[setup] WARNING: setup is incomplete while a public URL is configured (${externalUrl}). ` +
+      `Complete the first-run wizard (local administrator account, then Home Assistant) before ` +
+      `exposing this port through a proxy or tunnel — anyone who can reach it first could claim the account.`,
+  );
+}
+
 async function statusFor(eff: EffectiveConfig) {
   return computeSetupStatus({ ...eff, localAccount: await localAccountSet() });
 }
@@ -51,6 +67,7 @@ export const GET: APIRoute = async ({ request, cookies, clientAddress }) => {
   // the first-run wizard; completed installs require an admin.
   const eff = await getEffectiveConfig();
   const status = await statusFor(eff);
+  warnIfIncompleteWithPublicUrl(status.complete, eff.externalUrl);
   if (status.complete && !(await isFromHa(request, clientAddress)) && !(await getAdminUserId(request, cookies, clientAddress))) {
     return json({ error: "Forbidden", code: "forbidden" }, 403);
   }

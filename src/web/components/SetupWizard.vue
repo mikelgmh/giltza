@@ -355,6 +355,9 @@ function stepFields(s: Step): string[] {
               <p>{{ t("c.setup.localNote") }}</p>
             </div>
           </div>
+          <p class="setup-note">
+            <Icon name="shield-check" :size="14" /> {{ t("c.setup.publishWarning") }}
+          </p>
           <label class="setup-field">{{ t("c.auth.username") }}
             <input
               v-model="localUsername"

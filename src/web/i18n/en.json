@@ -493,6 +493,7 @@
   "c.setup.err.localPassword": "Password must be 8+ characters with upper, lower, number and symbol.",
   "c.setup.err.localPasswordConfirm": "Passwords do not match.",
   "c.setup.localCreated": "Administrator account created.",
+  "c.setup.publishWarning": "Important: finish this step and the Home Assistant configuration before publishing the port or attaching a public proxy or tunnel. While setup is incomplete, anyone who can reach this address could create the first account.",
   "devpres.unknown": "Unknown state",
   "devpres.lock.locked": "Locked",
   "devpres.lock.unlocked": "Unlocked",

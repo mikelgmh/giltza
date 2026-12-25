@@ -493,6 +493,7 @@
   "c.setup.err.localPassword": "La contraseña debe tener 8+ caracteres con mayúscula, minúscula, número y símbolo.",
   "c.setup.err.localPasswordConfirm": "Las contraseñas no coinciden.",
   "c.setup.localCreated": "Cuenta de administrador creada.",
+  "c.setup.publishWarning": "Importante: termina este paso y la configuración de Home Assistant antes de publicar el puerto o conectar un proxy o túnel público. Mientras la configuración esté incompleta, cualquiera que alcance esta dirección podría crear la primera cuenta.",
   "devpres.unknown": "Estado desconocido",
   "devpres.lock.locked": "Bloqueada",
   "devpres.lock.unlocked": "Desbloqueada",

@@ -1,4 +1,4 @@
-import { describe, it, expect, afterAll, afterEach, mock } from "bun:test";
+import { describe, it, expect, afterAll, afterEach, mock, spyOn } from "bun:test";
 import { unlinkSync, existsSync } from "fs";
 
 // Same DB file as the rest of the suite (process-wide singleton connection).
@@ -263,6 +263,25 @@ describe("GET /api/giltza/setup", () => {
     expect(body.values.haToken).toBeUndefined();
     expect(body.values.localAccountSet).toBe(false);
     expect(body.missing).toContain("localAccount");
+  });
+
+  it("warns loudly in the server log when setup is incomplete with a public URL configured (M2)", async () => {
+    const { GET } = await import("@/web/pages/api/giltza/setup");
+    const { setConfig } = await import("@/db");
+    await clearSetupKeys();
+    await setConfig("external_url", "https://warn-m2.example.com");
+    const warn = spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const request = new Request("http://localhost/api/giltza/setup");
+      const res = (await GET({ request, cookies: noCookies } as any)) as Response;
+      expect(res.status).toBe(200);
+      expect(((await res.json()) as any).complete).toBe(false);
+      const messages = warn.mock.calls.map((c: any[]) => String(c[0]));
+      expect(messages.some((m) => m.includes("setup is incomplete") && m.includes("warn-m2.example.com"))).toBe(true);
+    } finally {
+      warn.mockRestore();
+      await clearSetupKeys();
+    }
   });
 
   it("returns 403 without admin auth once setup is complete", async () => {
