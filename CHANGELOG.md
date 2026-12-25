@@ -1,3 +1,10 @@
+## [2.20.1](https://github.com/mikelgmh/giltza/compare/v2.20.0...v2.20.1) (2026-12-25)
+
+
+### Bug Fixes
+
+* **guest:** single-surface knob, no halo target ring ([e3dfe3e](https://github.com/mikelgmh/giltza/commit/e3dfe3eacddf8718a5feb4f8fb36bdcae2139b53))
+
 # [2.20.0](https://github.com/mikelgmh/giltza/compare/v2.19.0...v2.20.0) (2026-12-25)
 
 
