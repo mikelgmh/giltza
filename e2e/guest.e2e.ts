@@ -61,6 +61,118 @@ async function armSlider(page: Page): Promise<void> {
   await expect(page.getByRole("slider")).toBeVisible();
 }
 
+type RGB = [number, number, number];
+
+function parseRgb(value: string): RGB {
+  const nums = value.match(/[\d.]+/g)?.map(Number) ?? [];
+  if (nums.length < 3) throw new Error(`cannot parse colour: ${value}`);
+  return [nums[0], nums[1], nums[2]];
+}
+
+function luminance([r, g, b]: RGB): number {
+  const lin = (c: number) => {
+    const s = c / 255;
+    return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+  };
+  return 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
+}
+
+function contrast(a: RGB, b: RGB): number {
+  const hi = Math.max(luminance(a), luminance(b));
+  const lo = Math.min(luminance(a), luminance(b));
+  return (hi + 0.05) / (lo + 0.05);
+}
+
+/** Source-over wash toward white at the glare peak alpha. */
+function wash(c: RGB, alpha: number): RGB {
+  return c.map((v) => Math.round(v + (255 - v) * alpha)) as RGB;
+}
+
+function diffColour(src: RGB, bg: RGB): RGB {
+  return src.map((v, i) => Math.abs(v - bg[i])) as RGB;
+}
+
+interface SliderStyles {
+  knobBg: string;
+  knobBorder: string;
+  knobBorderWidth: string;
+  knobColor: string;
+  knobShadow: string;
+  knobWidth: number;
+  knobHeight: number;
+  fillBg: string;
+  trackBg: string;
+  baseLabelColor: string;
+  fillLabelColor: string;
+  glareToken: string;
+  glareAfter: { content: string; animationName: string; animationDuration: string; backgroundImage: string; pointerEvents: string };
+}
+
+async function sliderStyles(page: Page): Promise<SliderStyles> {
+  return page.evaluate(() => {
+    const grab = (sel: string) => {
+      const el = document.querySelector(sel);
+      if (!el) throw new Error(`missing ${sel}`);
+      return el as HTMLElement;
+    };
+    const knob = grab(".slide-knob");
+    const track = grab(".slide-track");
+    const guest = grab(".guest-page");
+    const kc = getComputedStyle(knob);
+    const after = getComputedStyle(track, "::after");
+    const rect = knob.getBoundingClientRect();
+    return {
+      knobBg: kc.backgroundColor,
+      knobBorder: kc.borderTopColor,
+      knobBorderWidth: kc.borderTopWidth,
+      knobColor: kc.color,
+      knobShadow: kc.boxShadow,
+      knobWidth: rect.width,
+      knobHeight: rect.height,
+      fillBg: getComputedStyle(grab(".slide-fill")).backgroundColor,
+      trackBg: getComputedStyle(track).backgroundColor,
+      baseLabelColor: getComputedStyle(grab(".slide-label")).color,
+      fillLabelColor: getComputedStyle(grab(".slide-label-fill")).color,
+      glareToken: getComputedStyle(guest).getPropertyValue("--slide-glare").trim(),
+      glareAfter: {
+        content: after.content,
+        animationName: after.animationName,
+        animationDuration: after.animationDuration,
+        backgroundImage: after.backgroundImage,
+        pointerEvents: after.pointerEvents,
+      },
+    };
+  });
+}
+
+function glarePeakAlpha(token: string): number {
+  const nums = token.match(/[\d.]+/g)?.map(Number) ?? [];
+  return nums[nums.length - 1] ?? 0;
+}
+
+/** Worst label contrast while the glare peak crosses the glyphs: the
+ *  translucent white band sits above both label layers, washing glyph and
+ *  background toward white at the token alpha (see giltza.css). */
+function worstLabelContrastWithGlare(s: SliderStyles): number {
+  const a = glarePeakAlpha(s.glareToken);
+  const track = parseRgb(s.trackBg);
+  const fill = parseRgb(s.fillBg);
+  const overTrack = contrast(wash(diffColour(parseRgb(s.baseLabelColor), track), a), wash(track, a));
+  const overFill = contrast(wash(parseRgb(s.fillLabelColor), a), wash(fill, a));
+  return Math.min(overTrack, overFill);
+}
+
+async function holdKnobAt(page: Page, fractionOfTrack: number): Promise<void> {
+  const knob = page.getByRole("slider");
+  const knobBox = await knob.boundingBox();
+  const trackBox = await page.locator(".slide-track").boundingBox();
+  if (!knobBox || !trackBox) throw new Error("slider geometry unavailable");
+  const midY = knobBox.y + knobBox.height / 2;
+  await page.mouse.move(knobBox.x + knobBox.width / 2, midY);
+  await page.mouse.down();
+  await page.mouse.move(trackBox.x + trackBox.width * fractionOfTrack, midY, { steps: 12 });
+}
+
 async function dragKnob(page: Page, fractionOfTrack: number): Promise<void> {
   const knob = page.getByRole("slider");
   const knobBox = await knob.boundingBox();
@@ -202,4 +314,113 @@ test("refetch on focus shows the revocation without reloading", async ({ page })
   await page.evaluate(() => window.dispatchEvent(new Event("focus")));
 
   await expect(page.getByText("This access is no longer available")).toBeVisible();
+});
+
+test("knob distinguible del relleno al 50% en claro: fondo/halo contra el relleno, borde contra la pista", async ({ page }) => {
+  let attempts = 0;
+  await page.setViewportSize({ width: 390, height: 900 });
+  await page.emulateMedia({ colorScheme: "light", reducedMotion: "no-preference" });
+  await mockAccess(page, async (route) => {
+    await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(accessPayload()) });
+  });
+  await mockOpen(page, () => {
+    attempts++;
+  });
+
+  await page.goto(`/guest/${SLUG}`);
+  await armSlider(page);
+  await holdKnobAt(page, 0.5);
+
+  const s = await sliderStyles(page);
+  // Pre-fix the knob background was rgb(47, 74, 99) — identical to the fill.
+  expect(parseRgb(s.knobBg)).not.toEqual(parseRgb(s.fillBg));
+  expect(contrast(parseRgb(s.knobBg), parseRgb(s.fillBg))).toBeGreaterThanOrEqual(3);
+  expect(contrast(parseRgb(s.knobBorder), parseRgb(s.trackBg))).toBeGreaterThanOrEqual(3);
+  expect(contrast(parseRgb(s.knobColor), parseRgb(s.knobBg))).toBeGreaterThanOrEqual(3);
+  expect(parseFloat(s.knobBorderWidth)).toBeGreaterThanOrEqual(2);
+  expect(s.knobShadow).toContain("0px 0px 0px 2px");
+  expect(s.knobWidth).toBe(48);
+  expect(s.knobHeight).toBe(48);
+
+  await page.mouse.up();
+  expect(attempts).toBe(0);
+});
+
+test("knob distinguible del relleno al 50% en oscuro y etiqueta base legible sobre la pista", async ({ page }) => {
+  let attempts = 0;
+  await page.setViewportSize({ width: 390, height: 900 });
+  await page.emulateMedia({ colorScheme: "dark", reducedMotion: "no-preference" });
+  await mockAccess(page, async (route) => {
+    await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(accessPayload()) });
+  });
+  await mockOpen(page, () => {
+    attempts++;
+  });
+
+  await page.goto(`/guest/${SLUG}`);
+  await armSlider(page);
+  await holdKnobAt(page, 0.5);
+
+  const s = await sliderStyles(page);
+  expect(parseRgb(s.knobBg)).not.toEqual(parseRgb(s.fillBg));
+  expect(contrast(parseRgb(s.knobBg), parseRgb(s.fillBg))).toBeGreaterThanOrEqual(3);
+  expect(contrast(parseRgb(s.knobBorder), parseRgb(s.trackBg))).toBeGreaterThanOrEqual(3);
+  expect(contrast(parseRgb(s.knobColor), parseRgb(s.knobBg))).toBeGreaterThanOrEqual(3);
+  expect(parseFloat(s.knobBorderWidth)).toBeGreaterThanOrEqual(2);
+
+  // Dark base layer in difference mode: the light source (--foreground)
+  // over the dark track must stay >=4.5:1 (was 1.29:1 with a dark source).
+  const track = parseRgb(s.trackBg);
+  const baseGlyph = diffColour(parseRgb(s.baseLabelColor), track);
+  expect(contrast(baseGlyph, track)).toBeGreaterThanOrEqual(4.5);
+
+  await page.mouse.up();
+  expect(attempts).toBe(0);
+});
+
+test("glare presente con movimiento normal y peor caso de etiqueta >=4,5:1 en claro y oscuro", async ({ page }) => {
+  for (const scheme of ["light", "dark"] as const) {
+    await page.setViewportSize({ width: 390, height: 900 });
+    await page.emulateMedia({ colorScheme: scheme, reducedMotion: "no-preference" });
+    await mockAccess(page, async (route) => {
+      await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(accessPayload()) });
+    });
+    await mockOpen(page, () => {});
+
+    await page.goto(`/guest/${SLUG}`);
+    await armSlider(page);
+
+    const s = await sliderStyles(page);
+    expect(s.glareAfter.content).not.toBe("none");
+    expect(s.glareAfter.animationName).toBe("slide-glare");
+    expect(s.glareAfter.animationDuration).toBe("6s");
+    expect(s.glareAfter.backgroundImage).toContain("linear-gradient");
+    expect(s.glareAfter.pointerEvents).toBe("none");
+    expect(glarePeakAlpha(s.glareToken)).toBeGreaterThan(0);
+    // Worst case = band peak over the glyphs, at rest and mid-drag alike.
+    expect(worstLabelContrastWithGlare(s)).toBeGreaterThanOrEqual(4.5);
+
+    await holdKnobAt(page, 0.5);
+    const midDrag = await sliderStyles(page);
+    expect(midDrag.glareAfter.animationName).toBe("slide-glare");
+    expect(worstLabelContrastWithGlare(midDrag)).toBeGreaterThanOrEqual(4.5);
+    await page.mouse.up();
+
+    await page.unrouteAll({ behavior: "wait" });
+  }
+});
+
+test("glare ausente con prefers-reduced-motion emulado", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 900 });
+  await page.emulateMedia({ colorScheme: "light", reducedMotion: "reduce" });
+  await mockAccess(page, async (route) => {
+    await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(accessPayload()) });
+  });
+  await mockOpen(page, () => {});
+
+  await page.goto(`/guest/${SLUG}`);
+  await armSlider(page);
+
+  const s = await sliderStyles(page);
+  expect(s.glareAfter.animationName).toBe("none");
 });
