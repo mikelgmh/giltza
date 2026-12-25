@@ -148,6 +148,17 @@ describe("local account store (db/local-account)", () => {
     const { sql } = await import("drizzle-orm");
     const { getDb, closeDb } = await import("@/db/connection");
     const { hashGuestPassword } = await import("@/db/guests");
+    // Re-link the DB file first: in the full suite a previous file may leave
+    // the shared handle open, and this file's top-level unlink then orphans
+    // its inode on Linux (fails EBUSY on Windows, caught above). Close,
+    // drop stale file/sidecars, and reopen so the close/reopen below finds
+    // the row inserted here instead of a brand-new empty database.
+    await closeDb();
+    try {
+      for (const p of [TEST_DB, TEST_DB + "-wal", TEST_DB + "-shm"]) {
+        if (existsSync(p)) unlinkSync(p);
+      }
+    } catch {}
     const db: any = await getDb();
     db.run(sql.raw("DROP TABLE local_accounts"));
     db.run(sql.raw(`CREATE TABLE local_accounts (
