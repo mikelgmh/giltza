@@ -12,6 +12,7 @@ import { formatExpiryLabel } from "../lib/expiry-label";
 import { codedError, errorText } from "../lib/errors";
 import { presentDevice } from "../lib/device-presentation";
 import { smoothBehavior } from "../lib/reduced-motion";
+import { activateModalTrap, nextTrapIndex, type ModalTrapHandle } from "../lib/focus-trap";
 import { isStrongGuestPassword } from "@/shared/guest-password";
 import { isValidTrustedProxies } from "@/shared/trusted-proxies";
 import GeoMapPicker from "./GeoMapPicker.vue";
@@ -155,10 +156,9 @@ const notice = ref("");
 const noticeKind = ref<"success" | "error">("success");
 let noticeTimer: number | undefined;
 
-/** Toast with explicit kind (A04 semantics): errors render role=alert +
- *  error icon and PERSIST until dismissed (login/CRUD errors must be read);
- *  successes render role=status + check icon and auto-dismiss after ~4 s.
- *  Showing a new notice always cancels the previous auto-dismiss timer. */
+/** Toast único con kind explícito (A04 + S04): errores role=alert + icono
+ *  x y persisten hasta descartarlos; éxitos role=status + check con
+ *  autocierre ~4 s. Un aviso nuevo cancela siempre el temporizador previo. */
 function showNotice(text: string, kind: "success" | "error" = "success"): void {
   noticeKind.value = kind;
   notice.value = text;
@@ -171,13 +171,49 @@ function showNotice(text: string, kind: "success" | "error" = "success"): void {
     }, 4000);
   }
 }
-
+function showErrorNotice(text: string): void {
+  showNotice(text, "error");
+}
 function dismissNotice(): void {
   window.clearTimeout(noticeTimer);
   noticeTimer = undefined;
   notice.value = "";
 }
-
+/** Id of the first invalid field from the last validateForm(), for focus management. */
+const firstInvalidField = ref<string | null>(null);
+async function focusFirstInvalidField(): Promise<void> {
+  const id = firstInvalidField.value;
+  if (!id) return;
+  await nextTick();
+  document.getElementById(id)?.focus({ preventScroll: true });
+}
+/** Serialized form state at open time; divergence from it means "dirty" (A04 discard guard). */
+const formSnapshot = ref("");
+function formStateSnapshot(): string {
+  const limits = Object.entries(entityLimits.value)
+    .filter(([, v]) => String(v).trim() !== "")
+    .sort(([a], [b]) => Number(a) - Number(b));
+  const resets = Object.entries(entityResets.value)
+    .filter(([, v]) => v !== "")
+    .sort(([a], [b]) => Number(a) - Number(b));
+  return JSON.stringify({
+    name: name.value,
+    relation: relation.value,
+    expires: expires.value,
+    schedule: { ...schedule.value, days: [...schedule.value.days].sort((a, b) => a - b) },
+    selectedDevices: [...selectedDevices.value].sort((a, b) => a - b),
+    entityLimits: limits,
+    entityResets: resets,
+    allowMulti: allowMulti.value,
+    multiPassword: multiPassword.value,
+    multiPasswordConfirm: multiPasswordConfirm.value,
+    geoEnabled: geoEnabled.value,
+    geoLat: geoLat.value,
+    geoLng: geoLng.value,
+    geoRadius: geoRadius.value,
+  });
+}
+const formDirty = computed(() => showForm.value && formStateSnapshot() !== formSnapshot.value);
 const qrSlug = ref<string | null>(null);
 
 /** Con el dialog abierto, la página de detrás no hace scroll. */
@@ -198,6 +234,70 @@ interface ConfirmDialog {
 }
 const confirmDialog = ref<ConfirmDialog | null>(null);
 const confirmBusy = ref(false);
+
+/* ── Modal focus management (A03): shared trap for form / QR / confirm ── */
+const formDialogRef = ref<HTMLElement | null>(null);
+const qrDialogRef = ref<HTMLElement | null>(null);
+const confirmDialogRef = ref<HTMLElement | null>(null);
+let formReturnTo: HTMLElement | null = null;
+let qrReturnTo: HTMLElement | null = null;
+let confirmReturnTo: HTMLElement | null = null;
+let formTrap: ModalTrapHandle | null = null;
+let qrTrap: ModalTrapHandle | null = null;
+let confirmTrap: ModalTrapHandle | null = null;
+
+/**
+ * Element that invoked the dialog about to open, captured BEFORE it
+ * unmounts: a focused row-menu item maps to its "Más acciones" trigger,
+ * which is the element focus must return to when the dialog closes.
+ */
+function currentInvoker(): HTMLElement | null {
+  const ae = document.activeElement as HTMLElement | null;
+  if (!ae || ae === document.body) return null;
+  if (ae.closest?.(".row-menu")) {
+    return ae.closest(".menu-wrap")?.querySelector<HTMLElement>('[aria-haspopup="menu"]') ?? null;
+  }
+  return ae;
+}
+
+watch(showForm, async (open) => {
+  if (open) {
+    await nextTick();
+    const el = formDialogRef.value;
+    if (el) formTrap = activateModalTrap(el, { returnTo: formReturnTo, initialFocus: "#guest-name-input", onEscape: () => requestCloseForm() });
+  } else {
+    formTrap?.release();
+    formTrap = null;
+  }
+});
+watch(qrSlug, async (slug) => {
+  if (slug) {
+    await nextTick();
+    const el = qrDialogRef.value;
+    if (el) qrTrap = activateModalTrap(el, { returnTo: qrReturnTo, onEscape: () => closeQr() });
+  } else {
+    qrTrap?.release();
+    qrTrap = null;
+  }
+});
+watch(confirmDialog, async (current) => {
+  if (current) {
+    await nextTick();
+    const el = confirmDialogRef.value;
+    // Initial focus always lands on Cancelar ([data-focus-initial]), never
+    // on the confirm/destructive action. Escape while busy is a no-op via
+    // closeConfirm()'s existing guard.
+    if (el) confirmTrap = activateModalTrap(el, { returnTo: confirmReturnTo, onEscape: () => closeConfirm() });
+  } else {
+    confirmTrap?.release();
+    confirmTrap = null;
+  }
+});
+onBeforeUnmount(() => {
+  formTrap?.release();
+  qrTrap?.release();
+  confirmTrap?.release();
+});
 const openMenuSlug = ref<string | null>(null);
 const view = ref<View>("accesos");
 const showDevicePicker = ref(false);
@@ -407,7 +507,12 @@ function validateSettings(): boolean {
 }
 
 async function saveSettings(): Promise<void> {
-  if (!validateSettings()) return;
+  if (!validateSettings()) {
+    await nextTick();
+    const firstBad = setErr.value.externalUrl ? "settings-ext-url" : "settings-trusted-proxies";
+    document.getElementById(firstBad)?.focus({ preventScroll: true });
+    return;
+  }
   const v = setupStatus.value?.values;
   if (!v) return;
   const body: Record<string, unknown> = {};
@@ -425,13 +530,15 @@ async function saveSettings(): Promise<void> {
       /* counts refresh is best-effort. */
     }
     void refreshPublicHealth();
-    showNotice(t("c.set.saved"), "success");
+    showNotice(t("c.set.saved"));
   } catch (e) {
     const err = e as Error & { code?: string; field?: string };
     if (err.field) {
       setErr.value = { ...setErr.value, [err.field]: t("c.setup.saveError", { error: errorText(e, t) }) };
+      await nextTick();
+      document.getElementById(err.field === "externalUrl" ? "settings-ext-url" : "settings-trusted-proxies")?.focus({ preventScroll: true });
     } else {
-      showNotice(t("c.setup.saveError", { error: errorText(e, t) }), "error");
+      showErrorNotice(t("c.setup.saveError", { error: errorText(e, t) }));
     }
   } finally {
     setSaving.value = false;
@@ -591,14 +698,17 @@ function resetForm(): void {
 
 function openCreate(): void {
   if (showForm.value && !isEditing.value) {
-    showForm.value = false;
+    requestCloseForm();
     return;
   }
+  formReturnTo = currentInvoker();
   resetForm();
+  formSnapshot.value = formStateSnapshot();
   showForm.value = true;
 }
 
 function openEdit(person: Guest): void {
+  formReturnTo = currentInvoker();
   closeMenu();
   name.value = person.name;
   relation.value = person.relation;
@@ -632,6 +742,7 @@ function openEdit(person: Guest): void {
     geoLng.value = "";
     geoRadius.value = "100";
   }
+  formSnapshot.value = formStateSnapshot();
   showForm.value = true;
   void refreshBindInfo(person.slug);
 }
@@ -670,7 +781,11 @@ async function runConfirm(): Promise<void> {
   }
 }
 
+/* ── Row menu keyboard support (X01, APG menu pattern) ── */
+let lastMenuTrigger: HTMLElement | null = null;
+
 function toggleMenu(slug: string): void {
+  if (openMenuSlug.value !== slug) lastMenuTrigger = document.activeElement as HTMLElement | null;
   openMenuSlug.value = openMenuSlug.value === slug ? null : slug;
 }
 
@@ -678,9 +793,59 @@ function closeMenu(): void {
   openMenuSlug.value = null;
 }
 
+function menuItemsOf(slug: string): HTMLButtonElement[] {
+  const escaped = typeof CSS !== "undefined" ? CSS.escape(slug) : slug;
+  const trigger = document.querySelector<HTMLElement>(`[data-menu-trigger="${escaped}"]`);
+  const wrap = trigger?.closest(".menu-wrap");
+  return wrap ? Array.from(wrap.querySelectorAll<HTMLButtonElement>(".menu-item:not([disabled])")) : [];
+}
+
+function focusMenuTrigger(slug: string): void {
+  const escaped = typeof CSS !== "undefined" ? CSS.escape(slug) : slug;
+  const el = document.querySelector<HTMLElement>(`[data-menu-trigger="${escaped}"]`) ?? lastMenuTrigger;
+  if (el && document.contains(el)) el.focus({ preventScroll: true });
+}
+
+async function onMenuTriggerKeydown(e: KeyboardEvent, slug: string): Promise<void> {
+  if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+  e.preventDefault();
+  if (openMenuSlug.value !== slug) {
+    lastMenuTrigger = document.activeElement as HTMLElement | null;
+    openMenuSlug.value = slug;
+    await nextTick();
+  }
+  const items = menuItemsOf(slug);
+  if (items.length === 0) return;
+  (e.key === "ArrowDown" ? items[0] : items[items.length - 1])?.focus({ preventScroll: true });
+}
+
+function onMenuKeydown(e: KeyboardEvent, slug: string): void {
+  if (e.key === "Escape") {
+    e.preventDefault();
+    closeMenu();
+    focusMenuTrigger(slug);
+    return;
+  }
+  const items = menuItemsOf(slug);
+  if (items.length === 0) return;
+  if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+    e.preventDefault();
+    const current = items.indexOf(document.activeElement as HTMLButtonElement);
+    const next = nextTrapIndex(current, items.length, e.key === "ArrowUp");
+    items[next]?.focus({ preventScroll: true });
+  } else if (e.key === "Home") {
+    e.preventDefault();
+    items[0]?.focus({ preventScroll: true });
+  } else if (e.key === "End") {
+    e.preventDefault();
+    items[items.length - 1]?.focus({ preventScroll: true });
+  }
+}
+
 async function unlinkDevice(): Promise<void> {
   const slug = editingSlug.value;
   if (!slug || confirmDialog.value) return;
+  confirmReturnTo = currentInvoker();
   const displayName = name.value.trim() || t("c.people.title");
   confirmDialog.value = {
     title: t("c.confirm.unlinkTitle"),
@@ -694,6 +859,31 @@ async function unlinkDevice(): Promise<void> {
       } catch (e) {
         showNotice(t("c.n.unlinkError", { error: errorText(e, t) }), "error");
       }
+    },
+  };
+}
+
+/**
+ * Close path for Escape / outside click / Cancelar / toggle (A04): a dirty
+ * form asks for confirmation (reusing the alertdialog) before losing
+ * changes; a clean form closes directly. Saved forms bypass this via
+ * cancelForm() itself.
+ */
+function requestCloseForm(): void {
+  if (!showForm.value) return;
+  if (!formDirty.value) {
+    cancelForm();
+    return;
+  }
+  if (confirmDialog.value) return;
+  confirmReturnTo = currentInvoker();
+  confirmDialog.value = {
+    title: t("c.confirm.discardTitle"),
+    body: t("c.confirm.discardBody"),
+    confirmLabel: t("c.confirm.discardAction"),
+    danger: true,
+    run: async () => {
+      cancelForm();
     },
   };
 }
@@ -765,10 +955,18 @@ function entityResetsPayload(): Record<number, string> {
 }
 
 function validateForm(): boolean {
+  // Every failure is a field error (formErrs + firstInvalidField for focus),
+  // never a bare toast: the message sits next to its field/group with
+  // id + aria-describedby + aria-invalid (A04).
   formErrs.value = {};
-  if (!name.value.trim()) return false;
+  firstInvalidField.value = null;
+  if (!name.value.trim()) {
+    firstInvalidField.value = "guest-name-input";
+    return false;
+  }
   if (selectedDevices.value.length === 0) {
-    showNotice(t("c.n.needDevice"), "error");
+    formErrs.value = { devices: t("c.n.needDevice") };
+    firstInvalidField.value = "guest-devices";
     return false;
   }
   for (const id of selectedDevices.value) {
@@ -777,22 +975,26 @@ function validateForm(): boolean {
     // muere en silencio con el dialog abierto.
     const raw = String(entityLimits.value[id] ?? "").trim();
     if (raw !== "" && (!/^\d+$/.test(raw) || Number(raw) < 1)) {
-      showNotice(t("c.n.badLimit"), "error");
+      formErrs.value = { [`limit-${id}`]: t("c.n.badLimit") };
+      firstInvalidField.value = `guest-limit-${id}`;
       return false;
     }
   }
   if (geoEnabled.value && !geoValues()) {
-    showNotice(t("c.n.badGeo"), "error");
+    formErrs.value = { geo: t("c.n.badGeo") };
+    firstInvalidField.value = "guest-geo-lat";
     return false;
   }
   if (allowMulti.value) {
     if (multiPasswordNeedsValue.value || multiPassword.value !== "" || multiPasswordConfirm.value !== "") {
       if (!isStrongGuestPassword(multiPassword.value)) {
         formErrs.value = { ...formErrs.value, password: t("c.n.weakPassword") };
+        firstInvalidField.value = "guest-multi-password";
         return false;
       }
       if (multiPassword.value !== multiPasswordConfirm.value) {
         formErrs.value = { ...formErrs.value, passwordConfirm: t("c.n.passwordMismatch") };
+        firstInvalidField.value = "guest-multi-password-confirm";
         return false;
       }
     }
@@ -803,11 +1005,13 @@ function validateForm(): boolean {
     new Date(`${schedule.value.endDate}T${schedule.value.endTime}`) <=
       new Date(`${schedule.value.startDate}T${schedule.value.startTime}`)
   ) {
-    showNotice(t("c.n.badRange"), "error");
+    formErrs.value = { range: t("c.n.badRange") };
+    firstInvalidField.value = "guest-sch-end-date";
     return false;
   }
   if (expires.value === "custom" && ["weekdays", "custom"].includes(schedule.value.mode) && schedule.value.days.length === 0) {
-    showNotice(t("c.n.needDays"), "error");
+    formErrs.value = { days: t("c.n.needDays") };
+    firstInvalidField.value = "guest-sch-days";
     return false;
   }
   return true;
@@ -818,10 +1022,13 @@ async function createPerson() {
   try {
     valid = validateForm();
   } catch (e) {
-    showNotice(t("c.n.createError", { error: errorText(e, t) }), "error");
+    showErrorNotice(t("c.n.createError", { error: errorText(e, t) }));
     return;
   }
-  if (!valid) return;
+  if (!valid) {
+    void focusFirstInvalidField();
+    return;
+  }
   try {
     const geo = geoEnabled.value ? geoValues() : null;
     await api<Guest>("/api/giltza/guests", {
@@ -863,10 +1070,13 @@ async function updatePerson() {
   try {
     valid = validateForm();
   } catch (e) {
-    showNotice(t("c.n.updateError", { error: errorText(e, t) }), "error");
+    showErrorNotice(t("c.n.updateError", { error: errorText(e, t) }));
     return;
   }
-  if (!valid) return;
+  if (!valid) {
+    void focusFirstInvalidField();
+    return;
+  }
   try {
     const body: Record<string, unknown> = {
       name: name.value.trim(),
@@ -913,6 +1123,7 @@ async function updatePerson() {
 async function deletePerson(slug: string) {
   const target = guests.value.find((g) => g.slug === slug);
   if (!target || confirmDialog.value) return;
+  confirmReturnTo = currentInvoker();
   closeMenu();
   confirmDialog.value = {
     title: t("c.confirm.deleteTitle"),
@@ -966,6 +1177,8 @@ async function togglePerson(slug: string) {
   } catch (e) {
     showNotice(t("c.n.toggleError", { error: errorText(e, t) }), "error");
   }
+  // Menu selection without a dialog: focus returns to the menu trigger (X01).
+  focusMenuTrigger(slug);
 }
 
 async function copyLinkText(url: string): Promise<boolean> {
@@ -1030,6 +1243,7 @@ function printQr(): void {
 }
 
 function openQr(slug: string): void {
+  qrReturnTo = currentInvoker();
   closeMenu();
   qrSlug.value = slug;
 }
@@ -1046,6 +1260,7 @@ async function copyQrLink(): Promise<void> {
 async function regenerateLink(slug: string) {
   const target = guests.value.find((g) => g.slug === slug);
   if (!target || confirmDialog.value) return;
+  confirmReturnTo = currentInvoker();
   closeMenu();
   confirmDialog.value = {
     title: t("c.confirm.regenerateTitle"),
@@ -1128,6 +1343,7 @@ async function addDevice(candidate: DiscoverCandidate) {  try {
 
 async function removeDevice(device: Device) {
   if (confirmDialog.value) return;
+  confirmReturnTo = currentInvoker();
   confirmDialog.value = {
     title: t("c.confirm.removeTitle"),
     body: t("c.dev.removeConfirm", { name: device.name }),
@@ -1250,6 +1466,7 @@ const haLine = computed(() => {
 });
 
 function toggleDay(index: number) {
+  clearFormErr("days");
   const days = schedule.value.days.includes(index)
     ? schedule.value.days.filter((d) => d !== index)
     : [...schedule.value.days, index].sort();
@@ -1317,7 +1534,7 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
             <div class="view-panel-intro">
               <span class="lock-icon"><Icon name="key-round" :size="18" /></span>
               <div>
-                <h2>{{ t("c.auth.title") }}</h2>
+                <h1>{{ t("c.auth.title") }}</h1>
                 <p>{{ t("c.auth.sub") }}</p>
               </div>
             </div>
@@ -1367,7 +1584,7 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
         <span>giltza<span class="brand-dot">.</span></span>
       </button>
       <div class="side-label">{{ t("c.space") }}</div>
-      <nav class="nav-list" aria-label="Navegación principal">
+      <nav class="nav-list" :aria-label="t('c.nav.mainLabel')">
         <button
           v-for="item in navItems"
           :key="item.id"
@@ -1395,10 +1612,10 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
       <header class="topbar">
         <div class="crumb"><strong>{{ titles[view] }}</strong></div>
         <div class="top-actions">
-          <button class="text-button" type="button" :title="t('c.lang.switch')" @click="toggleLang">
+          <button class="text-button" type="button" :title="t('c.lang.switch')" :aria-label="t('c.lang.switch')" @click="toggleLang">
             {{ lang === "es" ? "EN" : "ES" }}
           </button>
-          <button class="icon-button" type="button" :aria-label="t('c.help')" @click="notice = t('c.n.help')">
+          <button class="icon-button" type="button" :aria-label="t('c.help')" @click="showNotice(t('c.n.help'))">
             <Icon name="circle-help" :size="18" />
           </button>
         </div>
@@ -1456,7 +1673,7 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
               </div>
             </div>
           </div>
-          <section class="people-section" aria-label="Personas con acceso">
+          <section class="people-section" :aria-label="t('c.people.sectionLabel')">
             <div class="section-heading">
               <div>
                 <h2>{{ t("c.people.title") }}</h2>
@@ -1464,18 +1681,18 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
               </div>
               <button class="subtle-button" type="button" @click="openCreate"><Icon name="plus" :size="16" /> {{ t("c.addPerson") }}</button>
             </div>
-            <div v-if="showForm" class="qr-overlay form-overlay" @click.self="cancelForm" @keydown.escape="cancelForm">
-              <div class="qr-dialog form-dialog" role="dialog" aria-modal="true" :aria-label="isEditing ? t('c.form.editTitle') : t('c.form.title')">
+            <div v-if="showForm" class="qr-overlay form-overlay" @click.self="requestCloseForm">
+              <div ref="formDialogRef" tabindex="-1" class="qr-dialog form-dialog" role="dialog" aria-modal="true" :aria-label="isEditing ? t('c.form.editTitle') : t('c.form.title')">
               <div class="create-heading form-header">
                 <div>
                   <strong>{{ isEditing ? t("c.form.editTitle") : t("c.form.title") }}</strong>
                   <p>{{ isEditing ? t("c.form.editSub") : t("c.form.sub") }}</p>
                 </div>
-                <button class="close-button" type="button" :aria-label="t('c.form.close')" @click="cancelForm"><Icon name="x" :size="18" /></button>
+                <button class="close-button" type="button" :aria-label="t('c.form.close')" @click="requestCloseForm"><Icon name="x" :size="18" /></button>
               </div>
               <div class="create-panel">
               <div class="form-grid">
-                <label>{{ t("c.form.name") }}<input v-model="name" autofocus :placeholder="t('c.form.namePh')" /></label>
+                <label>{{ t("c.form.name") }} <span class="field-required">({{ t("c.form.required") }})</span><input id="guest-name-input" v-model="name" autofocus aria-required="true" :placeholder="t('c.form.namePh')" /></label>
                 <label>{{ t("c.form.relation") }}
                   <select v-model="relation">
                     <option v-for="opt in relationOptions" :key="opt.value" :value="opt.value">{{ t(opt.labelKey) }}</option>
@@ -1489,7 +1706,7 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
                 <div v-if="expires === 'custom'" class="schedule-panel form-schedule">
                 <div class="schedule-heading"><strong>{{ t("c.sch.title") }}</strong><span>{{ t("c.sch.sub") }}</span></div>
                 <label class="schedule-mode">{{ t("c.sch.repeat") }}
-                  <select :value="schedule.mode" @change="schedule = { ...schedule, mode: ($event.target as HTMLSelectElement).value as ScheduleMode }">
+                  <select :value="schedule.mode" @change="schedule = { ...schedule, mode: ($event.target as HTMLSelectElement).value as ScheduleMode }; clearFormErr('range'); clearFormErr('days')">
                     <option value="once">{{ t("c.sch.once") }}</option>
                     <option value="daily">{{ t("c.sch.daily") }}</option>
                     <option value="weekdays">{{ t("c.sch.weekdays") }}</option>
@@ -1497,11 +1714,12 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
                   </select>
                 </label>
                 <div v-if="schedule.mode === 'once'" class="schedule-fields">
-                  <label>{{ t("c.sch.from") }}<input v-model="schedule.startDate" type="date" /></label>
-                  <label>{{ t("c.sch.at") }}<input v-model="schedule.startTime" type="time" /></label>
-                  <label>{{ t("c.sch.until") }}<input v-model="schedule.endDate" type="date" /></label>
-                  <label>{{ t("c.sch.at") }}<input v-model="schedule.endTime" type="time" /></label>
+                  <label>{{ t("c.sch.from") }}<input id="guest-sch-start-date" v-model="schedule.startDate" type="date" @input="clearFormErr('range')" /></label>
+                  <label>{{ t("c.sch.at") }}<input id="guest-sch-start-time" v-model="schedule.startTime" type="time" @input="clearFormErr('range')" /></label>
+                  <label>{{ t("c.sch.until") }}<input id="guest-sch-end-date" v-model="schedule.endDate" type="date" :aria-invalid="formErrs.range ? 'true' : undefined" :aria-describedby="formErrs.range ? 'guest-sch-range-error' : undefined" @input="clearFormErr('range')" /></label>
+                  <label>{{ t("c.sch.at") }}<input id="guest-sch-end-time" v-model="schedule.endTime" type="time" @input="clearFormErr('range')" /></label>
                 </div>
+                <p v-if="schedule.mode === 'once' && formErrs.range" id="guest-sch-range-error" class="field-error" role="alert">{{ formErrs.range }}</p>
                 <template v-else>
                   <div class="schedule-fields schedule-recurring">
                     <label>{{ t("c.sch.validFrom") }}<input v-model="schedule.startDate" type="date" /></label>
@@ -1509,7 +1727,7 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
                     <label>{{ t("c.sch.from") }}<input v-model="schedule.startTime" type="time" /></label>
                     <label>{{ t("c.sch.until") }}<input v-model="schedule.endTime" type="time" /></label>
                   </div>
-                  <div v-if="schedule.mode === 'custom'" class="weekday-picker" role="group" aria-label="Días de la semana">
+                  <div v-if="schedule.mode === 'custom'" id="guest-sch-days" tabindex="-1" class="weekday-picker" role="group" :aria-label="t('c.sch.daysLabel')" :aria-invalid="formErrs.days ? 'true' : undefined" :aria-describedby="formErrs.days ? 'guest-sch-days-error' : undefined">
                     <button
                       v-for="(day, index) in weekdayLabels"
                       :key="day + index"
@@ -1521,6 +1739,7 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
                       {{ day }}
                     </button>
                   </div>
+                  <p v-if="schedule.mode === 'custom' && formErrs.days" id="guest-sch-days-error" class="field-error" role="alert">{{ formErrs.days }}</p>
                   <p class="schedule-hint">
                     {{
                       schedule.mode === "daily"
@@ -1532,7 +1751,7 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
                   </p>
                 </template>
                 </div>
-                <fieldset class="device-permission-field">
+                <fieldset id="guest-devices" tabindex="-1" class="device-permission-field" :aria-invalid="formErrs.devices ? 'true' : undefined" :aria-describedby="formErrs.devices ? 'guest-devices-error' : undefined">
                   <legend>
                     <span>{{ t("c.form.devices") }}</span>
                     <span class="devices-count">{{ t("c.form.devicesCount", { n: selectedDevices.length, total: devices.length }) }}</span>
@@ -1553,6 +1772,7 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
                               selectedDevices = checked
                                 ? [...selectedDevices, device.id]
                                 : selectedDevices.filter((id) => id !== device.id);
+                              clearFormErr('devices');
                               if (!checked) delete entityLimits[device.id];
                               if (!checked) delete entityResets[device.id];
                             }
@@ -1572,6 +1792,7 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
                         <label class="limit-item">
                           <span class="limit-title">{{ t("c.form.limitLabel") }}</span>
                           <input
+                            :id="`guest-limit-${device.id}`"
                             v-model="entityLimits[device.id]"
                             type="number"
                             min="1"
@@ -1579,8 +1800,12 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
                             inputmode="numeric"
                             :placeholder="t('c.form.limitPh')"
                             :aria-label="`${device.name} — ${t('c.form.limitLabel')}`"
+                            :aria-invalid="formErrs['limit-' + device.id] ? 'true' : undefined"
+                            :aria-describedby="formErrs['limit-' + device.id] ? `guest-limit-${device.id}-error` : undefined"
+                            @input="clearFormErr('limit-' + device.id)"
                           />
                           <small>{{ t("c.form.limitHint") }}</small>
+                          <small v-if="formErrs['limit-' + device.id]" :id="`guest-limit-${device.id}-error`" class="field-error" role="alert">{{ formErrs['limit-' + device.id] }}</small>
                         </label>
                         <label class="limit-item">
                           <span class="limit-title">{{ t("c.form.resetLabel") }}</span>
@@ -1603,6 +1828,7 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
                       </div>
                     </div>
                   </div>
+                  <p v-if="formErrs.devices" id="guest-devices-error" class="field-error" role="alert">{{ formErrs.devices }}</p>
                   <small class="field-hint">{{ t("c.form.devicesHint") }}</small>
                 </fieldset>
                 <fieldset class="device-permission-field">
@@ -1617,39 +1843,43 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
                   <div v-if="allowMulti" class="multi-pw-grid">
                     <label>{{ t("c.form.pw") }}
                       <input
+                        id="guest-multi-password"
                         v-model="multiPassword"
                         :type="showMultiPw ? 'text' : 'password'"
                         autocomplete="new-password"
                         :placeholder="t('c.form.pwPh')"
                         :aria-invalid="formErrs.password ? 'true' : undefined"
+                        :aria-describedby="formErrs.password ? 'guest-multi-pw-hint guest-multi-password-error' : 'guest-multi-pw-hint'"
                         :class="formErrs.password ? 'input-error' : ''"
                         @input="clearFormErr('password')"
                       />
                     </label>
                     <label>{{ t("c.form.pwConfirm") }}
                       <input
+                        id="guest-multi-password-confirm"
                         v-model="multiPasswordConfirm"
                         :type="showMultiPw ? 'text' : 'password'"
                         autocomplete="new-password"
                         :placeholder="t('c.form.pwConfirmPh')"
                         :aria-invalid="formErrs.passwordConfirm ? 'true' : undefined"
+                        :aria-describedby="formErrs.passwordConfirm ? 'guest-multi-password-confirm-error' : undefined"
                         :class="formErrs.passwordConfirm ? 'input-error' : ''"
                         @input="clearFormErr('passwordConfirm')"
                       />
                     </label>
-                    <p v-if="formErrs.password" class="field-error" role="alert">{{ formErrs.password }}</p>
-                    <p v-if="formErrs.passwordConfirm" class="field-error" role="alert">{{ formErrs.passwordConfirm }}</p>
+                    <p v-if="formErrs.password" id="guest-multi-password-error" class="field-error" role="alert">{{ formErrs.password }}</p>
+                    <p v-if="formErrs.passwordConfirm" id="guest-multi-password-confirm-error" class="field-error" role="alert">{{ formErrs.passwordConfirm }}</p>
                     <label class="device-choice multi-show">
                       <input v-model="showMultiPw" type="checkbox" />
                       <span><small>{{ t("c.form.pwShow") }}</small></span>
                     </label>
-                    <small class="field-hint">{{ t("c.form.pwHint") }}</small>
+                    <small id="guest-multi-pw-hint" class="field-hint">{{ t("c.form.pwHint") }}</small>
                   </div>
                 </fieldset>
                 <fieldset class="device-permission-field">
                   <legend>{{ t("c.form.geoTitle") }}</legend>
                   <label class="device-choice">
-                    <input v-model="geoEnabled" type="checkbox" />
+                    <input v-model="geoEnabled" type="checkbox" @change="clearFormErr('geo')" />
                     <span
                       ><strong>{{ t("c.form.geoLabel") }}</strong
                       ><small>{{ t("c.form.geoHint") }}</small></span
@@ -1666,16 +1896,17 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
                     <p class="field-hint">{{ t("c.form.geoPickHint") }}</p>
                     <div class="geo-inputs">
                       <label>{{ t("c.form.geoLat") }}
-                        <input v-model="geoLat" type="number" step="any" placeholder="40.4168" />
+                        <input id="guest-geo-lat" v-model="geoLat" type="number" step="any" placeholder="40.4168" :aria-invalid="formErrs.geo ? 'true' : undefined" :aria-describedby="formErrs.geo ? 'guest-geo-error' : undefined" @input="clearFormErr('geo')" />
                       </label>
                       <label>{{ t("c.form.geoLng") }}
-                        <input v-model="geoLng" type="number" step="any" placeholder="-3.7038" />
+                        <input id="guest-geo-lng" v-model="geoLng" type="number" step="any" placeholder="-3.7038" :aria-invalid="formErrs.geo ? 'true' : undefined" :aria-describedby="formErrs.geo ? 'guest-geo-error' : undefined" @input="clearFormErr('geo')" />
                       </label>
                       <label>{{ t("c.form.geoRadius") }}
-                        <input v-model="geoRadius" type="number" min="10" max="5000" step="1" />
+                        <input id="guest-geo-radius" v-model="geoRadius" type="number" min="10" max="5000" step="1" :aria-invalid="formErrs.geo ? 'true' : undefined" :aria-describedby="formErrs.geo ? 'guest-geo-error' : 'guest-geo-radius-hint'" @input="clearFormErr('geo')" />
                       </label>
                     </div>
-                    <small class="field-hint">{{ t("c.form.geoRadiusHint") }}</small>
+                    <p v-if="formErrs.geo" id="guest-geo-error" class="field-error" role="alert">{{ formErrs.geo }}</p>
+                    <small id="guest-geo-radius-hint" class="field-hint">{{ t("c.form.geoRadiusHint") }}</small>
                   </div>
                 </fieldset>
               </div>
@@ -1716,41 +1947,58 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
               </div>
             </div>
             <div class="table-toolbar">
-              <div class="filter-tabs" role="group" aria-label="Filtrar personas">
+              <div class="filter-tabs" role="group" :aria-label="t('c.filter.label')">
                 <button
                   v-for="item in filterOptions"
                   :key="item.value"
                   type="button"
                   :class="filter === item.value ? 'filter-tab selected' : 'filter-tab'"
+                  :aria-pressed="filter === item.value"
                   @click="filter = item.value"
                 >
                   {{ t(item.labelKey) }}<span v-if="item.value === 'all'">{{ guests.length }}</span>
                 </button>
               </div>
               <label class="search-box"
-                ><Icon name="search" :size="15" /><input v-model="query" :placeholder="t('c.search')" :aria-label="t('c.search')" /><kbd>⌘ K</kbd></label
+                ><Icon name="search" :size="15" /><input v-model="query" :placeholder="t('c.search')" :aria-label="t('c.search')" /></label
               >
             </div>
-            <div class="people-table">
-              <div class="table-head"><span>{{ t("c.th.person") }}</span><span>{{ t("c.th.perms") }}</span><span>{{ t("c.th.expiry") }}</span><span>{{ t("c.th.status") }}</span><span aria-label="Acciones" /></div>
-              <div v-for="person in visibleGuests" :key="person.slug" :class="`person-row${guestDisplayStatus(person) === 'revoked' ? ' revoked-row' : ''}`">
-                <div class="person-cell">
+            <table class="people-table">
+              <colgroup>
+                <col class="col-person" />
+                <col class="col-perms" />
+                <col class="col-expiry" />
+                <col class="col-status" />
+                <col class="col-actions" />
+              </colgroup>
+              <thead class="table-head">
+                <tr>
+                  <th scope="col">{{ t("c.th.person") }}</th>
+                  <th scope="col">{{ t("c.th.perms") }}</th>
+                  <th scope="col">{{ t("c.th.expiry") }}</th>
+                  <th scope="col">{{ t("c.th.status") }}</th>
+                  <th scope="col"><span class="sr-only">{{ t("c.th.actions") }}</span></th>
+                </tr>
+              </thead>
+              <tbody>
+              <tr v-for="person in visibleGuests" :key="person.slug" :class="`person-row${guestDisplayStatus(person) === 'revoked' ? ' revoked-row' : ''}`">
+                <td class="person-cell">
                   <div :class="`avatar avatar-${colorOf(person.slug)}`">{{ initialsOf(person.name) }}</div>
                   <div>
                     <strong>{{ person.name }}</strong
                     ><small>{{ person.relation }}</small>
                   </div>
-                </div>
-                <div class="permission-cell">
+                </td>
+                <td class="permission-cell">
                   <span v-for="entity in person.entities" :key="entity.id" class="permission-chip"
                     ><Icon :name="presentDevice({ entity_id: entity.entityId, domain: entity.domain, state: null }).icon" :size="12" />{{ entity.name }}</span
                   >
-                </div>
-                <div class="expiry-cell"><Icon name="clock-3" :size="14" /><span>{{ expiryLabel(person) }}</span></div>
-                <div class="status-cell">
+                </td>
+                <td class="expiry-cell"><Icon name="clock-3" :size="14" /><span>{{ expiryLabel(person) }}</span></td>
+                <td class="status-cell">
                   <span :class="guestDisplayStatus(person) === 'active' ? 'status-pill' : guestDisplayStatus(person) === 'expired' ? 'status-pill pending' : 'status-pill revoked'"><span /> {{ guestDisplayStatus(person) === 'active' ? t("c.status.active") : guestDisplayStatus(person) === 'expired' ? t("c.status.expired") : t("c.status.revoked") }}</span>
-                </div>
-                <div class="row-actions">
+                </td>
+                <td class="row-actions">
                   <button
                     class="more-action"
                     type="button"
@@ -1777,7 +2025,9 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
                       :title="t('c.row.menu', { name: person.name })"
                       :aria-expanded="openMenuSlug === person.slug ? 'true' : 'false'"
                       aria-haspopup="menu"
+                      :data-menu-trigger="person.slug"
                       @click="toggleMenu(person.slug)"
+                      @keydown="onMenuTriggerKeydown($event, person.slug)"
                     >
                       <Icon name="ellipsis" :size="16" />
                     </button>
@@ -1785,7 +2035,7 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
                       v-if="openMenuSlug === person.slug"
                       class="row-menu"
                       role="menu"
-                      @keydown.escape="closeMenu"
+                      @keydown="onMenuKeydown($event, person.slug)"
                     >
                       <button
                         class="menu-item"
@@ -1832,13 +2082,18 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
                       </button>
                     </div>
                   </div>
-                </div>
-              </div>
-              <div v-if="loaded && visibleGuests.length === 0" class="empty-state">{{ guests.length === 0 && !query ? t("c.empty.none") : t("c.empty") }}</div>
-              <div v-if="!loaded" class="empty-state">{{ t("c.n.loading") }}</div>
-            </div>
+                </td>
+              </tr>
+              <tr v-if="loaded && visibleGuests.length === 0">
+                <td colspan="5"><div class="empty-state" role="status">{{ guests.length === 0 && !query ? t("c.empty.none") : t("c.empty") }}</div></td>
+              </tr>
+              <tr v-if="!loaded">
+                <td colspan="5"><div class="empty-state" role="status">{{ t("c.n.loading") }}</div></td>
+              </tr>
+              </tbody>
+            </table>
             <div class="table-foot">
-              <span>{{ t("c.foot.showing", { shown: visibleGuests.length, total: guests.length }) }}</span>
+              <span role="status">{{ t("c.foot.showing", { shown: visibleGuests.length, total: guests.length }) }}</span>
               <button class="text-button" type="button" @click="setViewAndTop('actividad')">{{ t("c.foot.log") }} <Icon name="arrow-up-right" :size="14" /></button>
             </div>
           </section>
@@ -1875,6 +2130,7 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
                 :key="item.value"
                 type="button"
                 :class="discFilter === item.value ? 'filter-tab selected' : 'filter-tab'"
+                :aria-pressed="discFilter === item.value"
                 @click="discFilter = item.value; discExpanded = false"
               >
                 {{ t(item.labelKey) }}
@@ -1972,28 +2228,34 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
             </div>
             <label class="login-field">{{ t("c.setup.extLabel") }}
               <input
+                id="settings-ext-url"
                 v-model="setExtUrl"
                 type="url"
                 autocomplete="off"
                 spellcheck="false"
                 :placeholder="t('c.setup.extPh')"
+                :aria-invalid="setErr.externalUrl ? 'true' : undefined"
+                :aria-describedby="setErr.externalUrl ? 'settings-ext-url-error' : undefined"
                 @input="clearSettingsError('externalUrl')"
               />
             </label>
-            <p v-if="setErr.externalUrl" class="login-error" role="alert">
+            <p v-if="setErr.externalUrl" id="settings-ext-url-error" class="login-error" role="alert">
               <Icon name="x" :size="14" /> {{ setErr.externalUrl }}
             </p>
             <label class="login-field">{{ t("c.setup.trustLabel") }}
               <input
+                id="settings-trusted-proxies"
                 v-model="setTrustedProxies"
                 type="text"
                 autocomplete="off"
                 spellcheck="false"
                 :placeholder="t('c.setup.trustPh')"
+                :aria-invalid="setErr.trustedProxies ? 'true' : undefined"
+                :aria-describedby="setErr.trustedProxies ? 'settings-trusted-proxies-error' : undefined"
                 @input="clearSettingsError('trustedProxies')"
               />
             </label>
-            <p v-if="setErr.trustedProxies" class="login-error" role="alert">
+            <p v-if="setErr.trustedProxies" id="settings-trusted-proxies-error" class="login-error" role="alert">
               <Icon name="x" :size="14" /> {{ setErr.trustedProxies }}
             </p>
             <div v-if="setTrustSuggestion" class="login-suggest">
@@ -2037,7 +2299,7 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
           <button
             type="button"
             :aria-label="t('c.disclaimer.more')"
-            @click="notice = t('c.n.help')"
+            @click="showNotice(t('c.n.help'))"
           >
             <Icon name="external-link" :size="14" />
           </button>
@@ -2045,7 +2307,7 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
       </div>
     </section>
     <div v-if="qrGuest" class="qr-overlay qr-print-area" @click.self="closeQr" @keydown.escape="closeQr">
-      <div class="qr-dialog" role="dialog" aria-modal="true" :aria-label="t('c.qr.title')">
+      <div ref="qrDialogRef" tabindex="-1" class="qr-dialog" role="dialog" aria-modal="true" :aria-label="t('c.qr.title')">
         <div class="qr-heading">
           <div>
             <strong>{{ t("c.qr.title") }}</strong>
@@ -2063,8 +2325,8 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
         </div>
       </div>
     </div>
-    <div v-if="confirmDialog" class="qr-overlay confirm-overlay" @click.self="closeConfirm" @keydown.escape="closeConfirm">
-      <div class="qr-dialog confirm-dialog" role="alertdialog" aria-modal="true" :aria-label="confirmDialog.title">
+    <div v-if="confirmDialog" class="qr-overlay confirm-overlay" @click.self="closeConfirm">
+      <div ref="confirmDialogRef" tabindex="-1" class="qr-dialog confirm-dialog" role="alertdialog" aria-modal="true" :aria-label="confirmDialog.title">
         <div class="qr-heading">
           <div>
             <strong>{{ confirmDialog.title }}</strong>
@@ -2073,7 +2335,7 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
           <button class="close-button" type="button" :aria-label="t('c.qr.close')" :disabled="confirmBusy" @click="closeConfirm"><Icon name="x" :size="18" /></button>
         </div>
         <div class="qr-actions confirm-actions">
-          <button class="subtle-button" type="button" :disabled="confirmBusy" @click="closeConfirm">{{ t("c.confirm.cancel") }}</button>
+          <button class="subtle-button" type="button" data-focus-initial :disabled="confirmBusy" @click="closeConfirm">{{ t("c.confirm.cancel") }}</button>
           <button
             :class="confirmDialog.danger ? 'danger-button' : 'primary-button'"
             type="button"

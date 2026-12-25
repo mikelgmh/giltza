@@ -1,14 +1,29 @@
 ---
 import "../styles/giltza.css";
+
+// SSR language from the `lang` cookie (same rule as index.astro): the
+// client i18n module still corrects documentElement.lang on hydration
+// when no cookie is set (browser-language fallback).
+const lang = Astro.cookies.get("lang")?.value === "en" ? "en" : "es";
+const copy = {
+  es: {
+    title: "Giltza — accesos para tu casa",
+    description: "Gestiona los accesos de tu hogar conectado y tus cerraduras inteligentes.",
+  },
+  en: {
+    title: "Giltza — guest access for your home",
+    description: "Manage access to your connected home and smart locks.",
+  },
+}[lang];
 ---
 
 <!doctype html>
-<html lang="es">
+<html lang={lang}>
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-    <title>Giltza — accesos para tu casa</title>
-    <meta name="description" content="Gestiona los accesos de tu hogar conectado y tus cerraduras inteligentes." />
+    <title>{copy.title}</title>
+    <meta name="description" content={copy.description} />
     <link rel="icon" type="image/svg+xml" href="/giltza.svg" />
     <link rel="manifest" href="manifest.webmanifest" />
     <meta name="theme-color" content="#2F4A63" />

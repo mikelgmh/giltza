@@ -14,12 +14,14 @@ const copy = {
     lead: "Usa tu enlace personal para abrir tus puertas.",
     none: "No hay ningún acceso guardado en este navegador. Pide tu enlace personal al administrador.",
     choose: "Tus accesos:",
+    brandHome: "Giltza, inicio",
   },
   en: {
     title: "Guest access",
     lead: "Use your personal link to open your doors.",
     none: "No saved access in this browser. Ask the administrator for your personal link.",
     choose: "Your passes:",
+    brandHome: "Giltza, home",
   },
 }[lang];
 ---
@@ -30,7 +32,7 @@ const copy = {
   ) : (
     <main class="guest-page">
       <header class="guest-header">
-        <a class="brand" href="/"><img class="brand-logo" src="/giltza.svg" alt="giltza" width="32" height="32" /><span>giltza<span class="brand-dot">.</span></span></a>
+        <a class="brand" href="/" aria-label={copy.brandHome}><img class="brand-logo" src="/giltza.svg" alt="giltza" width="32" height="32" /><span>giltza<span class="brand-dot">.</span></span></a>
         <span class="secure-label"><span set:html={shieldCheck} /> {copy.title}</span>
       </header>
       <section class="guest-content">

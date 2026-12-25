@@ -41,6 +41,27 @@ const initialCenter = computed<[number, number]>(() =>
 const mapRef = ref<{ map?: MapLibreMap | null } | null>(null);
 const { t } = useI18n();
 
+/* ── Position announcement (X04): every path that fixes a point (search
+ * pick, map click/drag, "use my location", or the parent's numeric inputs)
+ * lands here via the lat/lng props, so one watcher announces all of them
+ * in a polite live region. Debounced so typing coordinates in the numeric
+ * inputs does not announce every intermediate value. ── */
+const positionAnnouncement = ref("");
+let announceTimer: ReturnType<typeof setTimeout> | null = null;
+watch(
+  [() => props.lat, () => props.lng],
+  ([lat, lng]) => {
+    if (typeof lat !== "number" || typeof lng !== "number" || !Number.isFinite(lat) || !Number.isFinite(lng)) return;
+    if (announceTimer) clearTimeout(announceTimer);
+    announceTimer = setTimeout(() => {
+      positionAnnouncement.value = t("c.form.geoFixed", {
+        lat: Number(lat.toFixed(6)),
+        lng: Number(lng.toFixed(6)),
+      });
+    }, 600);
+  },
+);
+
 /* ── Place search (Photon, no API key) ── */
 interface PhotonProperties {
   osm_type?: string;
@@ -180,6 +201,7 @@ onMounted(() => document.addEventListener("click", onDocumentClick));
 onBeforeUnmount(() => {
   document.removeEventListener("click", onDocumentClick);
   if (debounceTimer) clearTimeout(debounceTimer);
+  if (announceTimer) clearTimeout(announceTimer);
   searchAbort?.abort();
 });
 
@@ -398,6 +420,7 @@ function onLocate(coords: { longitude: number; latitude: number }): void {
   <div class="geo-map">
     <Map
       ref="mapRef"
+      :aria-label="t('c.form.geoMapLabel')"
       theme="light"
       :center="initialCenter"
       :zoom="hasPoint ? 16 : 12"
@@ -413,9 +436,10 @@ function onLocate(coords: { longitude: number; latitude: number }): void {
         @dragend="onDragEnd"
       >
         <MarkerContent>
-          <div class="geo-pin" />
+          <div class="geo-pin" role="img" :aria-label="t('c.form.geoFixed', { lat: markerLat, lng: markerLng })" />
         </MarkerContent>
       </MapMarker>
     </Map>
   </div>
+  <p class="sr-only" role="status">{{ positionAnnouncement }}</p>
 </template>
