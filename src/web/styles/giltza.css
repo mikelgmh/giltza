@@ -34,6 +34,10 @@
   --input: #71849a;
   --ring: #2F4A63;
   --radius: 0.65rem;
+  /* Skill animate (Emil Kowalski): easings fuertes de UI. Nunca ease-in
+   * en elementos de interfaz; sin tokens inventados fuera de la skill. */
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
   /* C03: tokens semánticos y de superficie (valores light actuales;
    * el dark de invitado los redefine en su ámbito, ver C04). */
   --primary-hover: #294157;
@@ -205,6 +209,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   border-radius: 7px;
   font-weight: 550;
   font-size: 13px;
+  transition: background-color 150ms ease, color 150ms ease;
 }
 .nav-item.active {
   color: var(--primary);
@@ -364,6 +369,10 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   background: transparent;
   padding: 5px;
   display: flex;
+  transition: color 150ms ease, transform 160ms var(--ease-out);
+}
+.icon-button:not(:disabled):active, .close-button:not(:disabled):active {
+  transform: scale(0.97);
 }
 .content {
   width: min(100%, 1150px);
@@ -410,10 +419,13 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   gap: 8px;
   font-size: 12px;
   font-weight: 650;
-  transition: background .15s ease;
+  transition: background-color 150ms ease, transform 160ms var(--ease-out);
 }
 .primary-button:hover {
   background: var(--primary-hover);
+}
+.primary-button:not(:disabled):active {
+  transform: scale(0.97);
 }
 .primary-button:disabled {
   opacity: .5;
@@ -608,8 +620,14 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   font-weight: 600;
   font-size: 11px;
 }
+.subtle-button {
+  transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease, transform 160ms var(--ease-out);
+}
 .subtle-button:hover {
   background: var(--surface-panel);
+}
+.subtle-button:not(:disabled):active {
+  transform: scale(0.97);
 }
 .table-toolbar {
   display: flex;
@@ -639,6 +657,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   display: flex;
   align-items: center;
   gap: 6px;
+  transition: color 150ms ease;
 }
 .filter-tab.selected {
   color: var(--primary);
@@ -907,6 +926,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   color: var(--text-strong);
   text-align: left;
   white-space: nowrap;
+  transition: background-color 120ms ease, color 120ms ease;
 }
 .menu-item:hover {
   background: var(--background);
@@ -1031,7 +1051,10 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   gap: 8px;
   font-size: 12px;
   font-weight: 650;
-  transition: background .15s ease;
+  transition: background-color 150ms ease, transform 160ms var(--ease-out);
+}
+.danger-button:not(:disabled):active {
+  transform: scale(0.97);
 }
 .danger-button:hover {
   background: var(--danger-hover);
@@ -1155,7 +1178,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .adv-toggle svg {
   flex: 0 0 auto;
   color: var(--primary);
-  transition: transform .15s ease;
+  transition: transform 160ms var(--ease-out);
 }
 .adv-toggle[aria-expanded="true"] svg {
   transform: rotate(180deg);
@@ -1956,6 +1979,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   color: var(--muted-foreground);
   background: var(--card);
   font-size: 11px;
+  transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease;
 }
 .weekday.selected {
   color: var(--primary-foreground);
@@ -2506,8 +2530,16 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   font-size: 12px;
   font-weight: 650;
 }
+.unlock-button {
+  transition: background-color 150ms ease, transform 160ms var(--ease-out);
+}
 .unlock-button:hover {
   background: var(--primary-hover);
+}
+/* Feedback de press sin bloquear el gesto: el handler corre en click y
+ * la transición solo acompaña el :active, nunca retrasa el POST. */
+.unlock-button:not(:disabled):not([aria-disabled="true"]):active {
+  transform: scale(0.97);
 }
 .unlock-button:disabled {
   opacity: .7;
@@ -2658,7 +2690,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   transition: none;
 }
 .slide-track:not(.sliding) .slide-knob, .slide-track:not(.sliding) .slide-fill {
-  transition: transform .25s ease, width .25s ease;
+  transition: transform .25s var(--ease-in-out), width .25s var(--ease-in-out);
 }
 .guest-expiry {
   display: flex;
@@ -3012,6 +3044,61 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
     grid-template-columns: 1fr 1fr;
   }
 }
+/* Animaciones de entrada (skill animate): paneles/vistas y tarjetas son
+ * ocasionales (estándar); diálogos igual, centrados (scale desde .96,
+ * nunca scale(0)); menú anclado a su disparador (origin top right).
+ * Solo transform/opacity, 180–250ms con --ease-out. Fill backwards y
+ * keyframes solo-from: al terminar no queda transform residual (un
+ * transform en un ancestro haría de bloque contenedor para los fixed
+ * descendientes, p. ej. el diálogo dentro de .people-section). Sin
+ * animación de salida: el desmontaje v-if debe liberar el focus-trap y
+ * devolver el foco al instante, sin dejar un elemento saliente 200ms.
+ * Sin stagger: una lista funcional no debe parpadear invisible ni
+ * bloquear la interacción mientras entra. Nada de esto bloquea el
+ * puntero (las animaciones CSS no interceptan eventos). */
+@keyframes giltza-enter {
+  from { opacity: 0; transform: translateY(6px); }
+}
+@keyframes giltza-dialog-enter {
+  from { opacity: 0; transform: scale(0.96); }
+}
+@keyframes giltza-overlay-enter {
+  from { opacity: 0; }
+}
+@keyframes giltza-menu-enter {
+  from { opacity: 0; transform: scale(0.95); }
+}
+@keyframes giltza-toast-enter {
+  from { opacity: 0; transform: translateY(8px); }
+}
+@keyframes giltza-fade-enter {
+  from { opacity: 0; }
+}
+.view-panel, .metrics, .people-section, .guest-card, .discovery-panel {
+  animation: giltza-enter 200ms var(--ease-out) backwards;
+}
+.qr-overlay {
+  animation: giltza-overlay-enter 200ms var(--ease-out) backwards;
+}
+.qr-dialog {
+  animation: giltza-dialog-enter 240ms var(--ease-out) backwards;
+}
+.row-menu {
+  transform-origin: top right;
+  animation: giltza-menu-enter 180ms var(--ease-out) backwards;
+}
+.toast {
+  animation: giltza-toast-enter 250ms var(--ease-out) backwards;
+}
+#adv-schedule-body, #adv-limits-body, #adv-multi-body, #adv-geo-body {
+  animation: giltza-enter 180ms var(--ease-out) backwards;
+}
+.guest-entity-msg {
+  animation: giltza-fade-enter 180ms var(--ease-out) backwards;
+}
+.geo-search-results {
+  animation: giltza-fade-enter 150ms var(--ease-out) backwards;
+}
 /* Y02: con movimiento reducido no hay spinners ni transiciones; el JS
  * (lib/reduced-motion) anula además scroll suave y flyTo. */
 @media (prefers-reduced-motion: reduce) {
@@ -3023,6 +3110,18 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   }
   .scan-indicator, .slide-spinner {
     animation: none !important;
+  }
+  /* Entradas de la skill animate apagadas del todo con reduced-motion:
+   * sin animación ni desplazamiento residual (mismo patrón que el glare). */
+  .view-panel, .metrics, .people-section, .guest-card, .discovery-panel,
+  .qr-overlay, .qr-dialog, .row-menu, .toast, .geo-search-results,
+  .guest-entity-msg, #adv-schedule-body, #adv-limits-body,
+  #adv-multi-body, #adv-geo-body {
+    animation: none !important;
+  }
+  .primary-button:active, .danger-button:active, .subtle-button:active,
+  .unlock-button:active, .icon-button:active, .close-button:active {
+    transform: none !important;
   }
   /* El glare queda desactivado del todo (no solo acortado) y aparcado
    * fuera de la pista a la izquierda. */
