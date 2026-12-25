@@ -1093,6 +1093,58 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   grid-column: 1 / -1;
   margin-top: 2px;
 }
+/* A11-B: secciones avanzadas colapsadas del formulario de invitado. */
+.adv-section {
+  border-top: 1px solid var(--border);
+  padding-top: 10px;
+}
+.adv-heading {
+  margin: 0;
+  font-size: 11px;
+}
+.adv-toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 24px;
+  padding: 4px 2px;
+  border: 0;
+  background: transparent;
+  color: var(--secondary-foreground, var(--foreground));
+  font: inherit;
+  font-weight: 650;
+  text-align: left;
+  cursor: pointer;
+}
+.adv-toggle svg {
+  flex: 0 0 auto;
+  color: var(--primary);
+  transition: transform .15s ease;
+}
+.adv-toggle[aria-expanded="true"] svg {
+  transform: rotate(180deg);
+}
+.adv-summary {
+  margin-left: auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--muted-foreground);
+  font-weight: 400;
+}
+.adv-limit-device {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 0;
+}
+.adv-limit-device > strong {
+  font-size: 11px;
+  font-weight: 650;
+  color: var(--text-strong);
+}
 .device-permission-field legend {
   display: flex;
   align-items: baseline;

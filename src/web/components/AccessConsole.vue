@@ -14,6 +14,7 @@ import { presentDevice } from "../lib/device-presentation";
 import { smoothBehavior } from "../lib/reduced-motion";
 import { activateModalTrap, nextTrapIndex, type ModalTrapHandle } from "../lib/focus-trap";
 import { shareOrCopy } from "../lib/share";
+import { sectionForFieldId, type AdvSectionId } from "../lib/form-sections";
 import {
   buildActivityQuery,
   resolveActivitySearch,
@@ -206,9 +207,21 @@ function dismissNotice(): void {
 }
 /** Id of the first invalid field from the last validateForm(), for focus management. */
 const firstInvalidField = ref<string | null>(null);
+/** A11-B: advanced sections start collapsed on every form open; expanding
+ *  one is pure UI state (never part of formStateSnapshot, so it cannot
+ *  mark the form dirty or change the saved payload). */
+const advOpen = ref<Record<AdvSectionId, boolean>>({ schedule: false, limits: false, multi: false, geo: false });
+function closeAdvSections(): void {
+  advOpen.value = { schedule: false, limits: false, multi: false, geo: false };
+}
 async function focusFirstInvalidField(): Promise<void> {
   const id = firstInvalidField.value;
   if (!id) return;
+  // A11-B: an error inside a collapsed section opens that section first;
+  // the field-error (role=alert) renders with it and focus lands on the
+  // field, whose aria-describedby points at the error text.
+  const section = sectionForFieldId(id);
+  if (section) advOpen.value[section] = true;
   await nextTick();
   document.getElementById(id)?.focus({ preventScroll: true });
 }
@@ -239,6 +252,28 @@ function formStateSnapshot(): string {
   });
 }
 const formDirty = computed(() => showForm.value && formStateSnapshot() !== formSnapshot.value);
+/** A11-B one-line summaries for the collapsed advanced sections: always
+ *  derived from the live form state, so they show real current values. */
+const selectedDeviceList = computed(() => devices.value.filter((d) => selectedDevices.value.includes(d.id)));
+const scheduleSummary = computed(() => {
+  const s = schedule.value;
+  const modeKey = { once: "c.sch.once", daily: "c.sch.daily", weekdays: "c.sch.weekdays", custom: "c.sch.custom" }[s.mode];
+  const parts = [t(modeKey)];
+  if (s.startDate) parts.push(s.startTime ? `${s.startDate} ${s.startTime}` : s.startDate);
+  if (s.endDate) parts.push(s.endTime ? `${s.endDate} ${s.endTime}` : s.endDate);
+  if (s.mode === "custom") parts.push(t("c.form.advScheduleDays", { n: s.days.length }));
+  return parts.join(" · ");
+});
+const limitsSummary = computed(() => {
+  const withLimit = selectedDevices.value.filter((id) => String(entityLimits.value[id] ?? "").trim() !== "").length;
+  return withLimit > 0
+    ? t("c.form.advLimitsSummary", { n: withLimit, total: selectedDevices.value.length })
+    : t("c.form.advLimitsNone");
+});
+const multiSummary = computed(() => t(allowMulti.value ? "c.form.advMultiOn" : "c.form.advMultiOff"));
+const geoSummary = computed(() =>
+  geoEnabled.value ? t("c.form.advGeoOn", { r: geoRadius.value.trim() || "—" }) : t("c.form.advGeoOff"),
+);
 const qrSlug = ref<string | null>(null);
 
 /** Con el dialog abierto, la página de detrás no hace scroll. */
@@ -848,6 +883,7 @@ function resetGeo(): void {
 }
 
 function resetForm(): void {
+  closeAdvSections();
   name.value = "";
   relation.value = "Visita";
   expires.value = "24h";
@@ -876,6 +912,7 @@ function openCreate(): void {
 }
 
 function openEdit(person: Guest): void {
+  closeAdvSections();
   formReturnTo = currentInvoker();
   closeMenu();
   name.value = person.name;
@@ -921,6 +958,7 @@ function openEdit(person: Guest): void {
  *  create by multiPasswordNeedsValue); no device binding is inherited and
  *  the source guest is left untouched. */
 function openDuplicate(person: Guest): void {
+  closeAdvSections();
   closeMenu();
   name.value = "";
   relation.value = person.relation;
@@ -2030,7 +2068,9 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
                     <option v-for="opt in expiryOptions" :key="opt.value" :value="opt.value">{{ t(opt.labelKey) }}</option>
                   </select>
                 </label>
-                <div v-if="expires === 'custom'" class="schedule-panel form-schedule">
+                <section v-if="expires === 'custom'" class="adv-section form-schedule">
+                <h3 class="adv-heading"><button type="button" class="adv-toggle" :aria-expanded="advOpen.schedule" aria-controls="adv-schedule-body" @click="advOpen.schedule = !advOpen.schedule"><Icon name="chevron-down" :size="15" /><span>{{ t("c.sch.title") }}</span><span class="adv-summary">{{ scheduleSummary }}</span></button></h3>
+                <div v-if="advOpen.schedule" id="adv-schedule-body" class="schedule-panel">
                 <div class="schedule-heading"><strong>{{ t("c.sch.title") }}</strong><span>{{ t("c.sch.sub") }}</span></div>
                 <label class="schedule-mode">{{ t("c.sch.repeat") }}
                   <select :value="schedule.mode" @change="schedule = { ...schedule, mode: ($event.target as HTMLSelectElement).value as ScheduleMode }; clearFormErr('range'); clearFormErr('days')">
@@ -2078,6 +2118,7 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
                   </p>
                 </template>
                 </div>
+                </section>
                 <fieldset id="guest-devices" tabindex="-1" class="device-permission-field" :aria-invalid="formErrs.devices ? 'true' : undefined" :aria-describedby="formErrs.devices ? 'guest-devices-error' : undefined">
                   <legend>
                     <span>{{ t("c.form.devices") }}</span>
@@ -2115,6 +2156,22 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
                           >{{ t("c.form.limitBadge", { n: String(entityLimits[device.id]).trim() }) }}</span
                         >
                       </label>
+                    </div>
+                  </div>
+                  <p v-if="formErrs.devices" id="guest-devices-error" class="field-error" role="alert">{{ formErrs.devices }}</p>
+                  <div v-if="devices.length === 0">
+                    <button class="primary-button" type="button" @click="goAddDeviceFromForm">
+                      <Icon name="plus" :size="16" /> {{ t("c.dev.add") }}
+                    </button>
+                  </div>
+                  <small class="field-hint">{{ t("c.form.devicesHint") }}</small>
+                </fieldset>
+                <section class="adv-section form-schedule">
+                <h3 class="adv-heading"><button type="button" class="adv-toggle" :aria-expanded="advOpen.limits" aria-controls="adv-limits-body" @click="advOpen.limits = !advOpen.limits"><Icon name="chevron-down" :size="15" /><span>{{ t("c.form.advLimits") }}</span><span class="adv-summary">{{ limitsSummary }}</span></button></h3>
+                <div v-if="advOpen.limits" id="adv-limits-body">
+                  <p v-if="selectedDeviceList.length === 0" class="field-hint">{{ t("c.form.advLimitsHint") }}</p>
+                  <div v-for="device in selectedDeviceList" :key="device.id" class="adv-limit-device">
+                    <strong>{{ device.name }}</strong>
                       <div v-if="selectedDevices.includes(device.id)" class="device-limits">
                         <label class="limit-item">
                           <span class="limit-title">{{ t("c.form.limitLabel") }}</span>
@@ -2153,18 +2210,14 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
                           }}</small>
                         </label>
                       </div>
-                    </div>
                   </div>
-                  <p v-if="formErrs.devices" id="guest-devices-error" class="field-error" role="alert">{{ formErrs.devices }}</p>
-                  <div v-if="devices.length === 0">
-                    <button class="primary-button" type="button" @click="goAddDeviceFromForm">
-                      <Icon name="plus" :size="16" /> {{ t("c.dev.add") }}
-                    </button>
-                  </div>
-                  <small class="field-hint">{{ t("c.form.devicesHint") }}</small>
-                </fieldset>
+                </div>
+                </section>
+                <section class="adv-section form-schedule">
+                <h3 class="adv-heading"><button type="button" class="adv-toggle" :aria-expanded="advOpen.multi" aria-controls="adv-multi-body" @click="advOpen.multi = !advOpen.multi"><Icon name="chevron-down" :size="15" /><span>{{ t("c.form.multiTitle") }}</span><span class="adv-summary">{{ multiSummary }}</span></button></h3>
+                <div v-if="advOpen.multi" id="adv-multi-body">
                 <fieldset class="device-permission-field">
-                  <legend>{{ t("c.form.multiTitle") }}</legend>
+                  <legend class="sr-only">{{ t("c.form.multiTitle") }}</legend>
                   <label class="device-choice">
                     <input v-model="allowMulti" type="checkbox" @change="formErrs = {}" />
                     <span
@@ -2208,8 +2261,13 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
                     <small id="guest-multi-pw-hint" class="field-hint">{{ t("c.form.pwHint") }}</small>
                   </div>
                 </fieldset>
+                </div>
+                </section>
+                <section class="adv-section form-schedule">
+                <h3 class="adv-heading"><button type="button" class="adv-toggle" :aria-expanded="advOpen.geo" aria-controls="adv-geo-body" @click="advOpen.geo = !advOpen.geo"><Icon name="chevron-down" :size="15" /><span>{{ t("c.form.geoTitle") }}</span><span class="adv-summary">{{ geoSummary }}</span></button></h3>
+                <div v-if="advOpen.geo" id="adv-geo-body">
                 <fieldset class="device-permission-field">
-                  <legend>{{ t("c.form.geoTitle") }}</legend>
+                  <legend class="sr-only">{{ t("c.form.geoTitle") }}</legend>
                   <label class="device-choice">
                     <input v-model="geoEnabled" type="checkbox" @change="clearFormErr('geo')" />
                     <span
@@ -2241,6 +2299,8 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
                     <small id="guest-geo-radius-hint" class="field-hint">{{ t("c.form.geoRadiusHint") }}</small>
                   </div>
                 </fieldset>
+                </div>
+                </section>
               </div>
               <div v-if="isEditing" ref="boundSectionRef" class="schedule-panel">
                 <div class="schedule-heading">
