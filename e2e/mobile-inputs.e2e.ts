@@ -240,9 +240,10 @@ test("Login y asistente de setup 390: sus campos computan >=16px en móvil", asy
   expect(await hOverflow(page)).toBeLessThanOrEqual(1);
   await page.unrouteAll({ behavior: "wait" });
 
-  // Login (.login-field inputs).
+  // Login (.login-field inputs) — the sign-in form lives at `/login`
+  // now; unauthenticated `/` is the guest home.
   await mockAuth(true, false);
-  await page.goto("/", { waitUntil: "networkidle" });
+  await page.goto("/login", { waitUntil: "networkidle" });
   await expect(page.locator(".login-field input").first()).toBeVisible();
   await expectAllFieldsAtLeast16(page, ".login-field input", "login 390");
   expect(await hOverflow(page)).toBeLessThanOrEqual(1);

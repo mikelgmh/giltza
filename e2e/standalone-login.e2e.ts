@@ -4,15 +4,23 @@ import { test, expect, type Page } from "@playwright/test";
  * Standalone login redesign (owner bug: HA credentials were asked twice):
  * with every /api/giltza/** request mocked via page.route.
  *
+ * Routes: `/` is the public guest home for an unauthenticated visitor
+ * (landing, no login form, no dashboard data); the administrator login
+ * lives at `/login`, and a successful sign-in hands over to the console
+ * at its existing route (`/`). A virgin install is the one exception:
+ * `/` itself opens the wizard.
+ *
  * 1) Fresh install: wizard step 1 creates+persist the local account,
  *    step 2 asks HA URL+token once under that session — no login gate
- *    before it. Abandoning after step 1 and signing in locally reopens
- *    the wizard at HA without ever loading the dashboard.
- * 2) After setup, a reload shows the LOCAL username/password login with
- *    no HA fields; a wrong password gets the generic error, the right
- *    one opens the console.
+ *    before it. Abandoning after step 1 and signing in locally (via the
+ *    home header link to `/login`) reopens the wizard at HA without ever
+ *    loading the dashboard.
+ * 2) After setup, `/` shows the guest home; `/login` shows the LOCAL
+ *    username/password login with no HA fields; a wrong password gets
+ *    the generic error, the right one opens the console at `/`.
  * 3) Legacy install (HA stored, no local account): one-time HA-token
- *    login (URL only shown, never asked), then create the local account.
+ *    login at `/login` (URL only shown, never asked), then create the
+ *    local account.
  * Home Assistant is never touched.
  */
 
@@ -169,7 +177,12 @@ test("abandoned after step 1: local login reopens the wizard at HA, never the da
   await mockApi(page, state);
 
   await page.goto("/");
-  // Back with local credentials: login gate first, no dashboard data.
+  // Unauthenticated home is the guest landing now — no login form and
+  // no dashboard data; signing in is the header link to `/login`.
+  await expect(page.getByRole("heading", { name: "Guest access" })).toBeVisible();
+  await expect(page.getByLabel("Username", { exact: true })).toHaveCount(0);
+  await page.getByRole("link", { name: "Sign in" }).click();
+  await expect(page).toHaveURL(/\/login$/);
   await expect(page.getByLabel("Username", { exact: true })).toBeVisible();
   await expect(page.getByLabel("Home Assistant URL")).toHaveCount(0);
   expect(state.devicesCalls).toBe(0);
@@ -179,7 +192,10 @@ test("abandoned after step 1: local login reopens the wizard at HA, never the da
   await page.getByRole("button", { name: "Sign in" }).click();
 
   // Straight back to the wizard HA step — account fields are gone, the
-  // dashboard behind it has not loaded a single device.
+  // dashboard behind it has not loaded a single device. The session from
+  // `/login` landed on the console route (`/`), where the wizard owns
+  // the screen until setup completes.
+  await expect(page).toHaveURL(/\/$/);
   await expect(page.getByText("Welcome to Giltza")).toBeVisible();
   await expect(page.getByLabel("Home Assistant URL")).toBeVisible();
   await expect(page.getByLabel("Access token")).toBeVisible();
@@ -199,11 +215,21 @@ test("abandoned after step 1: local login reopens the wizard at HA, never the da
   await expect.poll(() => state.devicesCalls).toBeGreaterThan(0);
 });
 
-test("installed standalone: reload shows local login without HA fields; generic error on wrong password", async ({ page }) => {
+test("installed standalone: home shows the guest landing; /login shows local login without HA fields; generic error on wrong password", async ({ page }) => {
   const state: MockState = { mode: "installed", session: false, setupPutBodies: [], loginBodies: [], createBodies: [], devicesCalls: 0, putHadSession: null };
   await mockApi(page, state);
 
+  // Unauthenticated `/` is the public guest home: no login fields, no
+  // dashboard data, and no derivation to login beyond the header link.
   await page.goto("/");
+  await expect(page.getByRole("heading", { name: "Guest access" })).toBeVisible();
+  await expect(page.getByText("No saved access in this browser. Ask the administrator for your personal link.")).toBeVisible();
+  await expect(page.getByLabel("Username", { exact: true })).toHaveCount(0);
+  await expect(page.locator(".sidebar")).toHaveCount(0);
+  expect(state.devicesCalls).toBe(0);
+
+  await page.getByRole("link", { name: "Sign in" }).click();
+  await expect(page).toHaveURL(/\/login$/);
   await expect(page.getByLabel("Username", { exact: true })).toBeVisible();
   await expect(page.getByLabel("Password", { exact: true })).toBeVisible();
   // The HA token/URL are never asked again.
@@ -218,6 +244,8 @@ test("installed standalone: reload shows local login without HA fields; generic 
 
   await page.getByLabel("Password", { exact: true }).fill(STRONG);
   await page.getByRole("button", { name: "Sign in" }).click();
+  // The session from `/login` lands on the console route (`/`).
+  await expect(page).toHaveURL(/\/$/);
   await expect(page.locator(".sidebar")).toBeVisible();
   const sent = state.loginBodies[state.loginBodies.length - 1];
   expect(sent).toEqual({ username: "owner", password: STRONG });
@@ -229,7 +257,12 @@ test("legacy standalone: one-time HA token login, then create the local account"
   const state: MockState = { mode: "legacy", session: false, setupPutBodies: [], loginBodies: [], createBodies: [], devicesCalls: 0, putHadSession: null };
   await mockApi(page, state);
 
+  // Unauthenticated `/` is the guest home; the legacy gate lives at
+  // `/login` behind its header link.
   await page.goto("/");
+  await expect(page.getByRole("heading", { name: "Guest access" })).toBeVisible();
+  await page.getByRole("link", { name: "Sign in" }).click();
+  await expect(page).toHaveURL(/\/login$/);
   // Legacy gate: only the token field (the stored URL stays server-side
   // and is not exposed to anonymous callers — M4 redaction).
   await expect(page.getByText(/created with the old sign-in/)).toBeVisible();
@@ -251,6 +284,23 @@ test("legacy standalone: one-time HA token login, then create the local account"
   await page.getByLabel("Confirm password").fill(STRONG);
   await page.getByRole("button", { name: "Create account and sign in" }).click();
 
+  await expect(page).toHaveURL(/\/$/);
   await expect(page.locator(".sidebar")).toBeVisible();
   expect(state.createBodies).toEqual([{ username: "owner", password: STRONG }]);
+});
+
+test("virgin standalone: a direct hit on /login lands on the wizard at /, no loop", async ({ page }) => {
+  const state: MockState = { mode: "fresh", session: false, setupPutBodies: [], loginBodies: [], createBodies: [], devicesCalls: 0, putHadSession: null };
+  await mockApi(page, state);
+
+  await page.goto("/login");
+  // The wizard's only home is the console route: /login hands over to /
+  // (which does not bounce back), and step 1 is the local account with
+  // no HA fields and no dashboard data loaded behind it.
+  await expect(page).toHaveURL(/\/$/);
+  await expect(page.getByText("Welcome to Giltza")).toBeVisible();
+  await expect(page.getByLabel("Username", { exact: true })).toBeVisible();
+  await expect(page.getByLabel("Home Assistant URL")).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Sign in" })).toHaveCount(0);
+  expect(state.devicesCalls).toBe(0);
 });
