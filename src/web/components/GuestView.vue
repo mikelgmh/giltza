@@ -65,6 +65,7 @@ const linkDone = ref(false);
 const linkError = ref("");
 const passwordInvalid = ref(false);
 const multiPassword = ref("");
+const showMultiPw = ref(false);
 const opening = ref<Record<string, boolean>>({});
 /** Per-entity result message, rendered inside that entity's card. */
 const entityMessages = ref<Record<string, { text: string; kind: "ok" | "error" }>>({});
@@ -521,6 +522,7 @@ async function linkDevice(password?: string) {
     if (!res.ok) throw codedError(await res.text().catch(() => ""), `HTTP ${res.status}`, res.status);
     linkDone.value = true;
     multiPassword.value = "";
+    showMultiPw.value = false;
     await fetchAccess(slug.value, deviceKey.value);
   } catch (e) {
     const err = e as Error & { code?: string; retryAfter?: number };
@@ -903,7 +905,7 @@ const geoAlert = ref(false);
           <label class="guest-pw-field">{{ t("g.multi.pwLabel") }}
             <input
               v-model="multiPassword"
-              type="password"
+              :type="showMultiPw ? 'text' : 'password'"
               autocomplete="current-password"
               :placeholder="t('g.multi.pwPh')"
               :aria-invalid="passwordInvalid ? 'true' : undefined"
@@ -912,6 +914,14 @@ const geoAlert = ref(false);
               @keyup.enter="linkDevice(multiPassword)"
             />
           </label>
+          <button
+            type="button"
+            class="text-button guest-pw-toggle"
+            :aria-pressed="showMultiPw"
+            @click="showMultiPw = !showMultiPw"
+          >
+            {{ showMultiPw ? t("g.multi.pwHide") : t("g.multi.pwShow") }}
+          </button>
           <button class="unlock-button" type="button" :disabled="linking || linkCooldownLeft > 0 || !multiPassword" @click="linkDevice(multiPassword)">
             <Icon name="key-round" :size="17" /> {{ linkCooldownLeft > 0 ? t("g.multi.wait", { n: linkCooldownLeft }) : linking ? t("g.pairing") : t("g.multi.link") }}
           </button>

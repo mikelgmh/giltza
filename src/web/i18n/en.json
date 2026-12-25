@@ -313,6 +313,8 @@
   "g.multi.body": "This access is already on another device. Enter the password given by the administrator to use it here too.",
   "g.multi.pwLabel": "Access password",
   "g.multi.pwPh": "Enter the password",
+  "g.multi.pwShow": "Show password",
+  "g.multi.pwHide": "Hide password",
   "g.multi.link": "Link this device",
   "g.multi.wait": "Wait {n}s",
   "g.multi.fail": "Could not link: {error}",

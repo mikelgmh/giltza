@@ -313,6 +313,8 @@
   "g.multi.body": "Este acceso ya está en otro dispositivo. Introduce la contraseña que te dio el administrador para usarlo también aquí.",
   "g.multi.pwLabel": "Contraseña del acceso",
   "g.multi.pwPh": "Introduce la contraseña",
+  "g.multi.pwShow": "Mostrar contraseña",
+  "g.multi.pwHide": "Ocultar contraseña",
   "g.multi.link": "Vincular este dispositivo",
   "g.multi.wait": "Espera {n} s",
   "g.multi.fail": "No se pudo vincular: {error}",
