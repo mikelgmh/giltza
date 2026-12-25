@@ -1,0 +1,254 @@
+import { test, expect, type Page } from "@playwright/test";
+
+/**
+ * Modal «Crear acceso personal» (AccessConsole): alineación de campos,
+ * selects personalizables, lista de dispositivos acotada y movimiento.
+ * Todo el API va mockeado con page.route (cero HA real). Las mediciones
+ * «antes» que motivan estos asserts (2026-12-25, Chromium real):
+ * el input «Nombre» bajaba 22px frente a «Relación» por el «(obligatorio)»
+ * en su propia fila flex; los selects computaban appearance:auto con la
+ * flecha nativa del SO; con 120 dispositivos la lista medía 7.792px dentro
+ * del scroll del panel, sin buscador.
+ */
+test.use({ locale: "es-ES" });
+
+function makeDevices(n: number) {
+  return Array.from({ length: n }, (_, i) => ({
+    id: i + 1,
+    name: `Puerta ${String(i + 1).padStart(3, "0")}${i === 99 ? " BúsquedaXYZ" : " zona"}`,
+    entity_id: `lock.puerta_${i + 1}`,
+    domain: "lock",
+    service: "unlock",
+    payload: null,
+    state: "locked",
+    guestCount: 0,
+  }));
+}
+
+async function mockApi(page: Page, deviceCount: number): Promise<void> {
+  const devices = makeDevices(deviceCount);
+  await page.route("**/api/giltza/**", async (route) => {
+    const p = new URL(route.request().url()).pathname;
+    const json = (body: unknown, status = 200) =>
+      route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
+    if (p.endsWith("/auth/status")) return json({ admin: true });
+    if (p.endsWith("/setup")) {
+      return json({
+        complete: true,
+        missing: [],
+        values: { haUrl: "", externalUrl: "", trustedProxies: "", suggestedProxy: "", haToken: "", managedByAddon: false, localAccountSet: true },
+      });
+    }
+    if (p.endsWith("/devices")) return json(devices);
+    if (p.endsWith("/guests")) return json([]);
+    if (p.endsWith("/activity")) return json([]);
+    if (p.endsWith("/status")) {
+      return json({
+        haConnected: true, haVersion: "2026.1", appVersion: "2.23.0", externalUrl: "",
+        counts: { guests: 0, activeGuests: 0, devices: deviceCount, todayAccesses: 0 },
+      });
+    }
+    return json({});
+  });
+}
+
+async function openModal(page: Page, width: number, deviceCount: number): Promise<void> {
+  await page.setViewportSize({ width, height: 900 });
+  await mockApi(page, deviceCount);
+  await page.goto("/", { waitUntil: "networkidle" });
+  await page.locator(".page-heading .primary-button").first().click();
+  await expect(page.locator(".form-dialog")).toBeVisible();
+  await expect(page.locator("#guest-name-input")).toBeFocused();
+  // Let the 240ms dialog entrance finish: bounding boxes measured
+  // mid-scale would read ~33px instead of the settled 34px.
+  await page.waitForTimeout(350);
+}
+
+async function hOverflow(page: Page): Promise<number> {
+  return page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+}
+
+for (const width of [320, 390, 1280]) {
+  test(`modal ${width}: Nombre/Relación/Caducidad en una sola línea y campos a la misma altura, sin overflow`, async ({ page }) => {
+    await page.emulateMedia({ colorScheme: "light", reducedMotion: "no-preference" });
+    await openModal(page, width, 3);
+    expect(await hOverflow(page)).toBeLessThanOrEqual(1);
+
+    const nameBox = await page.locator("#guest-name-input").boundingBox();
+    const relationSel = page.locator(".form-grid > label select").nth(0);
+    const expirySel = page.locator(".form-grid > label select").nth(1);
+    const relationBox = await relationSel.boundingBox();
+    // Pre-fix: Nombre's input sat 22px lower (label wrapped «(obligatorio)»
+    // onto its own flex row); heights and tops must now line up.
+    expect(nameBox).not.toBeNull();
+    expect(relationBox).not.toBeNull();
+    expect(Math.abs((nameBox as { y: number }).y - (relationBox as { y: number }).y)).toBeLessThanOrEqual(2);
+    expect((nameBox as { height: number }).height).toBe(34);
+    expect((relationBox as { height: number }).height).toBe(34);
+    expect((await expirySel.boundingBox())?.height).toBe(34);
+
+    // The Nombre label is one line now (label+field ≈ 59px), not two rows.
+    const labelH = await page.locator(".form-grid > label").first().evaluate((el) => el.getBoundingClientRect().height);
+    expect(labelH).toBeLessThan(65);
+  });
+}
+
+test("modal 390 con 120 dispositivos: lista acotada con scroll propio, buscador que filtra sin perder la selección", async ({ page }) => {
+  await page.emulateMedia({ colorScheme: "light", reducedMotion: "no-preference" });
+  await openModal(page, 390, 120);
+  expect(await hOverflow(page)).toBeLessThanOrEqual(1);
+
+  // Bounded list: ~4 cards visible, own scroll, panel no longer 8k px tall.
+  const m = await page.locator(".device-choice-list--stack").evaluate((el) => ({
+    clientH: el.clientHeight,
+    scrollH: el.scrollHeight,
+    overflowY: getComputedStyle(el).overflowY,
+  }));
+  expect(m.clientH).toBeLessThanOrEqual(270);
+  expect(m.scrollH).toBeGreaterThan(m.clientH);
+  expect(m.overflowY).toBe("auto");
+  const panelScrollH = await page.locator(".form-dialog .create-panel").evaluate((el) => el.scrollHeight);
+  expect(panelScrollH).toBeLessThan(1500);
+
+  // First device comes pre-selected (server preselect behaviour).
+  await expect(page.locator(".devices-count")).toContainText("1 de 120 seleccionados");
+
+  // Search finds the needle and checking it survives clearing the filter.
+  const search = page.locator("#guest-devices-search");
+  await expect(search).toBeVisible();
+  expect(await search.evaluate((el) => parseFloat(getComputedStyle(el).fontSize))).toBeGreaterThanOrEqual(16);
+  await search.fill("BúsquedaXYZ");
+  await expect(page.locator(".device-card")).toHaveCount(1);
+  await expect(page.locator(".form-devices-matches")).toContainText("1 de 120 coinciden");
+  await page.locator(".device-card input[type='checkbox']").check();
+  await expect(page.locator(".devices-count")).toContainText("2 de 120 seleccionados");
+  await search.fill("zzz-sin-resultados");
+  await expect(page.locator(".device-card")).toHaveCount(0);
+  await expect(page.getByText("Ningún dispositivo coincide con la búsqueda.")).toBeVisible();
+  await search.fill("");
+  await expect(page.locator(".device-card")).toHaveCount(120);
+  await expect(page.locator(".devices-count")).toContainText("2 de 120 seleccionados");
+});
+
+test("modal: selects con estilos computados, foco por teclado, picker abierto y opción por teclado", async ({ page }) => {
+  await page.emulateMedia({ colorScheme: "light", reducedMotion: "no-preference" });
+  await openModal(page, 1280, 3);
+
+  const relationSel = page.locator(".form-grid > label select").nth(0);
+  const supports = await relationSel.evaluate(() => CSS.supports("appearance: base-select"));
+  const appearance = await relationSel.evaluate((el) => getComputedStyle(el).appearance);
+  if (supports) {
+    // Chrome/Edge path (article technique): base-select + styled picker.
+    expect(appearance).toBe("base-select");
+  } else {
+    // Graceful degradation: classic select, own chevron background.
+    expect(appearance).toBe("none");
+  }
+
+  // Keyboard focus: Tab from Nombre lands on Relación with the global ring.
+  await page.locator("#guest-name-input").focus();
+  await page.keyboard.press("Tab");
+  await expect(relationSel).toBeFocused();
+  const outline = await relationSel.evaluate((el) => {
+    const cs = getComputedStyle(el);
+    return { width: cs.outlineWidth, style: cs.outlineStyle };
+  });
+  expect(outline.style).toBe("solid");
+  expect(outline.width).toBe("3px");
+
+  if (supports) {
+    await relationSel.click();
+    await page.waitForTimeout(300);
+    const picker = await relationSel.evaluate((el) => {
+      const p = getComputedStyle(el, "::picker(select)");
+      const icon = getComputedStyle(el, "::picker-icon");
+      return {
+        open: el.matches(":open"),
+        opacity: p.opacity,
+        background: p.backgroundColor,
+        borderColor: p.borderTopColor,
+        iconContent: icon.content,
+        iconRotate: icon.rotate,
+      };
+    });
+    expect(picker.open).toBe(true);
+    expect(picker.opacity).toBe("1");
+    expect(picker.background).toBe("rgb(255, 255, 255)");
+    expect(picker.borderColor).toBe("rgb(199, 214, 226)");
+    expect(picker.iconContent).toContain("data:image/svg+xml");
+    expect(picker.iconRotate).toBe("180deg");
+    // Keyboard selection inside the open picker still drives v-model.
+    await page.keyboard.press("ArrowDown");
+    await page.keyboard.press("Enter");
+    await expect.poll(() => relationSel.inputValue()).toBe("Amigo");
+  } else {
+    await relationSel.selectOption("Familia");
+    await expect.poll(() => relationSel.inputValue()).toBe("Familia");
+  }
+
+  // Per-door reset select (limits section): 34px same as other fields and
+  // disabled styling while no limit is set.
+  await page.locator(".adv-toggle", { hasText: "Límites por puerta" }).click();
+  const resetSel = page.locator(".limit-item select").first();
+  await expect(resetSel).toBeVisible();
+  expect((await resetSel.boundingBox())?.height).toBe(34);
+  await expect(resetSel).toBeDisabled();
+  expect(await resetSel.evaluate((el) => getComputedStyle(el).backgroundColor)).toBe("rgb(241, 244, 243)");
+});
+
+test("modal reduced-motion: sin animación nueva en diálogo, subpaneles ni picker", async ({ page }) => {
+  await page.emulateMedia({ colorScheme: "light", reducedMotion: "reduce" });
+  await openModal(page, 390, 3);
+  const dialogAnim = await page.locator(".form-dialog").evaluate((el) => getComputedStyle(el).animationName);
+  expect(dialogAnim).toBe("none");
+
+  await page.locator(".adv-toggle", { hasText: "Varios dispositivos" }).click();
+  await page.locator(".device-choice", { hasText: "Permitir más de un dispositivo" }).locator("input[type='checkbox']").check();
+  const gridAnim = await page.locator(".multi-pw-grid").evaluate((el) => getComputedStyle(el).animationName);
+  expect(gridAnim).toBe("none");
+  const bodyAnim = await page.locator("#adv-multi-body").evaluate((el) => getComputedStyle(el).animationName);
+  expect(bodyAnim).toBe("none");
+
+  const relationSel = page.locator(".form-grid > label select").nth(0);
+  const pickerStyle = await relationSel.evaluate((el) => {
+    const p = getComputedStyle(el, "::picker(select)");
+    return { transitionDuration: p.transitionDuration, transform: p.transform, opacity: p.opacity };
+  });
+  // transition:none !important under reduced motion (harmless where the
+  // ::picker pseudo does not exist: computed values stay at UA defaults).
+  expect(pickerStyle.transitionDuration).toBe("0s");
+  expect(pickerStyle.transform).toBe("none");
+  expect(pickerStyle.opacity).toBe("1");
+});
+
+test("modal: al validar, la sección avanzada colapsada se abre sola y el foco cae en el campo (A11-B intacto)", async ({ page }) => {
+  await page.emulateMedia({ colorScheme: "light", reducedMotion: "no-preference" });
+  await openModal(page, 1280, 3);
+  await page.locator("#guest-name-input").fill("Ana Ejemplo");
+
+  const toggle = page.locator(".adv-toggle", { hasText: "Varios dispositivos" });
+  await toggle.click();
+  await expect(page.locator("#adv-multi-body")).toBeVisible();
+  const bodyAnim = await page.locator("#adv-multi-body").evaluate((el) => ({
+    name: getComputedStyle(el).animationName,
+    duration: getComputedStyle(el).animationDuration,
+  }));
+  expect(bodyAnim.name).toBe("giltza-enter");
+  expect(bodyAnim.duration).toBe("0.18s");
+  // Subpanel animates too once revealed.
+  await page.locator(".device-choice", { hasText: "Permitir más de un dispositivo" }).locator("input[type='checkbox']").check();
+  const gridAnim = await page.locator(".multi-pw-grid").evaluate((el) => getComputedStyle(el).animationName);
+  expect(gridAnim).toBe("giltza-enter");
+
+  // Collapse the section, then submit: validation must reopen it and
+  // land focus on the invalid password field with its A04 error.
+  await toggle.click();
+  await expect(page.locator("#adv-multi-body")).toBeHidden();
+  await expect(toggle).toHaveAttribute("aria-expanded", "false");
+  await page.locator(".form-dialog .form-footer .primary-button").click();
+  await expect(toggle).toHaveAttribute("aria-expanded", "true");
+  await expect(page.locator("#guest-multi-password")).toBeVisible();
+  await expect(page.locator("#guest-multi-password")).toBeFocused();
+  await expect(page.locator("#guest-multi-password-error")).toBeVisible();
+  await expect(page.locator("#guest-multi-password")).toHaveAttribute("aria-describedby", /guest-multi-password-error/);
+});
