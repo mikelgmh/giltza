@@ -10,6 +10,8 @@ import { checkPublicHealth, PUBLIC_HEALTH_DOC_URL, type PublicHealthState } from
 import { useI18n } from "../lib/i18n";
 import { formatExpiryLabel } from "../lib/expiry-label";
 import { codedError, errorText } from "../lib/errors";
+import { presentDevice } from "../lib/device-presentation";
+import { smoothBehavior } from "../lib/reduced-motion";
 import { isStrongGuestPassword } from "@/shared/guest-password";
 import { isValidTrustedProxies } from "@/shared/trusted-proxies";
 import GeoMapPicker from "./GeoMapPicker.vue";
@@ -77,7 +79,7 @@ interface DiscoverCandidate {
 }
 
 type ExpiryPreset = "24h" | "today22" | "7d" | "permanent" | "custom";
-type Filter = "all" | "active" | "revoked";
+type Filter = "all" | "active" | "expired" | "revoked";
 type View = "accesos" | "dispositivos" | "actividad" | "ajustes";
 
 const { t, lang, toggleLang } = useI18n();
@@ -518,11 +520,20 @@ function guestActive(g: Guest): boolean {
   return Boolean(g.active) && g.valid;
 }
 
+/** A05 (corta de A06): estado para pintar — revocado si está desactivado;
+ *  caducado si sigue activo pero fuera de validez (caducidad/horario). */
+type GuestDisplayStatus = "active" | "expired" | "revoked";
+function guestDisplayStatus(g: Guest): GuestDisplayStatus {
+  if (!g.active) return "revoked";
+  if (!g.valid) return "expired";
+  return "active";
+}
+
 const visibleGuests = computed(() =>
   guests.value.filter((guest) => {
     const matchesSearch = guest.name.toLowerCase().includes(query.value.toLowerCase());
     const matchesFilter =
-      filter.value === "all" || (filter.value === "active" ? guestActive(guest) : !guestActive(guest));
+      filter.value === "all" || guestDisplayStatus(guest) === filter.value;
     return matchesSearch && matchesFilter;
   }),
 );
@@ -639,7 +650,7 @@ async function refreshBindInfo(slug: string): Promise<void> {
 async function openEditDevices(person: Guest): Promise<void> {
   openEdit(person);
   await nextTick();
-  boundSectionRef.value?.scrollIntoView({ behavior: "smooth", block: "start" });
+  boundSectionRef.value?.scrollIntoView({ behavior: smoothBehavior(), block: "start" });
 }
 
 function closeConfirm(): void {
@@ -1076,7 +1087,7 @@ function setViewAndTop(next: View) {
       prefillSettings();
     })();
   }
-  window.scrollTo({ top: 0, behavior: "smooth" });
+  window.scrollTo({ top: 0, behavior: smoothBehavior() });
 }
 
 async function startDiscovery() {
@@ -1286,6 +1297,7 @@ const expiryOptions: Array<{ value: ExpiryPreset; labelKey: string }> = [
 const filterOptions: Array<{ value: Filter; labelKey: string }> = [
   { value: "all", labelKey: "c.filter.all" },
   { value: "active", labelKey: "c.filter.active" },
+  { value: "expired", labelKey: "c.filter.expired" },
   { value: "revoked", labelKey: "c.filter.revoked" },
 ];</script>
 
@@ -1721,7 +1733,7 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
             </div>
             <div class="people-table">
               <div class="table-head"><span>{{ t("c.th.person") }}</span><span>{{ t("c.th.perms") }}</span><span>{{ t("c.th.expiry") }}</span><span>{{ t("c.th.status") }}</span><span aria-label="Acciones" /></div>
-              <div v-for="person in visibleGuests" :key="person.slug" :class="`person-row${!guestActive(person) ? ' revoked-row' : ''}`">
+              <div v-for="person in visibleGuests" :key="person.slug" :class="`person-row${guestDisplayStatus(person) === 'revoked' ? ' revoked-row' : ''}`">
                 <div class="person-cell">
                   <div :class="`avatar avatar-${colorOf(person.slug)}`">{{ initialsOf(person.name) }}</div>
                   <div>
@@ -1731,12 +1743,12 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
                 </div>
                 <div class="permission-cell">
                   <span v-for="entity in person.entities" :key="entity.id" class="permission-chip"
-                    ><Icon name="lock-keyhole" :size="12" />{{ entity.name }}</span
+                    ><Icon :name="presentDevice({ entity_id: entity.entityId, domain: entity.domain, state: null }).icon" :size="12" />{{ entity.name }}</span
                   >
                 </div>
                 <div class="expiry-cell"><Icon name="clock-3" :size="14" /><span>{{ expiryLabel(person) }}</span></div>
                 <div class="status-cell">
-                  <span :class="guestActive(person) ? 'status-pill' : 'status-pill revoked'"><span /> {{ guestActive(person) ? t("c.status.active") : t("c.status.revoked") }}</span>
+                  <span :class="guestDisplayStatus(person) === 'active' ? 'status-pill' : guestDisplayStatus(person) === 'expired' ? 'status-pill pending' : 'status-pill revoked'"><span /> {{ guestDisplayStatus(person) === 'active' ? t("c.status.active") : guestDisplayStatus(person) === 'expired' ? t("c.status.expired") : t("c.status.revoked") }}</span>
                 </div>
                 <div class="row-actions">
                   <button
@@ -1882,10 +1894,10 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
             </div>
             <div v-else-if="availableDevices.length > 0" class="discovery-results" aria-live="polite">
               <article v-for="device in visibleDevices" :key="device.entity_id" class="discovery-device">
-                <span class="device-glyph"><Icon :name="device.domain === 'lock' ? 'lock-keyhole' : 'door-open'" :size="18" /></span>
+                <span class="device-glyph"><Icon :name="presentDevice(device).icon" :size="18" /></span>
                 <span class="discovery-device-info"
                   ><strong>{{ device.friendly_name }}</strong
-                  ><small>{{ device.entity_id }} · {{ device.state }}</small></span
+                  ><small>{{ device.entity_id }} · {{ t(presentDevice(device).labelKey) }}</small></span
                 >
                 <button class="subtle-button" type="button" @click="addDevice(device)"><Icon name="plus" :size="15" /> {{ t("c.disc.add") }}</button>
               </article>

@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { nextTick, ref } from "vue";
+import { computed, nextTick, ref } from "vue";
 import Icon from "./Icon.vue";
 import { useI18n } from "../lib/i18n";
+import { presentDevice } from "../lib/device-presentation";
 
 export interface Device {
   id: number;
@@ -18,6 +19,9 @@ const props = withDefaults(defineProps<{ device: Device; detailed?: boolean }>()
 const emit = defineEmits<{ (e: "remove", device: Device): void; (e: "rename", device: Device, name: string): void }>();
 
 const { t } = useI18n();
+
+/** G08: etiqueta/icono/punto por dominio+estado desde el mapper centralizado. */
+const pres = computed(() => presentDevice(props.device));
 
 const editing = ref(false);
 const draft = ref("");
@@ -49,8 +53,8 @@ function saveEdit(): void {
 <template>
   <div :class="`device-row${detailed ? ' device-row-detailed' : ''}`">
     <div class="device-main">
-      <span :class="`device-glyph${device.domain === 'lock' ? ' muted-glyph' : ''}`">
-        <Icon :name="device.domain === 'lock' ? 'lock-keyhole' : 'door-open'" :size="device.domain === 'lock' ? 18 : 19" />
+      <span :class="`device-glyph${pres.tone === 'muted' ? ' muted-glyph' : ''}`">
+        <Icon :name="pres.icon" :size="18" />
       </span>
       <div>
         <strong v-if="!editing">{{ device.name }}</strong>
@@ -64,10 +68,10 @@ function saveEdit(): void {
           @keydown.escape="cancelEdit"
           @blur="saveEdit"
         />
-        <small :title="device.entity_id">{{ device.domain }}</small>
+        <small :title="device.entity_id">{{ pres.domainLabelKey ? t(pres.domainLabelKey) : device.domain }}</small>
       </div>
     </div>
-    <span class="device-status"><span class="live-dot" /> {{ device.state }}</span>
+    <span class="device-status"><span class="live-dot" :class="{ 'is-unknown': !pres.knownState }" /> {{ t(pres.labelKey) }}</span>
     <div class="device-access">
       <span>{{
         device.guestCount === 0

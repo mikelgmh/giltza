@@ -4,6 +4,7 @@ import type { Map as MapLibreMap } from "maplibre-gl";
 import { Map, MapControls, MapMarker, MarkerContent, useMap } from "./ui/map";
 import Icon from "./Icon.vue";
 import { useI18n } from "../lib/i18n";
+import { motionDuration } from "../lib/reduced-motion";
 
 /**
  * Geo-point picker built on mapcn-vue (MapLibre): click moves the marker,
@@ -186,7 +187,7 @@ onBeforeUnmount(() => {
 function flyTo(lat: number, lng: number): void {
   // Map.vue exposes the raw instance via defineExpose (Vue unwraps the ref),
   // so mapRef.value.map is already the MapLibre map (or null/undefined).
-  mapRef.value?.map?.flyTo({ center: [lng, lat], zoom: 16, duration: 800 });
+  mapRef.value?.map?.flyTo({ center: [lng, lat], zoom: 16, duration: motionDuration(800) });
 }
 
 defineExpose({ flyTo });

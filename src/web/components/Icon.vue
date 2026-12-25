@@ -8,6 +8,7 @@ import chevronDown from "lucide-static/icons/chevron-down.svg?raw";
 import circleHelp from "lucide-static/icons/circle-help.svg?raw";
 import clock3 from "lucide-static/icons/clock-3.svg?raw";
 import copy from "lucide-static/icons/copy.svg?raw";
+import doorClosed from "lucide-static/icons/door-closed.svg?raw";
 import doorOpen from "lucide-static/icons/door-open.svg?raw";
 import download from "lucide-static/icons/download.svg?raw";
 import ellipsis from "lucide-static/icons/ellipsis.svg?raw";
@@ -17,7 +18,9 @@ import link2 from "lucide-static/icons/link-2.svg?raw";
 import lockKeyhole from "lucide-static/icons/lock-keyhole.svg?raw";
 import mapPin from "lucide-static/icons/map-pin.svg?raw";
 import pencil from "lucide-static/icons/pencil.svg?raw";
+import play from "lucide-static/icons/play.svg?raw";
 import plus from "lucide-static/icons/plus.svg?raw";
+import power from "lucide-static/icons/power.svg?raw";
 import printer from "lucide-static/icons/printer.svg?raw";
 import qrCode from "lucide-static/icons/qr-code.svg?raw";
 import refreshCw from "lucide-static/icons/refresh-cw.svg?raw";
@@ -27,9 +30,12 @@ import settings from "lucide-static/icons/settings.svg?raw";
 import shieldCheck from "lucide-static/icons/shield-check.svg?raw";
 import shieldOff from "lucide-static/icons/shield-off.svg?raw";
 import smartphone from "lucide-static/icons/smartphone.svg?raw";
+import sparkles from "lucide-static/icons/sparkles.svg?raw";
+import toggleLeft from "lucide-static/icons/toggle-left.svg?raw";
 import trash2 from "lucide-static/icons/trash-2.svg?raw";
 import users from "lucide-static/icons/users.svg?raw";
 import x from "lucide-static/icons/x.svg?raw";
+import zap from "lucide-static/icons/zap.svg?raw";
 
 const props = withDefaults(defineProps<{ name: string; size?: number; strokeWidth?: number }>(), {
   size: 24,
@@ -45,6 +51,7 @@ const sources: Record<string, string> = {
   "circle-help": circleHelp,
   "clock-3": clock3,
   copy,
+  "door-closed": doorClosed,
   "door-open": doorOpen,
   download,
   ellipsis,
@@ -54,7 +61,9 @@ const sources: Record<string, string> = {
   "lock-keyhole": lockKeyhole,
   "map-pin": mapPin,
   pencil,
+  play,
   plus,
+  power,
   printer,
   "qr-code": qrCode,
   "refresh-cw": refreshCw,
@@ -64,9 +73,12 @@ const sources: Record<string, string> = {
   "shield-check": shieldCheck,
   "shield-off": shieldOff,
   smartphone,
+  sparkles,
+  "toggle-left": toggleLeft,
   "trash-2": trash2,
   users,
   x,
+  zap,
 };
 
 // Inner markup of the lucide file (paths/shapes only). Rendered declaratively
