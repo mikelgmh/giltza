@@ -5,6 +5,7 @@ import { apiUrl } from "../lib/api";
 import { useI18n } from "../lib/i18n";
 import { formatExpiryLabel } from "../lib/expiry-label";
 import { codedError, errorText } from "../lib/errors";
+import { openOutcomeFromBody } from "../lib/open-outcome";
 
 const props = defineProps<{ slug: string }>();
 
@@ -687,9 +688,12 @@ async function requestGeo(): Promise<void> {
   }
 }
 
-/** HA states that confirm an opening, for the domains with a readable open
- *  state derivable from the entity_id today (the public access payload has
- *  no `domain` yet — that contract is G07, out of this change's scope). */
+/** Fallback confirmation heuristic, used only when the 200 response carries
+ *  no B05 `verified`/`verification` fields (older server): HA states that
+ *  look open for the domains derivable from the entity_id (the public
+ *  access payload has no `domain` yet — that contract is G07). When the
+ *  server fields are present they are the source of truth and this refetch
+ *  check never overrides them. */
 function isConfirmedOpenState(entityId: string, state: string | undefined): boolean {
   if (!state) return false;
   const domain = entityId.split(".")[0] ?? "";
@@ -698,10 +702,12 @@ function isConfirmedOpenState(entityId: string, state: string | undefined): bool
   return false;
 }
 
-/** Actuate one entity. Returns "confirmed" only when the post-open refetch
- *  shows that entity in an open state; "sent" when HA accepted the order but
- *  the state does not confirm it; false on failure. The outcome message is
- *  per-entity and names the door either way. */
+/** Actuate one entity. Returns "confirmed" when the opening is verified —
+ *  by the server's B05 `verified`/`verification` 200 fields when present
+ *  (source of truth: `accepted_unverified` is never claimed as open), else
+ *  by the post-open refetch showing that entity in an open state. Returns
+ *  "sent" when HA accepted the order but it is not verified; false on
+ *  failure. The outcome message is per-entity and names the door either way. */
 async function unlock(entityId: string): Promise<"confirmed" | "sent" | false> {
   if (openCooldownLeft.value > 0) return false;
   opening.value = { ...opening.value, [entityId]: true };
@@ -755,12 +761,20 @@ async function unlock(entityId: string): Promise<"confirmed" | "sent" | false> {
       if (code) err.code = code;
       throw err;
     }
+    // B05: the 200 fields are the source of truth when present. The refetch
+    // below still runs (counters/state refresh, best-effort) but only serves
+    // as the confirmation heuristic when the fields are absent — it must
+    // never contradict `accepted_unverified` with an "open" claim.
+    const serverOutcome = openOutcomeFromBody(body);
     try {
       await fetchAccess(slug.value, deviceKey.value);
     } catch {
-      /* counter/state refresh is best-effort: unconfirmed stays "sent". */
+      /* counter/state refresh is best-effort. */
     }
-    if (isConfirmedOpenState(entityId, findEntity(entityId)?.state)) {
+    const outcome =
+      serverOutcome ??
+      (isConfirmedOpenState(entityId, findEntity(entityId)?.state) ? "confirmed" : "sent");
+    if (outcome === "confirmed") {
       setEntityMessage(entityId, t("g.opened", { name: entityName }), "ok");
       return "confirmed";
     }
