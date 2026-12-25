@@ -70,9 +70,9 @@ const multiPassword = ref("");
 const showMultiPw = ref(false);
 const opening = ref<Record<string, boolean>>({});
 /** Per-entity result message, rendered inside that entity's card. */
-const entityMessages = ref<Record<string, { text: string; kind: "ok" | "error" }>>({});
+const entityMessages = ref<Record<string, { text: string; kind: "ok" | "error" | "neutral" }>>({});
 
-function setEntityMessage(entityId: string, text: string, kind: "ok" | "error"): void {
+function setEntityMessage(entityId: string, text: string, kind: "ok" | "error" | "neutral"): void {
   entityMessages.value = { ...entityMessages.value, [entityId]: { text, kind } };
 }
 
@@ -219,7 +219,7 @@ function cancelSlider(entityId: string, reason: "cancel" | "timeout" = "cancel")
   sliding.value = { ...sliding.value, [entityId]: false };
   sliderState.value = { ...sliderState.value, [entityId]: "idle" };
   slideX.value = { ...slideX.value, [entityId]: 0 };
-  setEntityMessage(entityId, t(reason === "timeout" ? "g.slideTimeout" : "g.slideCancelled"), "ok");
+  setEntityMessage(entityId, t(reason === "timeout" ? "g.slideTimeout" : "g.slideCancelled"), "neutral");
   nextTick(() => focusRef(armButtonRefs.value[entityId]));
 }
 
@@ -1058,7 +1058,7 @@ watch(geoAlert, async (open) => {
           <div
             v-if="entityMessages[entity.entity_id]"
             class="guest-expiry guest-entity-msg"
-            :class="entityMessages[entity.entity_id]!.kind === 'error' ? 'guest-msg-error' : 'guest-msg-ok'"
+            :class="entityMessages[entity.entity_id]!.kind === 'error' ? 'guest-msg-error' : entityMessages[entity.entity_id]!.kind === 'ok' ? 'guest-msg-ok' : 'guest-msg-neutral'"
             :role="entityMessages[entity.entity_id]!.kind === 'error' ? 'alert' : 'status'"
           >
             <span>{{ entityMessages[entity.entity_id]!.text }}</span>
