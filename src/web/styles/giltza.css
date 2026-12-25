@@ -3041,6 +3041,9 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   }
   .guest-page {
     color-scheme: dark;
+    /* Herencia segura: los textos sin color propio (h1, titulares de
+     * tarjeta) heredan este --foreground en vez del claro de :root. */
+    color: var(--foreground);
     --background: #10161F;
     --foreground: #E8EEF4;
     --card: #1A2431;

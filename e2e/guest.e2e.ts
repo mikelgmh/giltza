@@ -462,9 +462,9 @@ test("dark guest header: giltza-dark.svg carga (200) y marca/secure/home-label/l
   // .guest-home-label only renders on the add-on public landing
   // (index.astro, not served by the dev harness), so a probe element with
   // that class is measured inside the real .guest-page dark scope and
-  // removed straight away. Known out-of-scope finding (not asserted):
-  // h1/entity-name inherit the body colour and measure ~1.05:1/~1.10:1
-  // in dark — see the task report.
+  // removed straight away. h1 and card-head strong inherit colour: in
+  // dark they must land on --foreground via .guest-page (see giltza.css
+  // dark block); pre-fix they measured 1.05:1 / 1.10:1.
   const measured = await page.evaluate(() => {
     const effBg = (start: HTMLElement): string => {
       let el: HTMLElement | null = start;
@@ -488,7 +488,14 @@ test("dark guest header: giltza-dark.svg carga (200) y marca/secure/home-label/l
     guest.appendChild(probe);
     const homeLabel = { name: ".guest-home-label (probe)", color: getComputedStyle(probe).color, bg: effBg(probe) };
     probe.remove();
-    return [pair(".brand"), pair(".secure-label"), pair(".guest-lead"), homeLabel];
+    return [
+      pair(".brand"),
+      pair(".secure-label"),
+      pair(".guest-lead"),
+      homeLabel,
+      pair(".guest-content h1"),
+      pair(".guest-card-head strong"),
+    ];
   });
   for (const m of measured) {
     expect(contrast(parseRgb(m.color), parseRgb(m.bg)), `${m.name} ${m.color} on ${m.bg}`).toBeGreaterThanOrEqual(4.5);
