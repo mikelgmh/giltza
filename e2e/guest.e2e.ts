@@ -424,3 +424,72 @@ test("glare ausente con prefers-reduced-motion emulado", async ({ page }) => {
   const s = await sliderStyles(page);
   expect(s.glareAfter.animationName).toBe("none");
 });
+
+test("dark guest header: giltza-dark.svg carga (200) y marca/secure/home-label/lead >=4,5:1 sobre el fondo real", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 900 });
+  await page.emulateMedia({ colorScheme: "dark", reducedMotion: "no-preference" });
+  const logoResponses: number[] = [];
+  page.on("response", (r) => {
+    if (r.url().includes("giltza-dark.svg")) logoResponses.push(r.status());
+  });
+  await mockAccess(page, async (route) => {
+    await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(accessPayload()) });
+  });
+
+  await page.goto(`/guest/${SLUG}`);
+  await expect(page.getByText("Front door")).toBeVisible();
+  await expect(page.locator(".guest-lead")).toBeVisible();
+
+  // Dark logo variant loads and is the visible one in dark scheme.
+  const logo = await page.evaluate(() => {
+    const img = document.querySelector("img.brand-logo-dark") as HTMLImageElement | null;
+    const light = document.querySelector("img.brand-logo-light") as HTMLImageElement | null;
+    return {
+      naturalWidth: img?.naturalWidth ?? 0,
+      complete: img?.complete ?? false,
+      darkDisplay: img ? getComputedStyle(img).display : "missing",
+      lightDisplay: light ? getComputedStyle(light).display : "missing",
+    };
+  });
+  expect(logoResponses).toContain(200);
+  expect(logo.naturalWidth).toBeGreaterThan(0);
+  expect(logo.complete).toBe(true);
+  expect(logo.darkDisplay).toBe("block");
+  expect(logo.lightDisplay).toBe("none");
+
+  // Computed colour vs the real (nearest opaque ancestor) background.
+  // .guest-home-label only renders on the add-on public landing
+  // (index.astro, not served by the dev harness), so a probe element with
+  // that class is measured inside the real .guest-page dark scope and
+  // removed straight away. Known out-of-scope finding (not asserted):
+  // h1/entity-name inherit the body colour and measure ~1.05:1/~1.10:1
+  // in dark — see the task report.
+  const measured = await page.evaluate(() => {
+    const effBg = (start: HTMLElement): string => {
+      let el: HTMLElement | null = start;
+      while (el) {
+        const bg = getComputedStyle(el).backgroundColor;
+        const nums = (bg.match(/[\d.]+/g) ?? []).map(Number);
+        if (nums.length === 3 || (nums.length === 4 && nums[3] > 0)) return bg;
+        el = el.parentElement;
+      }
+      return "rgb(0, 0, 0)";
+    };
+    const pair = (sel: string) => {
+      const el = document.querySelector(sel) as HTMLElement | null;
+      if (!el) throw new Error(`missing ${sel}`);
+      return { name: sel, color: getComputedStyle(el).color, bg: effBg(el) };
+    };
+    const guest = document.querySelector(".guest-page") as HTMLElement;
+    const probe = document.createElement("div");
+    probe.className = "guest-home-label";
+    probe.textContent = "probe";
+    guest.appendChild(probe);
+    const homeLabel = { name: ".guest-home-label (probe)", color: getComputedStyle(probe).color, bg: effBg(probe) };
+    probe.remove();
+    return [pair(".brand"), pair(".secure-label"), pair(".guest-lead"), homeLabel];
+  });
+  for (const m of measured) {
+    expect(contrast(parseRgb(m.color), parseRgb(m.bg)), `${m.name} ${m.color} on ${m.bg}`).toBeGreaterThanOrEqual(4.5);
+  }
+});
