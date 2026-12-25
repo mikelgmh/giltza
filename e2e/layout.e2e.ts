@@ -344,6 +344,18 @@ test("Guest 390: long entity name does not overflow horizontally", async ({ page
   expect(await hOverflow(page)).toBeLessThanOrEqual(1);
 });
 
+test("Keyboard (T-E): focus survives a 1024 -> 320 resize in the Personas toolbar", async ({ page }) => {
+  await openConsole(page, 1024);
+  const search = page.locator(".table-toolbar .search-box input");
+  await search.click();
+  await expect(search).toBeFocused();
+  await page.setViewportSize({ width: 320, height: 950 });
+  await expect(search).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(page.locator(":focus")).toBeVisible();
+  expect(await hOverflow(page)).toBeLessThanOrEqual(1);
+});
+
 for (const width of [768, 900]) {
   test(`Personas ${width}: no horizontal overflow, chips inside PERMISOS column`, async ({ page }) => {
     await openConsole(page, width);
