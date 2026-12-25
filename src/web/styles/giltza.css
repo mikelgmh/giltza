@@ -279,7 +279,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .slide-knob:focus-visible { outline: 3px solid #2F4A63; outline-offset: 2px; }
 .unlock-button[aria-disabled="true"] { opacity: .7; cursor: default; }
 .unlock-button[aria-disabled="true"]:hover { background: #2F4A63; }
-.slide-cancel { margin: -4px 0 12px; }
+.slide-cancel { margin: -4px 0 12px; padding: 6px 8px; min-height: 24px; }
 .guest-expiry-page { margin-top: 14px; }
 .guest-taken-fallback { width: 100%; margin-top: 10px; font: inherit; font-size: 12px; border: 1px solid var(--border); border-radius: 6px; padding: 8px; resize: vertical; }
 .guest-pw-toggle { margin: 4px 0 2px; }
