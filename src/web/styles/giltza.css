@@ -291,3 +291,9 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   .qr-print-area { position: absolute; inset: 0; }
   .qr-print-area .qr-actions, .qr-print-area .close-button { display: none !important; }
 }
+.guest-install { margin-top: 14px; }
+.guest-install h2 { font-size: 15px; margin: 0 0 6px; }
+.guest-install p { margin: 0 0 10px; font-size: 12px; }
+.guest-install-actions { display: flex; align-items: center; gap: 12px; }
+.guest-install-button { margin: 0; flex: 1; }
+.guest-install-dismiss { flex: 0 0 auto; padding: 6px 8px; min-height: 24px; }

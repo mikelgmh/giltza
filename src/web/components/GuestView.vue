@@ -444,6 +444,12 @@ function onVisibilityChange(): void {
 onMounted(async () => {
   effectiveSlug = props.slug || slugFromLocation();
   deviceKey.value = getDeviceKey(effectiveSlug);
+  try {
+    installDismissed.value = localStorage.getItem(`giltza.pwa.dismissed.${effectiveSlug}`) === "1";
+  } catch {
+    installDismissed.value = false;
+  }
+  window.addEventListener("beforeinstallprompt", onBeforeInstallPrompt);
   document.addEventListener("visibilitychange", onVisibilityChange);
   window.addEventListener("focus", maybeAutoRefresh);
   window.addEventListener("online", maybeAutoRefresh);
@@ -626,6 +632,7 @@ onBeforeUnmount(() => {
   geoTrap = null;
   geoAccuracyTrap?.release();
   geoAccuracyTrap = null;
+  window.removeEventListener("beforeinstallprompt", onBeforeInstallPrompt);
 });
 
 function getPosition(timeoutMs = 20000): Promise<{ lat: number; lng: number; accuracy: number | null }> {
@@ -692,6 +699,55 @@ const isIOSDevice = computed(() => {
   if (/iPad|iPhone|iPod/.test(ua)) return true;
   return navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1;
 });
+
+/** P02 install prompt: captured `beforeinstallprompt` (Chromium) or manual
+ *  iOS instructions. Shown ONLY after the first bind for this access
+ *  (deviceRegistered/linkDone), never before; dismissal persists per slug;
+ *  never shown when already installed (standalone display-mode). */
+interface BeforeInstallPromptEvent extends Event {
+  prompt: () => Promise<void>;
+  userChoice: Promise<{ outcome: "accepted" | "dismissed" }>;
+}
+const deferredInstallPrompt = ref<BeforeInstallPromptEvent | null>(null);
+const installDismissed = ref(false);
+const isStandaloneApp = computed(() => {
+  if (typeof window === "undefined") return false;
+  if (window.matchMedia?.("(display-mode: standalone)").matches) return true;
+  return (navigator as { standalone?: boolean }).standalone === true;
+});
+const showInstallPrompt = computed(
+  () =>
+    (info.value?.deviceRegistered || linkDone.value) &&
+    !installDismissed.value &&
+    !isStandaloneApp.value &&
+    (deferredInstallPrompt.value !== null || isIOSDevice.value),
+);
+
+function onBeforeInstallPrompt(e: Event): void {
+  e.preventDefault();
+  deferredInstallPrompt.value = e as BeforeInstallPromptEvent;
+}
+
+async function promptInstall(): Promise<void> {
+  const ev = deferredInstallPrompt.value;
+  if (!ev) return;
+  deferredInstallPrompt.value = null;
+  try {
+    await ev.prompt();
+    await ev.userChoice;
+  } catch {
+    /* the prompt is gone (already shown/dismissed natively): banner hides. */
+  }
+}
+
+function dismissInstallPrompt(): void {
+  installDismissed.value = true;
+  try {
+    localStorage.setItem(`giltza.pwa.dismissed.${effectiveSlug}`, "1");
+  } catch {
+    /* storage unavailable: dismissal lasts for this page only. */
+  }
+}
 
 function isSecureGeoContext(): boolean {
   if (typeof window === "undefined") return false;
@@ -1166,6 +1222,17 @@ async function retryGeoReading(): Promise<void> {
             ><strong>{{ info.deviceRegistered || linkDone ? t("g.paired") : t("g.pairing") }}</strong
             ><small>{{ linkDone ? t("g.unlinked.done") : t("g.pairNote") }}</small></span
           >
+        </div>
+        <div v-if="showInstallPrompt" class="guest-card guest-install">
+          <h2>{{ t("g.pwa.title") }}</h2>
+          <p v-if="isIOSDevice">{{ t("g.pwa.iosBody") }}</p>
+          <p v-else>{{ t("g.pwa.body") }}</p>
+          <div class="guest-install-actions">
+            <button v-if="deferredInstallPrompt" class="unlock-button guest-install-button" type="button" @click="promptInstall">
+              {{ t("g.pwa.install") }}
+            </button>
+            <button class="text-button guest-install-dismiss" type="button" @click="dismissInstallPrompt">{{ t("g.pwa.dismiss") }}</button>
+          </div>
         </div>
       </template>
     </section>
