@@ -180,6 +180,11 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   background: #5B91A3;
   flex: 0 0 auto;
 }
+/* G08: estado desconocido = punto hueco apagado, nunca el punto vivo. */
+.live-dot.is-unknown {
+  background: transparent;
+  box-shadow: inset 0 0 0 2px var(--muted-foreground);
+}
 .profile {
   padding: 13px 5px 2px;
   border-top: 1px solid var(--border);
@@ -2078,6 +2083,16 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   gap: 6px;
   font-size: 11px;
   color: #607b69;
+}
+/* G08: tono por dominio/estado del mapper (todos ≥4,5:1, ver A01). */
+.guest-ready.tone-success {
+  color: #607b69;
+}
+.guest-ready.tone-primary, .guest-ready.tone-info {
+  color: var(--primary);
+}
+.guest-ready.tone-muted {
+  color: var(--muted-foreground);
 }
 .unlock-button {
   width: 100%;

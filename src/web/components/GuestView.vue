@@ -4,6 +4,7 @@ import Icon from "./Icon.vue";
 import { apiUrl } from "../lib/api";
 import { useI18n } from "../lib/i18n";
 import { formatExpiryLabel } from "../lib/expiry-label";
+import { presentDevice, type DevicePresentation } from "../lib/device-presentation";
 
 const props = defineProps<{ slug: string }>();
 
@@ -13,6 +14,10 @@ const logoUrl = computed(() => apiUrl("/giltza.svg"));
 interface GuestEntity {
   name: string;
   entity_id: string;
+  // G07 (pendiente de integración): la API pública aún no los devuelve;
+  // presentDevice consumirá `domain` cuando exista (fallback TEMP-G07).
+  domain?: string | null;
+  service?: string | null;
   state: string;
   maxUses?: number | null;
   uses?: number;
@@ -538,12 +543,9 @@ function remainingText(entity: GuestEntity): string {
   return t(key, { n: entity.remaining ?? 0, max: entity.maxUses ?? 0 });
 }
 
-function stateLabel(state: string): string {
-  if (!state || state === "unknown") return t("g.unknown");
-  // Algunos estados de HA son marcas temporales (p.ej. última pulsación de
-  // un botón) o cadenas largas sin valor para el invitado: mostrar "Lista".
-  if (state.length > 16 || /\d{4}-\d{2}-\d{2}/.test(state)) return t("g.ready");
-  return state;
+/** G08: etiqueta/icono/tono por dominio+estado desde el mapper centralizado. */
+function entityPres(entity: GuestEntity): DevicePresentation {
+  return presentDevice(entity);
 }
 
 const showEntities = computed(
@@ -565,22 +567,22 @@ const geoAlert = ref(false);
         <h1>{{ t("g.loading") }}</h1>
       </div>
       <div v-else-if="notFound" class="guest-card">
-        <span class="guest-icon denied"><Icon name="lock-keyhole" :size="22" /></span>
+        <span class="guest-icon denied"><Icon name="link-2" :size="22" /></span>
         <h1>{{ t("g.notfound.title") }}</h1>
         <p>{{ t("g.notfound.body") }}</p>
       </div>
       <div v-else-if="showRevoked" class="guest-card">
-        <span class="guest-icon denied"><Icon name="lock-keyhole" :size="22" /></span>
+        <span class="guest-icon denied"><Icon name="shield-off" :size="22" /></span>
         <h1>{{ t("g.revoked.title") }}</h1>
         <p>{{ t("g.revoked.body") }}</p>
       </div>
       <div v-else-if="showExpired" class="guest-card">
-        <span class="guest-icon denied"><Icon name="lock-keyhole" :size="22" /></span>
+        <span class="guest-icon denied"><Icon name="clock-3" :size="22" /></span>
         <h1>{{ t("g.expired.title") }}</h1>
         <p>{{ t("g.expired.body") }}</p>
       </div>
       <div v-else-if="showTaken" class="guest-card">
-        <span class="guest-icon denied"><Icon name="lock-keyhole" :size="22" /></span>
+        <span class="guest-icon denied"><Icon name="smartphone" :size="22" /></span>
         <h1>{{ t("g.taken.title") }}</h1>
         <p>{{ t("g.taken.body") }}</p>
       </div>
@@ -627,8 +629,8 @@ const geoAlert = ref(false);
         <template v-if="showEntities">
         <div v-for="entity in info!.entities" :key="entity.entity_id" class="guest-card">
           <div class="guest-card-head">
-            <span class="guest-icon"><Icon name="door-open" :size="21" /></span>
-            <span><strong>{{ entity.name }}</strong><span class="guest-ready"><span class="live-dot" /> {{ stateLabel(entity.state) }}</span></span>
+            <span class="guest-icon"><Icon :name="entityPres(entity).icon" :size="21" /></span>
+            <span><strong>{{ entity.name }}</strong><span :class="`guest-ready tone-${entityPres(entity).tone}`"><span class="live-dot" :class="{ 'is-unknown': !entityPres(entity).knownState }" /> {{ t(entityPres(entity).labelKey) }}</span></span>
           </div>
           <div v-if="isExhausted(entity)" class="guest-expiry"><span>{{ exhaustedText(entity) }}</span></div>
           <div v-else-if="typeof entity.maxUses === 'number' && (entity.remaining ?? 0) > 0" class="guest-expiry"><span>{{ remainingText(entity) }}</span></div>
@@ -639,7 +641,7 @@ const geoAlert = ref(false);
             :disabled="!!opening[entity.entity_id] || (!info.deviceRegistered && !linkDone) || (info.hasGeo && geoStatus !== 'granted') || isExhausted(entity) || openCooldownLeft > 0"
             @click="armSlider(entity.entity_id)"
           >
-            <Icon name="door-open" :size="17" /> {{ openCooldownLeft > 0 ? t("g.open.wait", { n: openCooldownLeft }) : t("g.open") }}
+            <Icon :name="entityPres(entity).icon" :size="17" /> {{ openCooldownLeft > 0 ? t("g.open.wait", { n: openCooldownLeft }) : t(entityPres(entity).actionLabelKey) }}
           </button>
           <div
             v-else-if="sliderMode(entity.entity_id) === 'armed' && !isExhausted(entity)"
@@ -659,7 +661,7 @@ const geoAlert = ref(false);
               @pointercancel="() => slideEnd(entity.entity_id)"
             >
               <span v-if="!!opening[entity.entity_id]" class="slide-spinner" aria-hidden="true" />
-              <Icon v-else name="door-open" :size="18" />
+              <Icon v-else :name="entityPres(entity).icon" :size="18" />
             </div>
           </div>
           <button v-else class="unlock-button" type="button" disabled>

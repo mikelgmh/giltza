@@ -9,6 +9,7 @@ import { apiUrl, guestUrl } from "../lib/api";
 import { checkPublicHealth, PUBLIC_HEALTH_DOC_URL, type PublicHealthState } from "../lib/public-health";
 import { useI18n } from "../lib/i18n";
 import { formatExpiryLabel } from "../lib/expiry-label";
+import { presentDevice } from "../lib/device-presentation";
 import { isStrongGuestPassword } from "@/shared/guest-password";
 import { isValidTrustedProxies } from "@/shared/trusted-proxies";
 import GeoMapPicker from "./GeoMapPicker.vue";
@@ -1714,7 +1715,7 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
                 </div>
                 <div class="permission-cell">
                   <span v-for="entity in person.entities" :key="entity.id" class="permission-chip"
-                    ><Icon name="lock-keyhole" :size="12" />{{ entity.name }}</span
+                    ><Icon :name="presentDevice({ entity_id: entity.entityId, domain: entity.domain, state: null }).icon" :size="12" />{{ entity.name }}</span
                   >
                 </div>
                 <div class="expiry-cell"><Icon name="clock-3" :size="14" /><span>{{ expiryLabel(person) }}</span></div>
@@ -1865,10 +1866,10 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
             </div>
             <div v-else-if="availableDevices.length > 0" class="discovery-results" aria-live="polite">
               <article v-for="device in visibleDevices" :key="device.entity_id" class="discovery-device">
-                <span class="device-glyph"><Icon :name="device.domain === 'lock' ? 'lock-keyhole' : 'door-open'" :size="18" /></span>
+                <span class="device-glyph"><Icon :name="presentDevice(device).icon" :size="18" /></span>
                 <span class="discovery-device-info"
                   ><strong>{{ device.friendly_name }}</strong
-                  ><small>{{ device.entity_id }} · {{ device.state }}</small></span
+                  ><small>{{ device.entity_id }} · {{ t(presentDevice(device).labelKey) }}</small></span
                 >
                 <button class="subtle-button" type="button" @click="addDevice(device)"><Icon name="plus" :size="15" /> {{ t("c.disc.add") }}</button>
               </article>
