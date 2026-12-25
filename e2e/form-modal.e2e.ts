@@ -665,7 +665,7 @@ test("T9 errores acumulados: una validación muestra todos los campos y la cabec
   await expect(page.locator(".form-error-summary a")).toHaveCount(3);
 });
 
-test("A Escape con picker abierto: cierra solo el picker (select enfocado, diálogo presente, sin confirmación) en limpio y en sucio", async ({ page }) => {
+test("A/R1 Escape con picker abierto (desktop y 390): el 1º cierra solo el picker y el 2º actúa sobre la modal, en limpio y en sucio", async ({ page }) => {
   await page.emulateMedia({ colorScheme: "light", reducedMotion: "no-preference" });
   await openModal(page, 1280, 3);
   const relationSel = page.locator(".form-grid > label select").nth(0);
@@ -688,9 +688,32 @@ test("A Escape con picker abierto: cierra solo el picker (select enfocado, diál
     }
   };
 
-  await escapeWithPickerOpen("limpio");
-  await page.locator("#guest-name-input").fill("Ana Escape");
-  await escapeWithPickerOpen("sucio");
+  // Recorrido completo en un ancho: limpio (1er Escape solo picker,
+  // 2º cierra la modal) y sucio (1º solo picker con valores intactos,
+  // 2º sí abre la confirmación de descarte).
+  const runScenario = async (w: string) => {
+    await escapeWithPickerOpen(`${w}-limpio`);
+    await page.keyboard.press("Escape");
+    await expect(page.locator(".form-dialog"), `${w}-segundo-escape-limpio`).toHaveCount(0);
+    await expect(page.getByText("¿Descartar cambios?")).toBeHidden();
+
+    await page.locator(".page-heading .primary-button").first().click();
+    await expect(page.locator(".form-dialog")).toBeVisible();
+    await page.locator("#guest-name-input").fill("Ana Escape");
+    await escapeWithPickerOpen(`${w}-sucio`);
+    await expect(page.locator("#guest-name-input"), `${w}-valores`).toHaveValue("Ana Escape");
+    await expect.poll(() => relationSel.inputValue(), `${w}-valores`).toBe("Visita");
+    await page.keyboard.press("Escape");
+    await expect(page.getByText("¿Descartar cambios?"), `${w}-segundo-escape-sucio`).toBeVisible();
+    await page.getByRole("button", { name: "Descartar cambios" }).click();
+    await expect(page.locator(".form-dialog")).toHaveCount(0);
+  };
+
+  await runScenario("1280");
+  await page.setViewportSize({ width: 390, height: 900 });
+  await page.locator(".page-heading .primary-button").first().click();
+  await expect(page.locator(".form-dialog")).toBeVisible();
+  await runScenario("390");
 });
 
 test("B Tab revela el foco: 6ª tarjeta dentro de la lista acotada y campo bajo el fold visible sin scroll manual", async ({ page }) => {
