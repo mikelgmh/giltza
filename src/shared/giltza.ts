@@ -171,83 +171,23 @@ export async function resolveHaConfig(): Promise<HaCreds> {
   }
 }
 
-export interface HaStateEntry {
-  entity_id: string;
-  state: string;
-  friendly_name: string | null;
-}
-
-export async function fetchHaStates(url: string, token: string): Promise<HaStateEntry[] | null> {
-  if (!url) return null;
-  try {
-    const res = await fetch(`${url}/api/states`, {
-      headers: { Authorization: `Bearer ${token}` },
-      signal: AbortSignal.timeout(15_000),
-    });
-    if (!res.ok) return null;
-    const states = (await res.json()) as any[];
-    return states.map((s) => ({
-      entity_id: String(s.entity_id ?? ""),
-      state: String(s.state ?? "unknown"),
-      friendly_name: (s.attributes?.friendly_name as string | undefined) ?? null,
-    }));
-  } catch {
-    return null;
-  }
-}
-
-export async function fetchHaVersion(url: string, token: string): Promise<string | null> {
-  if (!url) return null;
-  try {
-    const res = await fetch(`${url}/api/config`, {
-      headers: { Authorization: `Bearer ${token}` },
-      signal: AbortSignal.timeout(10_000),
-    });
-    if (!res.ok) return null;
-    const cfg = (await res.json()) as any;
-    return typeof cfg.version === "string" ? cfg.version : null;
-  } catch {
-    return null;
-  }
-}
-
-export async function callHaAction(
-  url: string,
-  token: string,
-  entityId: string,
-  domain: string,
-  service: string,
-  timeoutMs = 30_000,
-): Promise<{ success: boolean; error?: string; timedOut?: boolean }> {
-  if (!url) return { success: false, error: "HA_URL is not set" };
-  try {
-    const res = await fetch(`${url}/api/services/${domain}/${service}`, {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${token}`,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({ entity_id: entityId }),
-      signal: AbortSignal.timeout(timeoutMs),
-    });
-    if (res.ok) return { success: true };
-    const body = await res.text().catch(() => "");
-    return { success: false, error: `HTTP ${res.status}: ${body.slice(0, 200)}` };
-  } catch (e) {
-    const msg = (e as Error)?.message || String(e);
-    const timedOut = /timed out|timeout|aborted/i.test(msg);
-    return { success: false, error: `Fetch error: ${msg}`, timedOut };
-  }
-}
-
-/** Map a failed HA action to a stable API error code. */
-export function haActionCode(result: { success: boolean; error?: string; timedOut?: boolean }): string {
-  if (result.success) return "ok";
-  const msg = result.error ?? "";
-  if (result.timedOut || /timed out|timeout/i.test(msg)) return "ha_timeout";
-  if (msg.startsWith("Fetch error") || msg.includes("HA_URL")) return "ha_unreachable";
-  return "ha_error";
-}
+// B07: the HA client itself (timeouts, domain map, calls, probe, B06 codes)
+// lives in ./ha-client — the single HA surface. Re-exported here so existing
+// `@/shared/giltza` importers keep working unchanged.
+export {
+  callHaAction,
+  haActionCode,
+  fetchHaStates,
+  fetchHaVersion,
+  checkHaConnection,
+  HA_TIMEOUTS,
+  DOMAIN_SERVICE_MAP,
+  expectedStateAfter,
+  verifyHaAction,
+  VERIFY_TIMEOUTS,
+  type HaStateEntry,
+  type HaVerifyResult,
+} from "./ha-client";
 
 // ── Misc ──
 

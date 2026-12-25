@@ -1,5 +1,5 @@
 import type { APIRoute } from "astro";
-import { deleteEntity, getEntity, updateEntityName } from "@/db";
+import { deleteEntity, getEntity, updateEntityName, updateEntityPayload, validateEntityPayload } from "@/db";
 import { isFromHa, getAdminUserId } from "@/shared/admin-auth";
 import { json } from "@/shared/giltza";
 
@@ -29,7 +29,22 @@ export const PUT: APIRoute = async ({ request, cookies, params, clientAddress })
     return json({ error: "Device not found", code: "not_found" }, 404);
   }
 
+  // B10: optional payload in the same update; validated at save, null
+  // clears it, absent leaves it untouched. Invalid rejects the whole PUT.
+  const hasPayload = body !== null && typeof body === "object" && "payload" in body;
+  let payloadValue: string | null = null;
+  if (hasPayload) {
+    const check = validateEntityPayload(body.payload);
+    if (!check.ok) {
+      return json({ error: `invalid payload: ${check.error}`, code: "invalid_body" }, 400);
+    }
+    payloadValue = check.value;
+  }
+
   await updateEntityName(id, name);
+  if (hasPayload) {
+    await updateEntityPayload(id, payloadValue);
+  }
   return json(await getEntity(id));
 };
 

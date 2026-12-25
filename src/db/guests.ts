@@ -691,6 +691,12 @@ export async function incrementGuestEntityUses(guestSlug: string, entityDbId: nu
  * pre-check, both actuate, only one wins the increment). "0 rows updated" is
  * reported as `exhausted` instead of silently overshooting.
  *
+ * B11 scope: in the single-process add-on, open.ts additionally serializes
+ * per guest+entity, so the concurrent twin never actuates at all (limit 1
+ * => exactly one HA call). The margin above remains only ACROSS processes,
+ * where that mutex cannot see the other process; the non-atomic fallback
+ * below warns loudly instead of degrading silently.
+ *
  * NOTE (future work): per-window resets (daily/weekly `uses` rollover) belong
  * HERE — this is the single choke point for consuming a use. Pass `now` (or a
  * window descriptor) and reset-before-consume atomically when that lands.
@@ -727,9 +733,16 @@ export async function consumeGuestEntityUse(
       )
       .returning({ uses: guestEntitiesTable.uses });
     return updated.length > 0 ? "ok" : "exhausted";
-  } catch {
+  } catch (e) {
     // Fallback for drivers without SQL expressions in SET / RETURNING:
     // read + write (non-atomic, same behaviour as before the hardening).
+    // B11: this degradation must be VISIBLE, never silent — it reopens the
+    // check-then-write race the atomic path exists to close.
+    console.warn(
+      `[db] WARNING: atomic consume failed (${e instanceof Error ? e.message : String(e)}); ` +
+        `falling back to NON-ATOMIC read+write consume for ${guestSlug}/${entityDbId}. ` +
+        `Concurrent opens may overshoot the use limit until the atomic path works again.`,
+    );
     const fresh = await getGuestEntityGrant(guestSlug, entityDbId);
     if (!fresh) return "missing";
     if (isGrantExhausted(fresh, now)) return "exhausted";
@@ -814,6 +827,10 @@ export async function logGuestAccess(params: {
   entityId: string;
   success: boolean;
   ip?: string | null;
+  /** B01 motive code persisted with the attempt (null = no detail). */
+  errorCode?: string | null;
+  /** B01 device label snapshot (see getDeviceLabel). */
+  deviceLabel?: string | null;
 }): Promise<void> {
   await logAccess({
     userId: null,
@@ -821,7 +838,28 @@ export async function logGuestAccess(params: {
     success: params.success,
     ip: params.ip ?? null,
     guestSlug: params.guestSlug,
+    errorCode: params.errorCode ?? null,
+    deviceLabel: params.deviceLabel ?? null,
   });
+}
+
+/**
+ * B01: stored label for a bound device key, or null when the device is not
+ * registered for this guest or was bound without a label. Read-only; the
+ * key is hashed the same way as everywhere else (never persisted raw).
+ */
+export async function getDeviceLabel(guestSlug: string, deviceKey: string): Promise<string | null> {
+  if (!deviceKey) return null;
+  const db = await getDb();
+  const deviceHash = hashDeviceKey(deviceKey);
+  const rows = await db
+    .select({ label: guestDevicesTable.label })
+    .from(guestDevicesTable)
+    .where(and(eq(guestDevicesTable.guestSlug, guestSlug), eq(guestDevicesTable.deviceHash, deviceHash)))
+    .limit(1);
+  if (rows.length === 0) return null;
+  const label = (rows[0] as any).label;
+  return typeof label === "string" && label.trim() !== "" ? label : null;
 }
 
 // ── Schedule / validity ──
@@ -912,5 +950,69 @@ export function isGuestAccessValid(guest: GuestLike, now: Date = new Date()): bo
     }
     default:
       return true;
+  }
+}
+
+/**
+ * A06: derived guest access status — a STABLE CODE for display, computed
+ * from the same data and rules as isGuestAccessValid above (no rule
+ * changes: derivation never mutates anything, and the expiry cron may keep
+ * deactivating rows). Field name in APIs: `accessStatus`.
+ *
+ * Precedence when several states coincide (highest first):
+ *   1. "caducado"        expires_at set and now > expires_at (or unparsable,
+ *                        mirroring validity). Wins over "revocado" so a
+ *                        guest the cron deactivated for EXPIRY never reads
+ *                        as revoked.
+ *   2. "revocado"        active = 0 (and not expired).
+ *   3. "programado"      once-mode window still in the future (start ahead).
+ *   4. "fuera_de_horario" started but outside today's window/day (daily,
+ *                        weekdays, custom, or a once window already ended).
+ *   5. "vigente"         valid right now (isGuestAccessValid === true).
+ * Labels/texts are UX's job; these codes are the contract.
+ */
+export type GuestAccessStatus = "vigente" | "programado" | "fuera_de_horario" | "caducado" | "revocado";
+
+export function deriveGuestAccessStatus(guest: GuestLike, now: Date = new Date()): GuestAccessStatus {
+  const g = guest as any;
+
+  const expiresAt: string | null = g.expiresAt ?? g.expires_at ?? null;
+  if (expiresAt) {
+    const exp = parseDbDatetime(expiresAt);
+    if (!exp || now > exp) return "caducado";
+  }
+
+  if (!g.active) return "revocado";
+
+  const schedule = parseSchedule(g.schedule);
+  if (!schedule) return "vigente";
+
+  const startMin = parseTimeToMinutes(schedule.startTime);
+  const endMin = parseTimeToMinutes(schedule.endTime);
+  const nowMinutes = now.getHours() * 60 + now.getMinutes();
+
+  switch (schedule.mode) {
+    case "once": {
+      const start = buildDateTime(schedule.startDate, schedule.startTime, "00:00:00");
+      if (start && now < start) return "programado";
+      const end = buildDateTime(schedule.endDate ?? schedule.startDate, schedule.endTime, "23:59:59");
+      if (end && now > end) return "fuera_de_horario";
+      return "vigente";
+    }
+    case "daily":
+      return inTimeWindow(startMin, endMin, nowMinutes) ? "vigente" : "fuera_de_horario";
+    case "weekdays": {
+      const jsDay = now.getDay();
+      if (jsDay < 1 || jsDay > 5) return "fuera_de_horario";
+      return inTimeWindow(startMin, endMin, nowMinutes) ? "vigente" : "fuera_de_horario";
+    }
+    case "custom": {
+      if (!Array.isArray(schedule.days) || schedule.days.length === 0) return "fuera_de_horario";
+      const mondayBased = (now.getDay() + 6) % 7;
+      if (!schedule.days.includes(mondayBased)) return "fuera_de_horario";
+      return inTimeWindow(startMin, endMin, nowMinutes) ? "vigente" : "fuera_de_horario";
+    }
+    default:
+      return "vigente";
   }
 }

@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { haActionCode } from "@/shared/giltza";
 
-describe("haActionCode", () => {
+describe("haActionCode (B06 fine codes)", () => {
   test("ok", () => {
     expect(haActionCode({ success: true })).toBe("ok");
   });
@@ -13,7 +13,14 @@ describe("haActionCode", () => {
     expect(haActionCode({ success: false, error: "Fetch error: connect ENOTFOUND x" })).toBe("ha_unreachable");
     expect(haActionCode({ success: false, error: "HA_URL is not set" })).toBe("ha_unreachable");
   });
-  test("error HTTP de HA", () => {
-    expect(haActionCode({ success: false, error: "HTTP 400: bad" })).toBe("ha_error");
+  test("HTTP finos distinguibles (token / entidad / servicio)", () => {
+    expect(haActionCode({ success: false, error: "HTTP 401: Unauthorized" })).toBe("ha_unauthorized");
+    expect(haActionCode({ success: false, error: "HTTP 403: Forbidden" })).toBe("ha_forbidden");
+    expect(haActionCode({ success: false, error: "HTTP 404: not found" })).toBe("ha_not_found");
+    expect(haActionCode({ success: false, error: "HTTP 400: bad request" })).toBe("ha_bad_request");
+  });
+  test("otros HTTP quedan ha_error", () => {
+    expect(haActionCode({ success: false, error: "HTTP 500: boom" })).toBe("ha_error");
+    expect(haActionCode({ success: false, error: "HTTP 503: down" })).toBe("ha_error");
   });
 });

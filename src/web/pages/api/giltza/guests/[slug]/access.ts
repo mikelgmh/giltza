@@ -5,6 +5,7 @@ import {
   isDeviceRegistered,
   countGuestDevices,
   isGuestAccessValid,
+  deriveGuestAccessStatus,
   getGuestPasswordHash,
 } from "@/db";
 import { resolveHaConfig, fetchHaStates, ensureTrustedProxies, getClientIp, json } from "@/shared/giltza";
@@ -78,6 +79,11 @@ export const GET: APIRoute = async ({ params, request, clientAddress }) => {
     entities: grants.map((g) => ({
       name: g.name,
       entity_id: g.entityId,
+      // G07: public contract now exposes the linked device's HA domain/service
+      // (additive/optional fields — older clients ignore them). The guest view
+      // uses them instead of deriving the domain from `entity_id`.
+      domain: g.domain,
+      service: g.service,
       state: stateMap.get(g.entityId) ?? "unknown",
       maxUses: g.maxUses,
       uses: g.uses,
@@ -89,6 +95,9 @@ export const GET: APIRoute = async ({ params, request, clientAddress }) => {
     expiryPreset: guest.expiryPreset ?? null,
     schedule: guest.schedule,
     valid: isGuestAccessValid(guest, new Date()),
+    // A06: stable derived status code (vigente/programado/fuera_de_horario/
+    // caducado/revocado) — additive; labels are UX's layer.
+    accessStatus: deriveGuestAccessStatus(guest, new Date()),
     active: Boolean(guest.active),
     // First bind wins salvo multi-device con contraseña: linkable si no hay
     // bindings o si el acceso permite multi (el POST verificará la password).

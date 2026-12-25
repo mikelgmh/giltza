@@ -6,6 +6,7 @@ import {
   setGuestEntities,
   getEntity,
   isGuestAccessValid,
+  deriveGuestAccessStatus,
   hashGuestPassword,
   normalizeEntityGrants,
   validateEntityLimits,
@@ -33,6 +34,8 @@ export const GET: APIRoute = async ({ request, cookies, clientAddress }) => {
     guests.map(async (g) => ({
       ...g,
       valid: isGuestAccessValid(g, now),
+      // A06: same derived status as the public access response.
+      accessStatus: deriveGuestAccessStatus(g, now),
       entities: await getGuestEntities(g.slug),
     })),
   );

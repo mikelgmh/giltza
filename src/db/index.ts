@@ -1,6 +1,16 @@
-export { getAllEntities, getEntity, createEntity, updateEntityName, deleteEntity } from "./entities";
+export {
+  getAllEntities,
+  getEntity,
+  createEntity,
+  updateEntityName,
+  updateEntityPayload,
+  deleteEntity,
+  validateEntityPayload,
+  PAYLOAD_MAX_BYTES,
+  type PayloadValidation,
+} from "./entities";
 export { getConfig, setConfig, getReceiveRequests, setReceiveRequests } from "./config";
-export { logAccess, getRecentLogs, getRecentLogsWithUsers } from "./access-log";
+export { logAccess, getRecentLogs, getRecentLogsWithUsers, getActivityLogs, type ActivityFilters } from "./access-log";
 export {
   createGuest,
   getGuestBySlug,
@@ -29,15 +39,17 @@ export {
   hashDeviceKey,
   registerDevice,
   isDeviceRegistered,
+  getDeviceLabel,
   countGuestDevices,
   unlinkGuestDevices,
   logGuestAccess,
   generateGuestSlug,
   isGuestAccessValid,
+  deriveGuestAccessStatus,
   hashGuestPassword,
   verifyGuestPassword,
   getGuestPasswordHash,
   setGuestPasswordHash,
   setGuestMultiDevice,
 } from "./guests";
-export type { Guest, GuestSchedule, GuestScheduleMode, GuestExpiryPreset, GuestEntityInfo, GuestEntityGrant, GuestDevice, CreateGuestParams, UpdateGuestPatch, RegisterDeviceOpts, ConsumeUseResult, ResetPolicy } from "./guests";
+export type { Guest, GuestSchedule, GuestScheduleMode, GuestExpiryPreset, GuestEntityInfo, GuestEntityGrant, GuestDevice, CreateGuestParams, UpdateGuestPatch, RegisterDeviceOpts, ConsumeUseResult, ResetPolicy, GuestAccessStatus } from "./guests";

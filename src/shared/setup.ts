@@ -1,5 +1,6 @@
 import { IS_ADDON, explicitEntry } from "@/env";
 import { normalizeTrustedProxies } from "./trusted-proxies";
+import { HA_TIMEOUTS } from "./ha-client";
 
 export type ConfigSource = "env" | "options" | "db" | "none";
 
@@ -243,7 +244,9 @@ export async function probeHa(
   try {
     const res = await fetchFn(`${url.replace(/\/+$/, "")}/api/config`, {
       headers: { Authorization: `Bearer ${token}` },
-      signal: AbortSignal.timeout(15_000),
+      // B07: canonical /api/config timeout lives in ha-client (was a
+      // divergent 15s here vs 10s in fetchHaVersion).
+      signal: AbortSignal.timeout(HA_TIMEOUTS.configMs),
     });
     if (!res.ok) return { ok: false, error: `Home Assistant rejected the request (HTTP ${res.status})` };
     const data = (await res.json()) as any;

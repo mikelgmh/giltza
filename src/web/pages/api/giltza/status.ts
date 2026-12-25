@@ -1,8 +1,8 @@
 import type { APIRoute } from "astro";
 import { listGuests, getAllEntities, getRecentLogs, isGuestAccessValid } from "@/db";
-import { checkConnection } from "@/homeassistant";
 import { isFromHa, getAdminUserId } from "@/shared/admin-auth";
 import { resolveHaConfig, fetchHaVersion, json } from "@/shared/giltza";
+import { checkHaConnection } from "@/shared/ha-client";
 import { getEffectiveConfig } from "@/shared/setup";
 import { APP_VERSION } from "@/env";
 
@@ -31,7 +31,9 @@ export const GET: APIRoute = async ({ request, cookies, clientAddress }) => {
     haVersion = await fetchHaVersion(url, token);
     haConnected = haVersion !== null;
   } else {
-    haConnected = (await checkConnection()).success;
+    // B07: unified probe on the effective credentials (was the old env-bound
+    // client). Empty URL → false without any call; response shape unchanged.
+    haConnected = await checkHaConnection(url, token);
   }
 
   return json({

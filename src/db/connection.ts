@@ -150,6 +150,41 @@ async function addColumnAsync(label: string, run: () => Promise<void>): Promise<
 }
 
 /**
+ * B02: audit columns (access_log.error_code / device_label) are NOT optional:
+ * every guest-open insert writes them, so booting without them would only
+ * move the failure to a distant "no such column" 500. A non-benign failure
+ * here is therefore loud AND fatal — never a silent continue.
+ */
+function requiredMigrationError(label: string, e: unknown): Error {
+  const msg = e instanceof Error ? e.message : String(e);
+  console.error(
+    `[db] FATAL: required schema migration "${label}" failed (${msg}). ` +
+      `The audit columns are mandatory (B01/B02); refusing to start with a ` +
+      `schema that cannot record access attempts. Fix the database ` +
+      `permissions/availability and restart.`,
+  );
+  return e instanceof Error ? e : new Error(msg);
+}
+
+function addColumnStrict(label: string, run: () => void): void {
+  try {
+    run();
+  } catch (e) {
+    if (isBenignMigrationError(e)) return;
+    throw requiredMigrationError(label, e);
+  }
+}
+
+async function addColumnStrictAsync(label: string, run: () => Promise<void>): Promise<void> {
+  try {
+    await run();
+  } catch (e) {
+    if (isBenignMigrationError(e)) return;
+    throw requiredMigrationError(label, e);
+  }
+}
+
+/**
  * Fail LOUD (not silent) when the database file is not writable: every
  * ALTER above then fails, columns go missing, and all writes 500 with
  * "attempt to write a readonly database". Classic trigger is a root-owned
@@ -197,6 +232,7 @@ async function init() {
       entity_id TEXT NOT NULL UNIQUE,
       domain TEXT NOT NULL,
       service TEXT NOT NULL,
+      payload TEXT NULL,
       created_at TEXT NOT NULL DEFAULT (datetime('now'))
     )`);
     _db.run(sql`CREATE TABLE IF NOT EXISTS config (
@@ -211,6 +247,8 @@ async function init() {
       success INTEGER NOT NULL,
       ip TEXT,
       guest_slug TEXT NULL,
+      error_code TEXT NULL,
+      device_label TEXT NULL,
       created_at TEXT NOT NULL DEFAULT (datetime('now'))
     )`);
     _db.run(sql`CREATE TABLE IF NOT EXISTS guests (
@@ -250,6 +288,9 @@ async function init() {
       UNIQUE(guest_slug, device_hash)
     )`);
     addColumn("access_log.guest_slug", () => _db.run(sql`ALTER TABLE access_log ADD COLUMN guest_slug TEXT NULL`));
+    addColumnStrict("entities.payload", () => _db.run(sql`ALTER TABLE entities ADD COLUMN payload TEXT NULL`));
+    addColumnStrict("access_log.error_code", () => _db.run(sql`ALTER TABLE access_log ADD COLUMN error_code TEXT NULL`));
+    addColumnStrict("access_log.device_label", () => _db.run(sql`ALTER TABLE access_log ADD COLUMN device_label TEXT NULL`));
     addColumn("guests.expiry_preset", () => _db.run(sql`ALTER TABLE guests ADD COLUMN expiry_preset TEXT NULL`));
     addColumn("guests.allow_multi_device", () => _db.run(sql`ALTER TABLE guests ADD COLUMN allow_multi_device INTEGER NOT NULL DEFAULT 0`));
     addColumn("guests.password_hash", () => _db.run(sql`ALTER TABLE guests ADD COLUMN password_hash TEXT NULL`));
@@ -272,6 +313,7 @@ async function init() {
       entity_id TEXT NOT NULL UNIQUE,
       domain TEXT NOT NULL,
       service TEXT NOT NULL,
+      payload TEXT NULL,
       created_at TEXT NOT NULL DEFAULT TO_CHAR(NOW(), 'YYYY-MM-DD HH24:MI:SS')
     )`);
     await _db.execute(sql`CREATE TABLE IF NOT EXISTS config (
@@ -286,6 +328,8 @@ async function init() {
       success INTEGER NOT NULL,
       ip TEXT,
       guest_slug TEXT NULL,
+      error_code TEXT NULL,
+      device_label TEXT NULL,
       created_at TEXT NOT NULL DEFAULT TO_CHAR(NOW(), 'YYYY-MM-DD HH24:MI:SS')
     )`);
     await _db.execute(sql`CREATE TABLE IF NOT EXISTS guests (
@@ -325,6 +369,9 @@ async function init() {
       UNIQUE(guest_slug, device_hash)
     )`);
     await addColumnAsync("access_log.guest_slug", () => _db.execute(sql`ALTER TABLE access_log ADD COLUMN IF NOT EXISTS guest_slug TEXT NULL`));
+    await addColumnStrictAsync("entities.payload", () => _db.execute(sql`ALTER TABLE entities ADD COLUMN IF NOT EXISTS payload TEXT NULL`));
+    await addColumnStrictAsync("access_log.error_code", () => _db.execute(sql`ALTER TABLE access_log ADD COLUMN IF NOT EXISTS error_code TEXT NULL`));
+    await addColumnStrictAsync("access_log.device_label", () => _db.execute(sql`ALTER TABLE access_log ADD COLUMN IF NOT EXISTS device_label TEXT NULL`));
     await addColumnAsync("guests.expiry_preset", () => _db.execute(sql`ALTER TABLE guests ADD COLUMN IF NOT EXISTS expiry_preset TEXT NULL`));
     await addColumnAsync("guests.allow_multi_device", () => _db.execute(sql`ALTER TABLE guests ADD COLUMN IF NOT EXISTS allow_multi_device INTEGER NOT NULL DEFAULT 0`));
     await addColumnAsync("guests.password_hash", () => _db.execute(sql`ALTER TABLE guests ADD COLUMN IF NOT EXISTS password_hash TEXT NULL`));

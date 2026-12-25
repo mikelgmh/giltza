@@ -7,6 +7,9 @@ export const entities = sqliteTable("entities", {
   entityId: text("entity_id").notNull().unique(),
   domain: text("domain").notNull(),
   service: text("service").notNull(),
+  // B10: optional extra service-call data as JSON text (validated on save,
+  // merged with entity_id when opening). NULL = no payload (legacy body).
+  payload: text("payload"),
   createdAt: text("created_at").notNull().default(sql`(datetime('now'))`),
 });
 
@@ -23,6 +26,13 @@ export const accessLog = sqliteTable("access_log", {
   success: integer("success").notNull(),
   ip: text("ip"),
   guestSlug: text("guest_slug"),
+  // B01: audit reason/detail. `errorCode` holds the stable motive code
+  // (outside_area, outside_schedule, entity_exhausted, device_not_registered,
+  // ha_error/ha_timeout/ha_unreachable, ok, ...) — free TEXT so finer codes
+  // (B06) fit without another migration. NULL on legacy rows.
+  errorCode: text("error_code"),
+  // B01: guest_devices.label snapshot at attempt time ("when it exists").
+  deviceLabel: text("device_label"),
   createdAt: text("created_at").notNull().default(sql`(datetime('now'))`),
 });
 

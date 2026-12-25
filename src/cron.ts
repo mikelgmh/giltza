@@ -1,4 +1,5 @@
 import { expireExpiredGuests } from "@/shared/giltza";
+import { notifyExpiringSoon } from "@/shared/admin-notify";
 import { APP_VERSION } from "@/env";
 
 export function startExpiryCron(intervalMs = 60_000) {
@@ -12,6 +13,16 @@ export function startExpiryCron(intervalMs = 60_000) {
       }
     } catch (e) {
       console.warn(`⚠️  Guest expiry check failed: ${(e as Error).message || e}`);
+    }
+    try {
+      // B08: expiry-soon admin warnings (persisted marker => once per guest
+      // per expiry, never every minute). Best effort by contract.
+      const warned = await notifyExpiringSoon(new Date());
+      if (warned > 0) {
+        console.log(`⏰ Cron: ${warned} expiring-soon notification(s) sent`);
+      }
+    } catch (e) {
+      console.warn(`⚠️  Expiry-soon notification check failed: ${(e as Error).message || e}`);
     }
   }
 
