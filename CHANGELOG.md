@@ -1,3 +1,25 @@
+# [2.22.0](https://github.com/mikelgmh/giltza/compare/v2.21.1...v2.22.0) (2026-12-25)
+
+
+### Bug Fixes
+
+* **auth:** b1 fail-closed session secret (never empty or placeholder) ([56a8c39](https://github.com/mikelgmh/giltza/commit/56a8c3978b03f3cacd173c6ea03cbdc39b15f20d))
+* **auth:** B1 legacy migration only against stored HA URL with proven admin ([1245497](https://github.com/mikelgmh/giltza/commit/1245497c5fbb9f7462e476080517ad0d80cfeb41))
+* **auth:** b2 real logout revocation via durable session denylist ([f29e845](https://github.com/mikelgmh/giltza/commit/f29e84550dd13d0a3a61c00c3f11ad319c6e8536))
+* **auth:** M1 migration-scoped session (create-account only, short TTL) ([befa903](https://github.com/mikelgmh/giltza/commit/befa90383c1b34615c471cc9e536e98178860941))
+* **auth:** M3 login rate-limit uses trusted-proxy client IP and resets on success ([045f433](https://github.com/mikelgmh/giltza/commit/045f43339404c92200a02aeaf50ae9b909794af4))
+* **db:** B2 atomic singleton for the local administrator account ([dadb021](https://github.com/mikelgmh/giltza/commit/dadb021aca0f0b6df6ac8486e0c9a388298e7ffd))
+* **db:** b3 pre-warm local-account dummy hash at startup ([495c42a](https://github.com/mikelgmh/giltza/commit/495c42a9bcabb1d856617464a2a6a75ae61856e7))
+* **setup:** M4 redact anonymous setup values to the wizard minimum ([eeae690](https://github.com/mikelgmh/giltza/commit/eeae690308a7f2856b3771cf3790b361d9391625))
+
+
+### Features
+
+* **auth:** local admin account store (scrypt) for standalone mode ([6c1402e](https://github.com/mikelgmh/giltza/commit/6c1402e0426660a0ba99a91cdbebd6c69b623fff))
+* **auth:** local login + legacy HA migration and wizard-side account creation (server) ([36ee639](https://github.com/mikelgmh/giltza/commit/36ee639c819f7b48c527ea7df5e639f3ec1f9504))
+* **auth:** wizard step 1 persists local account, step 2 HA under local session ([e69966e](https://github.com/mikelgmh/giltza/commit/e69966ef5065ba976c5e9f0c58f10bf8d01cea1e))
+* **web:** local login, create-account gate and wizard account fields ([5b1a809](https://github.com/mikelgmh/giltza/commit/5b1a809a25821448f7429bad4f70002e288c78b5))
+
 ## [2.21.1](https://github.com/mikelgmh/giltza/compare/v2.21.0...v2.21.1) (2026-12-25)
 
 
