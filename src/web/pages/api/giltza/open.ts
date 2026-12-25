@@ -193,8 +193,21 @@ export const POST: APIRoute = async ({ request, clientAddress }) => {
       priorState = pre?.find((s) => s.entity_id === entity_id)?.state ?? null;
     }
 
+    // B10: stored payload (JSON text, validated at save) merges into the
+    // service body under entity_id. Unparseable stored values degrade to
+    // no payload — opening never fails because of payload contents.
+    let serviceData: Record<string, unknown> | null = null;
+    if (typeof (entity as any).payload === "string" && (entity as any).payload) {
+      try {
+        const parsedPayload = JSON.parse((entity as any).payload);
+        if (parsedPayload && typeof parsedPayload === "object" && !Array.isArray(parsedPayload)) {
+          serviceData = parsedPayload;
+        }
+      } catch {}
+    }
+
     // Exactly ONE actuation. Verification afterwards only reads state.
-    const result = await callHaAction(url, token, entity_id, entity.domain, entity.service);
+    const result = await callHaAction(url, token, entity_id, entity.domain, entity.service, undefined, serviceData);
 
     let verified = false;
     if (result.success) {

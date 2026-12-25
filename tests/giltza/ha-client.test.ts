@@ -36,7 +36,7 @@ describe("HA_TIMEOUTS canonical values (single source)", () => {
 });
 
 describe("DOMAIN_SERVICE_MAP single source", () => {
-  test("exactly the 7 discoverable domains with their default services", () => {
+  test("exactly the 10 discoverable domains with their default services (B10 added script/valve/input_button)", () => {
     expect(DOMAIN_SERVICE_MAP).toEqual({
       button: "press",
       lock: "open",
@@ -45,6 +45,9 @@ describe("DOMAIN_SERVICE_MAP single source", () => {
       scene: "turn_on",
       automation: "trigger",
       input_boolean: "turn_on",
+      script: "turn_on",
+      valve: "open",
+      input_button: "press",
     });
   });
 });

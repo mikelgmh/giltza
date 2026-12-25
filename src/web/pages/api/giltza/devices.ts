@@ -1,5 +1,5 @@
 import type { APIRoute } from "astro";
-import { getAllEntities, createEntity } from "@/db";
+import { getAllEntities, createEntity, validateEntityPayload } from "@/db";
 import { getDb, guestEntitiesTable } from "@/db/connection";
 import { isFromHa, getAdminUserId } from "@/shared/admin-auth";
 import { resolveHaConfig, fetchHaStates, json } from "@/shared/giltza";
@@ -57,8 +57,14 @@ export const POST: APIRoute = async ({ request, cookies, clientAddress }) => {
   if (!entity_id || !domain || !service) {
     return json({ error: "entity_id, domain, service required", code: "invalid_body" }, 400);
   }
+  // B10: optional payload, validated AT SAVE (never at open). Invalid
+  // payload rejects the whole create and persists nothing.
+  const payloadCheck = validateEntityPayload((body as any)?.payload);
+  if (!payloadCheck.ok) {
+    return json({ error: `invalid payload: ${payloadCheck.error}`, code: "invalid_body" }, 400);
+  }
   try {
-    const entity = await createEntity(name || entity_id, entity_id, domain, service);
+    const entity = await createEntity(name || entity_id, entity_id, domain, service, payloadCheck.value);
     return json(entity, 201);
   } catch (e) {
     const msg = (e as Error).message || "";

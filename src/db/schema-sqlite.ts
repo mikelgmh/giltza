@@ -7,6 +7,9 @@ export const entities = sqliteTable("entities", {
   entityId: text("entity_id").notNull().unique(),
   domain: text("domain").notNull(),
   service: text("service").notNull(),
+  // B10: optional extra service-call data as JSON text (validated on save,
+  // merged with entity_id when opening). NULL = no payload (legacy body).
+  payload: text("payload"),
   createdAt: text("created_at").notNull().default(sql`(datetime('now'))`),
 });
 

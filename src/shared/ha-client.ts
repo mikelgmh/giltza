@@ -27,7 +27,12 @@ export const HA_TIMEOUTS = {
  */
 export const NOTIFY_TIMEOUT_MS = 3_000;
 
-/** Default service per discoverable domain — single source (B10 extends it). */
+/**
+ * Default service per discoverable domain — single source. B10 added
+ * script/valve/input_button (10 discoverable domains). B05 expectations:
+ * script + input_button are momentary (degrade unverified), valve keeps its
+ * open/closed expectation.
+ */
 export const DOMAIN_SERVICE_MAP: Record<string, string> = {
   button: "press",
   lock: "open",
@@ -36,6 +41,9 @@ export const DOMAIN_SERVICE_MAP: Record<string, string> = {
   scene: "turn_on",
   automation: "trigger",
   input_boolean: "turn_on",
+  script: "turn_on",
+  valve: "open",
+  input_button: "press",
 };
 
 export interface HaStateEntry {
@@ -200,8 +208,13 @@ export async function callHaAction(
   domain: string,
   service: string,
   timeoutMs: number = HA_TIMEOUTS.actionMs,
+  serviceData: Record<string, unknown> | null = null,
 ): Promise<{ success: boolean; error?: string; timedOut?: boolean }> {
   if (!url) return { success: false, error: "HA_URL is not set" };
+  // B10: stored payload merges UNDER entity_id — the granted entity always
+  // wins, a payload can never redirect the actuation to another entity.
+  // Without payload the body is exactly the historical {"entity_id": ...}.
+  const payloadBody = serviceData ? { ...serviceData, entity_id: entityId } : { entity_id: entityId };
   try {
     const res = await fetch(`${url}/api/services/${domain}/${service}`, {
       method: "POST",
@@ -209,7 +222,7 @@ export async function callHaAction(
         Authorization: `Bearer ${token}`,
         "Content-Type": "application/json",
       },
-      body: JSON.stringify({ entity_id: entityId }),
+      body: JSON.stringify(payloadBody),
       signal: AbortSignal.timeout(timeoutMs),
     });
     if (res.ok) return { success: true };

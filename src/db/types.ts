@@ -6,6 +6,8 @@ export interface Entity {
   entity_id: string;
   domain: string;
   service: string;
+  /** B10: optional service-call payload as JSON text; null = none. */
+  payload: string | null;
   created_at: string;
 }
 

@@ -232,6 +232,7 @@ async function init() {
       entity_id TEXT NOT NULL UNIQUE,
       domain TEXT NOT NULL,
       service TEXT NOT NULL,
+      payload TEXT NULL,
       created_at TEXT NOT NULL DEFAULT (datetime('now'))
     )`);
     _db.run(sql`CREATE TABLE IF NOT EXISTS config (
@@ -287,6 +288,7 @@ async function init() {
       UNIQUE(guest_slug, device_hash)
     )`);
     addColumn("access_log.guest_slug", () => _db.run(sql`ALTER TABLE access_log ADD COLUMN guest_slug TEXT NULL`));
+    addColumnStrict("entities.payload", () => _db.run(sql`ALTER TABLE entities ADD COLUMN payload TEXT NULL`));
     addColumnStrict("access_log.error_code", () => _db.run(sql`ALTER TABLE access_log ADD COLUMN error_code TEXT NULL`));
     addColumnStrict("access_log.device_label", () => _db.run(sql`ALTER TABLE access_log ADD COLUMN device_label TEXT NULL`));
     addColumn("guests.expiry_preset", () => _db.run(sql`ALTER TABLE guests ADD COLUMN expiry_preset TEXT NULL`));
@@ -311,6 +313,7 @@ async function init() {
       entity_id TEXT NOT NULL UNIQUE,
       domain TEXT NOT NULL,
       service TEXT NOT NULL,
+      payload TEXT NULL,
       created_at TEXT NOT NULL DEFAULT TO_CHAR(NOW(), 'YYYY-MM-DD HH24:MI:SS')
     )`);
     await _db.execute(sql`CREATE TABLE IF NOT EXISTS config (
@@ -366,6 +369,7 @@ async function init() {
       UNIQUE(guest_slug, device_hash)
     )`);
     await addColumnAsync("access_log.guest_slug", () => _db.execute(sql`ALTER TABLE access_log ADD COLUMN IF NOT EXISTS guest_slug TEXT NULL`));
+    await addColumnStrictAsync("entities.payload", () => _db.execute(sql`ALTER TABLE entities ADD COLUMN IF NOT EXISTS payload TEXT NULL`));
     await addColumnStrictAsync("access_log.error_code", () => _db.execute(sql`ALTER TABLE access_log ADD COLUMN IF NOT EXISTS error_code TEXT NULL`));
     await addColumnStrictAsync("access_log.device_label", () => _db.execute(sql`ALTER TABLE access_log ADD COLUMN IF NOT EXISTS device_label TEXT NULL`));
     await addColumnAsync("guests.expiry_preset", () => _db.execute(sql`ALTER TABLE guests ADD COLUMN IF NOT EXISTS expiry_preset TEXT NULL`));

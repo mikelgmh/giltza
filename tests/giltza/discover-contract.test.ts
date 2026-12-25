@@ -32,6 +32,9 @@ const ALL_STATES = [
   s("scene.movie", "scenic", "Movie"),
   s("automation.welcome", "on", "Welcome"),
   s("input_boolean.guest_mode", "off", "Guest mode"),
+  s("script.movie_night", "off", "Movie night"), // B10
+  s("valve.garden", "closed", "Garden"), // B10
+  s("input_button.doorbell", "unknown", "Doorbell"), // B10
   s("sensor.temperature", "21", "Temp"), // not discoverable
   s("light.living", "off", "Living"), // not discoverable
 ];
@@ -75,7 +78,7 @@ async function callDiscover() {
 }
 
 describe("GET /api/giltza/devices/discover (B09 contract)", () => {
-  test("all 7 map domains appear; total + domainCounts square with the list", async () => {
+  test("all map domains appear (7 originals + B10 script/valve/input_button); totals square", async () => {
     const { status, body } = await callDiscover();
     expect(status).toBe(200);
     expect(body.haReachable).toBe(true);

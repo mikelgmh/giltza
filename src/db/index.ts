@@ -1,4 +1,14 @@
-export { getAllEntities, getEntity, createEntity, updateEntityName, deleteEntity } from "./entities";
+export {
+  getAllEntities,
+  getEntity,
+  createEntity,
+  updateEntityName,
+  updateEntityPayload,
+  deleteEntity,
+  validateEntityPayload,
+  PAYLOAD_MAX_BYTES,
+  type PayloadValidation,
+} from "./entities";
 export { getConfig, setConfig, getReceiveRequests, setReceiveRequests } from "./config";
 export { logAccess, getRecentLogs, getRecentLogsWithUsers, getActivityLogs, type ActivityFilters } from "./access-log";
 export {
