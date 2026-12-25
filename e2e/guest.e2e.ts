@@ -16,6 +16,9 @@ function accessPayload(overrides: Record<string, unknown> = {}): Record<string, 
       {
         name: "Front door",
         entity_id: "lock.front_door",
+        // G07 contract: domain/service per entity (never derived client-side).
+        domain: "lock",
+        service: "unlock",
         state: "locked",
         maxUses: null,
         uses: 0,
@@ -53,7 +56,8 @@ async function mockOpen(page: Page, onOpen: () => void): Promise<void> {
 }
 
 async function armSlider(page: Page): Promise<void> {
-  await page.getByRole("button", { name: "Open door" }).click();
+  // G08: arm-button verb comes from the domain mapper (lock -> Unlock).
+  await page.getByRole("button", { name: "Unlock" }).click();
   await expect(page.getByRole("slider")).toBeVisible();
 }
 
@@ -89,7 +93,7 @@ test("happy slider: drag past 90% posts /open once, confirms, then returns to id
   await expect.poll(() => attempts).toBe(1);
   await expect(page.getByText("Front door is open.")).toBeVisible();
   // Opened pause (3 s) ends back at the arm button.
-  await expect(page.getByRole("button", { name: "Open door" })).toBeVisible({ timeout: 10_000 });
+  await expect(page.getByRole("button", { name: "Unlock" })).toBeVisible({ timeout: 10_000 });
 });
 
 test("partial drag below the threshold does not POST /open", async ({ page }) => {
@@ -145,7 +149,7 @@ test("geo denied banner disables opening", async ({ page }) => {
 
   await page.goto(`/guest/${SLUG}`);
   await expect(page.getByText(/could not get your location/i)).toBeVisible();
-  await expect(page.getByRole("button", { name: "Open door" })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Unlock" })).toBeDisabled();
 });
 
 test("network failure offers Retry and is not shown as invalid link; 404 stays invalid link", async ({ page }) => {
