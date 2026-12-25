@@ -84,6 +84,7 @@
   "c.form.devicesMatches": "{n} of {total} match",
   "c.form.devicesNoMatch": "No device matches the search.",
   "c.form.devicesMore": "+{n} more",
+  "c.form.errorsTitle": "Errors ({n})",
   "c.form.advLimits": "Per-door limits",
   "c.form.advLimitsNone": "No limits",
   "c.form.advLimitsSummary": "{n} of {total} with a limit",

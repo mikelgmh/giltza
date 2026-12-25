@@ -248,6 +248,29 @@ const advOpen = ref<Record<AdvSectionId, boolean>>({ schedule: false, limits: fa
 function closeAdvSections(): void {
   advOpen.value = { schedule: false, limits: false, multi: false, geo: false };
 }
+/** T9: cabecera de errores derivada de formErrs (se mantiene sola al
+ *  limpiar errores campo a campo con clearFormErr). Orden = prioridad
+ *  de validación; cada enlace enfoca su campo vía focusFirstInvalidField
+ *  (auto-apertura de sección + scroll T2 incluidos). */
+const formErrorSummary = computed<Array<{ errKey: string; fieldId: string; message: string }>>(() => {
+  const f = formErrs.value;
+  const out: Array<{ errKey: string; fieldId: string; message: string }> = [];
+  const push = (errKey: string, fieldId: string): void => {
+    if (f[errKey]) out.push({ errKey, fieldId, message: f[errKey] });
+  };
+  push("devices", "guest-devices");
+  for (const id of selectedDevices.value) push(`limit-${id}`, `guest-limit-${id}`);
+  if (f.geo) push("geo", firstEmptyGeoField(geoLat.value, geoLng.value) === "lng" ? "guest-geo-lng" : "guest-geo-lat");
+  push("password", "guest-multi-password");
+  push("passwordConfirm", "guest-multi-password-confirm");
+  push("range", "guest-sch-end-date");
+  push("days", "guest-sch-days");
+  return out;
+});
+function focusFormError(fieldId: string): void {
+  firstInvalidField.value = fieldId;
+  void focusFirstInvalidField();
+}
 async function focusFirstInvalidField(): Promise<void> {
   const id = firstInvalidField.value;
   if (!id) return;
@@ -1586,16 +1609,24 @@ function validateForm(): boolean {
   // Every failure is a field error (formErrs + firstInvalidField for focus),
   // never a bare toast: the message sits next to its field/group with
   // id + aria-describedby + aria-invalid (A04).
+  // T9: se acumulan TODOS los errores por campo (antes: retorno temprano
+  // con solo el primero); firstInvalidField conserva la prioridad de
+  // comprobación anterior y la cabecera enlazada se deriva de formErrs.
+  // El nombre vacío sigue cortando (el botón Crear está deshabilitado
+  // sin nombre, así que ni siquiera es alcanzable por la UI).
   formErrs.value = {};
   firstInvalidField.value = null;
   if (!name.value.trim()) {
     firstInvalidField.value = "guest-name-input";
     return false;
   }
+  const errs: Record<string, string> = {};
+  const markFirst = (fieldId: string): void => {
+    if (!firstInvalidField.value) firstInvalidField.value = fieldId;
+  };
   if (selectedDevices.value.length === 0) {
-    formErrs.value = { devices: t("c.n.needDevice") };
-    firstInvalidField.value = "guest-devices";
-    return false;
+    errs.devices = t("c.n.needDevice");
+    markFirst("guest-devices");
   }
   for (const id of selectedDevices.value) {
     // El v-model del input number puede dejar un number (no solo string):
@@ -1603,28 +1634,24 @@ function validateForm(): boolean {
     // muere en silencio con el dialog abierto.
     const raw = String(entityLimits.value[id] ?? "").trim();
     if (raw !== "" && (!/^\d+$/.test(raw) || Number(raw) < 1)) {
-      formErrs.value = { [`limit-${id}`]: t("c.n.badLimit") };
-      firstInvalidField.value = `guest-limit-${id}`;
-      return false;
+      errs[`limit-${id}`] = t("c.n.badLimit");
+      markFirst(`guest-limit-${id}`);
     }
   }
   if (geoEnabled.value && !geoValues()) {
-    formErrs.value = { geo: t("c.n.badGeo") };
+    errs.geo = t("c.n.badGeo");
     // Error asociado al campo vacío (lat primero; 0 explícito no es vacío).
-    firstInvalidField.value = firstEmptyGeoField(geoLat.value, geoLng.value) === "lng" ? "guest-geo-lng" : "guest-geo-lat";
-    return false;
+    markFirst(firstEmptyGeoField(geoLat.value, geoLng.value) === "lng" ? "guest-geo-lng" : "guest-geo-lat");
   }
   if (allowMulti.value) {
     if (multiPasswordNeedsValue.value || multiPassword.value !== "" || multiPasswordConfirm.value !== "") {
       if (!isStrongGuestPassword(multiPassword.value)) {
-        formErrs.value = { ...formErrs.value, password: t("c.n.weakPassword") };
-        firstInvalidField.value = "guest-multi-password";
-        return false;
+        errs.password = t("c.n.weakPassword");
+        markFirst("guest-multi-password");
       }
       if (multiPassword.value !== multiPasswordConfirm.value) {
-        formErrs.value = { ...formErrs.value, passwordConfirm: t("c.n.passwordMismatch") };
-        firstInvalidField.value = "guest-multi-password-confirm";
-        return false;
+        errs.passwordConfirm = t("c.n.passwordMismatch");
+        markFirst("guest-multi-password-confirm");
       }
     }
   }
@@ -1634,16 +1661,15 @@ function validateForm(): boolean {
     new Date(`${schedule.value.endDate}T${schedule.value.endTime}`) <=
       new Date(`${schedule.value.startDate}T${schedule.value.startTime}`)
   ) {
-    formErrs.value = { range: t("c.n.badRange") };
-    firstInvalidField.value = "guest-sch-end-date";
-    return false;
+    errs.range = t("c.n.badRange");
+    markFirst("guest-sch-end-date");
   }
   if (expires.value === "custom" && ["weekdays", "custom"].includes(schedule.value.mode) && schedule.value.days.length === 0) {
-    formErrs.value = { days: t("c.n.needDays") };
-    firstInvalidField.value = "guest-sch-days";
-    return false;
+    errs.days = t("c.n.needDays");
+    markFirst("guest-sch-days");
   }
-  return true;
+  formErrs.value = errs;
+  return Object.keys(errs).length === 0;
 }
 
 async function createPerson() {
@@ -2490,6 +2516,14 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
                 <button class="close-button" type="button" :aria-label="t('c.form.close')" @click="requestCloseForm"><Icon name="x" :size="18" /></button>
               </div>
               <div class="create-panel">
+              <div v-if="formErrorSummary.length > 0" class="form-error-summary" role="alert">
+                <strong>{{ t("c.form.errorsTitle", { n: formErrorSummary.length }) }}</strong>
+                <ul>
+                  <li v-for="entry in formErrorSummary" :key="entry.errKey">
+                    <a :href="`#${entry.fieldId}`" @click.prevent="focusFormError(entry.fieldId)">{{ entry.message }}</a>
+                  </li>
+                </ul>
+              </div>
               <div class="form-grid">
                 <label><span class="field-label">{{ t("c.form.name") }} <span class="field-required">({{ t("c.form.required") }})</span></span><input id="guest-name-input" v-model="name" autofocus aria-required="true" :placeholder="t('c.form.namePh')" /></label>
                 <label><span class="field-label">{{ t("c.form.relation") }}</span>

@@ -610,3 +610,43 @@ test("Dispositivos UX: chips 3+k visibles sobre la lista, Tab buscador→tarjeta
   expect(limitsBox.scrollH).toBeGreaterThan(limitsBox.clientH);
   expect(limitsBox.overflowY).toBe("auto");
 });
+
+test("T9 errores acumulados: una validación muestra todos los campos y la cabecera enlaza a cada uno", async ({ page }) => {
+  await abortMapTiles(page);
+  await page.emulateMedia({ colorScheme: "light", reducedMotion: "no-preference" });
+  await openModal(page, 390, 3);
+  await page.locator("#guest-name-input").fill("Errores Todos");
+  // Sin puerta seleccionada (T7) + geo vacío + multi con contraseña débil y distinta.
+  await page.locator(".adv-toggle", { hasText: "Ubicación" }).click();
+  await page.locator(".device-choice", { hasText: "Limitar por ubicación" }).locator("input[type='checkbox']").check();
+  await page.locator(".adv-toggle", { hasText: "Varios dispositivos" }).click();
+  await page.locator(".device-choice", { hasText: "Permitir más de un dispositivo" }).locator("input[type='checkbox']").check();
+  await page.locator("#guest-multi-password").fill("debil");
+  await page.locator("#guest-multi-password-confirm").fill("otra_cosa");
+
+  await page.locator(".form-dialog .form-footer .primary-button").click();
+
+  // Los cuatro errores por campo están presentes a la vez (antes solo el primero).
+  await expect(page.locator("#guest-devices-error")).toBeVisible();
+  await expect(page.locator("#guest-geo-error")).toBeVisible();
+  await expect(page.locator("#guest-multi-password-error")).toBeVisible();
+  await expect(page.locator("#guest-multi-password-confirm-error")).toBeVisible();
+  // El foco inicial sigue la prioridad anterior: dispositivos.
+  await expect(page.locator("#guest-devices")).toBeFocused();
+
+  // Cabecera con un enlace por error; cada enlace enfoca y hace visible su campo.
+  const summary = page.locator(".form-error-summary");
+  await expect(summary).toBeVisible();
+  await expect(summary.locator("a")).toHaveCount(4);
+  await summary.locator("a", { hasText: "La contraseña debe tener" }).click();
+  await expect(page.locator("#guest-multi-password")).toBeFocused();
+  await expectFieldAndErrorInPanel(page, "#guest-multi-password", "#guest-multi-password-error");
+
+  await summary.locator("a", { hasText: "Activa la ubicación" }).click();
+  await expect(page.locator("#guest-geo-lat")).toBeFocused();
+  await expect(page.locator("#guest-geo-error")).toBeVisible();
+
+  // Corregir un campo retira su entrada de la cabecera (derivada de formErrs).
+  await page.locator("#guest-multi-password").fill("ClaveSegura1!");
+  await expect(page.locator(".form-error-summary a")).toHaveCount(3);
+});

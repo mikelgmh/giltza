@@ -1310,6 +1310,25 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 }
 /* Límites por puerta acotados: con 10 seleccionados la sección scrollea
  * en su propia región (≤320px) en vez de estirar el panel del diálogo. */
+/* Cabecera de errores T9: resumen enlazado de los errores por campo;
+ * cada enlace enfoca (y hace visible) su campo vía focusFormError. */
+.form-error-summary {
+  border: 1px solid var(--danger-border);
+  background: var(--danger-bg);
+  color: var(--danger-strong);
+  border-radius: 8px;
+  padding: 10px 12px;
+  margin-bottom: 12px;
+  font-size: 12px;
+}
+.form-error-summary ul {
+  margin: 6px 0 0;
+  padding-left: 18px;
+}
+.form-error-summary a {
+  color: inherit;
+  text-decoration: underline;
+}
 .adv-limits-list {
   max-height: min(320px, 45dvh);
   overflow-y: auto;
