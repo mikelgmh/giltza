@@ -1,3 +1,10 @@
+# [2.21.0](https://github.com/mikelgmh/giltza/compare/v2.20.4...v2.21.0) (2026-12-25)
+
+
+### Features
+
+* **web:** add skill-guided entrance and press animations ([404ee71](https://github.com/mikelgmh/giltza/commit/404ee7132ee77e32a6b3cf382e0dfc12e8b399f5))
+
 ## [2.20.4](https://github.com/mikelgmh/giltza/compare/v2.20.3...v2.20.4) (2026-12-25)
 
 
