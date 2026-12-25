@@ -420,7 +420,12 @@ const actError = ref("");
 const actUnmatched = ref(false);
 /** 1-based current page of the applied filters; any applied refresh resets it to 1. */
 const actPage = ref(1);
-/** Filtered total from the endpoint's X-Total-Count header, or null when absent (degraded pagination). */
+/**
+ * Filtered total from the endpoint's X-Total-Count header (Backend contract
+ * 73f8553: COUNT(*) of all filtered rows ignoring limit/offset), or null on
+ * old bases that do not send it — then computeActivityPagination degrades to
+ * inferring hasNext from a full page. Wired in fetchActivityPage below.
+ */
 const actTotal = ref<number | null>(null);
 const actLastPageRowCount = ref(0);
 const actPrevPageBtn = ref<HTMLButtonElement | null>(null);
@@ -457,7 +462,10 @@ async function fetchActivityPage(
   if (!res.ok) {
     throw codedError(await res.text().catch(() => ""), `HTTP ${res.status}`, res.status);
   }
-  // Exact total contract: read X-Total-Count before parsing the bare-array body.
+  // Backend contract (73f8553): X-Total-Count on every 200 JSON response is
+  // the COUNT(*) of all rows matching the filters, ignoring limit/offset;
+  // the body stays the bare array. Read it before parsing the array. Absent
+  // on old bases -> total null -> degraded infer-hasNext pagination.
   const headerTotal = res.headers.get("X-Total-Count");
   const payload: unknown = await res.json().catch(() => null);
   return { rows: extractActivityRows<ActivityItem>(payload), total: extractActivityTotal(headerTotal) };
@@ -591,7 +599,10 @@ async function goToActivityPage(nextPage: number): Promise<void> {
 }
 
 /** Export exactly the currently-resolved filters as CSV (server default
- *  limit applies; no screen page limit is sent). Failures only toast. */
+ *  limit applies; no screen page limit is sent). Failures only toast.
+ *  Note: the CSV response also carries X-Total-Count with the full filtered
+ *  total, which may exceed the exported rows when the server export cap
+ *  (default 1000, max 5000) truncates them; the download itself is unaffected. */
 async function exportActivity(): Promise<void> {
   if (actExporting.value) return;
   const { params, unmatched } = actParamsFromControls();

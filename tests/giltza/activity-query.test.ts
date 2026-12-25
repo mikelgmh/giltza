@@ -169,19 +169,21 @@ describe("computeActivityPagination (237 rows at 100/page = 3 pages)", () => {
   });
 });
 
-describe("extractActivityTotal / extractActivityRows (exact X-Total-Count contract)", () => {
-  it("reads the total only from the X-Total-Count header value", () => {
+describe("extractActivityTotal / extractActivityRows (X-Total-Count contract, 73f8553)", () => {
+  it("parses the X-Total-Count header value (string from Headers.get, or number)", () => {
     expect(extractActivityTotal("237")).toBe(237);
     expect(extractActivityTotal(237)).toBe(237);
     expect(extractActivityTotal("0")).toBe(0);
+    expect(extractActivityTotal("79")).toBe(79);
   });
 
-  it("absent, empty or invalid header yields null (degraded mode, never invented)", () => {
+  it("absent/invalid header yields null (old-base fallback, never invented)", () => {
     expect(extractActivityTotal(null)).toBeNull();
     expect(extractActivityTotal(undefined)).toBeNull();
-    expect(extractActivityTotal("")).toBeNull();
+    expect(extractActivityTotal()).toBeNull();
+    expect(extractActivityTotal("-1")).toBeNull();
     expect(extractActivityTotal("abc")).toBeNull();
-    expect(extractActivityTotal(-1)).toBeNull();
+    expect(extractActivityTotal("")).toBeNull();
   });
 
   it("rows come from a bare array or an object-wrapped payload", () => {

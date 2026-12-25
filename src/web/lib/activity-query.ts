@@ -39,11 +39,12 @@ export function buildActivityQuery(p: ActivityQueryParams): string {
 /**
  * Numbered-pagination math for the Activity screen (pure, no Vue/fetch).
  *
- * The filtered total comes from the endpoint's `X-Total-Count` response
- * header (see `extractActivityTotal`). When that header is absent,
- * `total: null` is a first-class input: pageCount stays null and hasNext is
- * inferred from the last fetched page being full (the degraded fallback),
- * never fabricated.
+ * The filtered total comes from the endpoint's `X-Total-Count` header
+ * (Backend contract, commit 73f8553: SQL COUNT(*) of all filtered rows,
+ * ignoring limit/offset; JSON body unchanged). `total: null` stays a
+ * first-class input for bases that do not send the header yet: pageCount
+ * stays null and hasNext is inferred from the last fetched page being full
+ * (the degraded pre-total behaviour), never fabricated.
  */
 export interface ActivityPaginationInput {
   /** Filtered row count from the endpoint, or null when it did not send one. */
@@ -75,8 +76,9 @@ function saneLimit(limit: number): number {
   return Number.isFinite(limit) && limit > 0 ? Math.floor(limit) : 100;
 }
 
-function saneTotal(total: number | null | undefined): number | null {
+function saneTotal(total: number | string | null | undefined): number | null {
   if (total === null || total === undefined) return null;
+  if (typeof total === "string" && total.trim() === "") return null;
   const n = Number(total);
   return Number.isFinite(n) && n >= 0 ? Math.floor(n) : null;
 }
@@ -136,14 +138,15 @@ export function computeActivityPagination(input: ActivityPaginationInput): Activ
 }
 
 /**
- * Exact total contract: the filtered count travels ONLY in the endpoint's
- * `X-Total-Count` response header (SQL COUNT of all filtered rows). The JSON
- * body stays a bare array, so no payload field is read here. An absent,
- * empty or invalid header yields null — the caller keeps the degraded
- * no-total pagination instead of inventing a count.
+ * Parse the filtered total from the endpoint's `X-Total-Count` header
+ * (Backend contract: every 200 JSON and CSV response; COUNT(*) of all rows
+ * matching the filters, ignoring limit/offset — and the CSV export cap).
+ * Absent/invalid (old bases without the header) yields null — the caller
+ * keeps the degraded no-total pagination instead of inventing a count.
+ * The caller reads the header before parsing the JSON array; this helper
+ * is the single parsing point for the header value.
  */
-export function extractActivityTotal(headerTotal: string | number | null | undefined): number | null {
-  if (typeof headerTotal === "string" && headerTotal.trim() === "") return null;
+export function extractActivityTotal(headerTotal?: string | number | null): number | null {
   return saneTotal(headerTotal ?? null);
 }
 
