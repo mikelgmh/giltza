@@ -1352,6 +1352,13 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
    * respecto al resto de campos de la modal. */
   margin-inline: -6px;
   padding-inline: 6px;
+  /* Igual que el panel: al tabular, el revelado por scrollIntoView
+   * del UA deja el campo justo al borde superior o inferior del
+   * scrollport si no hay scroll-padding, y el segmento horizontal
+   * del anillo (5px) quedaba recortado por el padding box de esta
+   * lista. 6px de scroll-padding-block da hueco al anillo entero en
+   * el sentido de scroll sin tocar el layout ni la alineación. */
+  scroll-padding-block: 6px;
 }
 /* T8: toggles avanzados con área táctil ≥44px en móvil y resumen sin
  * ellipsis (puede partir en dos líneas; las fechas se leen enteras). */

@@ -356,6 +356,80 @@ test("outline completo: el anillo de foco no se recorta en Nombre (clic y Tab) n
   }
 });
 
+test("outline lista de límites: tabular hasta el último input con la lista scrolleada deja ≥5px de anillo arriba y abajo (además de los laterales)", async ({ page }) => {
+  await page.emulateMedia({ colorScheme: "light", reducedMotion: "no-preference" });
+  // Residual de Accessibility sobre el arreglo del outline: la lista
+  // anidada de límites ya tenía hueco lateral (padding-inline 6px),
+  // pero sin scroll-padding-block el revelado por Tab pegaba el campo
+  // al borde superior/inferior del scrollport y el segmento
+  // horizontal del anillo (3px + offset 2px = 5px) quedaba recortado
+  // por el padding box de la lista. Con 8 puertas seleccionadas la
+  // lista scrollea de verdad (max-height 320px).
+  const RING = 5;
+  for (const width of [390, 1280]) {
+    await openModal(page, width, 8);
+    const checkboxes = page.locator(".device-card input[type='checkbox']");
+    await expect(checkboxes).toHaveCount(8);
+    for (let i = 0; i < 8; i++) await checkboxes.nth(i).check();
+    await page.locator(".adv-toggle", { hasText: "Límites por puerta" }).click();
+    await expect(page.locator("#guest-limit-8")).toBeVisible();
+
+    const listMetrics = () => page.evaluate(() => {
+      const list = document.querySelector(".adv-limits-list") as HTMLElement;
+      const lr = list.getBoundingClientRect();
+      const last = document.getElementById("guest-limit-8")!.getBoundingClientRect();
+      const reset = document.querySelectorAll(".limit-item select")[7].getBoundingClientRect();
+      const cs = getComputedStyle(list);
+      const ic = getComputedStyle(document.getElementById("guest-limit-8")!);
+      return {
+        scrollTop: list.scrollTop,
+        scrollable: list.scrollHeight > list.clientHeight,
+        scrollPaddingTop: cs.scrollPaddingTop,
+        scrollPaddingBottom: cs.scrollPaddingBottom,
+        outline: { style: ic.outlineStyle, width: ic.outlineWidth, offset: ic.outlineOffset },
+        topGap: last.y - lr.y,
+        bottomGap: lr.y + list.clientHeight - (last.y + last.height),
+        leftGap: last.x - lr.x,
+        resetRightGap: lr.x + list.clientWidth - (reset.x + reset.width),
+      };
+    });
+
+    // Tabular desde el primer input de límite hasta el último: el
+    // trap enfoca sin preventScroll y el UA desplaza la lista anidada
+    // (y el panel) para revelar cada campo.
+    await page.locator("#guest-limit-1").click();
+    await expect(page.locator("#guest-limit-1")).toBeFocused();
+    let reached = false;
+    for (let i = 0; i < 40 && !reached; i++) {
+      await page.keyboard.press("Tab");
+      reached = (await page.evaluate(() => document.activeElement?.id)) === "guest-limit-8";
+    }
+    expect(reached, `${width}px: Tab alcanza el último input de límite`).toBe(true);
+    await expect.poll(async () => (await listMetrics()).scrollTop, { timeout: 10_000 }).toBeGreaterThan(0);
+
+    const m = await listMetrics();
+    expect(m.scrollable).toBe(true);
+    expect(m.scrollPaddingTop).toBe("6px");
+    expect(m.scrollPaddingBottom).toBe("6px");
+    expect(m.outline).toEqual({ style: "solid", width: "3px", offset: "2px" });
+    // Anillo entero dentro del padding box de la lista en los cuatro
+    // lados: arriba y abajo gracias al scroll-padding-block al
+    // revelar por Tab; izquierda y derecha como ya se asertó para el
+    // panel y esta misma lista.
+    expect(m.topGap).toBeGreaterThanOrEqual(RING);
+    expect(m.bottomGap).toBeGreaterThanOrEqual(RING);
+    expect(m.leftGap).toBeGreaterThanOrEqual(RING);
+    expect(m.resetRightGap).toBeGreaterThanOrEqual(RING);
+
+    await page.keyboard.press("Escape");
+    await page.waitForTimeout(200);
+    const discard = page.getByRole("button", { name: "Descartar cambios" });
+    if (await discard.isVisible().catch(() => false)) await discard.click();
+    await expect(page.locator(".form-dialog")).toHaveCount(0);
+    await page.unrouteAll({ behavior: "wait" });
+  }
+});
+
 test("modal reduced-motion: sin animación nueva en diálogo, subpaneles ni selects", async ({ page }) => {
   await page.emulateMedia({ colorScheme: "light", reducedMotion: "reduce" });
   await openModal(page, 390, 3);
