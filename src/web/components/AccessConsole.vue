@@ -2493,12 +2493,12 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
               <div class="form-grid">
                 <label><span class="field-label">{{ t("c.form.name") }} <span class="field-required">({{ t("c.form.required") }})</span></span><input id="guest-name-input" v-model="name" autofocus aria-required="true" :placeholder="t('c.form.namePh')" /></label>
                 <label><span class="field-label">{{ t("c.form.relation") }}</span>
-                  <select v-model="relation">
+                  <select v-model="relation" :title="relationLabel(relation)">
                     <option v-for="opt in relationOptions" :key="opt.value" :value="opt.value">{{ t(opt.labelKey) }}</option>
                   </select>
                 </label>
                 <label><span class="field-label">{{ t("c.form.expiry") }}</span>
-                  <select v-model="expires">
+                  <select v-model="expires" :title="t(expiryOptions.find((o) => o.value === expires)?.labelKey ?? '')">
                     <option v-for="opt in expiryOptions" :key="opt.value" :value="opt.value">{{ t(opt.labelKey) }}</option>
                   </select>
                 </label>
@@ -2507,7 +2507,7 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
                 <div v-if="advOpen.schedule" id="adv-schedule-body" class="schedule-panel">
                 <div class="schedule-heading"><strong>{{ t("c.sch.title") }}</strong><span>{{ t("c.sch.sub") }}</span></div>
                 <label class="schedule-mode"><span class="field-label">{{ t("c.sch.repeat") }}</span>
-                  <select :value="schedule.mode" @change="schedule = { ...schedule, mode: ($event.target as HTMLSelectElement).value as ScheduleMode }; clearFormErr('range'); clearFormErr('days')">
+                  <select :value="schedule.mode" :title="t({ once: 'c.sch.once', daily: 'c.sch.daily', weekdays: 'c.sch.weekdays', custom: 'c.sch.custom' }[schedule.mode])" @change="schedule = { ...schedule, mode: ($event.target as HTMLSelectElement).value as ScheduleMode }; clearFormErr('range'); clearFormErr('days')">
                     <option value="once">{{ t("c.sch.once") }}</option>
                     <option value="daily">{{ t("c.sch.daily") }}</option>
                     <option value="weekdays">{{ t("c.sch.weekdays") }}</option>

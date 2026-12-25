@@ -177,14 +177,27 @@ test("modal: selects con estilos computados, foco por teclado, picker abierto y 
     expect(picker.borderColor).toBe("rgb(199, 214, 226)");
     expect(picker.iconContent).toContain("data:image/svg+xml");
     expect(picker.iconRotate).toBe("180deg");
+    // Picker no recortado dentro de la modal: una opción del menú abierto
+    // se renderiza dentro del viewport (top layer, sobre el diálogo).
+    const optBox = await page.locator(".form-dialog select option", { hasText: "Amigo" }).first().boundingBox();
+    expect(optBox).not.toBeNull();
+    expect((optBox as { y: number }).y).toBeGreaterThanOrEqual(0);
+    expect((optBox as { y: number; height: number }).y + (optBox as { height: number }).height).toBeLessThanOrEqual(900);
+    // Valor completo siempre disponible vía title aunque el texto se corte.
+    await expect(relationSel).toHaveAttribute("title", "Visita");
     // Keyboard selection inside the open picker still drives v-model.
     await page.keyboard.press("ArrowDown");
     await page.keyboard.press("Enter");
     await expect.poll(() => relationSel.inputValue()).toBe("Amigo");
+    await expect(relationSel).toHaveAttribute("title", "Amigo");
   } else {
+    await expect(relationSel).toHaveAttribute("title", "Visita");
     await relationSel.selectOption("Familia");
     await expect.poll(() => relationSel.inputValue()).toBe("Familia");
+    await expect(relationSel).toHaveAttribute("title", "Familia");
   }
+  // Caducidad también expone su valor completo por title.
+  await expect(page.locator(".form-grid > label select").nth(1)).toHaveAttribute("title", "24 horas");
 
   // Per-door reset select (limits section): 34px same as other fields and
   // disabled styling while no limit is set. (T7: with 3 devices none is
