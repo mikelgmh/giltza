@@ -691,6 +691,12 @@ export async function incrementGuestEntityUses(guestSlug: string, entityDbId: nu
  * pre-check, both actuate, only one wins the increment). "0 rows updated" is
  * reported as `exhausted` instead of silently overshooting.
  *
+ * B11 scope: in the single-process add-on, open.ts additionally serializes
+ * per guest+entity, so the concurrent twin never actuates at all (limit 1
+ * => exactly one HA call). The margin above remains only ACROSS processes,
+ * where that mutex cannot see the other process; the non-atomic fallback
+ * below warns loudly instead of degrading silently.
+ *
  * NOTE (future work): per-window resets (daily/weekly `uses` rollover) belong
  * HERE — this is the single choke point for consuming a use. Pass `now` (or a
  * window descriptor) and reset-before-consume atomically when that lands.
@@ -727,9 +733,16 @@ export async function consumeGuestEntityUse(
       )
       .returning({ uses: guestEntitiesTable.uses });
     return updated.length > 0 ? "ok" : "exhausted";
-  } catch {
+  } catch (e) {
     // Fallback for drivers without SQL expressions in SET / RETURNING:
     // read + write (non-atomic, same behaviour as before the hardening).
+    // B11: this degradation must be VISIBLE, never silent — it reopens the
+    // check-then-write race the atomic path exists to close.
+    console.warn(
+      `[db] WARNING: atomic consume failed (${e instanceof Error ? e.message : String(e)}); ` +
+        `falling back to NON-ATOMIC read+write consume for ${guestSlug}/${entityDbId}. ` +
+        `Concurrent opens may overshoot the use limit until the atomic path works again.`,
+    );
     const fresh = await getGuestEntityGrant(guestSlug, entityDbId);
     if (!fresh) return "missing";
     if (isGrantExhausted(fresh, now)) return "exhausted";
