@@ -1,3 +1,10 @@
+## [2.21.1](https://github.com/mikelgmh/giltza/compare/v2.21.0...v2.21.1) (2026-12-25)
+
+
+### Bug Fixes
+
+* **web:** 16px text fields on mobile to stop iOS focus zoom ([26f1f87](https://github.com/mikelgmh/giltza/commit/26f1f87fbcaea95869332f00f0b9bcba12172bd5))
+
 # [2.21.0](https://github.com/mikelgmh/giltza/compare/v2.20.4...v2.21.0) (2026-12-25)
 
 
