@@ -1,9 +1,15 @@
 import type { APIRoute } from "astro";
-import { SESSION_COOKIE } from "@/shared/auth";
+import { SESSION_COOKIE, revokeSession } from "@/shared/auth";
 import { json } from "@/shared/giltza";
 
-/** POST /api/giltza/auth/logout — clears the standalone admin session. */
-export const POST: APIRoute = async ({ request }) => {
+/**
+ * POST /api/giltza/auth/logout — revokes the presented session server-side
+ * (durable denylist, see `revokeSession` in shared/auth) AND clears the
+ * cookie. A copied cookie therefore stops working immediately, not just
+ * in this browser.
+ */
+export const POST: APIRoute = async ({ request, cookies }) => {
+  await revokeSession(cookies?.get?.(SESSION_COOKIE)?.value);
   // Mirror the `Secure` attribute used at login (a `Secure` cookie can only
   // be cleared by a `Secure` Set-Cookie). Best-effort HTTPS detection: the
   // request URL protocol or `X-Forwarded-Proto` from the reverse proxy.

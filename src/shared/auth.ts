@@ -1,4 +1,4 @@
-import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
+import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 
 /**
  * Admin sessions for the standalone web console.
@@ -119,13 +119,75 @@ export async function createAdminSession(): Promise<string> {
   return createSession(SESSION_SUBJECT, await getSessionSecret());
 }
 
+/**
+ * Logout revocation for stateless HMAC sessions (b2): a durable denylist
+ * in the config table, keyed by the SHA-256 of the presented token and
+ * expiring with the token itself. Clearing the browser cookie alone is
+ * not revocation — anyone holding a copy kept working until TTL; now
+ * `POST /auth/logout` records the token here and verification rejects it
+ * immediately (across restarts too). Entries are pruned lazily on revoke.
+ */
+function revokeKey(token: string): string {
+  return `revoked:${createHash("sha256").update(token).digest("hex")}`;
+}
+
+function tokenExpiryMs(token: string): number {
+  const exp = Number(token.split(":")[1]);
+  return Number.isInteger(exp) && exp > 0 ? exp : Date.now() + SESSION_TTL;
+}
+
+async function pruneRevokedSessions(): Promise<void> {
+  try {
+    const { getDb, configTable } = await import("@/db/connection");
+    const { eq, like } = await import("drizzle-orm");
+    const db = await getDb();
+    const rows = await db.select().from(configTable).where(like(configTable.key, "revoked:%"));
+    const now = Date.now();
+    for (const row of rows as Array<{ key: string; value: string }>) {
+      const exp = parseInt(String(row.value), 10);
+      if (!Number.isInteger(exp) || exp < now) {
+        await db.delete(configTable).where(eq(configTable.key, row.key));
+      }
+    }
+  } catch {
+    /* best effort cleanup only */
+  }
+}
+
+/** Record a session token as revoked (logout). Never throws. */
+export async function revokeSession(token: string | null | undefined): Promise<void> {
+  if (!token) return;
+  try {
+    const { setConfig } = await import("@/db/config");
+    await pruneRevokedSessions();
+    await setConfig(revokeKey(token), String(tokenExpiryMs(token)));
+  } catch {
+    /* DB unavailable: nothing durable to record against */
+  }
+}
+
+/** Whether this exact token has been revoked at logout. */
+export async function isSessionRevoked(token: string | null | undefined): Promise<boolean> {
+  if (!token) return false;
+  try {
+    const { getConfig } = await import("@/db/config");
+    const v = await getConfig(revokeKey(token));
+    if (!v) return false;
+    const exp = parseInt(v, 10);
+    return Number.isInteger(exp) && Date.now() <= exp;
+  } catch {
+    return false;
+  }
+}
+
 /** Verify an admin session cookie value using the effective secret. */
 export async function verifyAdminSession(token: string | null | undefined): Promise<boolean> {
   if (!token) return false;
   const secret = await getSessionSecret();
   if (!secret) return false;
   const s = verifySession(token, secret);
-  return s !== null && s.subject === SESSION_SUBJECT;
+  if (s === null || s.subject !== SESSION_SUBJECT) return false;
+  return !(await isSessionRevoked(token));
 }
 
 /** Create a short-lived, create-account-only migration session. */
@@ -145,6 +207,7 @@ export async function verifyMigrationSession(token: string | null | undefined): 
   if (!secret) return false;
   const s = verifySession(token, secret);
   if (s === null || s.subject !== MIGRATION_SUBJECT) return false;
+  if (await isSessionRevoked(token)) return false;
   try {
     const { hasLocalAccount } = await import("@/db/local-account");
     if (await hasLocalAccount()) return false;

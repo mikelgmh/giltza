@@ -672,6 +672,43 @@ describe("session-gated admin APIs", () => {
     expect(((await res.json()) as any).complete).toBe(true);
   });
 
+  it("revokes the session at logout: a copied cookie gets 403 on a protected endpoint (b2)", async () => {
+    await createAccount("logout-owner");
+    const r = await login({ username: "logout-owner", password: STRONG });
+    expect(r.status).toBe(200);
+    const session = sessionFromSetCookie(r.setCookie);
+    const cookies = cookiesWith(session);
+
+    const { GET: statusGet } = await import("@/web/pages/api/giltza/status");
+    const okRes = (await statusGet({
+      request: new Request("http://localhost/api/giltza/status"),
+      cookies,
+    } as any)) as Response;
+    expect(okRes.status).toBe(200);
+
+    const { POST } = await import("@/web/pages/api/giltza/auth/logout");
+    const out = (await POST({
+      request: new Request("http://localhost/api/giltza/auth/logout", { method: "POST" }),
+      cookies,
+    } as any)) as Response;
+    expect(out.status).toBe(200);
+
+    // The copied cookie is now worthless everywhere.
+    const { verifyAdminSession } = await import("@/shared/auth");
+    expect(await verifyAdminSession(session)).toBe(false);
+    const afterRes = (await statusGet({
+      request: new Request("http://localhost/api/giltza/status"),
+      cookies,
+    } as any)) as Response;
+    expect(afterRes.status).toBe(403);
+
+    // A fresh login mints a new working session (distinct expiry ms).
+    await new Promise((res) => setTimeout(res, 5));
+    const again = await login({ username: "logout-owner", password: STRONG });
+    expect(again.status).toBe(200);
+    expect(await verifyAdminSession(sessionFromSetCookie(again.setCookie))).toBe(true);
+  });
+
   it("clears the session on logout", async () => {
     const { POST } = await import("@/web/pages/api/giltza/auth/logout");
     const res = (await POST({} as any)) as Response;
