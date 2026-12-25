@@ -17,6 +17,7 @@ import { apiUrl } from "@/web/lib/api";
 import type { MapOptions, ProjectionSpecification, StyleSpecification } from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
 
+import { useI18n } from "@/web/lib/i18n";
 import { cn } from "./cn";
 import { MapContextKey } from "./context";
 import { useResolvedTheme } from "./composables/use-resolved-theme";
@@ -56,6 +57,8 @@ type Props = {
   viewport?: Partial<MapViewport>;
   /** Show a loading indicator on the map */
   loading?: boolean;
+  /** Accessible name for the map region container (X04). */
+  ariaLabel?: string;
 };
 
 defineOptions({ inheritAttrs: false });
@@ -84,6 +87,8 @@ const mapError = ref<string | null>(null);
 let loadTimer: ReturnType<typeof setTimeout> | null = null;
 let styleFallbackDone = false;
 const FALLBACK_STYLE = "https://demotiles.maplibre.org/style.json";
+
+const { t } = useI18n();
 
 const resolvedTheme = useResolvedTheme(() => props.theme);
 
@@ -283,7 +288,7 @@ watch(
 </script>
 
 <template>
-  <div ref="container" :class="containerClass">
+  <div ref="container" :class="containerClass" :role="ariaLabel ? 'region' : undefined" :aria-label="ariaLabel">
     <div
       v-if="(!isLoaded || loading) && !loadTimedOut"
       class="pointer-events-none absolute inset-0 z-10 flex items-center justify-center"
@@ -299,7 +304,7 @@ watch(
       class="pointer-events-none absolute inset-x-2 bottom-2 z-10 flex justify-center"
     >
       <div class="bg-background/95 rounded-md px-2 py-1 text-[10px] shadow">
-        Mapa no disponible ({{ mapError }}). Revisa la consola de red.
+        {{ t("c.map.error", { kind: mapError }) }}
       </div>
     </div>
     <slot v-if="mapInstance" />
