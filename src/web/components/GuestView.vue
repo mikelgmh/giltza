@@ -447,6 +447,15 @@ onMounted(async () => {
   document.addEventListener("visibilitychange", onVisibilityChange);
   window.addEventListener("focus", maybeAutoRefresh);
   window.addEventListener("online", maybeAutoRefresh);
+  // PWA (P01): register the network-passthrough service worker (it never
+  // caches /api/giltza/*). Best-effort: unavailable on insecure contexts.
+  try {
+    if ("serviceWorker" in navigator) {
+      void navigator.serviceWorker.register(apiUrl("/sw.js")).catch(() => {});
+    }
+  } catch {
+    /* service workers unavailable: the guest page works without them. */
+  }
   await loadInitial();
 });
 
