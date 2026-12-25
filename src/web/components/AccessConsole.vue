@@ -20,6 +20,12 @@ import {
   resolveDiscoveryMeta,
   type DiscFilter,
 } from "../lib/discovery";
+import {
+  ACCESS_STATUS_META,
+  isAccessTerminal,
+  matchesAccessFilter,
+  resolveAccessStatus,
+} from "../lib/access-status";
 import { isStrongGuestPassword } from "@/shared/guest-password";
 import { isValidTrustedProxies } from "@/shared/trusted-proxies";
 import GeoMapPicker from "./GeoMapPicker.vue";
@@ -54,6 +60,8 @@ interface Guest {
   schedule: Schedule | null;
   active: number | boolean;
   valid: boolean;
+  /** A06 server-derived status code (vigente/programado/fuera_de_horario/caducado/revocado); absent on pre-A06 servers. */
+  accessStatus?: string | null;
   allowMultiDevice?: number | boolean;
   hasPassword?: boolean;
   geoLat?: number | null;
@@ -674,11 +682,22 @@ function guestActive(g: Guest): boolean {
   return Boolean(g.active) && g.valid;
 }
 
+/** A06: pill meta for a guest (server accessStatus, never the raw code;
+ *  pre-A06 payloads fall back inside resolveAccessStatus). */
+function guestStatusMeta(g: Guest) {
+  return ACCESS_STATUS_META[resolveAccessStatus(g)];
+}
+
+function guestIsTerminal(g: Guest): boolean {
+  return isAccessTerminal(resolveAccessStatus(g));
+}
+
 const visibleGuests = computed(() =>
   guests.value.filter((guest) => {
     const matchesSearch = guest.name.toLowerCase().includes(query.value.toLowerCase());
-    const matchesFilter =
-      filter.value === "all" || (filter.value === "active" ? guestActive(guest) : !guestActive(guest));
+    // A06 filter mapping: Activos = only vigente; Revocados = revocado +
+    // caducado (programado/fuera_de_horario stay out of Revocados).
+    const matchesFilter = matchesAccessFilter(resolveAccessStatus(guest), filter.value);
     return matchesSearch && matchesFilter;
   }),
 );
@@ -2010,7 +2029,7 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
             </div>
             <div class="people-table">
               <div class="table-head"><span>{{ t("c.th.person") }}</span><span>{{ t("c.th.perms") }}</span><span>{{ t("c.th.expiry") }}</span><span>{{ t("c.th.status") }}</span><span :aria-label="t('c.th.actions')" /></div>
-              <div v-for="person in visibleGuests" :key="person.slug" :class="`person-row${!guestActive(person) ? ' revoked-row' : ''}`">
+              <div v-for="person in visibleGuests" :key="person.slug" :class="`person-row${guestIsTerminal(person) ? ' revoked-row' : ''}`">
                 <div class="person-cell">
                   <div :class="`avatar avatar-${colorOf(person.slug)}`">{{ initialsOf(person.name) }}</div>
                   <div>
@@ -2025,7 +2044,7 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
                 </div>
                 <div class="expiry-cell"><Icon name="clock-3" :size="14" /><span>{{ expiryLabel(person) }}</span></div>
                 <div class="status-cell">
-                  <span :class="guestActive(person) ? 'status-pill' : 'status-pill revoked'"><span /> {{ guestActive(person) ? t("c.status.active") : t("c.status.revoked") }}</span>
+                  <span :class="guestStatusMeta(person).pillClass"><span /> {{ t(guestStatusMeta(person).labelKey) }}</span>
                 </div>
                 <div class="row-actions">
                   <button
