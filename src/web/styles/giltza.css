@@ -2631,7 +2631,12 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   cursor: wait;
 }
 /* Anillo de carga sobre el fondo claro del knob (--card): reutiliza
- * device-scan; el trazo usa --primary atenuado (9,21:1 / 6,23:1). */
+ * device-scan. T-3 medido: el arco atenuado (--primary al 30% sobre
+ * --card) rinde 1,68:1 en claro y 1,77:1 en oscuro frente al fondo del
+ * knob (<3:1, no sostiene solo el indicador). El indicador semántico es
+ * aria-busy del slider más el arco sólido superior (--primary: 9,21:1
+ * en claro / 6,23:1 en oscuro, siempre presente al girar); el atenuado
+ * es solo la estela decorativa del giro. */
 .slide-spinner {
   width: 18px;
   height: 18px;

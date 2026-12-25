@@ -526,3 +526,52 @@ test("glare pausado con el knob enfocado y en none con reduced-motion", async ({
   s = await sliderStyles(page);
   expect(s.glareAfter.animationName).toBe("none");
 });
+
+test("spinner busy: aria-busy mas arco solido >=3:1; el atenuado al 30% no llega a 3:1 (T-3)", async ({ page }) => {
+  for (const scheme of ["light", "dark"] as const) {
+    await page.setViewportSize({ width: 390, height: 900 });
+    await page.emulateMedia({ colorScheme: scheme, reducedMotion: "no-preference" });
+    await mockAccess(page, async (route) => {
+      await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(accessPayload()) });
+    });
+    // Slow /open so the busy spinner state is observable.
+    await page.route("**/api/giltza/open", async (route) => {
+      await new Promise((r) => setTimeout(r, 1200));
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({ success: true, verified: true, verification: "verified" }),
+      });
+    });
+
+    await page.goto(`/guest/${SLUG}`);
+    await armSlider(page);
+    await dragKnob(page, 0.97);
+
+    await expect.poll(async () => page.getByRole("slider").getAttribute("aria-busy")).toBe("true");
+    await expect(page.locator(".slide-spinner")).toBeVisible();
+
+    const m = await page.evaluate(() => {
+      const spinner = document.querySelector(".slide-spinner") as HTMLElement;
+      const knob = document.querySelector(".slide-knob") as HTMLElement;
+      const sc = getComputedStyle(spinner);
+      return {
+        knobBg: getComputedStyle(knob).backgroundColor,
+        solid: sc.borderTopColor,
+        faded: sc.borderLeftColor,
+      };
+    });
+    // Solid arc (the semantic part, with aria-busy) vs the knob background.
+    expect(contrast(parseRgb(m.solid), parseRgb(m.knobBg))).toBeGreaterThanOrEqual(3);
+    // Faded 30% arc composited over the knob background stays under 3:1:
+    // decorative trail only, as documented in giltza.css (T-3).
+    const fadedNums = m.faded.match(/[\d.]+/g)?.map(Number) ?? [];
+    const fadedAlpha = fadedNums.length === 4 ? fadedNums[3] : 1;
+    const fadedRgb = parseRgb(m.faded);
+    const bg = parseRgb(m.knobBg);
+    const composited = fadedRgb.map((v, i) => Math.round(v * fadedAlpha + bg[i] * (1 - fadedAlpha))) as RGB;
+    expect(contrast(composited, bg)).toBeLessThan(3);
+
+    await page.unrouteAll({ behavior: "wait" });
+  }
+});
