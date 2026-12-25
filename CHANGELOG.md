@@ -1,3 +1,10 @@
+## [2.20.3](https://github.com/mikelgmh/giltza/compare/v2.20.2...v2.20.3) (2026-12-25)
+
+
+### Bug Fixes
+
+* **guest:** stop desktop knob focus ring clipping at track bottom ([911bb83](https://github.com/mikelgmh/giltza/commit/911bb831eb68665647f5c47d1061d92ea1d9f1f0))
+
 ## [2.20.2](https://github.com/mikelgmh/giltza/compare/v2.20.1...v2.20.2) (2026-12-25)
 
 
