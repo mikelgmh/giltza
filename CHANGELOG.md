@@ -1,3 +1,10 @@
+## [2.20.2](https://github.com/mikelgmh/giltza/compare/v2.20.1...v2.20.2) (2026-12-25)
+
+
+### Bug Fixes
+
+* **guest:** two-layer knob focus ring clears 3:1 in light ([46333a8](https://github.com/mikelgmh/giltza/commit/46333a86d3bec2c782ada1dcc49278c821244b82))
+
 ## [2.20.1](https://github.com/mikelgmh/giltza/compare/v2.20.0...v2.20.1) (2026-12-25)
 
 
