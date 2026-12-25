@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount, ref, useTemplateRef, watch } from "vue";
 import { Locate, Loader2, Maximize, Minus, Plus } from "lucide-vue-next";
 import { cn } from "./cn";
 import { useMap } from "./composables/use-map";
+import { motionDuration } from "../../../lib/reduced-motion";
 
 type Position = "top-left" | "top-right" | "bottom-left" | "bottom-right";
 
@@ -48,9 +49,9 @@ const containerClass = computed(() =>
   cn("absolute z-10 flex flex-col gap-1.5", positionClasses[props.position], props.class),
 );
 
-const handleZoomIn = () => map.value?.zoomTo(map.value.getZoom() + 1, { duration: 300 });
-const handleZoomOut = () => map.value?.zoomTo(map.value.getZoom() - 1, { duration: 300 });
-const handleResetBearing = () => map.value?.resetNorthPitch({ duration: 300 });
+const handleZoomIn = () => map.value?.zoomTo(map.value.getZoom() + 1, { duration: motionDuration(300) });
+const handleZoomOut = () => map.value?.zoomTo(map.value.getZoom() - 1, { duration: motionDuration(300) });
+const handleResetBearing = () => map.value?.resetNorthPitch({ duration: motionDuration(300) });
 
 const handleLocate = () => {
   waitingForLocation.value = true;
@@ -64,7 +65,7 @@ const handleLocate = () => {
         map.value?.flyTo({
           center: [coords.longitude, coords.latitude],
           zoom: 14,
-          duration: 1500,
+          duration: motionDuration(1500),
         });
         emit("locate", coords);
         waitingForLocation.value = false;

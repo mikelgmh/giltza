@@ -2561,3 +2561,16 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
     grid-template-columns: 1fr 1fr;
   }
 }
+/* Y02: con movimiento reducido no hay spinners ni transiciones; el JS
+ * (lib/reduced-motion) anula además scroll suave y flyTo. */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+  .scan-indicator, .slide-spinner {
+    animation: none !important;
+  }
+}

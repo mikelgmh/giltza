@@ -10,6 +10,7 @@ import { checkPublicHealth, PUBLIC_HEALTH_DOC_URL, type PublicHealthState } from
 import { useI18n } from "../lib/i18n";
 import { formatExpiryLabel } from "../lib/expiry-label";
 import { presentDevice } from "../lib/device-presentation";
+import { smoothBehavior } from "../lib/reduced-motion";
 import { isStrongGuestPassword } from "@/shared/guest-password";
 import { isValidTrustedProxies } from "@/shared/trusted-proxies";
 import GeoMapPicker from "./GeoMapPicker.vue";
@@ -648,7 +649,7 @@ async function refreshBindInfo(slug: string): Promise<void> {
 async function openEditDevices(person: Guest): Promise<void> {
   openEdit(person);
   await nextTick();
-  boundSectionRef.value?.scrollIntoView({ behavior: "smooth", block: "start" });
+  boundSectionRef.value?.scrollIntoView({ behavior: smoothBehavior(), block: "start" });
 }
 
 function closeConfirm(): void {
@@ -1059,7 +1060,7 @@ function setViewAndTop(next: View) {
       prefillSettings();
     })();
   }
-  window.scrollTo({ top: 0, behavior: "smooth" });
+  window.scrollTo({ top: 0, behavior: smoothBehavior() });
 }
 
 async function startDiscovery() {
