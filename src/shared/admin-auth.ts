@@ -139,7 +139,7 @@ export async function isFromHa(request: Request, clientAddress?: string): Promis
   return trusted.has(normalizeIp(clientAddress));
 }
 
-/** Standalone session check: valid `session` cookie from the HA login. */
+/** Standalone session check: valid `session` cookie from the local login. */
 export async function hasAdminSession(cookies: {
   get: (name: string) => { value: string } | undefined;
 }): Promise<boolean> {
@@ -153,7 +153,7 @@ export async function hasAdminSession(cookies: {
 
 /**
  * Admin identity for this request: `"ingress"` (add-on via Supervisor),
- * `"session"` (standalone HA login), or `null`.
+ * `"session"` (standalone local login), or `null`.
  */
 export async function getAdminUserId(
   request: Request,

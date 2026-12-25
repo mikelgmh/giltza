@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeAll, afterAll, afterEach, mock } from "bun:test";
+import { describe, it, expect, beforeAll, beforeEach, afterAll, afterEach, mock } from "bun:test";
 import { unlinkSync, existsSync } from "fs";
 
 // Same DB file as the rest of the suite (process-wide singleton connection).
@@ -29,6 +29,10 @@ afterAll(async () => {
   for (const k of ["ha_url", "ha_token", "external_url"]) {
     try { await setConfig(k, ""); } catch {}
   }
+  try {
+    const { deleteAllLocalAccounts } = await import("@/db/local-account");
+    await deleteAllLocalAccounts();
+  } catch {}
   const { closeDb } = await import("@/db/connection");
   await closeDb();
   try {
@@ -42,6 +46,21 @@ afterAll(async () => {
 
 afterEach(() => {
   mock.restore();
+});
+
+const STRONG = "ClaveSegura1!";
+
+async function clearState() {
+  const { setConfig } = await import("@/db");
+  const { deleteAllLocalAccounts } = await import("@/db/local-account");
+  await deleteAllLocalAccounts();
+  for (const k of ["ha_url", "ha_token", "external_url", "setup_seen"]) {
+    await setConfig(k, "");
+  }
+}
+
+beforeEach(async () => {
+  await clearState();
 });
 
 type Cookies = { get: (name: string) => { value: string } | undefined };
@@ -117,14 +136,14 @@ function mockHaConfig(version = "2026.1.0", status = 200) {
   });
 }
 
-async function login(body: unknown, url = "http://localhost/api/giltza/auth/login") {
+async function login(body: unknown, url = "http://localhost/api/giltza/auth/login", clientAddress?: string) {
   const { POST } = await import("@/web/pages/api/giltza/auth/login");
   const request = new Request(url, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
   });
-  const res = (await POST({ request, cookies: noCookies } as any)) as Response;
+  const res = (await POST({ request, cookies: noCookies, clientAddress } as any)) as Response;
   let parsed: any = null;
   try {
     parsed = await res.json();
@@ -139,6 +158,11 @@ function sessionFromSetCookie(setCookie: string | null): string {
   const m = /^session=([^;]+)/.exec(setCookie!);
   expect(m).not.toBeNull();
   return m![1];
+}
+
+async function createAccount(username = "owner") {
+  const { createLocalAccount } = await import("@/db/local-account");
+  await createLocalAccount(username, STRONG);
 }
 
 describe("auth sessions (shared/auth)", () => {
@@ -162,16 +186,86 @@ describe("auth sessions (shared/auth)", () => {
   });
 });
 
-describe("POST /api/giltza/auth/login", () => {
-  it("returns 400 when url+token are missing and nothing is stored", async () => {
-    const { setConfig } = await import("@/db");
-    await setConfig("ha_url", "");
-    await setConfig("ha_token", "");
+describe("POST /api/giltza/auth/login (local account)", () => {
+  it("returns 400 when the body carries no credentials at all", async () => {
     const r = await login({});
     expect(r.status).toBe(400);
     expect(r.body.code).toBe("invalid_body");
   });
 
+  it("emits a Secure cookie when login arrives over HTTPS (M2)", async () => {
+    await createAccount("owner");
+    const r = await login({ username: "owner", password: STRONG }, "https://casa.local/api/giltza/auth/login");
+    expect(r.status).toBe(200);
+    expect(r.setCookie).toContain("; Secure");
+    // ...but plain http LAN logins keep working without it.
+    const plain = await login({ username: "owner", password: STRONG });
+    expect(plain.status).toBe(200);
+    expect(plain.setCookie).not.toContain("Secure");
+  });
+
+  it("emits a session cookie for correct local credentials", async () => {
+    await createAccount("owner");
+    const r = await login({ username: "owner", password: STRONG });
+    expect(r.status).toBe(200);
+    expect(r.body.ok).toBe(true);
+    expect(r.body.needsLocalAccount).toBeUndefined();
+    const session = sessionFromSetCookie(r.setCookie);
+    expect(session.split(":").length).toBe(3);
+    const { getAdminUserId } = await import("@/shared/admin-auth");
+    const request = new Request("http://localhost/api/giltza/status");
+    expect(await getAdminUserId(request, cookiesWith(session))).toBe("session");
+    expect(await getAdminUserId(request, noCookies)).toBeNull();
+  });
+
+  it("gives the exact same generic error for wrong password and unknown user", async () => {
+    await createAccount("owner");
+    const wrongPw = await login({ username: "owner", password: "WrongPass1!" });
+    const unknown = await login({ username: "ghost-user", password: STRONG });
+    expect(wrongPw.status).toBe(401);
+    expect(unknown.status).toBe(401);
+    expect(wrongPw.body).toEqual(unknown.body);
+    expect(wrongPw.body.code).toBe("invalid_credentials");
+    expect(wrongPw.setCookie).toBeNull();
+    expect(unknown.setCookie).toBeNull();
+  });
+
+  it("refuses the HA-token login once a local account exists", async () => {
+    await createAccount("owner");
+    wsBehavior = { isAdmin: true };
+    mockHaConfig();
+    const r = await login({ haUrl: "https://ha.test", haToken: "good" });
+    expect(r.status).toBe(400);
+    expect(r.body.code).toBe("local_login_required");
+    expect(r.setCookie).toBeNull();
+  });
+
+  it("rate-limits repeated local failures per IP+user (429)", async () => {
+    await createAccount("limited");
+    let last: Awaited<ReturnType<typeof login>> | null = null;
+    for (let i = 0; i < 11; i++) {
+      last = await login({ username: "limited", password: "WrongPass1!" }, undefined, "203.0.113.7");
+    }
+    expect(last!.status).toBe(429);
+    expect(last!.body.code).toBe("rate_limited");
+  });
+
+  it("keeps the session valid when the stored HA token rotates", async () => {
+    await createAccount("rotate-owner");
+    const { setConfig } = await import("@/db");
+    await setConfig("ha_token", "token-before-rotation");
+    const r = await login({ username: "rotate-owner", password: STRONG });
+    expect(r.status).toBe(200);
+    const session = sessionFromSetCookie(r.setCookie);
+    await setConfig("ha_token", "token-after-rotation");
+    const { verifyAdminSession } = await import("@/shared/auth");
+    expect(await verifyAdminSession(session)).toBe(true);
+    const { getAdminUserId } = await import("@/shared/admin-auth");
+    expect(await getAdminUserId(new Request("http://localhost/api/giltza/status"), cookiesWith(session))).toBe("session");
+  });
+});
+
+describe("POST /api/giltza/auth/login (legacy HA migration, no local account)", () => {
   it("returns 401 for an invalid HA token (REST probe fails)", async () => {
     mockHaConfig("", 401);
     const r = await login({ haUrl: "https://ha.test", haToken: "bad" });
@@ -180,34 +274,17 @@ describe("POST /api/giltza/auth/login", () => {
     expect(r.setCookie).toBeNull();
   });
 
-  it("emits a Secure cookie when login arrives over HTTPS (M2)", async () => {
-    wsBehavior = { isAdmin: true };
-    mockHaConfig();
-    const r = await login(
-      { haUrl: "https://ha.test", haToken: "good" },
-      "https://casa.local/api/giltza/auth/login",
-    );
-    expect(r.status).toBe(200);
-    expect(r.setCookie).toContain("; Secure");
-    // ...but plain http LAN logins keep working without it.
-    const plain = await login({ haUrl: "https://ha.test", haToken: "good" });
-    expect(plain.status).toBe(200);
-    expect(plain.setCookie).not.toContain("Secure");
-  });
-
-  it("emits a session cookie for a valid admin token", async () => {
+  it("emits a session flagged needsLocalAccount for a valid admin token", async () => {
     wsBehavior = { isAdmin: true };
     mockHaConfig();
     const r = await login({ haUrl: "https://ha.test", haToken: "good" });
     expect(r.status).toBe(200);
     expect(r.body.ok).toBe(true);
+    expect(r.body.needsLocalAccount).toBe(true);
     const session = sessionFromSetCookie(r.setCookie);
-    expect(session.split(":").length).toBe(3);
-    // The cookie authenticates admin APIs.
     const { getAdminUserId } = await import("@/shared/admin-auth");
     const request = new Request("http://localhost/api/giltza/status");
     expect(await getAdminUserId(request, cookiesWith(session))).toBe("session");
-    expect(await getAdminUserId(request, noCookies)).toBeNull();
   });
 
   it("returns 403 for a valid non-admin HA user", async () => {
@@ -224,33 +301,99 @@ describe("POST /api/giltza/auth/login", () => {
     mockHaConfig();
     const r = await login({ haUrl: "https://ha.test", haToken: "good" });
     expect(r.status).toBe(200);
+    expect(r.body.needsLocalAccount).toBe(true);
     expect(r.body.adminRestricted).toBe(true);
   });
 
-  it("falls back to the stored config when fields are omitted", async () => {
+  it("falls back to the stored URL when only the token is sent", async () => {
     const { setConfig } = await import("@/db");
     wsBehavior = { isAdmin: true };
     mockHaConfig();
     await setConfig("ha_url", "https://ha.stored");
     await setConfig("ha_token", "stored-tok");
-    const r = await login({});
+    const r = await login({ haToken: "stored-tok" });
     expect(r.status).toBe(200);
-    // The probe hit the stored URL.
     expect(wsUrls[wsUrls.length - 1]).toContain("wss://ha.stored/api/websocket");
-    await setConfig("ha_url", "");
-    await setConfig("ha_token", "");
+  });
+
+  it("migrates: legacy session creates the local account, then local login takes over", async () => {
+    const { setConfig } = await import("@/db");
+    wsBehavior = { isAdmin: true };
+    mockHaConfig();
+    await setConfig("ha_url", "https://ha.stored");
+    await setConfig("ha_token", "stored-tok");
+    await setConfig("setup_seen", "1");
+
+    const legacy = await login({ haToken: "stored-tok" });
+    expect(legacy.status).toBe(200);
+    expect(legacy.body.needsLocalAccount).toBe(true);
+    const cookies = cookiesWith(sessionFromSetCookie(legacy.setCookie));
+
+    const { POST: createAccountPost } = await import("@/web/pages/api/giltza/auth/create-local-account");
+
+    // Without the session: forbidden.
+    const anonRes = (await createAccountPost({
+      request: new Request("http://localhost/api/giltza/auth/create-local-account", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ username: "owner", password: STRONG }),
+      }),
+      cookies: noCookies,
+    } as any)) as Response;
+    expect(anonRes.status).toBe(403);
+
+    // Weak password: field-level 400, nothing created.
+    const weakRes = (await createAccountPost({
+      request: new Request("http://localhost/api/giltza/auth/create-local-account", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ username: "owner", password: "weak" }),
+      }),
+      cookies,
+    } as any)) as Response;
+    expect(weakRes.status).toBe(400);
+    expect(((await weakRes.json()) as any).field).toBe("localPassword");
+
+    // Strong password: created once.
+    const okRes = (await createAccountPost({
+      request: new Request("http://localhost/api/giltza/auth/create-local-account", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ username: "Owner", password: STRONG }),
+      }),
+      cookies,
+    } as any)) as Response;
+    expect(okRes.status).toBe(200);
+    expect(((await okRes.json()) as any).username).toBe("owner");
+
+    // Second creation attempt: 409.
+    const againRes = (await createAccountPost({
+      request: new Request("http://localhost/api/giltza/auth/create-local-account", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ username: "other", password: STRONG }),
+      }),
+      cookies,
+    } as any)) as Response;
+    expect(againRes.status).toBe(409);
+
+    // From now on: local login works, HA login is refused.
+    const local = await login({ username: "owner", password: STRONG });
+    expect(local.status).toBe(200);
+    const haAgain = await login({ haToken: "stored-tok" });
+    expect(haAgain.status).toBe(400);
+    expect(haAgain.body.code).toBe("local_login_required");
   });
 });
 
 describe("session-gated admin APIs", () => {
-  it("accepts the login cookie on /setup once setup is complete", async () => {
+  it("accepts the local-login cookie on /setup once setup is complete", async () => {
     const { setConfig } = await import("@/db");
-    wsBehavior = { isAdmin: true };
-    mockHaConfig();
+    await createAccount("setup-owner");
     await setConfig("ha_url", "https://ha.test");
     await setConfig("ha_token", "tok");
     await setConfig("setup_seen", "1");
-    const r = await login({ haUrl: "https://ha.test", haToken: "tok" });
+    const r = await login({ username: "setup-owner", password: STRONG });
     expect(r.status).toBe(200);
     const cookies = cookiesWith(sessionFromSetCookie(r.setCookie));
     const { GET } = await import("@/web/pages/api/giltza/setup");
@@ -258,9 +401,6 @@ describe("session-gated admin APIs", () => {
     const res = (await GET({ request, cookies } as any)) as Response;
     expect(res.status).toBe(200);
     expect(((await res.json()) as any).complete).toBe(true);
-    await setConfig("ha_url", "");
-    await setConfig("ha_token", "");
-    await setConfig("setup_seen", "");
   });
 
   it("clears the session on logout", async () => {
@@ -273,14 +413,26 @@ describe("session-gated admin APIs", () => {
   });
 
   it("reports admin status via /auth/status", async () => {
-    const { GET } = await import("@/web/pages/api/giltza/auth/status");
-    wsBehavior = { isAdmin: true };
-    mockHaConfig();
-    const r = await login({ haUrl: "https://ha.test", haToken: "tok" });
+    await createAccount("status-owner");
+    const r = await login({ username: "status-owner", password: STRONG });
     const request = new Request("http://localhost/api/giltza/auth/status");
+    const { GET } = await import("@/web/pages/api/giltza/auth/status");
     const authed = (await GET({ request, cookies: cookiesWith(sessionFromSetCookie(r.setCookie)) } as any)) as Response;
-    expect(((await authed.json()) as any).admin).toBe(true);
+    const authedBody = (await authed.json()) as any;
+    expect(authedBody.admin).toBe(true);
+    expect(authedBody.needsLocalAccount).toBe(false);
     const anon = (await GET({ request, cookies: noCookies } as any)) as Response;
-    expect(((await anon.json()) as any).admin).toBe(false);
+    const anonBody = (await anon.json()) as any;
+    expect(anonBody.admin).toBe(false);
+    expect(anonBody.needsLocalAccount).toBe(false);
+  });
+
+  it("reports needsLocalAccount on a legacy install without a local account", async () => {
+    const { GET } = await import("@/web/pages/api/giltza/auth/status");
+    const request = new Request("http://localhost/api/giltza/auth/status");
+    const anon = (await GET({ request, cookies: noCookies } as any)) as Response;
+    const body = (await anon.json()) as any;
+    expect(body.admin).toBe(false);
+    expect(body.needsLocalAccount).toBe(true);
   });
 });

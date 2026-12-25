@@ -28,6 +28,10 @@ afterAll(async () => {
   for (const k of ["ha_url", "ha_token", "external_url", "trusted_proxies", "setup_seen"]) {
     try { await setConfig(k, ""); } catch {}
   }
+  try {
+    const { deleteAllLocalAccounts } = await import("@/db/local-account");
+    await deleteAllLocalAccounts();
+  } catch {}
   const { closeDb } = await import("@/db/connection");
   await closeDb();
   try {
@@ -71,6 +75,15 @@ async function clearSetupKeys() {
   for (const k of ["ha_url", "ha_token", "external_url", "trusted_proxies", "setup_seen"]) {
     await setConfig(k, "");
   }
+  const { deleteAllLocalAccounts } = await import("@/db/local-account");
+  await deleteAllLocalAccounts();
+}
+
+const STRONG = "ClaveSegura1!";
+
+async function createTestAccount(username = "owner") {
+  const { createLocalAccount } = await import("@/db/local-account");
+  await createLocalAccount(username, STRONG);
 }
 
 describe("validateSetupInput", () => {
@@ -100,6 +113,24 @@ describe("validateSetupInput", () => {
     expect(validateSetupInput({ haUrl: "not-a-url" }).ok).toBe(false);
     expect(validateSetupInput({ externalUrl: "ftp://x" }).ok).toBe(false);
     expect(validateSetupInput({ haToken: "   " }).ok).toBe(false);
+  });
+
+  it("accepts a local account pair and rejects weak/incomplete ones", async () => {
+    const { validateSetupInput } = await import("@/shared/setup");
+    const ok = validateSetupInput({ localUsername: "Owner", localPassword: STRONG });
+    expect(ok.ok).toBe(true);
+    if (ok.ok) {
+      expect(ok.value.localUsername).toBe("Owner");
+      expect(ok.value.localPassword).toBe(STRONG);
+    }
+    const weak = validateSetupInput({ localUsername: "owner", localPassword: "weak" });
+    expect(weak.ok).toBe(false);
+    if (!weak.ok) expect(weak.errors.map((e) => e.field)).toContain("localPassword");
+    const unpaired = validateSetupInput({ localUsername: "owner" });
+    expect(unpaired.ok).toBe(false);
+    const badUser = validateSetupInput({ localUsername: "x", localPassword: STRONG });
+    expect(badUser.ok).toBe(false);
+    if (!badUser.ok) expect(badUser.errors.map((e) => e.field)).toContain("localUsername");
   });
 
   it("accepts and normalizes trustedProxies, rejects garbage", async () => {
@@ -143,6 +174,22 @@ describe("computeSetupStatus (guest-links only)", () => {
     ).toEqual({ complete: false, missing: ["web"] });
     expect(
       computeSetupStatus({ haUrl: "https://ha.test", haToken: "t", managedByAddon: false, externalUrl: "", setupSeen: true }),
+    ).toEqual({ complete: true, missing: [] });
+  });
+
+  it("requires the local account standalone (never in add-on mode)", async () => {
+    const { computeSetupStatus } = await import("@/shared/setup");
+    expect(
+      computeSetupStatus({ haUrl: "https://ha.test", haToken: "t", managedByAddon: false, externalUrl: "", setupSeen: true, localAccount: false }),
+    ).toEqual({ complete: false, missing: ["localAccount"] });
+    expect(
+      computeSetupStatus({ haUrl: "", haToken: "", managedByAddon: false, externalUrl: "", setupSeen: false, localAccount: false }),
+    ).toEqual({ complete: false, missing: ["haUrl", "haToken", "localAccount"] });
+    expect(
+      computeSetupStatus({ haUrl: "", haToken: "", managedByAddon: true, externalUrl: "", setupSeen: true, localAccount: false }),
+    ).toEqual({ complete: true, missing: [] });
+    expect(
+      computeSetupStatus({ haUrl: "https://ha.test", haToken: "t", managedByAddon: false, externalUrl: "", setupSeen: true, localAccount: true }),
     ).toEqual({ complete: true, missing: [] });
   });
 });
@@ -214,12 +261,15 @@ describe("GET /api/giltza/setup", () => {
     expect(typeof body.values.haUrl).toBe("string");
     expect(typeof body.values.haTokenSet).toBe("boolean");
     expect(body.values.haToken).toBeUndefined();
+    expect(body.values.localAccountSet).toBe(false);
+    expect(body.missing).toContain("localAccount");
   });
 
   it("returns 403 without admin auth once setup is complete", async () => {
     const { GET } = await import("@/web/pages/api/giltza/setup");
     const { setConfig } = await import("@/db");
     await clearSetupKeys();
+    await createTestAccount();
     await setConfig("ha_url", "https://ha.test");
     await setConfig("ha_token", "tok");
     await setConfig("setup_seen", "1");
@@ -312,6 +362,7 @@ describe("PUT /api/giltza/setup", () => {
     const { PUT } = await import("@/web/pages/api/giltza/setup");
     const { getConfig } = await import("@/db");
     await clearSetupKeys();
+    await createTestAccount();
     globalThis.fetch = mock(async (url: any) => {
       if (String(url).includes("/api/config")) {
         return new Response(JSON.stringify({ version: "2026.1.0" }), { status: 200 });
@@ -371,6 +422,7 @@ describe("PUT /api/giltza/setup", () => {
     const { PUT, GET } = await import("@/web/pages/api/giltza/setup");
     const { getConfig, setConfig } = await import("@/db");
     await clearSetupKeys();
+    await createTestAccount();
     await setConfig("ha_url", "https://ha.test");
     await setConfig("ha_token", "tok");
     const cookies = await adminCookies();
@@ -386,6 +438,107 @@ describe("PUT /api/giltza/setup", () => {
     const body = (await getRes.json()) as any;
     expect(body.complete).toBe(true);
     expect(body.missing).toEqual([]);
+    await clearSetupKeys();
+  });
+
+  it("fresh standalone: unauthenticated PUT with HA + local account creates both and issues a session", async () => {
+    const { PUT, GET } = await import("@/web/pages/api/giltza/setup");
+    const { getConfig } = await import("@/db");
+    const { getLocalAccountRow, verifyLocalAccount } = await import("@/db/local-account");
+    await clearSetupKeys();
+    globalThis.fetch = mock(async (url: any) => {
+      if (String(url).includes("/api/config")) {
+        return new Response(JSON.stringify({ version: "2026.1.0" }), { status: 200 });
+      }
+      throw new Error("unexpected fetch: " + String(url));
+    });
+    const request = new Request("http://localhost/api/giltza/setup", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        haUrl: "https://ha.test",
+        haToken: "tok-once",
+        externalUrl: "",
+        localUsername: "Owner",
+        localPassword: STRONG,
+      }),
+    });
+    const res = (await PUT({ request, cookies: noCookies } as any)) as Response;
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as any;
+    expect(body.complete).toBe(true);
+    expect(body.localAccountCreated).toBe(true);
+    expect(body.values.localAccountSet).toBe(true);
+    expect(body.values.haToken).toBeUndefined();
+    // Session issued in the same response: straight into the console.
+    const setCookie = res.headers.get("set-cookie") ?? "";
+    expect(setCookie).toContain("session=");
+    expect(await getConfig("ha_url")).toBe("https://ha.test");
+    expect(await getConfig("ha_token")).toBe("tok-once");
+    const row = await getLocalAccountRow("owner");
+    expect(row!.passwordHash).toMatch(/^scrypt\$/);
+    expect(row!.passwordHash).not.toContain(STRONG);
+    expect(await verifyLocalAccount("owner", STRONG)).toBe(true);
+    // The issued cookie really authenticates the setup API.
+    const session = /^session=([^;]+)/.exec(setCookie)![1];
+    const getRes = (await GET({
+      request: new Request("http://localhost/api/giltza/setup"),
+      cookies: { get: (n: string) => (n === "session" ? { value: session } : undefined) },
+    } as any)) as Response;
+    expect(getRes.status).toBe(200);
+    await clearSetupKeys();
+  });
+
+  it("fresh standalone: unauthenticated PUT without a local account is refused and saves nothing", async () => {
+    const { PUT } = await import("@/web/pages/api/giltza/setup");
+    const { getConfig } = await import("@/db");
+    const { hasLocalAccount } = await import("@/db/local-account");
+    await clearSetupKeys();
+    globalThis.fetch = mock(async () => new Response(JSON.stringify({ version: "2026.1.0" }), { status: 200 }));
+    const request = new Request("http://localhost/api/giltza/setup", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ haUrl: "https://ha.test", haToken: "tok", externalUrl: "" }),
+    });
+    const res = (await PUT({ request, cookies: noCookies } as any)) as Response;
+    expect(res.status).toBe(400);
+    const body = (await res.json()) as any;
+    expect(body.field).toBe("localUsername");
+    expect(await getConfig("ha_url")).toBe("");
+    expect(await hasLocalAccount()).toBe(false);
+    await clearSetupKeys();
+  });
+
+  it("fresh standalone: unauthenticated dryRun probe still works without an account and saves nothing", async () => {
+    const { PUT } = await import("@/web/pages/api/giltza/setup");
+    const { getConfig } = await import("@/db");
+    await clearSetupKeys();
+    globalThis.fetch = mock(async () => new Response(JSON.stringify({ version: "2026.1.0" }), { status: 200 }));
+    const request = new Request("http://localhost/api/giltza/setup", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ haUrl: "https://ha.test", haToken: "tok", dryRun: true }),
+    });
+    const res = (await PUT({ request, cookies: noCookies } as any)) as Response;
+    expect(res.status).toBe(200);
+    expect(((await res.json()) as any).haVersion).toBe("2026.1.0");
+    expect(await getConfig("ha_url")).toBe("");
+    await clearSetupKeys();
+  });
+
+  it("rejects account fields once a local account exists (no silent overwrite)", async () => {
+    const { PUT } = await import("@/web/pages/api/giltza/setup");
+    await clearSetupKeys();
+    await createTestAccount("first");
+    const cookies = await adminCookies();
+    const request = new Request("http://localhost/api/giltza/setup", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ externalUrl: "", localUsername: "second", localPassword: STRONG }),
+    });
+    const res = (await PUT({ request, cookies } as any)) as Response;
+    expect(res.status).toBe(400);
+    expect(((await res.json()) as any).code).toBe("account_exists");
     await clearSetupKeys();
   });
 });

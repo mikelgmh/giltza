@@ -1,4 +1,5 @@
 import { IS_ADDON, explicitEntry } from "@/env";
+import { validateLocalAccountFields } from "./local-account";
 import { normalizeTrustedProxies } from "./trusted-proxies";
 import { HA_TIMEOUTS } from "./ha-client";
 
@@ -121,6 +122,8 @@ export interface SetupValues {
   /** Untrusted peer most often seen with forwarding headers (suggestion only). */
   suggestedProxy: string | null;
   managedByAddon: boolean;
+  /** Standalone only: whether a local administrator account exists yet. */
+  localAccountSet: boolean;
 }
 
 /**
@@ -136,11 +139,15 @@ export function computeSetupStatus(cfg: {
   managedByAddon: boolean;
   externalUrl: string;
   setupSeen: boolean;
+  /** Standalone: false = no local administrator account yet. Undefined
+   *  (legacy callers/tests) counts as set to keep old semantics. */
+  localAccount?: boolean;
 }): SetupStatus {
   const missing: string[] = [];
   if (!cfg.managedByAddon) {
     if (!cfg.haUrl) missing.push("haUrl");
     if (!cfg.haToken) missing.push("haToken");
+    if (cfg.localAccount === false) missing.push("localAccount");
   }
   if (missing.length === 0 && !cfg.setupSeen && !cfg.externalUrl) missing.push("web");
   return { complete: missing.length === 0, missing };
@@ -153,6 +160,10 @@ export interface SetupInput {
   haToken?: string;
   externalUrl?: string;
   trustedProxies?: string;
+  /** Local administrator account to create in the same save (standalone
+   *  first-run wizard / legacy migration). Both fields travel together. */
+  localUsername?: string;
+  localPassword?: string;
 }
 
 export interface SetupFieldError {
@@ -186,7 +197,7 @@ export function validateSetupInput(
   const b = body as Record<string, unknown>;
   const errors: SetupFieldError[] = [];
   const value: SetupInput = {};
-  const provided = ["haUrl", "haToken", "externalUrl", "trustedProxies"].filter(
+  const provided = ["haUrl", "haToken", "externalUrl", "trustedProxies", "localUsername", "localPassword"].filter(
     (k) => b[k] !== undefined,
   );
   if (provided.length === 0) {
@@ -214,6 +225,14 @@ export function validateSetupInput(
       errors.push({ field: "externalUrl", message: "externalUrl must be a valid http(s) URL or empty" });
     } else {
       value.externalUrl = normalizeExternalUrl(b.externalUrl);
+    }
+  }
+  if (b.localUsername !== undefined || b.localPassword !== undefined) {
+    const accErrors = validateLocalAccountFields(b.localUsername, b.localPassword);
+    for (const e of accErrors) errors.push(e);
+    if (accErrors.length === 0) {
+      value.localUsername = (b.localUsername as string).trim();
+      value.localPassword = b.localPassword as string;
     }
   }
   if (b.trustedProxies !== undefined) {

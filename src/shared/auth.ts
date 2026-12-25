@@ -1,16 +1,20 @@
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 
 /**
- * Admin sessions for the standalone web console (Home Assistant login).
+ * Admin sessions for the standalone web console.
  *
  * The add-on needs no sessions: the Supervisor ingress proxy authenticates
- * the HA user before proxying. Outside the add-on, the admin proves control
- * of Home Assistant (URL + long-lived token validated live against
- * `GET {haUrl}/api/config`) and the server answers with one of these signed
- * cookies (`session`). The subject is a fixed label — HA tokens carry no
- * stable user id over plain REST (see `probeHaAdmin` for the optional
- * websocket `is_admin` check) — so any valid HA token means "the person who
- * holds a HA credential", i.e. the home owner.
+ * the HA user before proxying. Outside the add-on the admin signs in with
+ * the LOCAL Giltza account (username + password created in the first-run
+ * wizard; see `POST /api/giltza/auth/login`) and the server answers with
+ * one of these signed cookies (`session`). Legacy installs created before
+ * local accounts existed may still authenticate once with the stored HA
+ * token to migrate (see the login endpoint). Either way the cookie is
+ * signed with `getSessionSecret()` — an independent secret (env
+ * `SESSION_SECRET` or a random DB row), NEVER derived from the HA token,
+ * so rotating the HA token never invalidates sessions by itself. The
+ * subject stays the fixed `SESSION_SUBJECT` label for compatibility with
+ * live sessions issued by older builds.
  */
 
 export interface AdminSession {
