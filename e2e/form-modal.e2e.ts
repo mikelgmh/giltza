@@ -804,3 +804,61 @@ test("D al deseleccionar una puerta se borra su error de límite: no reaparece a
   await page.locator(".form-dialog .form-footer .primary-button").click();
   await expect(page.locator("#guest-limit-1-error")).toBeVisible();
 });
+
+test("Escape en buscador geo: con resultados abiertos cierra solo la lista (diálogo presente, sin confirm, texto intacto); sin resultados sigue al trap", async ({ page }) => {
+  await page.route("**tiles.basemaps.cartocdn.com/**", (route) => route.abort());
+  await page.route("**demotiles.maplibre.org/**", (route) => route.abort());
+  await page.route("**photon.komoot.io/**", async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        features: [
+          { type: "Feature", properties: { name: "Calle Mayor", city: "Madrid", country: "España" }, geometry: { type: "Point", coordinates: [-3.7038, 40.4168] } },
+        ],
+      }),
+    });
+  });
+  await page.emulateMedia({ colorScheme: "light", reducedMotion: "no-preference" });
+  await openModal(page, 390, 1);
+
+  const openGeoWithResults = async () => {
+    await page.locator(".adv-toggle", { hasText: "Ubicación" }).click();
+    await page.locator(".device-choice", { hasText: "Limitar por ubicación" }).locator("input[type='checkbox']").check();
+    const search = page.locator(".geo-search input");
+    await expect(search).toBeVisible();
+    await search.fill("Calle Mayor");
+    await expect(page.locator(".geo-search-results")).toBeVisible();
+    await expect(page.locator(".geo-search-option")).toContainText("Calle Mayor");
+    return search;
+  };
+
+  // Sin nombre tecleado: el 1er Escape lo consume la lista (diálogo
+  // presente, sin confirm). El siguiente, ya sin resultados abiertos, NO
+  // lo intercepta el buscador: llega al trap — y como activar la geo ya
+  // ensucia el formulario, abre el confirm de descarte.
+  const searchClean = await openGeoWithResults();
+  await page.keyboard.press("Escape");
+  await expect(page.locator(".geo-search-results")).toHaveCount(0);
+  await expect(page.locator(".form-dialog")).toBeVisible();
+  await expect(page.getByText("¿Descartar cambios?")).toBeHidden();
+  await expect(searchClean).toHaveValue("Calle Mayor");
+  await expect(searchClean).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(page.getByText("¿Descartar cambios?")).toBeVisible();
+  await page.getByRole("button", { name: "Descartar cambios" }).click();
+  await expect(page.locator(".form-dialog")).toHaveCount(0);
+
+  // Sucio: Escape con resultados abiertos no dispara el confirm y los
+  // valores tecleados quedan intactos.
+  await page.locator(".page-heading .primary-button").first().click();
+  await expect(page.locator(".form-dialog")).toBeVisible();
+  await page.locator("#guest-name-input").fill("Ana Geo");
+  const searchDirty = await openGeoWithResults();
+  await page.keyboard.press("Escape");
+  await expect(page.locator(".geo-search-results")).toHaveCount(0);
+  await expect(page.locator(".form-dialog")).toBeVisible();
+  await expect(page.getByText("¿Descartar cambios?")).toBeHidden();
+  await expect(page.locator("#guest-name-input")).toHaveValue("Ana Geo");
+  await expect(searchDirty).toHaveValue("Calle Mayor");
+});

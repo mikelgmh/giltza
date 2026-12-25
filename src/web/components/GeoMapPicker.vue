@@ -187,7 +187,15 @@ function onSearchKeydown(e: KeyboardEvent): void {
     e.preventDefault();
     const pick = results.value[activeIndex.value] ?? results.value[0];
     if (pick) selectResult(pick);
-  } else if (e.key === "Escape") {
+  } else if (e.key === "Escape" && showResults.value) {
+    // Escape consumido: cierra solo los resultados. stopPropagation
+    // para que no burbujee hasta el trap del diálogo (que cerraría la
+    // modal o abriría el confirm de descarte), y preventDefault para
+    // que el UA no borre el texto del input type=search (su acción por
+    // defecto al Escape es vaciar el campo). Sin resultados abiertos
+    // no se intercepta: el Escape sigue su curso normal hacia el trap.
+    e.preventDefault();
+    e.stopPropagation();
     closeResults();
   }
 }
