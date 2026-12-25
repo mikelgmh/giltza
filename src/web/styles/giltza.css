@@ -2643,3 +2643,71 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
     animation: none !important;
   }
 }
+/* C04: dark primera pasada — SOLO página de invitado.
+ * Admin queda en light forzado declarado (:root color-scheme: light;
+ * el mapa admin, forzado a light, es coherente con ello). El dark
+ * completo de admin es proyecto aparte. Pares medidos ≥4,5:1 en C04. */
+.brand-logo-dark {
+  display: none;
+}
+@media (prefers-color-scheme: dark) {
+  body:has(.guest-page) {
+    --background: #10161F;
+    background: var(--background);
+  }
+  .guest-page {
+    color-scheme: dark;
+    --background: #10161F;
+    --foreground: #E8EEF4;
+    --card: #1A2431;
+    --card-foreground: #E8EEF4;
+    --primary: #7FA8C9;
+    --primary-foreground: #0D141D;
+    --primary-hover: #93BCD9;
+    --secondary: #273343;
+    --muted: #273343;
+    --muted-foreground: #A9B6C2;
+    --border: #3A4A5E;
+    --input: #8CA6BE;
+    --ring: #7FA8C9;
+    --text-faint: #A9B6C2;
+    --text-muted-2: #A9B6C2;
+    --text-muted-7: #A9B6C2;
+    --text-dim: #B4C0CC;
+    --text-eyebrow: #B4C0CC;
+    --text-base: #C7D3DF;
+    --text-secure: #A9B6C2;
+    --success: #9CC4A4;
+    --success-bg: #223227;
+    --success-border: #35543F;
+    --success-soft: #9CC4A4;
+    --warning: #E8C37A;
+    --warning-bg: #38301F;
+    --warning-border: #5C4E2C;
+    --warning-dot: #E8C37A;
+    --danger: #FDA99B;
+    --danger-hover: #FBC4B8;
+    --danger-bg: #3D2726;
+    --danger-border: #6E3A36;
+    --danger-strong: #FDA99B;
+    --danger-soft-bg: #3A2B2C;
+    --danger-soft-text: #E3A79E;
+    --danger-soft-dot: #E3A79E;
+    --danger-input-bg: #3D2726;
+    --guest-denied-icon: #E3A79E;
+    --guest-card-border: #33445A;
+    --dot-live: #7FB3C8;
+    --shadow-toast: rgb(0 0 0 / 40%);
+  }
+  /* En dark el relleno usa el foreground claro (10,95:1 sobre la pista)
+   * para que la etiqueta en difference siga legible sobre ambos. */
+  .guest-page .slide-fill {
+    background: var(--foreground);
+  }
+  .guest-page .brand-logo-light {
+    display: none;
+  }
+  .guest-page .brand-logo-dark {
+    display: block;
+  }
+}

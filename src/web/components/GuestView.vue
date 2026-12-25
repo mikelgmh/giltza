@@ -559,7 +559,7 @@ const geoAlert = ref(false);
 <template>
   <main class="guest-page">
     <header class="guest-header">
-      <a class="brand" :href="apiUrl('/')"><img class="brand-logo" :src="logoUrl" alt="giltza" width="32" height="32" /><span>giltza<span class="brand-dot">.</span></span></a>
+      <a class="brand" :href="apiUrl('/')"><img class="brand-logo brand-logo-light" :src="logoUrl" alt="giltza" width="32" height="32" /><img class="brand-logo brand-logo-dark" :src="apiUrl('/giltza-dark.svg')" alt="" aria-hidden="true" width="32" height="32" /><span>giltza<span class="brand-dot">.</span></span></a>
       <span class="secure-label"><Icon name="shield-check" :size="15" /> {{ t("g.demo") }}</span>
     </header>
     <section class="guest-content">
