@@ -265,6 +265,45 @@ describe("GET /api/giltza/setup", () => {
     expect(body.missing).toContain("localAccount");
   });
 
+  it("anonymous incomplete GET is redacted: no haUrl, externalUrl or trustedProxies (M4)", async () => {
+    const { GET } = await import("@/web/pages/api/giltza/setup");
+    const { setConfig } = await import("@/db");
+    await clearSetupKeys();
+    await setConfig("ha_url", "https://ha.secret.test");
+    await setConfig("ha_token", "tok");
+    await setConfig("external_url", "https://puertas.secret.test");
+    await setConfig("trusted_proxies", "10.1.1.1");
+    // setup_seen stays unset and no local account: incomplete, so the
+    // anonymous wizard bootstrap is allowed… but only redacted.
+    const anon = (await GET({
+      request: new Request("http://localhost/api/giltza/setup"),
+      cookies: noCookies,
+    } as any)) as Response;
+    expect(anon.status).toBe(200);
+    const anonBody = (await anon.json()) as any;
+    expect(anonBody.complete).toBe(false);
+    expect(anonBody.values.haUrl).toBe("");
+    expect(anonBody.values.externalUrl).toBe("");
+    expect(anonBody.values.trustedProxies).toBe("");
+    expect(anonBody.values.haToken).toBeUndefined();
+    // The minimum the wizard needs still arrives.
+    expect(typeof anonBody.values.haTokenSet).toBe("boolean");
+    expect(typeof anonBody.values.managedByAddon).toBe("boolean");
+    expect(anonBody.values.localAccountSet).toBe(false);
+    // An authenticated admin still sees the real values (Ajustes).
+    const cookies = await adminCookies();
+    const authed = (await GET({
+      request: new Request("http://localhost/api/giltza/setup"),
+      cookies,
+    } as any)) as Response;
+    expect(authed.status).toBe(200);
+    const authedBody = (await authed.json()) as any;
+    expect(authedBody.values.haUrl).toBe("https://ha.secret.test");
+    expect(authedBody.values.externalUrl).toBe("https://puertas.secret.test");
+    expect(authedBody.values.trustedProxies).toBe("10.1.1.1");
+    await clearSetupKeys();
+  });
+
   it("warns loudly in the server log when setup is incomplete with a public URL configured (M2)", async () => {
     const { GET } = await import("@/web/pages/api/giltza/setup");
     const { setConfig } = await import("@/db");

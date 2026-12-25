@@ -36,7 +36,7 @@ async function statusFor(eff: EffectiveConfig) {
   return computeSetupStatus({ ...eff, localAccount: await localAccountSet() });
 }
 
-async function values(): Promise<{ complete: boolean; missing: string[]; values: SetupValues }> {
+async function values(redacted = false): Promise<{ complete: boolean; missing: string[]; values: SetupValues }> {
   const eff = await getEffectiveConfig();
   const status = await statusFor(eff);
   // Suggestion only (never auto-trusted): dynamic import avoids a
@@ -51,10 +51,14 @@ async function values(): Promise<{ complete: boolean; missing: string[]; values:
     complete: status.complete,
     missing: status.missing,
     values: {
-      haUrl: eff.haUrl,
+      // Anonymous callers (setup incomplete: the public wizard bootstrap)
+      // get the minimum the wizard needs to render — never the configured
+      // HA URL, public URL or trusted-proxy list. Authenticated admins
+      // (Ajustes, wizard after step 1) always see the full values.
+      haUrl: redacted ? "" : eff.haUrl,
       haTokenSet: !!eff.haToken,
-      externalUrl: eff.externalUrl,
-      trustedProxies: eff.trustedProxies,
+      externalUrl: redacted ? "" : eff.externalUrl,
+      trustedProxies: redacted ? "" : eff.trustedProxies,
       suggestedProxy,
       managedByAddon: eff.managedByAddon,
       localAccountSet: await localAccountSet(),
@@ -63,15 +67,16 @@ async function values(): Promise<{ complete: boolean; missing: string[]; values:
 }
 
 export const GET: APIRoute = async ({ request, cookies, clientAddress }) => {
-  // Fresh installs must be able to read the (non-secret) setup state to show
+  // Fresh installs must be able to read the (redacted) setup state to show
   // the first-run wizard; completed installs require an admin.
   const eff = await getEffectiveConfig();
   const status = await statusFor(eff);
   warnIfIncompleteWithPublicUrl(status.complete, eff.externalUrl);
-  if (status.complete && !(await isFromHa(request, clientAddress)) && !(await getAdminUserId(request, cookies, clientAddress))) {
+  const authed = (await isFromHa(request, clientAddress)) || !!(await getAdminUserId(request, cookies, clientAddress));
+  if (status.complete && !authed) {
     return json({ error: "Forbidden", code: "forbidden" }, 403);
   }
-  return json(await values());
+  return json(await values(!authed));
 };
 
 export const PUT: APIRoute = async ({ request, cookies, clientAddress }) => {

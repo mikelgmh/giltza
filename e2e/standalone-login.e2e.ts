@@ -39,7 +39,9 @@ function valuesFor(mode: MockState["mode"]) {
     return { haUrl: "", haTokenSet: false, externalUrl: "", trustedProxies: "", suggestedProxy: null, managedByAddon: false, localAccountSet: true };
   }
   if (mode === "legacy") {
-    return { haUrl: "https://ha.test", haTokenSet: true, externalUrl: "", trustedProxies: "", suggestedProxy: null, managedByAddon: false, localAccountSet: false };
+    // Anonymous GET /setup is redacted since M4: the stored HA URL is
+    // never exposed without a session (the gate only asks for the token).
+    return { haUrl: "", haTokenSet: true, externalUrl: "", trustedProxies: "", suggestedProxy: null, managedByAddon: false, localAccountSet: false };
   }
   return { haUrl: "https://ha.test", haTokenSet: true, externalUrl: "", trustedProxies: "", suggestedProxy: null, managedByAddon: false, localAccountSet: true };
 }
@@ -228,9 +230,10 @@ test("legacy standalone: one-time HA token login, then create the local account"
   await mockApi(page, state);
 
   await page.goto("/");
-  // Legacy gate: stored HA URL is shown (not asked), only the token field.
+  // Legacy gate: only the token field (the stored URL stays server-side
+  // and is not exposed to anonymous callers — M4 redaction).
   await expect(page.getByText(/created with the old sign-in/)).toBeVisible();
-  await expect(page.getByText("https://ha.test")).toBeVisible();
+  await expect(page.getByLabel("Home Assistant URL")).toHaveCount(0);
   await expect(page.getByLabel("Access token")).toBeVisible();
   await expect(page.getByLabel("Username", { exact: true })).toHaveCount(0);
 
