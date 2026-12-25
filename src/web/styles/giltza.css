@@ -682,7 +682,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 }
 .people-table {
   border: 1px solid var(--border);
-  background: white;
+  background: var(--card);
   width: 100%;
   border-collapse: collapse;
   table-layout: fixed;
@@ -751,12 +751,15 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   opacity: 1;
 }
 .person-cell {
+  min-width: 0;
+}
+.person-inner {
   display: flex;
   align-items: center;
   gap: 10px;
   min-width: 0;
 }
-.person-cell > div:last-child {
+.person-inner > div:last-child {
   display: flex;
   flex-direction: column;
   min-width: 0;
@@ -773,9 +776,13 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   font-size: 11px;
 }
 .permission-cell {
+  min-width: 0;
+}
+.permission-inner {
   display: flex;
   flex-wrap: wrap;
   gap: 4px;
+  min-width: 0;
 }
 .permission-chip {
   display: inline-flex;
@@ -786,20 +793,31 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   border-radius: 4px;
   padding: 4px 6px;
   font-size: 11px;
-  white-space: nowrap;
+  max-width: 100%;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 .permission-chip svg {
+  flex: 0 0 auto;
   color: var(--primary);
 }
 .expiry-cell {
-  display: flex;
-  align-items: center;
-  gap: 6px;
   font-size: 11px;
   color: var(--text-status);
-  white-space: nowrap;
+  min-width: 0;
+}
+.expiry-inner {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.expiry-inner > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 .expiry-cell svg {
+  flex: 0 0 auto;
   color: var(--text-count);
 }
 .status-pill {
@@ -835,6 +853,9 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   background: var(--warning-dot);
 }
 .row-actions {
+  min-width: 0;
+}
+.row-actions-inner {
   display: flex;
   justify-content: flex-end;
   align-items: center;
@@ -2214,6 +2235,9 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   .table-head {
     display: none;
   }
+  .people-table, .people-table tbody, .people-table tr {
+    display: block;
+  }
   .person-row {
     display: block;
     position: relative;
@@ -2232,11 +2256,11 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   }
   .person-row > td:nth-child(2) {
     display: block;
-    padding: 8px 0 0 40px;
+    padding: 8px 96px 0 40px;
   }
   .person-row > td:nth-child(3) {
     display: block;
-    padding: 8px 0 0 40px;
+    padding: 8px 96px 0 40px;
     white-space: normal;
   }
   .person-row > td:nth-child(4) {

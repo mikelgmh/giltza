@@ -2375,22 +2375,27 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
               <tbody>
               <tr v-for="person in visibleGuests" :key="person.slug" :class="`person-row${guestIsTerminal(person) ? ' revoked-row' : ''}`">
                 <td class="person-cell">
-                  <div :class="`avatar avatar-${colorOf(person.slug)}`">{{ initialsOf(person.name) }}</div>
-                  <div>
-                    <strong>{{ person.name }}</strong
-                    ><small>{{ relationLabel(person.relation) }}</small>
+                  <div class="person-inner">
+                    <div :class="`avatar avatar-${colorOf(person.slug)}`">{{ initialsOf(person.name) }}</div>
+                    <div>
+                      <strong>{{ person.name }}</strong
+                      ><small>{{ relationLabel(person.relation) }}</small>
+                    </div>
                   </div>
                 </td>
                 <td class="permission-cell">
-                  <span v-for="entity in person.entities" :key="entity.id" class="permission-chip"
-                    ><Icon :name="presentDevice({ entity_id: entity.entityId, domain: entity.domain, state: null }).icon" :size="12" />{{ entity.name }}</span
-                  >
+                  <div class="permission-inner">
+                    <span v-for="entity in person.entities" :key="entity.id" class="permission-chip"
+                      ><Icon :name="presentDevice({ entity_id: entity.entityId, domain: entity.domain, state: null }).icon" :size="12" />{{ entity.name }}</span
+                    >
+                  </div>
                 </td>
-                <td class="expiry-cell"><Icon name="clock-3" :size="14" /><span>{{ expiryLabel(person) }}</span></td>
+                <td class="expiry-cell"><span class="expiry-inner"><Icon name="clock-3" :size="14" /><span>{{ expiryLabel(person) }}</span></span></td>
                 <td class="status-cell">
                   <span :class="guestStatusMeta(person).pillClass"><span /> {{ t(guestStatusMeta(person).labelKey) }}</span>
                 </td>
                 <td class="row-actions">
+                  <div class="row-actions-inner">
                   <button
                     class="more-action"
                     type="button"
@@ -2481,6 +2486,7 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
                         <Icon name="trash-2" :size="15" /> {{ t("c.menu.delete") }}
                       </button>
                     </div>
+                  </div>
                   </div>
                 </td>
               </tr>
