@@ -1668,13 +1668,18 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .view-panel-intro {
   min-height: 78px;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 12px;
   padding: 16px 18px;
   border-bottom: 1px solid var(--border);
 }
 .view-panel-intro > div {
-  flex: 1;
+  flex: 1 1 160px;
+  min-width: 0;
+}
+.view-panel-intro > button {
+  flex: 0 0 auto;
 }
 .view-panel-intro h2, .view-panel-intro h1 {
   margin: 0 0 3px;
@@ -1775,6 +1780,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   flex-direction: column;
   gap: 3px;
   flex: 1;
+  min-width: 0;
 }
 .event-copy strong {
   font-size: 12px;
@@ -1797,7 +1803,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   flex-wrap: wrap;
   align-items: center;
   gap: 10px;
-  padding: 0 18px 14px;
+  padding: 12px 18px 14px;
 }
 .act-filters .search-box {
   flex: 1 1 180px;
@@ -1843,8 +1849,17 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   justify-content: center;
   padding: 4px 18px 14px;
 }
+@media (min-width: 951px) and (max-width: 1180px) {
+  .act-filters .search-box {
+    flex-basis: 100%;
+  }
+}
+.event-copy strong, .event-copy small {
+  overflow-wrap: anywhere;
+}
 .event-copy code {
   font-size: 11px;
+  overflow-wrap: anywhere;
 }
 .schedule-panel {
   margin-top: 14px;
