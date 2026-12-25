@@ -189,6 +189,51 @@ describe("auth sessions (shared/auth)", () => {
     expect(a).toMatch(/^[0-9a-f]{64}$/);
     expect(a).toBe(b);
   });
+
+  it("fail-closed: placeholder/empty secrets verify nothing and mint nothing (b1)", async () => {
+    const { createHmac } = await import("node:crypto");
+    const { createSession, verifySession, verifyAdminSession, PLACEHOLDER_SESSION_SECRET } = await import("@/shared/auth");
+    // A token forged with the publicly-known placeholder signing key.
+    const data = `ha-admin:${Date.now() + 60_000}`;
+    const forged = `${data}:${createHmac("sha256", PLACEHOLDER_SESSION_SECRET).update(data).digest("hex")}`;
+    expect(verifySession(forged, PLACEHOLDER_SESSION_SECRET)).toBeNull();
+    expect(verifySession(forged, "")).toBeNull();
+    expect(verifySession(forged, "   ")).toBeNull();
+    expect(() => createSession("ha-admin", PLACEHOLDER_SESSION_SECRET)).toThrow();
+    expect(() => createSession("ha-admin", "")).toThrow();
+    // With the placeholder in env, verification must not accept the forged
+    // cookie (the effective secret is the DB-generated random one).
+    const saved = process.env.SESSION_SECRET;
+    process.env.SESSION_SECRET = PLACEHOLDER_SESSION_SECRET;
+    try {
+      expect(await verifyAdminSession(forged)).toBe(false);
+      const { getSessionSecret } = await import("@/shared/auth");
+      const effective = await getSessionSecret();
+      expect(effective).not.toBe(PLACEHOLDER_SESSION_SECRET);
+      expect(effective).toMatch(/^[0-9a-f]{64}$/);
+    } finally {
+      if (saved === undefined) delete process.env.SESSION_SECRET;
+      else process.env.SESSION_SECRET = saved;
+    }
+  });
+
+  it("fail-closed: a placeholder stored in the DB is replaced, never returned (b1)", async () => {
+    const { setConfig } = await import("@/db");
+    const { getSessionSecret, PLACEHOLDER_SESSION_SECRET } = await import("@/shared/auth");
+    const saved = process.env.SESSION_SECRET;
+    delete process.env.SESSION_SECRET;
+    try {
+      await setConfig("session_secret", PLACEHOLDER_SESSION_SECRET);
+      const fresh = await getSessionSecret();
+      expect(fresh).not.toBe(PLACEHOLDER_SESSION_SECRET);
+      expect(fresh).toMatch(/^[0-9a-f]{64}$/);
+      // …and the replacement persisted (stable across calls).
+      expect(await getSessionSecret()).toBe(fresh);
+    } finally {
+      if (saved === undefined) delete process.env.SESSION_SECRET;
+      else process.env.SESSION_SECRET = saved;
+    }
+  });
 });
 
 describe("POST /api/giltza/auth/login (local account)", () => {

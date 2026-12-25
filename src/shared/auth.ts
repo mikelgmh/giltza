@@ -38,6 +38,14 @@ export const SESSION_COOKIE = "session";
 export const MIGRATION_SUBJECT = "ha-migration";
 export const MIGRATION_TTL = 10 * 60 * 1000; // 10 minutes
 
+/** Known placeholder that must NEVER be accepted as a signing secret. */
+export const PLACEHOLDER_SESSION_SECRET = "change-me-in-production";
+
+function usableSecret(raw: string | null | undefined): string {
+  const t = (raw ?? "").trim();
+  return t && t !== PLACEHOLDER_SESSION_SECRET ? t : "";
+}
+
 function sign(data: string, secret: string): string {
   return createHmac("sha256", secret).update(data).digest("hex");
 }
@@ -47,17 +55,23 @@ function safeEqual(a: string, b: string): boolean {
   return timingSafeEqual(Buffer.from(a), Buffer.from(b));
 }
 
-/** Create a signed session token for `subject` (pure: secret is passed in). */
+/** Create a signed session token for `subject` (pure: secret is passed in).
+ *  Fail-closed: an empty or placeholder secret can never mint a session. */
 export function createSession(subject: string, secret: string, ttlMs: number = SESSION_TTL): string {
   const clean = String(subject).trim();
   if (!clean || clean.includes(":")) throw new Error("Invalid session subject");
+  const usable = usableSecret(secret);
+  if (!usable) throw new Error("Refusing to create a session with an empty or placeholder secret");
   const data = `${clean}:${Date.now() + ttlMs}`;
-  return `${data}:${sign(data, secret)}`;
+  return `${data}:${sign(data, usable)}`;
 }
 
-/** Verify a session token against `secret`. Returns the session or null. */
+/** Verify a session token against `secret`. Returns the session or null.
+ *  Fail-closed: an empty/placeholder secret verifies nothing, ever. */
 export function verifySession(token: string, secret: string): AdminSession | null {
-  if (!token || !secret) return null;
+  const usable = usableSecret(secret);
+  if (!token || !usable) return null;
+  secret = usable;
   const idx = token.lastIndexOf(":");
   if (idx < 0) return null;
   const data = token.slice(0, idx);
@@ -76,23 +90,27 @@ export function verifySession(token: string, secret: string): AdminSession | nul
  * Effective signing secret: the `SESSION_SECRET` env var wins; otherwise the
  * persisted `session_secret` row in the DB (generated once on first boot).
  * Read live from `process.env` so tests and operators can rotate it without
- * a restart. The historic `"change-me-in-production"` value is treated
- * as unset.
+ * a restart. FAIL-CLOSED: the historic `"change-me-in-production"`
+ * placeholder (in env OR stored in the DB by an old install) is treated as
+ * unset — never returned as a valid secret — and when no usable secret can
+ * be obtained (e.g. DB down with no env secret) this returns "" so session
+ * creation refuses and verification denies everything, instead of ever
+ * falling back to a guessable value.
  */
 export async function getSessionSecret(): Promise<string> {
-  const env = ((process.env.SESSION_SECRET ?? "") || "").trim();
-  if (env && env !== "change-me-in-production") return env;
+  const env = usableSecret(process.env.SESSION_SECRET);
+  if (env) return env;
   try {
     const { getConfig, setConfig } = await import("@/db/config");
-    const stored = await getConfig("session_secret");
-    if (stored && stored.trim()) return stored;
+    const stored = usableSecret(await getConfig("session_secret"));
+    if (stored) return stored;
     const fresh = randomBytes(32).toString("hex");
     await setConfig("session_secret", fresh);
     console.log("🔑 Generated a new session secret (stored in the database).");
     return fresh;
   } catch {
-    // DB unavailable (unit tests): fall back to the env value as-is.
-    return env;
+    // DB unavailable and no usable env secret: fail closed.
+    return "";
   }
 }
 
