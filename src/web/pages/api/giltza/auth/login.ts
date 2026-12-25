@@ -1,7 +1,7 @@
 import type { APIRoute } from "astro";
 import { IS_ADDON } from "@/env";
 import { isFromHa } from "@/shared/admin-auth";
-import { createAdminSession } from "@/shared/auth";
+import { createAdminSession, createMigrationSession, MIGRATION_TTL } from "@/shared/auth";
 import { sessionCookieHeader } from "@/shared/session-cookie";
 import { probeHaAdmin, getEffectiveConfig } from "@/shared/setup";
 import { createRateLimiter } from "@/shared/rate-limit";
@@ -33,6 +33,21 @@ function sessionResponse(request: Request, extra: Record<string, unknown>) {
 }
 
 /**
+ * Migration response: the cookie carries the narrow migration subject
+ * (short TTL), NOT a dashboard session — every dashboard endpoint
+ * answers 403 to it; only POST /auth/create-local-account accepts it.
+ */
+function migrationSessionResponse(request: Request) {
+  return createMigrationSession().then((session) => {
+    const headers = { "Set-Cookie": sessionCookieHeader(session, request, MIGRATION_TTL) };
+    return new Response(JSON.stringify({ ok: true, needsLocalAccount: true }), {
+      status: 200,
+      headers: { "Content-Type": "application/json", ...headers },
+    });
+  });
+}
+
+/**
  * POST /api/giltza/auth/login — standalone admin login.
  *
  * Normal mode (a local administrator account exists): body
@@ -49,9 +64,12 @@ function sessionResponse(request: Request, extra: Record<string, unknown>) {
  * administrator (`isAdmin === true`): the `null` "role unknown" outcome
  * that the old HA login tolerated is refused here (403), because this
  * one-time step is what claims the first local account. On success a
- * session is issued with `needsLocalAccount: true`; the client must then
- * create the local account (POST /auth/create-local-account) before the
- * console opens. Once a local account exists this mode is refused
+ * SCOPED migration session is issued (subject `ha-migration`, 10-min
+ * TTL, `needsLocalAccount: true`): it authenticates nothing else — the
+ * client must then create the local account
+ * (POST /auth/create-local-account, the one endpoint that accepts it)
+ * before the console opens, and creating the account kills it. Once a
+ * local account exists this mode is refused
  * outright, so the HA token is asked exactly once in an install's
  * lifetime: in the first-run wizard (fresh installs) or in this one-time
  * migration (legacy installs).
@@ -125,7 +143,7 @@ export const POST: APIRoute = async ({ request, cookies, clientAddress }) => {
         403,
       );
     }
-    return sessionResponse(request, { needsLocalAccount: true });
+    return migrationSessionResponse(request);
   }
 
   return json({ error: "username and password are required", code: "invalid_body", field: "username" }, 400);

@@ -1,7 +1,7 @@
 import type { APIRoute } from "astro";
 import { IS_ADDON } from "@/env";
 import { getAdminUserId } from "@/shared/admin-auth";
-import { createAdminSession } from "@/shared/auth";
+import { createAdminSession, verifyMigrationSession, SESSION_COOKIE } from "@/shared/auth";
 import { sessionCookieHeader } from "@/shared/session-cookie";
 import { getEffectiveConfig } from "@/shared/setup";
 import { validateLocalAccountFields, normalizeLocalUsername } from "@/shared/local-account";
@@ -19,8 +19,12 @@ import { json } from "@/shared/giltza";
  *   created and a `session` cookie is issued in the same response, so
  *   step 2 (HA URL+token via PUT /setup) runs under that local session.
  * - Legacy install (complete HA config stored by the old flow, no
- *   account yet): a session is required — either a live pre-update
- *   session or the one issued by the one-time HA-token migration login.
+ *   account yet): an admin-capable credential is required — either a
+ *   live pre-update session or the scoped migration session from the
+ *   one-time HA-token login. The migration session is accepted ONLY
+ *   here (every dashboard endpoint 403s it), carries a 10-min TTL, and
+ *   is upgraded to a full session cookie in this response — by then the
+ *   account exists, which kills the migration credential itself.
  * - Any account already exists: 409, never overwrite.
  * - Add-on mode: 400 (ingress needs no local account).
  *
@@ -38,13 +42,16 @@ export const POST: APIRoute = async ({ request, cookies, clientAddress }) => {
   }
 
   const admin = await getAdminUserId(request, cookies, clientAddress);
+  const viaMigration = await verifyMigrationSession(cookies.get(SESSION_COOKIE)?.value);
+  const hasSession = admin === "session" || viaMigration;
   const eff = await getEffectiveConfig();
   const hasCompleteHaConfig = !!eff.haUrl && !!eff.haToken;
   // Unauthenticated creation is only the fresh-install step 1: once a
   // complete HA config exists (legacy install), claiming the first local
-  // account requires proving HA ownership via a session first.
-  const freshUnauthenticated = admin !== "session" && !hasCompleteHaConfig;
-  if (admin !== "session" && !freshUnauthenticated) {
+  // account requires proving HA ownership via a session first (full
+  // pre-update session or the scoped migration session).
+  const freshUnauthenticated = !hasSession && !hasCompleteHaConfig;
+  if (!hasSession && !freshUnauthenticated) {
     return json({ error: "Forbidden", code: "forbidden" }, 403);
   }
 
@@ -64,6 +71,16 @@ export const POST: APIRoute = async ({ request, cookies, clientAddress }) => {
   try {
     const acc = await createLocalAccount(username, password);
     const payload = { ok: true, username: acc.username || normalizeLocalUsername(username) };
+    if (viaMigration) {
+      // Upgrade in place: the browser gets a full admin session now that
+      // the account exists (which also instantly kills the presented
+      // migration credential for any other holder of a copy).
+      const session = await createAdminSession();
+      return new Response(JSON.stringify(payload), {
+        status: 200,
+        headers: { "Content-Type": "application/json", "Set-Cookie": sessionCookieHeader(session, request) },
+      });
+    }
     if (freshUnauthenticated) {
       // Step 1 just proved nothing yet beyond being first on a fresh
       // install — issue the local session so step 2 (HA) runs under it.

@@ -26,6 +26,18 @@ export const SESSION_SUBJECT = "ha-admin";
 export const SESSION_TTL = 12 * 60 * 60 * 1000; // 12 hours
 export const SESSION_COOKIE = "session";
 
+/**
+ * Legacy-migration session subject: a deliberately narrow credential,
+ * valid only to create the first local account (see
+ * POST /auth/create-local-account). It is NOT an admin session:
+ * `verifyAdminSession`/`getAdminUserId` never accept it, so every
+ * dashboard endpoint answers 403 to it. Short TTL, and it dies the
+ * moment a local account exists (state-bound invalidation in
+ * `verifyMigrationSession`).
+ */
+export const MIGRATION_SUBJECT = "ha-migration";
+export const MIGRATION_TTL = 10 * 60 * 1000; // 10 minutes
+
 function sign(data: string, secret: string): string {
   return createHmac("sha256", secret).update(data).digest("hex");
 }
@@ -96,4 +108,30 @@ export async function verifyAdminSession(token: string | null | undefined): Prom
   if (!secret) return false;
   const s = verifySession(token, secret);
   return s !== null && s.subject === SESSION_SUBJECT;
+}
+
+/** Create a short-lived, create-account-only migration session. */
+export async function createMigrationSession(): Promise<string> {
+  return createSession(MIGRATION_SUBJECT, await getSessionSecret(), MIGRATION_TTL);
+}
+
+/**
+ * Verify a migration session: signature + subject + TTL… and state.
+ * Once a local administrator account exists, migration sessions are
+ * dead by construction (the one thing they existed for is done), so a
+ * copied pre-creation cookie upgrades to nothing.
+ */
+export async function verifyMigrationSession(token: string | null | undefined): Promise<boolean> {
+  if (!token) return false;
+  const secret = await getSessionSecret();
+  if (!secret) return false;
+  const s = verifySession(token, secret);
+  if (s === null || s.subject !== MIGRATION_SUBJECT) return false;
+  try {
+    const { hasLocalAccount } = await import("@/db/local-account");
+    if (await hasLocalAccount()) return false;
+  } catch {
+    return false; // fail closed: cannot prove the pre-account state
+  }
+  return true;
 }

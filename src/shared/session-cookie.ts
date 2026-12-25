@@ -18,7 +18,7 @@ export function isSecureRequest(request: Request | undefined): boolean {
  * TLS-terminating proxy the `X-Forwarded-Proto: https` header (set by
  * Caddy/Nginx/Cloudflare) triggers it — the proxy MUST send it (see README).
  */
-export function sessionCookieHeader(value: string, request?: Request): string {
+export function sessionCookieHeader(value: string, request?: Request, ttlMs: number = SESSION_TTL): string {
   const secure = isSecureRequest(request);
-  return `${SESSION_COOKIE}=${value}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${Math.floor(SESSION_TTL / 1000)}${secure ? "; Secure" : ""}`;
+  return `${SESSION_COOKIE}=${value}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${Math.floor(ttlMs / 1000)}${secure ? "; Secure" : ""}`;
 }

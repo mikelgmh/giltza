@@ -866,12 +866,16 @@ const newPasswordConfirm = ref("");
 const createBusy = ref(false);
 const createErrors = ref<Record<string, string>>({});
 
-async function checkAuth(): Promise<{ admin: boolean; needsLocalAccount: boolean }> {
+async function checkAuth(): Promise<{ admin: boolean; needsLocalAccount: boolean; migrationSession: boolean }> {
   try {
-    const s = await api<{ admin: boolean; needsLocalAccount?: boolean }>("/api/giltza/auth/status");
-    return { admin: s.admin === true, needsLocalAccount: s.needsLocalAccount === true };
+    const s = await api<{ admin: boolean; needsLocalAccount?: boolean; migrationSession?: boolean }>("/api/giltza/auth/status");
+    return {
+      admin: s.admin === true,
+      needsLocalAccount: s.needsLocalAccount === true,
+      migrationSession: s.migrationSession === true,
+    };
   } catch {
-    return { admin: false, needsLocalAccount: false };
+    return { admin: false, needsLocalAccount: false, migrationSession: false };
   }
 }
 
@@ -993,7 +997,7 @@ function onSetupAddFirstDoor(): void {
 onMounted(async () => {
   await loadSetup();
   prefillSettings();
-  const { admin, needsLocalAccount } = await checkAuth();
+  const { admin, needsLocalAccount, migrationSession } = await checkAuth();
   const values = setupStatus.value?.values;
   // Fresh standalone install: no HA config anywhere and no local account.
   // The wizard is public and is the ONLY place HA URL+token are asked
@@ -1010,6 +1014,11 @@ onMounted(async () => {
   if (admin && needsLocalAccount) {
     // Legacy install with a live session: keep the session, but the local
     // account must be created once before the console opens.
+    authState.value = "create-account";
+  } else if (!admin && migrationSession) {
+    // Scoped migration session from an earlier HA-token login in this
+    // browser: go straight back to creating the account (valid 10 min),
+    // without asking for the HA token again.
     authState.value = "create-account";
   } else if (admin) {
     await enterConsole();

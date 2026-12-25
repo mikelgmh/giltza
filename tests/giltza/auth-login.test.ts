@@ -281,7 +281,7 @@ describe("POST /api/giltza/auth/login (legacy HA migration, no local account)", 
     expect(r.setCookie).toBeNull();
   });
 
-  it("emits a session flagged needsLocalAccount for a proven admin token on the stored HA", async () => {
+  it("emits a scoped migration session (not admin, short TTL) for a proven admin token", async () => {
     await seedStoredHa();
     wsBehavior = { isAdmin: true };
     mockHaConfig();
@@ -289,10 +289,23 @@ describe("POST /api/giltza/auth/login (legacy HA migration, no local account)", 
     expect(r.status).toBe(200);
     expect(r.body.ok).toBe(true);
     expect(r.body.needsLocalAccount).toBe(true);
+    // Cookie Max-Age reflects the short migration TTL (10 min), not 12h.
+    expect(r.setCookie).toContain("Max-Age=600");
     const session = sessionFromSetCookie(r.setCookie);
-    const { getAdminUserId } = await import("@/shared/admin-auth");
+    const parts = session.split(":");
+    expect(parts[0]).toBe("ha-migration");
+    const expiresAt = Number(parts[1]);
+    expect(expiresAt - Date.now()).toBeLessThanOrEqual(10 * 60 * 1000);
+    expect(expiresAt - Date.now()).toBeGreaterThan(0);
+    // Indistinguishable from anonymous for every admin purpose…
+    const { getAdminUserId, hasAdminSession } = await import("@/shared/admin-auth");
     const request = new Request("http://localhost/api/giltza/status");
-    expect(await getAdminUserId(request, cookiesWith(session))).toBe("session");
+    expect(await getAdminUserId(request, cookiesWith(session))).toBeNull();
+    expect(await hasAdminSession(cookiesWith(session))).toBe(false);
+    const { verifyAdminSession, verifyMigrationSession } = await import("@/shared/auth");
+    expect(await verifyAdminSession(session)).toBe(false);
+    // …but valid for its single purpose while no account exists.
+    expect(await verifyMigrationSession(session)).toBe(true);
   });
 
   it("returns 403 for a valid non-admin HA user", async () => {
@@ -370,7 +383,27 @@ describe("POST /api/giltza/auth/login (legacy HA migration, no local account)", 
     const legacy = await login({ haToken: "stored-tok" });
     expect(legacy.status).toBe(200);
     expect(legacy.body.needsLocalAccount).toBe(true);
-    const cookies = cookiesWith(sessionFromSetCookie(legacy.setCookie));
+    const migrationToken = sessionFromSetCookie(legacy.setCookie);
+    const cookies = cookiesWith(migrationToken);
+
+    // The migration cookie opens NOTHING on the dashboard: GET and PUT
+    // of protected endpoints answer 403 (indistinguishable from anon).
+    const { GET: statusGet } = await import("@/web/pages/api/giltza/status");
+    const dashGet = (await statusGet({
+      request: new Request("http://localhost/api/giltza/status"),
+      cookies,
+    } as any)) as Response;
+    expect(dashGet.status).toBe(403);
+    const { PUT: setupPut } = await import("@/web/pages/api/giltza/setup");
+    const dashPut = (await setupPut({
+      request: new Request("http://localhost/api/giltza/setup", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ externalUrl: "https://x.example.com" }),
+      }),
+      cookies,
+    } as any)) as Response;
+    expect(dashPut.status).toBe(403);
 
     const { POST: createAccountPost } = await import("@/web/pages/api/giltza/auth/create-local-account");
 
@@ -408,6 +441,18 @@ describe("POST /api/giltza/auth/login (legacy HA migration, no local account)", 
     } as any)) as Response;
     expect(okRes.status).toBe(200);
     expect(((await okRes.json()) as any).username).toBe("owner");
+    // Creation upgraded the browser to a full session cookie…
+    const upgraded = sessionFromSetCookie(okRes.headers.get("set-cookie"));
+    const { getAdminUserId } = await import("@/shared/admin-auth");
+    const { verifyMigrationSession } = await import("@/shared/auth");
+    expect(await getAdminUserId(new Request("http://localhost/api/giltza/status"), cookiesWith(upgraded))).toBe("session");
+    // …and the presented migration cookie is now dead everywhere.
+    expect(await verifyMigrationSession(migrationToken)).toBe(false);
+    const afterGet = (await statusGet({
+      request: new Request("http://localhost/api/giltza/status"),
+      cookies,
+    } as any)) as Response;
+    expect(afterGet.status).toBe(403);
 
     // Second creation attempt: 409.
     const againRes = (await createAccountPost({
