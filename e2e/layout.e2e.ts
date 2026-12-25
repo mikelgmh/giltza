@@ -170,6 +170,20 @@ test("Personas 390: row actions do not overlap permission chips", async ({ page 
   expect(overlap).toBe(0);
 });
 
+test("Personas 320 (T-B): long name wraps fully visible (not one-line truncated), title carries it, no overflow", async ({ page }) => {
+  await openConsole(page, 320);
+  expect(await hOverflow(page)).toBeLessThanOrEqual(1);
+  const name = page.locator(".person-row .person-cell strong").first();
+  await expect(name).toHaveText(GUESTS[0].name);
+  await expect(name).toHaveAttribute("title", GUESTS[0].name);
+  const box = await name.boundingBox();
+  expect(box).not.toBeNull();
+  // Wrapped over multiple lines (one 11px line is ~17px tall), not clipped.
+  expect((box as Box).height).toBeGreaterThan(24);
+  const clipped = await name.evaluate((el) => el.scrollHeight - el.clientHeight);
+  expect(clipped).toBeLessThanOrEqual(1);
+});
+
 test("Personas 390 (1.3.1): thead stays in the tree sr-only and each mobile cell carries its field label", async ({ page }) => {
   await openConsole(page, 390);
   expect(await hOverflow(page)).toBeLessThanOrEqual(1);

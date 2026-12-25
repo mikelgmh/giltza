@@ -2311,6 +2311,9 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   }
   .person-cell strong {
     max-width: 155px;
+    white-space: normal;
+    overflow: visible;
+    overflow-wrap: anywhere;
   }
   .person-cell .avatar {
     width: 31px;

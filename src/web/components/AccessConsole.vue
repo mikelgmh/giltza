@@ -2378,7 +2378,7 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
                   <div class="person-inner">
                     <div :class="`avatar avatar-${colorOf(person.slug)}`">{{ initialsOf(person.name) }}</div>
                     <div>
-                      <strong>{{ person.name }}</strong
+                      <strong :title="person.name">{{ person.name }}</strong
                       ><small>{{ relationLabel(person.relation) }}</small>
                     </div>
                   </div>
