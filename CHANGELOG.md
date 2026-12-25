@@ -1,3 +1,15 @@
+## [2.18.1](https://github.com/mikelgmh/giltza/compare/v2.18.0...v2.18.1) (2026-12-25)
+
+
+### Bug Fixes
+
+* **web:** keep long mobile names clear of the status pill (T-D) ([2c96697](https://github.com/mikelgmh/giltza/commit/2c966974cec06e77cd08bc9b11a0ae67811c4b1a))
+* **web:** keep people-table cells in table layout at every width ([e42935a](https://github.com/mikelgmh/giltza/commit/e42935a60bd942d527dafed0b8bc5a3da2faae3c))
+* **web:** keep table headers available at <=700px (1.3.1 pattern A) ([795b756](https://github.com/mikelgmh/giltza/commit/795b75617a4897a270b04ad32b74e452b1878c14))
+* **web:** show long guest names fully on mobile (wrap + title) ([48d2036](https://github.com/mikelgmh/giltza/commit/48d20362122f0b5b726b49acfa9ebb38d648b814))
+* **web:** stop activity header/filters squeezing and gluing ([6d6298b](https://github.com/mikelgmh/giltza/commit/6d6298b027a05a987a6bab831ec9c2e70f7444e3))
+* **web:** wrap header toolbars/banners and fit mobile nav+metrics at 320px ([51e204b](https://github.com/mikelgmh/giltza/commit/51e204bdfbef5ae9e38330c9448711048294b09b))
+
 # [2.18.0](https://github.com/mikelgmh/giltza/compare/v2.17.3...v2.18.0) (2026-12-25)
 
 
