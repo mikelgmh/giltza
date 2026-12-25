@@ -2518,7 +2518,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 }
 .slide-track {
   position: relative;
-  height: 56px;
+  height: 60px;
   margin: 19px 0 12px;
   background: var(--secondary);
   border: 1px solid var(--secondary);
@@ -2615,7 +2615,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   position: absolute;
   z-index: 4;
   left: 4px;
-  top: 4px;
+  top: 6px;
   width: 48px;
   height: 48px;
   display: grid;
@@ -2657,11 +2657,6 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 }
 .slide-track:not(.sliding) .slide-knob, .slide-track:not(.sliding) .slide-fill {
   transition: transform .25s ease, width .25s ease;
-}
-@media (max-width: 700px) {
-  .slide-track {
-    height: 60px;
-  }
 }
 .guest-expiry {
   display: flex;
@@ -3136,17 +3131,25 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .slide-knob:focus-visible {
   /* Anillo de foco de dos capas, espejo del perímetro compuesto del knob
    * en reposo: interior de 2px --primary pegado al borde y exterior hasta
-   * 5px --card (sin outline que lo duplicara). Ningún color único llega
+   * 4px --card (sin outline que lo duplicara). Ningún color único llega
    * a 3:1 contra relleno y pista a la vez en claro (máximo mínimo teórico
    * 2,80:1), así que cada capa sostiene el segmento sobre un fondo: la
    * exterior --card contra el relleno (9,21:1 claro / 13,40:1 oscuro) y
    * la interior --primary contra la pista (7,81:1 claro / 5,09:1 oscuro).
    * La sombra difusa de elevación se conserva como tercera capa sin
    * spread, debajo de ambas (la primera capa listada pinta encima): no
-   * tiñe los colores del anillo. Pendiente de re-verificación puntual de
-   * Accessibility. */
+   * tiñe los colores del anillo.
+   * Recorte (Accessibility sobre 46333a8): la pista tiene overflow hidden
+   * y la caja útil (60px menos el borde de 1px por lado = 58px) deja
+   * huecos alrededor del knob de 48px de 6px arriba (top 6px), 4px abajo,
+   * 4px a la izquierda en reposo y 4px a la derecha al 100% (maxSlide):
+   * todos >= el spread total de 4px, así que el anillo nunca se trunca
+   * en ningún lado ni posición, en escritorio ni en móvil (la pista es
+   * de 60px en ambos). Con la pista de 56px de escritorio el hueco
+   * inferior era de 2px y la capa --card exterior quedaba recortada.
+   * Pendiente de re-verificación puntual de Accessibility. */
   outline: none;
-  box-shadow: 0 0 0 2px var(--primary), 0 0 0 5px var(--card), 0 1px 4px var(--shadow-toast);
+  box-shadow: 0 0 0 2px var(--primary), 0 0 0 4px var(--card), 0 1px 4px var(--shadow-toast);
 }
 .unlock-button[aria-disabled="true"] {
   opacity: .7;

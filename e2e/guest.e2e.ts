@@ -44,9 +44,9 @@ async function mockAccess(page: Page, respond: (route: Route) => Promise<void> |
   await page.route("**/api/giltza/guests/*/access", respond);
 }
 
-async function mockOpen(page: Page, onOpen: () => void): Promise<void> {
+async function mockOpen(page: Page, onOpen: () => Promise<void> | void): Promise<void> {
   await page.route("**/api/giltza/open", async (route) => {
-    onOpen();
+    await onOpen();
     await route.fulfill({
       status: 200,
       contentType: "application/json",
@@ -145,6 +145,157 @@ async function sliderStyles(page: Page): Promise<SliderStyles> {
         pointerEvents: after.pointerEvents,
       },
     };
+  });
+}
+
+interface BoxRect {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+interface SliderGeometry {
+  track: BoxRect;
+  knob: BoxRect;
+  trackBorderTopWidth: number;
+}
+
+/** Viewport-relative boxes of track and knob, for ring-clipping geometry:
+ *  the track clips with overflow:hidden, so the knob's gaps against the
+ *  track padding box (border-box inset by the 1px border) must be >= the
+ *  4px total focus-ring spread on every side. */
+async function sliderGeometry(page: Page): Promise<SliderGeometry> {
+  return page.evaluate(() => {
+    const box = (el: Element) => {
+      const r = el.getBoundingClientRect();
+      return { x: r.x, y: r.y, width: r.width, height: r.height };
+    };
+    const track = document.querySelector(".slide-track") as HTMLElement;
+    const knob = document.querySelector(".slide-knob") as HTMLElement;
+    return {
+      track: box(track),
+      knob: box(knob),
+      trackBorderTopWidth: parseFloat(getComputedStyle(track).borderTopWidth),
+    };
+  });
+}
+
+type RingSide = "top" | "bottom" | "left" | "right";
+
+interface RingSample {
+  side: RingSide;
+  layer: "interior" | "exterior";
+  /** CSS px relative to the track border-box origin. */
+  x: number;
+  y: number;
+}
+
+/** Sample PNG screenshot pixels at CSS-relative points by decoding the
+ *  screenshot in the page itself (no extra dependency): the PNG is loaded
+ *  as an Image, drawn to a canvas and read back pixel by pixel. */
+async function sampleScreenshotPixels(
+  page: Page,
+  png: Buffer,
+  trackWidth: number,
+  trackHeight: number,
+  points: RingSample[],
+): Promise<RGB[]> {
+  return page.evaluate(
+    async ({ b64, trackW, trackH, pts }) => {
+      const img = new Image();
+      img.src = `data:image/png;base64,${b64}`;
+      await img.decode();
+      const canvas = document.createElement("canvas");
+      canvas.width = img.naturalWidth;
+      canvas.height = img.naturalHeight;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) throw new Error("2d canvas context unavailable");
+      ctx.drawImage(img, 0, 0);
+      const scaleX = img.naturalWidth / trackW;
+      const scaleY = img.naturalHeight / trackH;
+      return pts.map((p) => {
+        const px = Math.min(img.naturalWidth - 1, Math.max(0, Math.floor(p.x * scaleX)));
+        const py = Math.min(img.naturalHeight - 1, Math.max(0, Math.floor(p.y * scaleY)));
+        const d = ctx.getImageData(px, py, 1, 1).data;
+        return [d[0], d[1], d[2]] as [number, number, number];
+      });
+    },
+    { b64: png.toString("base64"), trackW: trackWidth, trackH: trackHeight, pts: points },
+  );
+}
+
+function colourDistance(a: RGB, b: RGB): number {
+  return Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+}
+
+/**
+ * Assert the focused knob ring is complete and unclipped on all four sides
+ * in a track screenshot (not just computed styles): the track is 60px tall
+ * in every viewport, the knob gaps against the padding box are top 6px /
+ * bottom 4px / left and right >= 4px (never below the 4px spread), and a
+ * sampled pixel 1px outside the knob reads the interior --primary layer
+ * while a pixel 3px outside reads the exterior --card layer on each side,
+ * all strictly inside the track border box.
+ */
+async function expectCompleteRing(
+  page: Page,
+  styles: SliderStyles,
+  png: Buffer,
+  where: string,
+): Promise<void> {
+  const g = await sliderGeometry(page);
+  const border = g.trackBorderTopWidth;
+  expect(g.track.height, `${where} track height`).toBe(60);
+  expect(g.knob.width, `${where} knob width`).toBe(48);
+  expect(g.knob.height, `${where} knob height`).toBe(48);
+
+  const gapTop = g.knob.y - (g.track.y + border);
+  const gapBottom = g.track.y + g.track.height - border - (g.knob.y + g.knob.height);
+  const gapLeft = g.knob.x - (g.track.x + border);
+  const gapRight = g.track.x + g.track.width - border - (g.knob.x + g.knob.width);
+  // Exact design gaps (top 6, bottom 4) and every side >= the 4px spread:
+  // nothing the ring paints can fall outside the clipping padding box.
+  expect(gapTop, `${where} top gap`).toBeCloseTo(6, 0);
+  expect(gapBottom, `${where} bottom gap`).toBeCloseTo(4, 0);
+  for (const [side, gap] of [["top", gapTop], ["bottom", gapBottom], ["left", gapLeft], ["right", gapRight]] as const) {
+    expect(gap, `${where} ${side} gap >= spread`).toBeGreaterThanOrEqual(3.99);
+  }
+
+  const kx = g.knob.x - g.track.x;
+  const ky = g.knob.y - g.track.y;
+  const cx = kx + g.knob.width / 2;
+  const cy = ky + g.knob.height / 2;
+  const points: RingSample[] = [
+    { side: "top", layer: "interior", x: cx, y: ky - 1 },
+    { side: "top", layer: "exterior", x: cx, y: ky - 3 },
+    { side: "bottom", layer: "interior", x: cx, y: ky + g.knob.height + 1 },
+    { side: "bottom", layer: "exterior", x: cx, y: ky + g.knob.height + 3 },
+    { side: "left", layer: "interior", x: kx - 1, y: cy },
+    { side: "left", layer: "exterior", x: kx - 3, y: cy },
+    { side: "right", layer: "interior", x: kx + g.knob.width + 1, y: cy },
+    { side: "right", layer: "exterior", x: kx + g.knob.width + 3, y: cy },
+  ];
+  for (const p of points) {
+    expect(p.x, `${where} ${p.side} ${p.layer} sample inside track`).toBeGreaterThanOrEqual(border);
+    expect(p.x, `${where} ${p.side} ${p.layer} sample inside track`).toBeLessThan(g.track.width - border);
+    expect(p.y, `${where} ${p.side} ${p.layer} sample inside track`).toBeGreaterThanOrEqual(border);
+    expect(p.y, `${where} ${p.side} ${p.layer} sample inside track`).toBeLessThan(g.track.height - border);
+  }
+
+  const primary = parseRgb(styles.knobBg);
+  const card = parseRgb(styles.knobBorder);
+  const pixels = await sampleScreenshotPixels(page, png, g.track.width, g.track.height, points);
+  points.forEach((p, i) => {
+    const expected = p.layer === "interior" ? primary : card;
+    const other = p.layer === "interior" ? card : primary;
+    const dExpected = colourDistance(pixels[i], expected);
+    const dOther = colourDistance(pixels[i], other);
+    // Nearest ring layer wins and stays close to it (generous bound for
+    // anti-aliasing at the band edges): a clipped side would read the
+    // track/fill background here instead of the ring colour.
+    expect(dExpected, `${where} ${p.side} ${p.layer} pixel near ring colour`).toBeLessThanOrEqual(64);
+    expect(dExpected, `${where} ${p.side} ${p.layer} pixel is the ${p.layer} layer`).toBeLessThan(dOther);
   });
 }
 
@@ -669,83 +820,115 @@ test("spinner busy: aria-busy mas arco solido >=3:1; el atenuado al 30% no llega
   }
 });
 
-test("foco visible de dos capas con Tab real: interior --primary y exterior --card, sin anillo en reposo", async ({ page }, testInfo) => {
-  for (const scheme of ["light", "dark"] as const) {
-    let attempts = 0;
-    await page.setViewportSize({ width: 390, height: 900 });
-    await page.emulateMedia({ colorScheme: scheme, reducedMotion: "no-preference" });
-    await mockAccess(page, async (route) => {
-      await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(accessPayload()) });
-    });
-    await mockOpen(page, () => {
-      attempts++;
-    });
+// One generated test per viewport so each stays well inside the 60s test
+// timeout while covering desktop (1024) and mobile (390) in both schemes.
+// Desktop is the regression case: the 56px desktop track left only a 2px
+// bottom gap, so the exterior --card layer was clipped by overflow:hidden
+// (mobile's 60px track hid it); the track is now 60px everywhere.
+for (const viewportWidth of [1024, 390] as const) {
+  test(`foco visible de dos capas con Tab real: interior --primary y exterior --card, sin anillo en reposo (viewport ${viewportWidth})`, async ({ page }, testInfo) => {
+    for (const scheme of ["light", "dark"] as const) {
+      let attempts = 0;
+      await page.setViewportSize({ width: viewportWidth, height: 900 });
+      await page.emulateMedia({ colorScheme: scheme, reducedMotion: "no-preference" });
+      await mockAccess(page, async (route) => {
+        await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(accessPayload()) });
+      });
+      // Delayed /open (1.2s): after End jumps to 100% the knob stays
+      // focused and busy long enough to measure the ring at 100% before
+      // the confirmed-open state moves focus away.
+      await mockOpen(page, async () => {
+        attempts++;
+        await new Promise((r) => setTimeout(r, 1200));
+      });
 
-    await page.goto(`/guest/${SLUG}`);
-    await armSlider(page);
+      await page.goto(`/guest/${SLUG}`);
+      await armSlider(page);
 
-    // Resting (blurred): no spread ring at all, only the soft shadow.
-    await page.getByRole("slider").blur();
-    let s = await sliderStyles(page);
-    expect(s.knobShadow).not.toContain("0px 0px 0px");
-    expect(s.knobShadow).toContain("0px 1px 4px 0px");
-    expect(s.knobOutlineStyle).toBe("none");
+      // Resting (blurred): single surface + single 2px border, no spread
+      // ring at all, only the soft diffuse shadow.
+      await page.getByRole("slider").blur();
+      let s = await sliderStyles(page);
+      expect(s.knobShadow).not.toContain("0px 0px 0px");
+      expect(s.knobShadow).toContain("0px 1px 4px 0px");
+      expect(s.knobOutlineStyle).toBe("none");
+      expect(s.knobBorderWidth).toBe("2px");
 
-    // Real keyboard Tab until the knob is the active element: this is the
-    // path that matches :focus-visible (programmatic .focus() may not).
-    let onKnob = false;
-    for (let i = 0; i < 30 && !onKnob; i++) {
-      await page.keyboard.press("Tab");
-      onKnob = await page.evaluate(() => document.activeElement?.classList.contains("slide-knob") ?? false);
+      // Real keyboard Tab until the knob is the active element: this is the
+      // path that matches :focus-visible (programmatic .focus() may not).
+      let onKnob = false;
+      for (let i = 0; i < 30 && !onKnob; i++) {
+        await page.keyboard.press("Tab");
+        onKnob = await page.evaluate(() => document.activeElement?.classList.contains("slide-knob") ?? false);
+      }
+      expect(onKnob).toBe(true);
+      await expect(page.getByRole("slider")).toBeFocused();
+
+      // Two-layer ring mirroring the composed perimeter: first listed (top
+      // paint) is the 2px interior spread resolving --primary (the knob
+      // background), second is the 4px total exterior spread resolving
+      // --card (the knob border); the diffuse elevation shadow follows
+      // beneath both with no spread. No outline duplicating the ring.
+      // Witness ratios, recomputed from the computed styles, must stay
+      // exactly: exterior --card vs fill 9,21:1 light / 13,40:1 dark and
+      // interior --primary vs track 7,81:1 light / 5,09:1 dark.
+      const witness = scheme === "light" ? { exterior: 9.21, interior: 7.81 } : { exterior: 13.4, interior: 5.09 };
+      const expectRingStyles = (styles: SliderStyles, where: string) => {
+        expect(styles.knobOutlineStyle).toBe("none");
+        expect(styles.knobShadow.match(/0px 0px 0px 2px/g)).toHaveLength(1);
+        expect(styles.knobShadow.match(/0px 0px 0px 4px/g)).toHaveLength(1);
+        expect(styles.knobShadow).toContain("0px 1px 4px 0px");
+        const colours = shadowColours(styles.knobShadow);
+        expect(colours).toHaveLength(3);
+        expect(colours[0]).toEqual(parseRgb(styles.knobBg));
+        expect(colours[1]).toEqual(parseRgb(styles.knobBorder));
+        const exteriorRatio = contrast(colours[1], parseRgb(styles.fillBg));
+        const interiorRatio = contrast(colours[0], parseRgb(styles.trackBg));
+        expect(Number(exteriorRatio.toFixed(2)), `${scheme} ${where} exterior --card vs fill`).toBe(witness.exterior);
+        expect(Number(interiorRatio.toFixed(2)), `${scheme} ${where} interior --primary vs track`).toBe(witness.interior);
+        expect(styles.knobWidth).toBe(48);
+        expect(styles.knobHeight).toBe(48);
+        // Glare stays intact and paused while the knob holds keyboard focus.
+        expect(styles.glareAfter.animationName).toBe("slide-glare");
+        expect(styles.glareAfter.animationPlayState).toBe("paused");
+      };
+
+      const captureAndCheckRing = async (where: string, shotName: string) => {
+        const styles = await sliderStyles(page);
+        expectRingStyles(styles, where);
+        const shot = await page.locator(".slide-track").screenshot({ path: testInfo.outputPath(shotName) });
+        await expectCompleteRing(page, styles, shot, `${scheme} ${where}`);
+      };
+
+      // At rest (0%) the knob sits over the fill: capture + measure the
+      // complete ring there, including the bottom side that desktop used
+      // to clip.
+      await captureAndCheckRing("rest 0%", `knob-focus-${scheme}-${viewportWidth}-rest.png`);
+
+      // Mid-track (~50%) by real keyboard (PageUp twice = +25% each) while
+      // :focus-visible still holds: capture + measure the ring straddling
+      // fill behind and track ahead. 350ms lets the transform settle.
+      await page.keyboard.press("PageUp");
+      await page.keyboard.press("PageUp");
+      await expect(page.getByRole("slider")).toHaveAttribute("aria-valuenow", "50");
+      await page.waitForTimeout(350);
+      await expect(page.getByRole("slider")).toBeFocused();
+      await captureAndCheckRing("mid-track 50%", `knob-focus-${scheme}-${viewportWidth}-mid.png`);
+      expect(attempts).toBe(0);
+
+      // End (100%) by real keyboard: the delayed /open keeps the busy knob
+      // focused while the transform settles, so the right-hand gap (4px at
+      // max travel) is measured with real ring pixels too. The confirmed
+      // open then lands within the expect timeout below.
+      await page.keyboard.press("End");
+      await expect(page.getByRole("slider")).toHaveAttribute("aria-valuenow", "100");
+      await page.waitForTimeout(350);
+      await expect(page.getByRole("slider")).toBeFocused();
+      await captureAndCheckRing("end 100%", `knob-focus-${scheme}-${viewportWidth}-end.png`);
+      await expect(page.getByText("Front door is open.")).toBeVisible();
+      expect(attempts).toBe(1);
+
+      await page.unrouteAll({ behavior: "wait" });
     }
-    expect(onKnob).toBe(true);
-    await expect(page.getByRole("slider")).toBeFocused();
-
-    // Two-layer ring mirroring the composed perimeter: first listed (top
-    // paint) is the 2px interior spread resolving --primary (the knob
-    // background), second is the 5px exterior spread resolving --card
-    // (the knob border); the diffuse elevation shadow follows beneath
-    // both with no spread. No outline duplicating the ring. Each layer
-    // carries >=3:1 against its witness background: exterior --card vs
-    // the fill (9,21:1 light / 13,40:1 dark) and interior --primary vs
-    // the track (7,81:1 light / 5,09:1 dark), measured here from the
-    // computed styles in both schemes.
-    const expectTwoLayerRing = (styles: SliderStyles, where: string) => {
-      expect(styles.knobOutlineStyle).toBe("none");
-      expect(styles.knobShadow.match(/0px 0px 0px 2px/g)).toHaveLength(1);
-      expect(styles.knobShadow.match(/0px 0px 0px 5px/g)).toHaveLength(1);
-      expect(styles.knobShadow).toContain("0px 1px 4px 0px");
-      const colours = shadowColours(styles.knobShadow);
-      expect(colours).toHaveLength(3);
-      expect(colours[0]).toEqual(parseRgb(styles.knobBg));
-      expect(colours[1]).toEqual(parseRgb(styles.knobBorder));
-      expect(contrast(colours[1], parseRgb(styles.fillBg)), `${scheme} ${where} exterior --card vs fill`).toBeGreaterThanOrEqual(3);
-      expect(contrast(colours[0], parseRgb(styles.trackBg)), `${scheme} ${where} interior --primary vs track`).toBeGreaterThanOrEqual(3);
-      expect(styles.knobWidth).toBe(48);
-      expect(styles.knobHeight).toBe(48);
-      // Glare stays intact and paused while the knob holds keyboard focus.
-      expect(styles.glareAfter.animationName).toBe("slide-glare");
-      expect(styles.glareAfter.animationPlayState).toBe("paused");
-    };
-
-    // At rest the knob sits over the fill: capture + measure the ring there.
-    s = await sliderStyles(page);
-    expectTwoLayerRing(s, "rest over fill");
-    await page.locator(".slide-track").screenshot({ path: testInfo.outputPath(`knob-focus-${scheme}-rest.png`) });
-
-    // Mid-track (~50%) by real keyboard (PageUp twice = +25% each) while
-    // :focus-visible still holds: capture + measure the ring straddling
-    // fill behind and track ahead. 350ms lets the transform settle.
-    await page.keyboard.press("PageUp");
-    await page.keyboard.press("PageUp");
-    await expect(page.getByRole("slider")).toHaveAttribute("aria-valuenow", "50");
-    await page.waitForTimeout(350);
-    await expect(page.getByRole("slider")).toBeFocused();
-    s = await sliderStyles(page);
-    expectTwoLayerRing(s, "mid-track 50%");
-    await page.locator(".slide-track").screenshot({ path: testInfo.outputPath(`knob-focus-${scheme}-mid.png`) });
-    expect(attempts).toBe(0);
-
-    await page.unrouteAll({ behavior: "wait" });
-  }
-});
+  });
+}
