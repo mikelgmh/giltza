@@ -185,7 +185,8 @@ function focusRef(el: HTMLElement | null | undefined): void {
   }
 }
 
-/** Protected haptics: a short buzz on confirm, a double one on failure.
+/** Protected haptics: one short pulse only on a verified success, a
+ *  double one only on failure — never before the outcome is known.
  *  Never allowed to break the gesture (unsupported / blocked contexts). */
 function vibrate(pattern: number | number[]): void {
   try {
@@ -333,9 +334,9 @@ async function slideEnd(entityId: string): Promise<void> {
 
 async function slideConfirmed(entityId: string): Promise<void> {
   clearArmTimer(entityId);
-  vibrate(25);
   const result = await unlock(entityId);
   if (result === "confirmed") {
+    vibrate(25);
     sliderState.value = { ...sliderState.value, [entityId]: "opened" };
     window.clearTimeout(openedTimer.value[entityId]);
     openedTimer.value[entityId] = window.setTimeout(() => {
