@@ -1,11 +1,12 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import Icon from "./Icon.vue";
 import { apiUrl } from "../lib/api";
 import { useI18n } from "../lib/i18n";
 import { formatExpiryLabel } from "../lib/expiry-label";
 import { codedError, errorText } from "../lib/errors";
 import { openOutcomeFromBody } from "../lib/open-outcome";
+import { activateModalTrap, type ModalTrapHandle } from "../lib/focus-trap";
 
 const props = defineProps<{ slug: string }>();
 
@@ -351,7 +352,9 @@ async function slideConfirmed(entityId: string): Promise<void> {
     if (result === false) vibrate([40, 80, 40]);
     sliderState.value = { ...sliderState.value, [entityId]: "idle" };
     slideX.value = { ...slideX.value, [entityId]: 0 };
-    nextTick(() => focusRef(armButtonRefs.value[entityId]));
+    // With the geo alertdialog open, the focus trap owns focus (and its
+    // return-to-invoker on close); do not steal it back to the arm button.
+    if (!geoAlert.value) nextTick(() => focusRef(armButtonRefs.value[entityId]));
   }
 }
 
@@ -592,6 +595,8 @@ onBeforeUnmount(() => {
   window.removeEventListener("online", maybeAutoRefresh);
   Object.values(openedTimer.value).forEach((timer) => window.clearTimeout(timer));
   Object.values(armTimers.value).forEach((timer) => window.clearTimeout(timer));
+  geoTrap?.release();
+  geoTrap = null;
 });
 
 function getPosition(timeoutMs = 20000): Promise<{ lat: number; lng: number; accuracy: number | null }> {
@@ -783,6 +788,9 @@ async function unlock(entityId: string): Promise<"confirmed" | "sent" | false> {
   } catch (e) {
     const code = (e as Error & { code?: string })?.code;
     if (code === "outside_area") {
+      // Invoker for the geo dialog's focus trap, captured before it opens.
+      geoReturnToEl = sliderKnobRefs.value[entityId] ?? armButtonRefs.value[entityId] ?? null;
+      geoEntityId = entityId;
       geoAlert.value = true;
     } else if (code === "entity_exhausted") {
       try {
@@ -838,6 +846,38 @@ const showEntities = computed(
 
 /** Aviso de fuera de área tras deslizar: nunca revela dónde hay que estar. */
 const geoAlert = ref(false);
+const geoDialogRef = ref<HTMLElement | null>(null);
+let geoTrap: ModalTrapHandle | null = null;
+let geoReturnToEl: HTMLElement | null = null;
+let geoEntityId: string | null = null;
+
+/** A03 focus trap for the geo alertdialog (shared helper from Accessibility):
+ *  Tab cycles inside, Escape closes, focus returns to the invoking control
+ *  on close. The invoker knob unmounts when the failed slider disarms, so
+ *  on close with focus lost to <body> we land on that entity's arm button. */
+watch(geoAlert, async (open) => {
+  if (open) {
+    await nextTick();
+    const el = geoDialogRef.value;
+    if (el) {
+      geoTrap = activateModalTrap(el, {
+        returnTo: geoReturnToEl,
+        onEscape: () => {
+          geoAlert.value = false;
+        },
+      });
+    }
+  } else {
+    geoTrap?.release();
+    geoTrap = null;
+    const entityId = geoEntityId;
+    nextTick(() => {
+      if (entityId && (document.activeElement === null || document.activeElement === document.body)) {
+        focusRef(armButtonRefs.value[entityId]);
+      }
+    });
+  }
+});
 </script>
 
 <template>
@@ -1032,16 +1072,23 @@ const geoAlert = ref(false);
       </template>
     </section>
     <div v-if="geoAlert" class="qr-overlay" @click.self="geoAlert = false">
-      <div class="qr-dialog" role="alertdialog" aria-modal="true" :aria-label="t('g.geo.outsideTitle')">
+      <div
+        ref="geoDialogRef"
+        class="qr-dialog"
+        role="alertdialog"
+        aria-modal="true"
+        tabindex="-1"
+        :aria-label="t('g.geo.outsideTitle')"
+      >
         <div class="qr-heading">
           <div>
             <strong>{{ t("g.geo.outsideTitle") }}</strong>
             <p>{{ t("g.geo.outsideBody") }}</p>
           </div>
-          <button class="close-button" type="button" :aria-label="t('g.geo.ok')" @click="geoAlert = false"><Icon name="x" :size="18" /></button>
+          <button class="close-button" type="button" :aria-label="t('g.geo.closeNotice')" @click="geoAlert = false"><Icon name="x" :size="18" /></button>
         </div>
         <div class="qr-actions">
-          <button class="primary-button" type="button" @click="geoAlert = false">{{ t("g.geo.ok") }}</button>
+          <button class="primary-button" type="button" data-focus-initial :aria-label="t('g.geo.okLabel')" @click="geoAlert = false">{{ t("g.geo.ok") }}</button>
         </div>
       </div>
     </div>

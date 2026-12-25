@@ -180,6 +180,8 @@
   "g.geo.outsideTitle": "You are not in the allowed location",
   "g.geo.outsideBody": "Move closer to the access point and try again.",
   "g.geo.ok": "Got it",
+  "g.geo.closeNotice": "Close location notice",
+  "g.geo.okLabel": "Got it, close location notice",
   "g.geo.retry": "Retry",
   "g.geo.denied": "We could not get your location. Enable the permission to open.",
   "err.outside_area": "You are outside the allowed area.",

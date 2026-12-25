@@ -180,6 +180,8 @@
   "g.geo.outsideTitle": "No estás en la ubicación permitida",
   "g.geo.outsideBody": "Acércate al punto de acceso e inténtalo de nuevo.",
   "g.geo.ok": "Entendido",
+  "g.geo.closeNotice": "Cerrar el aviso de ubicación",
+  "g.geo.okLabel": "Entendido, cerrar aviso de ubicación",
   "g.geo.retry": "Reintentar",
   "g.geo.denied": "No pudimos obtener tu ubicación. Activa el permiso para abrir.",
   "err.outside_area": "Estás fuera del área permitida.",
