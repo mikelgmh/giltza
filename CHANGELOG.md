@@ -1,3 +1,12 @@
+# [2.19.0](https://github.com/mikelgmh/giltza/compare/v2.18.1...v2.19.0) (2026-12-25)
+
+
+### Features
+
+* **activity:** expose filtered total count header for pagination ([73f8553](https://github.com/mikelgmh/giltza/commit/73f8553a3f7f75e4e49d06ea57f5ed50949636ba))
+* **web:** numbered pagination for activity log ([59c94ef](https://github.com/mikelgmh/giltza/commit/59c94ef4344feadbeb960a86a27c5f6f09393684))
+* **web:** wire activity pagination to X-Total-Count header ([35bf86e](https://github.com/mikelgmh/giltza/commit/35bf86e14e8575d611c1d1c94008eb22cc81859d))
+
 ## [2.18.1](https://github.com/mikelgmh/giltza/compare/v2.18.0...v2.18.1) (2026-12-25)
 
 
