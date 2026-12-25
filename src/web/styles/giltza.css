@@ -2559,6 +2559,13 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   mix-blend-mode: normal;
   clip-path: inset(0 calc(100% - var(--slide-fill, 0px)) 0 0);
 }
+/* Knob distinguible del relleno (R1 lo dejó en var(--primary), mismo color
+ * que el relleno ya pasado: 1,00:1 en claro al arrastrar). Ningún color
+ * sólido contrasta >=3:1 a la vez con la pista clara y el relleno oscuro,
+ * así que el perímetro se apoya en dos partes: fondo+halo (--card) contra
+ * el relleno (9,21:1 claro / 13,40:1 oscuro) y borde (--primary) contra la
+ * pista (7,81:1 claro / 5,09:1 oscuro); icono --primary sobre --card
+ * (9,21:1 / 6,23:1). El tamaño sigue siendo 48px (border-box). */
 .slide-knob {
   position: absolute;
   left: 4px;
@@ -2567,12 +2574,13 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   height: 48px;
   display: grid;
   place-items: center;
-  background: var(--primary);
-  color: var(--primary-foreground);
+  background: var(--card);
+  color: var(--primary);
+  border: 2px solid var(--primary);
   border-radius: 6px;
   cursor: grab;
   touch-action: none;
-  box-shadow: 0 2px 8px var(--shadow-toast);
+  box-shadow: 0 0 0 2px var(--card), 0 2px 8px var(--shadow-toast);
 }
 .slide-knob:active {
   cursor: grabbing;
@@ -2583,12 +2591,13 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .slide-knob.busy:active {
   cursor: wait;
 }
-/* Anillo de carga sobre el fondo oscuro del knob: reutiliza device-scan. */
+/* Anillo de carga sobre el fondo claro del knob (--card): reutiliza
+ * device-scan; el trazo usa --primary atenuado (9,21:1 / 6,23:1). */
 .slide-spinner {
   width: 18px;
   height: 18px;
-  border: 2px solid rgb(255 255 255 / 35%);
-  border-top-color: var(--primary-foreground);
+  border: 2px solid color-mix(in srgb, var(--primary) 30%, transparent);
+  border-top-color: var(--primary);
   border-radius: 50%;
   animation: device-scan .8s linear infinite;
 }
@@ -3057,6 +3066,10 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .slide-knob:focus-visible {
   outline: 3px solid var(--ring);
   outline-offset: 2px;
+  /* Halo --card entre el knob y el anillo --ring: en claro el anillo se
+   * funde con el relleno oscuro y el halo (9,21:1) traza el foco; en la
+   * pista manda el anillo. Mismo principio de dos partes que el knob. */
+  box-shadow: 0 0 0 2px var(--card), 0 0 0 4px var(--ring), 0 2px 8px var(--shadow-toast);
 }
 .unlock-button[aria-disabled="true"] {
   opacity: .7;
