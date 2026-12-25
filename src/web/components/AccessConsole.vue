@@ -14,6 +14,12 @@ import {
   resolveActivitySearch,
   type ActivityQueryParams,
 } from "../lib/activity-query";
+import {
+  discFilterOptions as buildDiscFilterOptions,
+  discCountFor,
+  resolveDiscoveryMeta,
+  type DiscFilter,
+} from "../lib/discovery";
 import { isStrongGuestPassword } from "@/shared/guest-password";
 import { isValidTrustedProxies } from "@/shared/trusted-proxies";
 import GeoMapPicker from "./GeoMapPicker.vue";
@@ -1314,13 +1320,28 @@ async function startDiscovery() {
   discFilter.value = "lock";
   discExpanded.value = false;
   discoveredDevices.value = null;
+  discTotal.value = null;
+  discDomainCounts.value = {};
   scanning.value = true;
   try {
-    const result = await api<{ candidates: DiscoverCandidate[] }>("/api/giltza/devices/discover");
+    const result = await api<{
+      candidates: DiscoverCandidate[];
+      total?: number | null;
+      domainCounts?: Record<string, number> | null;
+    }>("/api/giltza/devices/discover");
     discoveredDevices.value = result.candidates;
+    const meta = resolveDiscoveryMeta(result);
+    discTotal.value = meta.total;
+    discDomainCounts.value = meta.domainCounts;
+    // Default filter stays "lock" only when it actually has candidates;
+    // otherwise fall back to "all" so the panel never opens on an
+    // invisible empty domain while other domains have results.
+    if ((meta.domainCounts.lock ?? 0) === 0) discFilter.value = "all";
   } catch (e) {
     notice.value = t("c.n.discoverError", { error: errorText(e) });
     discoveredDevices.value = [];
+    discTotal.value = 0;
+    discDomainCounts.value = {};
   } finally {
     scanning.value = false;
   }
@@ -1338,6 +1359,13 @@ async function addDevice(candidate: DiscoverCandidate) {  try {
     });
     await loadDevices();
     discoveredDevices.value = (discoveredDevices.value ?? []).filter((item) => item.entity_id !== candidate.entity_id);
+    if (discTotal.value !== null) discTotal.value = Math.max(0, discTotal.value - 1);
+    if (candidate.domain in discDomainCounts.value) {
+      discDomainCounts.value = {
+        ...discDomainCounts.value,
+        [candidate.domain]: Math.max(0, (discDomainCounts.value[candidate.domain] ?? 0) - 1),
+      };
+    }
     notice.value = t("c.n.deviceAdded", { name: candidate.friendly_name });
   } catch (e) {
     notice.value = t("c.n.createError", { error: errorText(e) });
@@ -1377,17 +1405,18 @@ async function renameDevice(device: Device, name: string) {
   }
 }
 
-type DiscFilter = "all" | "lock" | "button" | "switch";
 const DISC_PAGE = 5;
 const discFilter = ref<DiscFilter>("lock");
 const discExpanded = ref(false);
+/** B09 server meta (total/domainCounts as returned; absent domain = 0). */
+const discTotal = ref<number | null>(null);
+const discDomainCounts = ref<Record<string, number>>({});
 
-const discFilterOptions: Array<{ value: DiscFilter; labelKey: string }> = [
-  { value: "all", labelKey: "c.disc.filter.all" },
-  { value: "lock", labelKey: "c.disc.filter.lock" },
-  { value: "button", labelKey: "c.disc.filter.button" },
-  { value: "switch", labelKey: "c.disc.filter.switch" },
-];
+const discFilterOptions = buildDiscFilterOptions();
+
+function discCount(value: DiscFilter): number {
+  return discCountFor(value, discTotal.value ?? discoveredDevices.value?.length ?? 0, discDomainCounts.value);
+}
 
 const availableDevices = computed(() =>
   (discoveredDevices.value ?? []).filter(
@@ -2128,7 +2157,7 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
                 :class="discFilter === item.value ? 'filter-tab selected' : 'filter-tab'"
                 @click="discFilter = item.value; discExpanded = false"
               >
-                {{ t(item.labelKey) }}
+                {{ t(item.labelKey) }}<span>{{ discCount(item.value) }}</span>
               </button>
             </div>
             <label class="device-search"
@@ -2165,6 +2194,7 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
             </div>
             <div class="discovery-footer">
               <span>{{ t("c.disc.footer") }}</span>
+              <span v-if="!scanning">{{ t("c.disc.total", { n: discTotal ?? discoveredDevices?.length ?? 0 }) }}</span>
               <button class="text-button" type="button" @click="startDiscovery"><Icon name="activity" :size="14" /> {{ t("c.disc.retry") }}</button>
             </div>
           </section>
