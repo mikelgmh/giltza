@@ -94,11 +94,60 @@ describe("local account store (db/local-account)", () => {
     await expect(createLocalAccount("other", "weak")).rejects.toThrow();
   });
 
+  it("singleton: two concurrent creates with different usernames yield exactly one row", async () => {
+    const { createLocalAccount, countLocalAccounts } = await import("@/db/local-account");
+    const settled = await Promise.allSettled([
+      createLocalAccount("alice", STRONG),
+      createLocalAccount("bob", STRONG),
+    ]);
+    const fulfilled = settled.filter((s) => s.status === "fulfilled");
+    const rejected = settled.filter((s) => s.status === "rejected");
+    expect(fulfilled).toHaveLength(1);
+    expect(rejected).toHaveLength(1);
+    expect((rejected[0] as PromiseRejectedResult).reason.code).toBe("account_exists");
+    expect(await countLocalAccounts()).toBe(1);
+    // And sequentially, a second account is refused too.
+    await expect(createLocalAccount("carol", STRONG)).rejects.toThrow(/already exists/);
+    expect(await countLocalAccounts()).toBe(1);
+  });
+
   it("survives an existing DB without the table (migration creates it empty on boot)", async () => {
     // The table is created by connection init (CREATE TABLE IF NOT EXISTS);
     // a pre-existing DB simply gains the empty table — covered implicitly
     // by every other test here running on the shared test.sqlite.
     const { countLocalAccounts } = await import("@/db/local-account");
     expect(await countLocalAccounts()).toBe(0);
+  });
+
+  // MUST STAY LAST in this file: it drops and recreates the table.
+  it("migrates a pre-singleton table: gains singleton_key+unique, keeps the row, refuses a second", async () => {
+    const { sql } = await import("drizzle-orm");
+    const { getDb, closeDb } = await import("@/db/connection");
+    const { hashGuestPassword } = await import("@/db/guests");
+    const db: any = await getDb();
+    db.run(sql.raw("DROP TABLE local_accounts"));
+    db.run(sql.raw(`CREATE TABLE local_accounts (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      username TEXT NOT NULL UNIQUE,
+      password_hash TEXT NOT NULL,
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    )`));
+    db.run(
+      sql.raw(
+        `INSERT INTO local_accounts (username, password_hash) VALUES ('legacy', '${hashGuestPassword(STRONG)}')`,
+      ),
+    );
+    await closeDb();
+    const db2: any = await getDb(); // re-init runs the singleton migration
+    const rows = db2.all ? db2.all(sql.raw("SELECT username, singleton_key FROM local_accounts")) : [];
+    // bun-sqlite drizzle exposes .all on the db handle in tests; fall back
+    // to the store API if not.
+    const { countLocalAccounts, getLocalAccountRow, createLocalAccount } = await import("@/db/local-account");
+    expect(await countLocalAccounts()).toBe(1);
+    const kept = await getLocalAccountRow("legacy");
+    expect(kept).not.toBeNull();
+    if (rows.length) expect(rows[0].singleton_key).toBe("admin");
+    await expect(createLocalAccount("second", STRONG)).rejects.toThrow(/already exists/);
+    expect(await countLocalAccounts()).toBe(1);
   });
 });

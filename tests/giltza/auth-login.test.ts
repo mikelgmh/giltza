@@ -473,6 +473,17 @@ describe("POST /api/giltza/auth/create-local-account (wizard step 1)", () => {
     expect(await hasLocalAccount()).toBe(false);
   });
 
+  it("concurrent step-1 creates with different usernames: exactly one 200, one 409, one row", async () => {
+    const { countLocalAccounts } = await import("@/db/local-account");
+    const [a, b] = await Promise.all([
+      postCreate({ username: "alice", password: STRONG }),
+      postCreate({ username: "bob", password: STRONG }),
+    ]);
+    const statuses = [a.status, b.status].sort();
+    expect(statuses).toEqual([200, 409]);
+    expect(await countLocalAccounts()).toBe(1);
+  });
+
   it("legacy install (complete HA config): unauthenticated step 1 is refused 403", async () => {
     const { setConfig } = await import("@/db");
     const { hasLocalAccount } = await import("@/db/local-account");

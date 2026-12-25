@@ -51,6 +51,29 @@ export async function getLocalAccountRow(username: string): Promise<LocalAccount
   };
 }
 
+function accountExistsError(): Error & { field?: string; code?: string } {
+  const err = new Error("A local administrator account already exists") as Error & {
+    field?: string;
+    code?: string;
+  };
+  err.field = "localUsername";
+  err.code = "account_exists";
+  return err;
+}
+
+function isUniqueViolation(e: unknown): boolean {
+  let cur: unknown = e;
+  for (let depth = 0; cur && depth < 4; depth++) {
+    const msg =
+      cur instanceof Error
+        ? `${cur.message} ${(cur as { code?: unknown }).code ?? ""}`
+        : String(cur);
+    if (/unique|constraint|duplicate|23505/i.test(msg)) return true;
+    cur = cur instanceof Error ? (cur as { cause?: unknown }).cause : null;
+  }
+  return false;
+}
+
 export async function createLocalAccount(username: string, password: string): Promise<LocalAccount> {
   const errors = validateLocalAccountFields(username, password);
   if (errors.length > 0) {
@@ -60,19 +83,21 @@ export async function createLocalAccount(username: string, password: string): Pr
     throw err;
   }
   const normalized = normalizeLocalUsername(username);
-  const existing = await getLocalAccountRow(normalized);
-  if (existing) {
-    const err = new Error("A local administrator account with that username already exists") as Error & {
-      field?: string;
-      code?: string;
-    };
-    err.field = "localUsername";
-    err.code = "account_exists";
-    throw err;
+  // Friendly pre-checks (precise errors in the common case). The actual
+  // singleton guarantee is the UNIQUE singleton_key constraint below:
+  // two concurrent creates can both pass these checks, but only one
+  // INSERT wins in the database — the loser gets account_exists.
+  if ((await getLocalAccountRow(normalized)) || (await hasLocalAccount())) {
+    throw accountExistsError();
   }
   const passwordHash = hashGuestPassword(password);
   const db = await getDb();
-  await db.insert(localAccountsTable).values({ username: normalized, passwordHash });
+  try {
+    await db.insert(localAccountsTable).values({ username: normalized, passwordHash, singletonKey: "admin" });
+  } catch (e) {
+    if (isUniqueViolation(e)) throw accountExistsError();
+    throw e;
+  }
   const created = await getLocalAccountRow(normalized);
   const rows = await db.select().from(localAccountsTable).where(eq(localAccountsTable.username, normalized)).limit(1);
   return {

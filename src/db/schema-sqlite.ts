@@ -71,6 +71,10 @@ export const localAccounts = sqliteTable("local_accounts", {
   id: integer("id").primaryKey({ autoIncrement: true }),
   username: text("username").notNull().unique(),
   passwordHash: text("password_hash").notNull(),
+  // Singleton guard: every row carries 'admin' and the column is UNIQUE,
+  // so the database itself (not an app-level check) admits at most one
+  // local administrator account, even under concurrent creates.
+  singletonKey: text("singleton_key").notNull().default("admin").unique(),
   createdAt: text("created_at").notNull().default(sql`(datetime('now'))`),
 });
 

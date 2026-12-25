@@ -293,8 +293,19 @@ async function init() {
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       username TEXT NOT NULL UNIQUE,
       password_hash TEXT NOT NULL,
+      singleton_key TEXT NOT NULL DEFAULT 'admin' UNIQUE,
       created_at TEXT NOT NULL DEFAULT (datetime('now'))
     )`);
+    // Existing tables (pre-singleton) gain the column + unique index on
+    // boot without losing rows. If a racing install already holds more
+    // than one row the index cannot be built: fail LOUD in the log (the
+    // app-level singleton pre-check still applies) instead of silently.
+    addColumn("local_accounts.singleton_key", () => _db.run(sql`ALTER TABLE local_accounts ADD COLUMN singleton_key TEXT NOT NULL DEFAULT 'admin'`));
+    try {
+      _db.run(sql`CREATE UNIQUE INDEX IF NOT EXISTS local_accounts_singleton_uidx ON local_accounts (singleton_key)`);
+    } catch (e) {
+      console.error(`[db] local_accounts singleton unique index could not be created (${e instanceof Error ? e.message : String(e)}); multiple local account rows may exist — remove the extras manually.`);
+    }
     addColumn("access_log.guest_slug", () => _db.run(sql`ALTER TABLE access_log ADD COLUMN guest_slug TEXT NULL`));
     addColumnStrict("entities.payload", () => _db.run(sql`ALTER TABLE entities ADD COLUMN payload TEXT NULL`));
     addColumnStrict("access_log.error_code", () => _db.run(sql`ALTER TABLE access_log ADD COLUMN error_code TEXT NULL`));
@@ -380,8 +391,17 @@ async function init() {
       id SERIAL PRIMARY KEY,
       username TEXT NOT NULL UNIQUE,
       password_hash TEXT NOT NULL,
+      singleton_key TEXT NOT NULL DEFAULT 'admin' UNIQUE,
       created_at TEXT NOT NULL DEFAULT TO_CHAR(NOW(), 'YYYY-MM-DD HH24:MI:SS')
     )`);
+    // Existing tables (pre-singleton) gain the column + unique index on
+    // boot without losing rows (see the SQLite branch for the rationale).
+    await addColumnAsync("local_accounts.singleton_key", () => _db.execute(sql`ALTER TABLE local_accounts ADD COLUMN IF NOT EXISTS singleton_key TEXT NOT NULL DEFAULT 'admin'`));
+    try {
+      await _db.execute(sql`CREATE UNIQUE INDEX IF NOT EXISTS local_accounts_singleton_uidx ON local_accounts (singleton_key)`);
+    } catch (e) {
+      console.error(`[db] local_accounts singleton unique index could not be created (${e instanceof Error ? e.message : String(e)}); multiple local account rows may exist — remove the extras manually.`);
+    }
     await addColumnAsync("access_log.guest_slug", () => _db.execute(sql`ALTER TABLE access_log ADD COLUMN IF NOT EXISTS guest_slug TEXT NULL`));
     await addColumnStrictAsync("entities.payload", () => _db.execute(sql`ALTER TABLE entities ADD COLUMN IF NOT EXISTS payload TEXT NULL`));
     await addColumnStrictAsync("access_log.error_code", () => _db.execute(sql`ALTER TABLE access_log ADD COLUMN IF NOT EXISTS error_code TEXT NULL`));
