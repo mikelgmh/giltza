@@ -529,13 +529,14 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 }
 .metrics {
   display: grid;
-  grid-template-columns: repeat(3,1fr);
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   margin: 18px 0 37px;
   background: var(--card);
   border: 1px solid var(--border);
   border-radius: 8px;
 }
 .metric {
+  min-width: 0;
   padding: 15px 19px;
   border-right: 1px solid var(--secondary);
 }
@@ -553,6 +554,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   align-items: center;
   gap: 12px;
   margin-top: 4px;
+  min-width: 0;
 }
 .metric > div > strong {
   font-size: 22px;
@@ -568,6 +570,8 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   display: flex;
   align-items: center;
   gap: 3px;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 .neutral-note {
   color: var(--text-muted-4);
@@ -606,6 +610,8 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 }
 .table-toolbar {
   display: flex;
+  flex-wrap: wrap;
+  column-gap: 12px;
   justify-content: space-between;
   align-items: center;
   border: 1px solid var(--border);
@@ -2123,10 +2129,12 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
     flex-direction: row;
     gap: 3px;
     margin-left: auto;
+    min-width: 0;
   }
   .nav-item {
     width: auto;
-    padding: 8px;
+    min-width: 0;
+    padding: 8px 6px;
     font-size: 0;
   }
   .nav-item svg {
@@ -2227,21 +2235,26 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
     white-space: nowrap;
   }
   .table-toolbar {
-    padding: 0 9px;
-    gap: 5px;
+    padding: 8px 9px;
+    row-gap: 8px;
   }
   .filter-tabs {
+    flex-wrap: wrap;
     gap: 11px;
   }
   .filter-tab {
     font-size: 11px;
   }
   .search-box {
+    flex: 1 1 150px;
+    min-width: 0;
     padding: 0 5px;
     gap: 4px;
   }
   .search-box input {
-    width: 73px;
+    width: auto;
+    flex: 1;
+    min-width: 0;
     font-size: 11px;
   }
   .search-box kbd {
@@ -2842,6 +2855,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   padding/typography; only tone changes. */
 .pub-banner {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
   margin: 0 0 14px;
