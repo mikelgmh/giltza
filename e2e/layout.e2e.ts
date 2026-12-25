@@ -40,6 +40,12 @@ const GUESTS = [
     active: true, valid: false, accessStatus: "caducado",
     entities: [{ id: 21, name: "Persiana garaje trasero — acceso vehículos", entityId: "cover.persiana_garaje_trasero", domain: "cover", service: "open_cover", maxUses: null, uses: 12, remaining: null, resetPolicy: null }],
   },
+  {
+    slug: "lucia-del-carmen-revocada", name: "Lucía del Carmen Ruiz Santamaría de los Reyes", relation: "family",
+    expiresAt: null, expiresLabel: "", expiryPreset: "permanent", schedule: null,
+    active: false, valid: false, accessStatus: "revocado",
+    entities: [{ id: 31, name: LONG_DOOR, entityId: "lock.puerta_principal_vivienda", domain: "lock", service: "unlock", maxUses: null, uses: 4, remaining: null, resetPolicy: null }],
+  },
 ];
 
 const ACTIVITY = [
@@ -195,6 +201,18 @@ test("Personas 320 (T-B): long name wraps fully visible (not one-line truncated)
   expect((box as Box).height).toBeGreaterThan(24);
   const clipped = await name.evaluate((el) => el.scrollHeight - el.clientHeight);
   expect(clipped).toBeLessThanOrEqual(1);
+});
+
+test("Personas 320 (T-D): long name and Revocado pill bounding boxes are disjoint", async ({ page }) => {
+  await openConsole(page, 320);
+  expect(await hOverflow(page)).toBeLessThanOrEqual(1);
+  const row = page.locator(".person-row.revoked-row", { hasText: "Lucía del Carmen" }).first();
+  await expect(row).toBeVisible();
+  const name = await row.locator(".person-cell strong").boundingBox();
+  const pill = await row.locator(".status-pill").boundingBox();
+  expect(name).not.toBeNull();
+  expect(pill).not.toBeNull();
+  expect(intersects(name as Box, pill as Box)).toBe(false);
 });
 
 test("Personas 390 (1.3.1): thead stays in the tree sr-only and each mobile cell carries its field label", async ({ page }) => {

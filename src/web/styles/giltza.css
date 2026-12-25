@@ -2309,6 +2309,10 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
     display: block;
     padding: 0;
   }
+  /* T-D: keep the name clear of the absolute status pill at the top-right. */
+  .person-inner {
+    max-width: calc(100% - 100px);
+  }
   .person-cell strong {
     max-width: 155px;
     white-space: normal;
