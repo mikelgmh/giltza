@@ -2,7 +2,7 @@ import { test, expect, type Page } from "@playwright/test";
 
 /**
  * Modal «Crear acceso personal» (AccessConsole): alineación de campos,
- * selects personalizables, lista de dispositivos acotada y movimiento.
+ * selects clásicos con chevron propio, lista acotada y movimiento.
  * Todo el API va mockeado con page.route (cero HA real). Las mediciones
  * «antes» que motivan estos asserts (2026-12-25, Chromium real):
  * el input «Nombre» bajaba 22px frente a «Relación» por el «(obligatorio)»
@@ -130,92 +130,88 @@ test("modal 390 con 120 dispositivos: lista acotada con scroll propio, buscador 
   await expect(page.locator(".devices-count")).toContainText("1 de 120 seleccionados");
 });
 
-test("modal: selects con estilos computados, foco por teclado, picker abierto y opción por teclado", async ({ page }) => {
+test("modal: selects clásicos con chevron de fondo invariante en cerrado/foco/abierto, foco por teclado y opción por teclado", async ({ page }) => {
   await page.emulateMedia({ colorScheme: "light", reducedMotion: "no-preference" });
   await openModal(page, 1280, 3);
 
   const relationSel = page.locator(".form-grid > label select").nth(0);
-  const supports = await relationSel.evaluate(() => CSS.supports("appearance: base-select"));
-  const appearance = await relationSel.evaluate((el) => getComputedStyle(el).appearance);
-  if (supports) {
-    // Chrome/Edge path (article technique): base-select + styled picker.
-    expect(appearance).toBe("base-select");
-  } else {
-    // Graceful degradation: classic select, own chevron background.
-    expect(appearance).toBe("none");
+  const expirySel = page.locator(".form-grid > label select").nth(1);
+
+  // Sin vía base-select en ningún navegador (medido en Chromium: el
+  // texto subía/envoldía y el ::picker-icon saltaba al abrir). La
+  // única fuente visual de la flecha es el fondo del propio select.
+  const geomOf = (loc: typeof relationSel) => loc.evaluate((el) => {
+    const cs = getComputedStyle(el);
+    const r = el.getBoundingClientRect();
+    return {
+      appearance: cs.appearance,
+      rect: { x: r.x, y: r.y, w: r.width, h: r.height },
+      padding: [cs.paddingTop, cs.paddingRight, cs.paddingBottom, cs.paddingLeft],
+      lineHeight: cs.lineHeight,
+      fontSize: cs.fontSize,
+      bgImage: cs.backgroundImage,
+      bgPos: cs.backgroundPosition,
+      bgSize: cs.backgroundSize,
+      outlineWidth: cs.outlineWidth,
+      outlineStyle: cs.outlineStyle,
+    };
+  });
+  const nameGeom = await page.locator("#guest-name-input").evaluate((el) => {
+    const cs = getComputedStyle(el);
+    const r = el.getBoundingClientRect();
+    return { y: r.y, h: r.height, padding: [cs.paddingTop, cs.paddingRight, cs.paddingBottom, cs.paddingLeft], lineHeight: cs.lineHeight };
+  });
+
+  // Cerrado: misma caja y centrado vertical que el input vecino
+  // (padding vertical e inline izquierdo y line-height idénticos a
+  // Nombre; la flecha va al final: right 8px, 14px, con 30px de
+  // padding derecho para que el texto nunca la pise).
+  const closedRel = await geomOf(relationSel);
+  const closedExp = await geomOf(expirySel);
+  for (const g of [closedRel, closedExp]) {
+    expect(g.appearance).toBe("none");
+    expect(g.rect.h).toBe(34);
+    expect(Math.abs(g.rect.y - nameGeom.y)).toBeLessThanOrEqual(2);
+    expect(g.padding[0]).toBe(nameGeom.padding[0]);
+    expect(g.padding[2]).toBe(nameGeom.padding[2]);
+    expect(g.padding[3]).toBe(nameGeom.padding[3]);
+    expect(g.lineHeight).toBe(nameGeom.lineHeight);
+    expect(g.padding[1]).toBe("30px");
+    expect(g.bgImage).toContain("data:image/svg+xml");
+    expect(g.bgPos).toContain("calc(100% - 8px)");
+    expect(g.bgSize).toBe("14px auto");
   }
 
   // Keyboard focus: Tab from Nombre lands on Relación with the global ring.
   await page.locator("#guest-name-input").focus();
   await page.keyboard.press("Tab");
   await expect(relationSel).toBeFocused();
-  const outline = await relationSel.evaluate((el) => {
-    const cs = getComputedStyle(el);
-    return { width: cs.outlineWidth, style: cs.outlineStyle };
-  });
-  expect(outline.style).toBe("solid");
-  expect(outline.width).toBe("3px");
+  const focusedRel = await geomOf(relationSel);
+  expect(focusedRel.outlineStyle).toBe("solid");
+  expect(focusedRel.outlineWidth).toBe("3px");
+  // Enfocado, la flecha y la caja no se mueven (solo cambia el anillo).
+  expect({ ...focusedRel, outlineWidth: "", outlineStyle: "" }).toEqual({ ...closedRel, outlineWidth: "", outlineStyle: "" });
 
-  if (supports) {
-    await relationSel.click();
-    await page.waitForTimeout(300);
-    const picker = await relationSel.evaluate((el) => {
-      const p = getComputedStyle(el, "::picker(select)");
-      const icon = getComputedStyle(el, "::picker-icon");
-      return {
-        open: el.matches(":open"),
-        opacity: p.opacity,
-        background: p.backgroundColor,
-        borderColor: p.borderTopColor,
-        iconContent: icon.content,
-        iconRotate: icon.rotate,
-      };
-    });
-    expect(picker.open).toBe(true);
-    expect(picker.opacity).toBe("1");
-    expect(picker.background).toBe("rgb(255, 255, 255)");
-    expect(picker.borderColor).toBe("rgb(199, 214, 226)");
-    expect(picker.iconContent).toContain("data:image/svg+xml");
-    expect(picker.iconRotate).toBe("180deg");
-    // Picker no recortado dentro de la modal: una opción del menú abierto
-    // se renderiza dentro del viewport (top layer, sobre el diálogo).
-    const optBox = await page.locator(".form-dialog select option", { hasText: "Amigo" }).first().boundingBox();
-    expect(optBox).not.toBeNull();
-    expect((optBox as { y: number }).y).toBeGreaterThanOrEqual(0);
-    expect((optBox as { y: number; height: number }).y + (optBox as { height: number }).height).toBeLessThanOrEqual(900);
-    // Valor completo siempre disponible vía title aunque el texto se corte.
-    await expect(relationSel).toHaveAttribute("title", "Visita");
-    // Keyboard selection inside the open picker still drives v-model.
-    await page.keyboard.press("ArrowDown");
-    // C: la opción enfocada lleva anillo inset en --primary (rgb(47,74,99)),
-    // no solo el tinte de superficie casi imperceptible del hover.
-    const amigoOption = page.locator(".form-dialog select option", { hasText: "Amigo" }).first();
-    await expect.poll(async () => amigoOption.evaluate((el) => ({
-      focused: el.matches(":focus"),
-      shadow: getComputedStyle(el).boxShadow,
-      color: getComputedStyle(el).color,
-    })), { timeout: 5_000 }).toMatchObject({ focused: true });
-    const focusStyle = await amigoOption.evaluate((el) => ({
-      shadow: getComputedStyle(el).boxShadow,
-      color: getComputedStyle(el).color,
-    }));
-    expect(focusStyle.shadow).toContain("rgb(47, 74, 99)");
-    expect(focusStyle.shadow).toContain("inset");
-    await page.keyboard.press("Enter");
-    await expect.poll(() => relationSel.inputValue()).toBe("Amigo");
-    await expect(relationSel).toHaveAttribute("title", "Amigo");
-  } else {
-    await expect(relationSel).toHaveAttribute("title", "Visita");
-    await relationSel.selectOption("Familia");
-    await expect.poll(() => relationSel.inputValue()).toBe("Familia");
-    await expect(relationSel).toHaveAttribute("title", "Familia");
-  }
+  // Abierto (picker nativo): la flecha sigue presente e invariante —
+  // mismo fondo, misma posición y misma caja que en reposo, porque
+  // es el fondo del elemento y el popup vive fuera de él. Y la opción
+  // se elige por teclado dentro del popup, conduciendo v-model.
+  await expect(relationSel).toHaveAttribute("title", "Visita");
+  await relationSel.click();
+  await expect.poll(() => relationSel.evaluate((el) => el.matches(":open")), { timeout: 5_000 }).toBe(true);
+  const openRel = await geomOf(relationSel);
+  expect({ ...openRel, outlineWidth: "", outlineStyle: "" }).toEqual({ ...closedRel, outlineWidth: "", outlineStyle: "" });
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("Enter");
+  await expect.poll(() => relationSel.inputValue()).toBe("Amigo");
+  await expect(relationSel).toHaveAttribute("title", "Amigo");
   // Caducidad también expone su valor completo por title.
-  await expect(page.locator(".form-grid > label select").nth(1)).toHaveAttribute("title", "24 horas");
+  await expect(expirySel).toHaveAttribute("title", "24 horas");
 
-  // Per-door reset select (limits section): 34px same as other fields and
-  // disabled styling while no limit is set. (T7: with 3 devices none is
-  // pre-selected, so select the first door explicitly.)
+  // Per-door reset select (limits section): 34px same as other fields,
+  // chevron de fondo también deshabilitado y estilo disabled mientras
+  // no hay límite. (T7: with 3 devices none is pre-selected, so select
+  // the first door explicitly.)
   await page.locator(".device-card input[type='checkbox']").first().check();
   await page.locator(".adv-toggle", { hasText: "Límites por puerta" }).click();
   const resetSel = page.locator(".limit-item select").first();
@@ -223,9 +219,34 @@ test("modal: selects con estilos computados, foco por teclado, picker abierto y 
   expect((await resetSel.boundingBox())?.height).toBe(34);
   await expect(resetSel).toBeDisabled();
   expect(await resetSel.evaluate((el) => getComputedStyle(el).backgroundColor)).toBe("rgb(241, 244, 243)");
+  const resetGeom = await geomOf(resetSel);
+  expect(resetGeom.appearance).toBe("none");
+  expect(resetGeom.bgImage).toContain("data:image/svg+xml");
+  expect(resetGeom.bgPos).toContain("calc(100% - 8px)");
+  expect(resetGeom.bgSize).toBe("14px auto");
+  expect(resetGeom.padding[1]).toBe("30px");
 });
 
-test("modal reduced-motion: sin animación nueva en diálogo, subpaneles ni picker", async ({ page }) => {
+test("modal dark 390: selects clásicos con la misma caja y chevron (consola admin en light forzado)", async ({ page }) => {
+  await page.emulateMedia({ colorScheme: "dark", reducedMotion: "no-preference" });
+  await openModal(page, 390, 3);
+  const relationSel = page.locator(".form-grid > label select").nth(0);
+  const g = await relationSel.evaluate((el) => {
+    const cs = getComputedStyle(el);
+    const r = el.getBoundingClientRect();
+    return { appearance: cs.appearance, h: r.height, paddingRight: cs.paddingRight, bgImage: cs.backgroundImage, bgPos: cs.backgroundPosition, bgColor: cs.backgroundColor };
+  });
+  expect(g.appearance).toBe("none");
+  expect(g.h).toBe(34);
+  expect(g.paddingRight).toBe("30px");
+  expect(g.bgImage).toContain("data:image/svg+xml");
+  expect(g.bgPos).toContain("calc(100% - 8px)");
+  // C04: la consola admin queda en light forzado también con el SO en
+  // dark; medido rgb(255,255,255), sin tokens dark nuevos en la modal.
+  expect(g.bgColor).toBe("rgb(255, 255, 255)");
+});
+
+test("modal reduced-motion: sin animación nueva en diálogo, subpaneles ni selects", async ({ page }) => {
   await page.emulateMedia({ colorScheme: "light", reducedMotion: "reduce" });
   await openModal(page, 390, 3);
   const dialogAnim = await page.locator(".form-dialog").evaluate((el) => getComputedStyle(el).animationName);
@@ -239,15 +260,16 @@ test("modal reduced-motion: sin animación nueva en diálogo, subpaneles ni pick
   expect(bodyAnim).toBe("none");
 
   const relationSel = page.locator(".form-grid > label select").nth(0);
-  const pickerStyle = await relationSel.evaluate((el) => {
-    const p = getComputedStyle(el, "::picker(select)");
-    return { transitionDuration: p.transitionDuration, transform: p.transform, opacity: p.opacity };
+  const selStyle = await relationSel.evaluate((el) => {
+    const cs = getComputedStyle(el);
+    return { transitionDuration: cs.transitionDuration, bgImage: cs.backgroundImage, bgPos: cs.backgroundPosition };
   });
-  // transition:none !important under reduced motion (harmless where the
-  // ::picker pseudo does not exist: computed values stay at UA defaults).
-  expect(pickerStyle.transitionDuration).toBe("0s");
-  expect(pickerStyle.transform).toBe("none");
-  expect(pickerStyle.opacity).toBe("1");
+  // Sin picker propio que animar (popup nativo): la única transición
+  // del select (border-color 150ms) cae bajo la regla global de
+  // reduced-motion y el chevron de fondo queda intacto.
+  expect(selStyle.transitionDuration).not.toBe("0.15s");
+  expect(selStyle.bgImage).toContain("data:image/svg+xml");
+  expect(selStyle.bgPos).toContain("calc(100% - 8px)");
 });
 
 test("modal: al validar, la sección avanzada colapsada se abre sola y el foco cae en el campo (A11-B intacto)", async ({ page }) => {
@@ -669,11 +691,16 @@ test("A/R1 Escape con picker abierto (desktop y 390): el 1º cierra solo el pick
   await page.emulateMedia({ colorScheme: "light", reducedMotion: "no-preference" });
   await openModal(page, 1280, 3);
   const relationSel = page.locator(".form-grid > label select").nth(0);
-  const supports = await relationSel.evaluate(() => CSS.supports("appearance: base-select"));
+  // El picker es el nativo (sin base-select): en Chromium el select
+  // clásico abierto también casa :open, que es justo lo que lee la
+  // guardia R1 del trap. Se sondea soporte y se exige si lo hay.
+  const openPseudoSupported = await relationSel.evaluate((el) => {
+    try { el.matches(":open"); return true; } catch { return false; }
+  });
 
   const escapeWithPickerOpen = async (label: string) => {
     await relationSel.click();
-    if (supports) {
+    if (openPseudoSupported) {
       await expect.poll(() => relationSel.evaluate((el) => el.matches(":open")), { timeout: 5_000 }).toBe(true);
     }
     await page.keyboard.press("Escape");
@@ -683,7 +710,7 @@ test("A/R1 Escape con picker abierto (desktop y 390): el 1º cierra solo el pick
     await expect(page.locator(".form-dialog"), label).toBeVisible();
     await expect(page.getByText("¿Descartar cambios?"), label).toBeHidden();
     await expect(relationSel, label).toBeFocused();
-    if (supports) {
+    if (openPseudoSupported) {
       expect(await relationSel.evaluate((el) => el.matches(":open")), label).toBe(false);
     }
   };

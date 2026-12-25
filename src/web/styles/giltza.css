@@ -1423,7 +1423,10 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   width: 100%;
 }
 .limit-item select:disabled {
-  background: var(--surface-disabled);
+  /* Solo el color: el shorthand `background` borraría el chevron de
+   * fondo del select (background-image quedaría none) y el campo
+   * deshabilitado parecería un input de texto. */
+  background-color: var(--surface-disabled);
   color: var(--text-muted-5);
   cursor: not-allowed;
 }
@@ -3215,22 +3218,27 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
     grid-template-columns: 1fr 1fr;
   }
 }
-/* Selects de la modal «Crear acceso personal» (artículo Chrome
- * «A customizable select», 2025-03): subconjunto seguro y progresivo.
- * Base (todos los navegadores): se retira la flecha nativa del SO con
- * appearance:none y se dibuja la propia (chevron del sistema de iconos,
- * trazo en el tono de --text-label claro) alineada a la derecha; el
- * popup sigue siendo el nativo del navegador, sin tocar JS ni foco
- * (el anillo único :focus-visible global sigue aplicando).
- * Con soporte (Chrome/Edge 135+, medido CSS.supports=true en Chromium):
- * appearance:base-select en select y ::picker(select) — SIN markup
- * <button>/<selectedcontent> (innecesario aquí: el botón por defecto ya
- * refleja la opción elegida y así no se toca el parser de Vue/SSR) —
- * picker con tokens C03 (--card/--border-strong/--surface-*), icono
- * ::picker-icon que rota 180° al abrir y animación de apertura solo
- * opacity/transform 180ms --ease-out con allow-discrete (patrón popover
- * de MDN). Sin soporte, todo el bloque @supports se ignora y queda el
- * select clásico con la flecha propia de la base. */
+/* Selects de la modal «Crear acceso personal»: apariencia clásica en
+ * TODOS los navegadores, sin vía base-select. Se retira la flecha
+ * nativa del SO con appearance:none y se dibuja la propia como fondo
+ * del select (chevron del sistema de iconos, trazo en el tono de
+ * --text-label claro): right 8px center, 14px, con padding-right 30px
+ * para que el texto nunca la pise. El texto se compone como el de un
+ * input (misma caja 34px, mismo padding y line-height) y el popup
+ * sigue siendo el nativo (wheel de iOS intacta, type-ahead y teclado
+ * del SO), sin tocar JS ni foco (anillo único :focus-visible global).
+ * La vía @supports appearance:base-select retirada se midió en
+ * Chromium real (390px y desktop): sin <button>/<selectedcontent>
+ * (inseguro en el parser de Vue/SSR de navegadores sin la técnica) el
+ * select pasa a display:flex con align-items:stretch, la copia de la
+ * opción seleccionada hereda el padding de opción (7px) y el texto
+ * sube a la parte alta y hasta envuelve a dos líneas en Caducidad/
+ * «Se repite» a 390px; ::picker-icon queda como item flex pegado al
+ * texto (no al final: margin-inline-start:6px, sin auto) y al abrir
+ * el picker salta al borde superior girado y medio cortado, aunque
+ * se fuerce align-items:center. Con una sola fuente visual (fondo)
+ * la flecha no puede moverse ni desaparecer en cerrado, foco ni
+ * abierto: es la misma caja en los tres estados. */
 .form-dialog select {
   appearance: none;
   padding-right: 30px;
@@ -3247,78 +3255,6 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   background-color: var(--surface-disabled);
   color: var(--text-muted-5);
   cursor: not-allowed;
-}
-@supports (appearance: base-select) {
-  .form-dialog select,
-  .form-dialog select::picker(select) {
-    appearance: base-select;
-  }
-  .form-dialog select {
-    background-image: none;
-    padding-right: 9px;
-  }
-  .form-dialog select::picker-icon {
-    /* Chevron del sistema de iconos en vez del triángulo por defecto de
-     * base-select; el trazo usa el tono claro de --text-label (la consola
-     * admin es light forzado, ver C04). */
-    content: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24' fill='none' stroke='%2365736d' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
-    width: 14px;
-    height: 14px;
-    margin-inline-start: 6px;
-    transition: rotate 180ms var(--ease-out);
-  }
-  .form-dialog select:open::picker-icon {
-    rotate: 180deg;
-  }
-  .form-dialog select::picker(select) {
-    background: var(--card);
-    border: 1px solid var(--border-strong);
-    border-radius: 8px;
-    box-shadow: 0 12px 32px rgb(20 38 53 / 18%);
-    padding: 4px;
-    opacity: 0;
-    transform: translateY(-4px) scale(0.98);
-    transform-origin: top center;
-    transition: opacity 180ms var(--ease-out) allow-discrete, transform 180ms var(--ease-out) allow-discrete, display 180ms allow-discrete, overlay 180ms allow-discrete;
-  }
-  .form-dialog select:open::picker(select) {
-    opacity: 1;
-    transform: translateY(0) scale(1);
-  }
-  @starting-style {
-    .form-dialog select:open::picker(select) {
-      opacity: 0;
-      transform: translateY(-4px) scale(0.98);
-    }
-  }
-  .form-dialog select option {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    background: var(--card);
-    color: var(--text-strong);
-    font-size: inherit;
-    padding: 7px 9px;
-    border-radius: 5px;
-  }
-  .form-dialog select option:hover {
-    background: var(--surface-panel);
-  }
-  /* C: la opción enfocada (teclado) no puede ser solo un tinte de
-   * superficie casi igual a la card (1,08:1 medido, indistinguible del
-   * hover): anillo inset de 2px en --primary (≥3:1 no-textual sobre
-   * card) y el texto conserva --text-strong sobre fondos claros. */
-  .form-dialog select option:focus {
-    background: var(--surface-panel);
-    box-shadow: inset 0 0 0 2px var(--primary);
-  }
-  .form-dialog select option:checked {
-    background: var(--surface-alt);
-    font-weight: 650;
-  }
-  .form-dialog select option::checkmark {
-    color: var(--primary);
-  }
 }
 /* Animaciones de entrada (skill animate): paneles/vistas y tarjetas son
  * ocasionales (estándar); diálogos igual, centrados (scale desde .96,
@@ -3409,17 +3345,9 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   .form-dialog .geo-grid, .form-dialog .field-error {
     animation: none !important;
   }
-  /* Picker de select personalizable: sin animación ni desplazamiento
-   * (el cambio de estado sigue siendo instantáneo; el popup clásico
-   * de los navegadores sin base-select nunca tuvo animación). */
-  .form-dialog select::picker(select) {
-    transition: none !important;
-    transform: none !important;
-    opacity: 1 !important;
-  }
-  .form-dialog select::picker-icon {
-    transition: none !important;
-  }
+  /* El picker de select es el nativo del navegador (sin base-select):
+   * ninguna animación propia que apagar aquí; la única transición del
+   * select, border-color, ya cae bajo * transition-duration arriba. */
   .primary-button:active, .danger-button:active, .subtle-button:active,
   .unlock-button:active, .icon-button:active, .close-button:active {
     transform: none !important;
