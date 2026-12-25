@@ -17,6 +17,10 @@ import { shareOrCopy } from "../lib/share";
 import { sectionForFieldId, type AdvSectionId } from "../lib/form-sections";
 import {
   buildActivityQuery,
+  clampActivityPage,
+  computeActivityPagination,
+  extractActivityRows,
+  extractActivityTotal,
   resolveActivitySearch,
   type ActivityQueryParams,
 } from "../lib/activity-query";
@@ -414,8 +418,21 @@ const actLoading = ref(false);
 const actExporting = ref(false);
 const actError = ref("");
 const actUnmatched = ref(false);
-const actHasMore = ref(false);
-/** Filters of the last applied load (load-more/export reuse them verbatim). */
+/** 1-based current page of the applied filters; any applied refresh resets it to 1. */
+const actPage = ref(1);
+/**
+ * Filtered total from the endpoint, or null until Backend ships it.
+ * CABLEADO PENDIENTE: read the documented total field/header in
+ * fetchActivityPage below (extractActivityTotal already accepts `total` /
+ * `totalCount` / `count` / `totalRecords` fields and an X-Total-Count-style
+ * header defensively); this ref + computeActivityPagination is the only
+ * consumer, so wiring the exact contract is a one-line change there.
+ */
+const actTotal = ref<number | null>(null);
+const actLastPageRowCount = ref(0);
+const actPrevPageBtn = ref<HTMLButtonElement | null>(null);
+const actNextPageBtn = ref<HTMLButtonElement | null>(null);
+/** Filters of the last applied load (numbered paging reuses them verbatim). */
 let actApplied: Omit<ActivityQueryParams, "limit" | "offset" | "format"> | null = null;
 
 const actFilteredActive = computed(
@@ -440,21 +457,82 @@ function actParamsFromControls(): { params: Omit<ActivityQueryParams, "limit" | 
 async function fetchActivityPage(
   params: Omit<ActivityQueryParams, "limit" | "offset" | "format">,
   offset: number,
-): Promise<ActivityItem[]> {
-  return api<ActivityItem[]>(`/api/giltza/activity?${buildActivityQuery({ ...params, limit: ACT_PAGE, offset })}`);
+): Promise<{ rows: ActivityItem[]; total: number | null }> {
+  const res = await fetch(apiUrl(`/api/giltza/activity?${buildActivityQuery({ ...params, limit: ACT_PAGE, offset })}`), {
+    headers: { "Content-Type": "application/json" },
+  });
+  if (!res.ok) {
+    throw codedError(await res.text().catch(() => ""), `HTTP ${res.status}`, res.status);
+  }
+  const payload: unknown = await res.json().catch(() => null);
+  // CABLEADO PENDIENTE (total del endpoint): when Backend documents the exact
+  // field/header, prune the defensive candidates in extractActivityTotal to
+  // that one contract at this call site. Bare-array payloads (today) yield
+  // total null and the UI degrades to inferring hasNext from a full page.
+  const headerTotal =
+    res.headers.get("X-Total-Count") ?? res.headers.get("X-Total") ?? res.headers.get("Total-Count");
+  return { rows: extractActivityRows<ActivityItem>(payload), total: extractActivityTotal(payload, headerTotal) };
+}
+
+const actPageState = computed(() =>
+  computeActivityPagination({
+    total: actTotal.value,
+    limit: ACT_PAGE,
+    page: actPage.value,
+    lastPageRowCount: actLastPageRowCount.value,
+  }),
+);
+
+const actPageInfoText = computed(() => {
+  const p = actPageState.value;
+  const pageText =
+    p.total !== null && p.pageCount !== null && p.pageCount > 0
+      ? t("c.act.pageOf", { page: p.page, pageCount: p.pageCount })
+      : t("c.act.pageOnly", { page: p.page });
+  if (p.total === null) return pageText;
+  const totalText = p.total === 1 ? t("c.act.totalRecord") : t("c.act.totalRecords", { n: p.total });
+  return `${pageText} · ${totalText}`;
+});
+
+/** Fetch a clamped page (re-clamps once if the fresh total shrank under us). */
+async function applyActivityPage(
+  params: Omit<ActivityQueryParams, "limit" | "offset" | "format">,
+  page: number,
+): Promise<void> {
+  // Unknown total: no clamp ceiling exists yet, so the requested page stands
+  // (hasNext inference in goToActivityPage stops paging past a short page).
+  let target = actTotal.value === null ? Math.max(1, page) : clampActivityPage(page, actTotal.value, ACT_PAGE);
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const { rows, total } = await fetchActivityPage(params, (target - 1) * ACT_PAGE);
+    actTotal.value = total;
+    actLastPageRowCount.value = rows.length;
+    if (total !== null && total > 0) {
+      const pageCount = Math.ceil(total / ACT_PAGE);
+      if (target > pageCount) {
+        target = pageCount;
+        continue;
+      }
+    }
+    activity.value = rows;
+    actPage.value = total === 0 ? 1 : target;
+    return;
+  }
+  activity.value = [];
+  actPage.value = clampActivityPage(target, actTotal.value, ACT_PAGE);
 }
 
 /** Initial unfiltered first page (loadAll path; rethrows like before). */
 async function loadActivity(): Promise<void> {
   actApplied = { lang: lang.value };
   actUnmatched.value = false;
-  const rows = await fetchActivityPage(actApplied, 0);
-  activity.value = rows;
-  actHasMore.value = rows.length === ACT_PAGE;
+  actTotal.value = null;
+  actPage.value = 1;
+  await applyActivityPage(actApplied, 1);
 }
 
-/** Refresh with the current controls. On failure the previous list stays
- *  (error shown above it); an unmatched search text never hits the server. */
+/** Refresh with the current controls (always back to page 1). On failure the
+ *  previous list stays (error shown above it, page/total untouched); an
+ *  unmatched search text never hits the server. */
 async function refreshActivity(): Promise<void> {
   if (actLoading.value) return;
   const { params, unmatched } = actParamsFromControls();
@@ -462,7 +540,9 @@ async function refreshActivity(): Promise<void> {
     actUnmatched.value = true;
     actApplied = null;
     activity.value = [];
-    actHasMore.value = false;
+    actPage.value = 1;
+    actTotal.value = null;
+    actLastPageRowCount.value = 0;
     actError.value = "";
     return;
   }
@@ -471,9 +551,7 @@ async function refreshActivity(): Promise<void> {
   actLoading.value = true;
   actError.value = "";
   try {
-    const rows = await fetchActivityPage(params, 0);
-    activity.value = rows;
-    actHasMore.value = rows.length === ACT_PAGE;
+    await applyActivityPage(params, 1);
   } catch (e) {
     actError.value = t("c.act.loadError", { error: errorText(e, t) });
   } finally {
@@ -481,19 +559,45 @@ async function refreshActivity(): Promise<void> {
   }
 }
 
-/** Append the next page of the applied filters (stable server ordering). */
-async function loadMoreActivity(): Promise<void> {
-  if (actLoading.value || !actHasMore.value || !actApplied) return;
+/** Numbered paging over the applied-filter snapshot (actApplied), never the
+ *  live controls. Focus stays on a pagination control: when the clicked
+ *  button becomes disabled on the new page (first/last), focus moves to its
+ *  counterpart; the page info is also a polite live region. */
+async function goToActivityPage(nextPage: number): Promise<void> {
+  if (actLoading.value || !actApplied) return;
+  const state = actPageState.value;
+  // With a known total the helper clamps into [1, pageCount]; without one the
+  // requested step stands and hasNext/hasPrev inference guards both ends.
+  const target = actTotal.value === null ? Math.max(1, nextPage) : clampActivityPage(nextPage, actTotal.value, ACT_PAGE);
+  if (actTotal.value === null) {
+    if (target < state.page && !state.hasPrev) return;
+    if (target > state.page && !state.hasNext) return;
+    if (target === state.page) return;
+  } else if (target === state.page) {
+    return;
+  }
   actLoading.value = true;
   actError.value = "";
+  let succeeded = false;
   try {
-    const rows = await fetchActivityPage(actApplied, activity.value.length);
-    activity.value = [...activity.value, ...rows];
-    actHasMore.value = rows.length === ACT_PAGE;
+    await applyActivityPage(actApplied, target);
+    succeeded = true;
   } catch (e) {
     actError.value = t("c.act.loadError", { error: errorText(e, t) });
   } finally {
     actLoading.value = false;
+  }
+  // Restore focus only after the loading disabled state clears: disabling the
+  // clicked button during the fetch drops focus to <body>, and a still-
+  // disabled counterpart cannot take it either.
+  if (succeeded) {
+    await nextTick();
+    const active = document.activeElement;
+    const focusLost =
+      !active || active === document.body || (active instanceof HTMLButtonElement && active.disabled);
+    if (focusLost) {
+      (actPageState.value.hasNext ? actNextPageBtn.value : actPrevPageBtn.value)?.focus();
+    }
   }
 }
 
@@ -2641,11 +2745,27 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
               >
             </article>
           </div>
-          <div v-if="actHasMore && activity.length > 0" class="act-more">
-            <button class="subtle-button" type="button" :disabled="actLoading" @click="loadMoreActivity">
-              {{ t("c.act.loadMore") }}
+          <nav v-if="activity.length > 0" class="act-pagination" :aria-label="t('c.act.pagination')">
+            <button
+              ref="actPrevPageBtn"
+              class="subtle-button"
+              type="button"
+              :disabled="actLoading || !actPageState.hasPrev"
+              @click="goToActivityPage(actPageState.page - 1)"
+            >
+              {{ t("c.act.prevPage") }}
             </button>
-          </div>
+            <p class="act-page-info" role="status" aria-live="polite">{{ actPageInfoText }}</p>
+            <button
+              ref="actNextPageBtn"
+              class="subtle-button"
+              type="button"
+              :disabled="actLoading || !actPageState.hasNext"
+              @click="goToActivityPage(actPageState.page + 1)"
+            >
+              {{ t("c.act.nextPage") }}
+            </button>
+          </nav>
           <div v-else-if="actUnmatched" class="empty-state">{{ t("c.act.noMatch", { q: actQuery.trim() }) }}</div>
           <div v-else-if="activity.length === 0" class="empty-state">
             {{ loaded ? (actFilteredActive ? t("c.act.emptyFiltered") : t("c.act.empty")) : t("c.n.loading") }}

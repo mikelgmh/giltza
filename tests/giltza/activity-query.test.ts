@@ -1,5 +1,13 @@
 import { describe, it, expect } from "bun:test";
-import { buildActivityQuery, resolveActivitySearch } from "@/web/lib/activity-query";
+import {
+  activityOffsetForPage,
+  buildActivityQuery,
+  clampActivityPage,
+  computeActivityPagination,
+  extractActivityRows,
+  extractActivityTotal,
+  resolveActivitySearch,
+} from "@/web/lib/activity-query";
 
 // B03 client contract helpers: query building + search resolution must map
 // the console filters to the exact endpoint params (guest slug / entity_id /
@@ -96,5 +104,93 @@ describe("resolveActivitySearch (persona/puerta, criterio documentado)", () => {
     });
     // "puerta" matches two doors and no person -> unmatched.
     expect(resolveActivitySearch("puerta", guests, devices).status).toBe("unmatched");
+  });
+});
+
+describe("computeActivityPagination (237 rows at 100/page = 3 pages)", () => {
+  it("page 1/2/3 offsets are exactly 0/100/200 and the last page holds 37", () => {
+    expect(computeActivityPagination({ total: 237, limit: 100, page: 1 })).toEqual({
+      total: 237, limit: 100, page: 1, pageCount: 3, offset: 0, hasPrev: false, hasNext: true,
+    });
+    expect(computeActivityPagination({ total: 237, limit: 100, page: 2 })).toEqual({
+      total: 237, limit: 100, page: 2, pageCount: 3, offset: 100, hasPrev: true, hasNext: true,
+    });
+    expect(computeActivityPagination({ total: 237, limit: 100, page: 3 })).toEqual({
+      total: 237, limit: 100, page: 3, pageCount: 3, offset: 200, hasPrev: true, hasNext: false,
+    });
+    expect(activityOffsetForPage(1, 100)).toBe(0);
+    expect(activityOffsetForPage(2, 100)).toBe(100);
+    expect(activityOffsetForPage(3, 100)).toBe(200);
+    // Last page row count: total - offset of page 3.
+    expect(237 - activityOffsetForPage(3, 100)).toBe(37);
+  });
+
+  it("clamps page beyond the end, and below 1, when total is known", () => {
+    expect(computeActivityPagination({ total: 237, limit: 100, page: 99 }).page).toBe(3);
+    expect(computeActivityPagination({ total: 237, limit: 100, page: 99 }).offset).toBe(200);
+    expect(computeActivityPagination({ total: 237, limit: 100, page: 0 }).page).toBe(1);
+    expect(computeActivityPagination({ total: 237, limit: 100, page: -4 }).page).toBe(1);
+    expect(clampActivityPage(99, 237, 100)).toBe(3);
+    // Filtering down to fewer results shrinks pageCount and clamps with it.
+    expect(clampActivityPage(3, 79, 100)).toBe(1);
+    expect(computeActivityPagination({ total: 79, limit: 100, page: 3 })).toEqual({
+      total: 79, limit: 100, page: 1, pageCount: 1, offset: 0, hasPrev: false, hasNext: false,
+    });
+  });
+
+  it("total 0: page 1, pageCount 0, offset 0, neither direction", () => {
+    expect(computeActivityPagination({ total: 0, limit: 100, page: 5 })).toEqual({
+      total: 0, limit: 100, page: 1, pageCount: 0, offset: 0, hasPrev: false, hasNext: false,
+    });
+    expect(clampActivityPage(5, 0, 100)).toBe(1);
+  });
+
+  it("exact multiples and smaller page sizes stay exact", () => {
+    expect(computeActivityPagination({ total: 200, limit: 100, page: 2 }).hasNext).toBe(false);
+    expect(computeActivityPagination({ total: 200, limit: 100, page: 2 }).pageCount).toBe(2);
+    expect(computeActivityPagination({ total: 237, limit: 25, page: 10 })).toEqual({
+      total: 237, limit: 25, page: 10, pageCount: 10, offset: 225, hasPrev: true, hasNext: false,
+    });
+    expect(computeActivityPagination({ total: 237, limit: 50, page: 2 }).offset).toBe(50);
+  });
+
+  it("derives the page from offset when page is not given", () => {
+    expect(computeActivityPagination({ total: 237, limit: 100, offset: 200 }).page).toBe(3);
+    expect(computeActivityPagination({ total: 237, limit: 100, offset: 0 }).page).toBe(1);
+  });
+
+  it("unknown total (null): pageCount null, hasNext inferred only from a full last page", () => {
+    expect(computeActivityPagination({ total: null, limit: 100, page: 1, lastPageRowCount: 100 })).toEqual({
+      total: null, limit: 100, page: 1, pageCount: null, offset: 0, hasPrev: false, hasNext: true,
+    });
+    expect(computeActivityPagination({ total: null, limit: 100, page: 3, lastPageRowCount: 37 }).hasNext).toBe(false);
+    expect(computeActivityPagination({ total: null, limit: 100, page: 2, lastPageRowCount: 100 }).hasPrev).toBe(true);
+    expect(computeActivityPagination({ total: null, limit: 100, page: 1 }).hasNext).toBe(false);
+  });
+});
+
+describe("extractActivityTotal / extractActivityRows (defensive total contract)", () => {
+  it("reads the total from object fields and from a header string", () => {
+    expect(extractActivityTotal({ total: 237 })).toBe(237);
+    expect(extractActivityTotal({ totalCount: 12 })).toBe(12);
+    expect(extractActivityTotal({ rows: [], count: 3 })).toBe(3);
+    expect(extractActivityTotal([], "237")).toBe(237);
+    expect(extractActivityTotal({ total: 5 }, "9")).toBe(9); // header wins (documented precedence)
+  });
+
+  it("bare array without a total header yields null (degraded mode, never invented)", () => {
+    expect(extractActivityTotal([1, 2, 3])).toBeNull();
+    expect(extractActivityTotal({ rows: [1] })).toBeNull();
+    expect(extractActivityTotal({ total: -1 })).toBeNull();
+    expect(extractActivityTotal(null)).toBeNull();
+    expect(extractActivityTotal({ total: "abc" })).toBeNull();
+  });
+
+  it("rows come from a bare array or an object-wrapped payload", () => {
+    expect(extractActivityRows([1, 2])).toEqual([1, 2]);
+    expect(extractActivityRows({ rows: [3] })).toEqual([3]);
+    expect(extractActivityRows({ items: [4] })).toEqual([4]);
+    expect(extractActivityRows({ nope: true })).toEqual([]);
+    expect(extractActivityRows(null)).toEqual([]);
   });
 });
