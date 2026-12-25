@@ -1005,10 +1005,12 @@ watch(geoAlert, async (open) => {
             class="slide-track"
             :class="{ sliding: !!sliding[entity.entity_id] }"
             :aria-busy="!!opening[entity.entity_id]"
+            :style="{ '--slide-fill': `${(slideX[entity.entity_id] ?? 0) + 52}px` }"
             @keydown.esc.prevent="cancelSlider(entity.entity_id)"
           >
             <div class="slide-fill" :style="{ width: `${(slideX[entity.entity_id] ?? 0) + 52}px` }"></div>
-            <span class="slide-label">{{ t("g.slide") }}</span>
+            <span class="slide-label" aria-hidden="true">{{ t("g.slide") }}</span>
+            <span class="slide-label slide-label-fill" aria-hidden="true">{{ t("g.slide") }}</span>
             <div
               :ref="(el) => { sliderKnobRefs[entity.entity_id] = el as HTMLElement | null }"
               class="slide-knob"
