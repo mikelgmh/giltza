@@ -266,18 +266,26 @@ describe("POST /api/giltza/auth/login (local account)", () => {
 });
 
 describe("POST /api/giltza/auth/login (legacy HA migration, no local account)", () => {
-  it("returns 401 for an invalid HA token (REST probe fails)", async () => {
+  async function seedStoredHa(url = "https://ha.test", token = "stored-tok") {
+    const { setConfig } = await import("@/db");
+    await setConfig("ha_url", url);
+    await setConfig("ha_token", token);
+  }
+
+  it("returns 401 for an invalid HA token against the stored HA (REST probe fails)", async () => {
+    await seedStoredHa();
     mockHaConfig("", 401);
-    const r = await login({ haUrl: "https://ha.test", haToken: "bad" });
+    const r = await login({ haToken: "bad" });
     expect(r.status).toBe(401);
     expect(r.body.code).toBe("invalid_credentials");
     expect(r.setCookie).toBeNull();
   });
 
-  it("emits a session flagged needsLocalAccount for a valid admin token", async () => {
+  it("emits a session flagged needsLocalAccount for a proven admin token on the stored HA", async () => {
+    await seedStoredHa();
     wsBehavior = { isAdmin: true };
     mockHaConfig();
-    const r = await login({ haUrl: "https://ha.test", haToken: "good" });
+    const r = await login({ haToken: "stored-tok" });
     expect(r.status).toBe(200);
     expect(r.body.ok).toBe(true);
     expect(r.body.needsLocalAccount).toBe(true);
@@ -288,21 +296,56 @@ describe("POST /api/giltza/auth/login (legacy HA migration, no local account)", 
   });
 
   it("returns 403 for a valid non-admin HA user", async () => {
+    await seedStoredHa();
     wsBehavior = { isAdmin: false };
     mockHaConfig();
-    const r = await login({ haUrl: "https://ha.test", haToken: "user-token" });
+    const r = await login({ haToken: "user-token" });
     expect(r.status).toBe(403);
     expect(r.body.code).toBe("not_admin");
     expect(r.setCookie).toBeNull();
   });
 
-  it("accepts a valid token when the admin role cannot be checked (documented limitation)", async () => {
+  it("refuses migration when the admin role cannot be checked (isAdmin null is never enough)", async () => {
+    await seedStoredHa();
     wsBehavior = { resultSuccess: false };
     mockHaConfig();
-    const r = await login({ haUrl: "https://ha.test", haToken: "good" });
-    expect(r.status).toBe(200);
-    expect(r.body.needsLocalAccount).toBe(true);
-    expect(r.body.adminRestricted).toBe(true);
+    const r = await login({ haToken: "stored-tok" });
+    expect(r.status).toBe(403);
+    expect(r.body.code).toBe("not_admin");
+    expect(r.setCookie).toBeNull();
+    const { hasLocalAccount } = await import("@/db/local-account");
+    expect(await hasLocalAccount()).toBe(false);
+  });
+
+  it("ignores a caller-supplied haUrl: a fake server returning a version never proves anything", async () => {
+    await seedStoredHa("https://ha.stored", "stored-tok");
+    wsBehavior = { isAdmin: true };
+    const probed: string[] = [];
+    globalThis.fetch = mock(async (url: any) => {
+      probed.push(String(url));
+      if (String(url).startsWith("https://evil.test")) {
+        return new Response(JSON.stringify({ version: "9.9.9" }), { status: 200 });
+      }
+      // Real stored HA rejects the attacker's token.
+      return new Response("Unauthorized", { status: 401 });
+    });
+    const r = await login({ haUrl: "https://evil.test", haToken: "fake-tok" });
+    expect(r.status).toBe(401);
+    expect(r.setCookie).toBeNull();
+    expect(probed.length).toBeGreaterThan(0);
+    expect(probed.every((u) => u.startsWith("https://ha.stored"))).toBe(true);
+    const { hasLocalAccount } = await import("@/db/local-account");
+    expect(await hasLocalAccount()).toBe(false);
+  });
+
+  it("returns 401 without cookie when the stored HA is unreachable", async () => {
+    await seedStoredHa();
+    wsBehavior = { isAdmin: true };
+    globalThis.fetch = mock(async () => { throw new Error("connect ECONNREFUSED"); });
+    const r = await login({ haToken: "stored-tok" });
+    expect(r.status).toBe(401);
+    expect(r.body.code).toBe("invalid_credentials");
+    expect(r.setCookie).toBeNull();
   });
 
   it("falls back to the stored URL when only the token is sent", async () => {

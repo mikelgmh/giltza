@@ -41,13 +41,18 @@ function sessionResponse(request: Request, extra: Record<string, unknown>) {
  * user-enumeration). Home Assistant credentials are never asked again.
  *
  * Legacy migration mode (no local account yet, HA config already stored by
- * an older install): body `{ haToken, haUrl? }` — the token alone (URL falls
- * back to the stored config) is validated live against Home Assistant
- * (`GET {haUrl}/api/config` + admin-role websocket check when available).
- * On success a session is issued with `needsLocalAccount: true`; the client
- * must then create the local account (POST /auth/create-local-account)
- * before the console opens. Once a local account exists this mode is
- * refused outright, so the HA token is asked exactly once in an install's
+ * an older install): body `{ haToken }` only. The URL is ALWAYS the stored
+ * effective HA URL — a `haUrl` in the body is deliberately ignored, so a
+ * caller-supplied URL can never redirect the proof to a fake server. The
+ * token is validated live against that stored HA (`GET /api/config` +
+ * websocket admin check) and migration additionally requires a PROVEN
+ * administrator (`isAdmin === true`): the `null` "role unknown" outcome
+ * that the old HA login tolerated is refused here (403), because this
+ * one-time step is what claims the first local account. On success a
+ * session is issued with `needsLocalAccount: true`; the client must then
+ * create the local account (POST /auth/create-local-account) before the
+ * console opens. Once a local account exists this mode is refused
+ * outright, so the HA token is asked exactly once in an install's
  * lifetime: in the first-run wizard (fresh installs) or in this one-time
  * migration (legacy installs).
  *
@@ -98,19 +103,29 @@ export const POST: APIRoute = async ({ request, cookies, clientAddress }) => {
     }
     const limited = rateLimited(request, clientAddress, "legacy-ha");
     if (limited) return limited;
+    // The stored effective URL is the ONLY Home Assistant ever probed for
+    // migration. body.haUrl is ignored on purpose: accepting a
+    // caller-supplied URL would let a fake server "prove" admin rights.
     const eff = await getEffectiveConfig();
-    const url = (typeof body?.haUrl === "string" && body.haUrl.trim()) || eff.haUrl;
-    if (!url) {
+    const storedUrl = (eff.haUrl ?? "").trim().replace(/\/+$/, "");
+    if (!storedUrl) {
       return json({ error: "haUrl and haToken are required", code: "invalid_body", field: "haUrl" }, 400);
     }
-    const probe = await probeHaAdmin(url.trim().replace(/\/+$/, ""), haToken);
+    const probe = await probeHaAdmin(storedUrl, haToken);
     if (!probe.ok) {
       return json({ error: probe.error, code: "invalid_credentials" }, 401);
     }
-    if (probe.isAdmin === false) {
-      return json({ error: "This Home Assistant user is not an administrator", code: "not_admin" }, 403);
+    // Migration claims the first local account, so it requires a PROVEN
+    // administrator on the stored HA. Both `false` (non-admin user) and
+    // `null` (role could not be checked) are refused — unlike the old
+    // HA login, which tolerated `null`.
+    if (probe.isAdmin !== true) {
+      return json(
+        { error: "This Home Assistant user is not a proven administrator", code: "not_admin" },
+        403,
+      );
     }
-    return sessionResponse(request, { needsLocalAccount: true, adminRestricted: probe.isAdmin === null });
+    return sessionResponse(request, { needsLocalAccount: true });
   }
 
   return json({ error: "username and password are required", code: "invalid_body", field: "username" }, 400);
