@@ -148,11 +148,11 @@ async function sliderStyles(page: Page): Promise<SliderStyles> {
   });
 }
 
-/** First colour token of a computed box-shadow value, e.g. the focus ring. */
-function firstShadowColour(shadow: string): RGB {
-  const m = shadow.match(/rgba?\([^)]+\)/);
-  if (!m) throw new Error(`cannot parse shadow colour: ${shadow}`);
-  return parseRgb(m[0]);
+/** Every colour token of a computed box-shadow value, in layer order. */
+function shadowColours(shadow: string): RGB[] {
+  const matches = [...shadow.matchAll(/rgba?\([^)]+\)/g)];
+  if (matches.length === 0) throw new Error(`cannot parse shadow colours: ${shadow}`);
+  return matches.map((m) => parseRgb(m[0]));
 }
 
 /** Parse a computed colour that may be rgb() or color(srgb r g b / a) with
@@ -669,14 +669,17 @@ test("spinner busy: aria-busy mas arco solido >=3:1; el atenuado al 30% no llega
   }
 });
 
-test("foco visible unico con Tab real: un solo anillo spread del token dedicado, sin outline duplicado", async ({ page }) => {
+test("foco visible de dos capas con Tab real: interior --primary y exterior --card, sin anillo en reposo", async ({ page }, testInfo) => {
   for (const scheme of ["light", "dark"] as const) {
+    let attempts = 0;
     await page.setViewportSize({ width: 390, height: 900 });
     await page.emulateMedia({ colorScheme: scheme, reducedMotion: "no-preference" });
     await mockAccess(page, async (route) => {
       await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(accessPayload()) });
     });
-    await mockOpen(page, () => {});
+    await mockOpen(page, () => {
+      attempts++;
+    });
 
     await page.goto(`/guest/${SLUG}`);
     await armSlider(page);
@@ -685,6 +688,7 @@ test("foco visible unico con Tab real: un solo anillo spread del token dedicado,
     await page.getByRole("slider").blur();
     let s = await sliderStyles(page);
     expect(s.knobShadow).not.toContain("0px 0px 0px");
+    expect(s.knobShadow).toContain("0px 1px 4px 0px");
     expect(s.knobOutlineStyle).toBe("none");
 
     // Real keyboard Tab until the knob is the active element: this is the
@@ -697,27 +701,50 @@ test("foco visible unico con Tab real: un solo anillo spread del token dedicado,
     expect(onKnob).toBe(true);
     await expect(page.getByRole("slider")).toBeFocused();
 
+    // Two-layer ring mirroring the composed perimeter: first listed (top
+    // paint) is the 2px interior spread resolving --primary (the knob
+    // background), second is the 5px exterior spread resolving --card
+    // (the knob border); the diffuse elevation shadow follows beneath
+    // both with no spread. No outline duplicating the ring. Each layer
+    // carries >=3:1 against its witness background: exterior --card vs
+    // the fill (9,21:1 light / 13,40:1 dark) and interior --primary vs
+    // the track (7,81:1 light / 5,09:1 dark), measured here from the
+    // computed styles in both schemes.
+    const expectTwoLayerRing = (styles: SliderStyles, where: string) => {
+      expect(styles.knobOutlineStyle).toBe("none");
+      expect(styles.knobShadow.match(/0px 0px 0px 2px/g)).toHaveLength(1);
+      expect(styles.knobShadow.match(/0px 0px 0px 5px/g)).toHaveLength(1);
+      expect(styles.knobShadow).toContain("0px 1px 4px 0px");
+      const colours = shadowColours(styles.knobShadow);
+      expect(colours).toHaveLength(3);
+      expect(colours[0]).toEqual(parseRgb(styles.knobBg));
+      expect(colours[1]).toEqual(parseRgb(styles.knobBorder));
+      expect(contrast(colours[1], parseRgb(styles.fillBg)), `${scheme} ${where} exterior --card vs fill`).toBeGreaterThanOrEqual(3);
+      expect(contrast(colours[0], parseRgb(styles.trackBg)), `${scheme} ${where} interior --primary vs track`).toBeGreaterThanOrEqual(3);
+      expect(styles.knobWidth).toBe(48);
+      expect(styles.knobHeight).toBe(48);
+      // Glare stays intact and paused while the knob holds keyboard focus.
+      expect(styles.glareAfter.animationName).toBe("slide-glare");
+      expect(styles.glareAfter.animationPlayState).toBe("paused");
+    };
+
+    // At rest the knob sits over the fill: capture + measure the ring there.
     s = await sliderStyles(page);
-    // Exactly one focus ring: a single 3px spread in the box-shadow, no
-    // outline ring duplicating it and no second spread ring.
-    expect(s.knobOutlineStyle).toBe("none");
-    expect(s.knobShadow.match(/0px 0px 0px 3px/g)).toHaveLength(1);
-    expect(s.knobShadow.match(/0px 0px 0px/g)).toHaveLength(1);
-    // The ring colour is visible against both neighbouring backgrounds:
-    // fill behind and track ahead. In light no single colour reaches 3:1
-    // against both (theoretical best minimum is 2,80:1, measured 2,80 /
-    // 2,79), so the floor documented in giltza.css is 2,75:1 there —
-    // flagged for punctual Accessibility re-verification. Dark reaches
-    // >=3:1 on both sides (3,31:1 / 3,30:1).
-    const ring = firstShadowColour(s.knobShadow);
-    const floor = scheme === "light" ? 2.75 : 3;
-    expect(contrast(ring, parseRgb(s.fillBg)), `${scheme} ring vs fill`).toBeGreaterThanOrEqual(floor);
-    expect(contrast(ring, parseRgb(s.trackBg)), `${scheme} ring vs track`).toBeGreaterThanOrEqual(floor);
-    expect(s.knobWidth).toBe(48);
-    expect(s.knobHeight).toBe(48);
-    // Glare stays intact and paused while the knob holds keyboard focus.
-    expect(s.glareAfter.animationName).toBe("slide-glare");
-    expect(s.glareAfter.animationPlayState).toBe("paused");
+    expectTwoLayerRing(s, "rest over fill");
+    await page.locator(".slide-track").screenshot({ path: testInfo.outputPath(`knob-focus-${scheme}-rest.png`) });
+
+    // Mid-track (~50%) by real keyboard (PageUp twice = +25% each) while
+    // :focus-visible still holds: capture + measure the ring straddling
+    // fill behind and track ahead. 350ms lets the transform settle.
+    await page.keyboard.press("PageUp");
+    await page.keyboard.press("PageUp");
+    await expect(page.getByRole("slider")).toHaveAttribute("aria-valuenow", "50");
+    await page.waitForTimeout(350);
+    await expect(page.getByRole("slider")).toBeFocused();
+    s = await sliderStyles(page);
+    expectTwoLayerRing(s, "mid-track 50%");
+    await page.locator(".slide-track").screenshot({ path: testInfo.outputPath(`knob-focus-${scheme}-mid.png`) });
+    expect(attempts).toBe(0);
 
     await page.unrouteAll({ behavior: "wait" });
   }
