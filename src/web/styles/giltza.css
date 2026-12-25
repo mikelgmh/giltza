@@ -11,10 +11,10 @@
   --color-muted: var(--muted);
   --color-muted-foreground: var(--muted-foreground);
   --color-border: var(--border);
-  --color-accent: #E8EDF1;
-  --color-accent-foreground: #2F4A63;
-  --color-popover: #ffffff;
-  --color-popover-foreground: #131B2B;
+  --color-accent: var(--secondary);
+  --color-accent-foreground: var(--primary);
+  --color-popover: var(--card);
+  --color-popover-foreground: var(--foreground);
   --color-input: var(--input);
   --color-ring: var(--ring);
   --font-sans: Arial, Helvetica, sans-serif;
@@ -34,6 +34,34 @@
   --input: #71849a;
   --ring: #2F4A63;
   --radius: 0.65rem;
+  /* C03: tokens semánticos y de superficie (valores light actuales;
+   * el dark de invitado los redefine en su ámbito, ver C04). */
+  --primary-hover: #294157;
+  --surface-panel: #F3F7FA;
+  --surface-alt: #F8FAFB;
+  --surface-disabled: #f1f4f3;
+  --border-strong: #C7D6E2;
+  --success: #2f6b3a;
+  --success-bg: #eef6ee;
+  --success-border: #cfe4d2;
+  --success-soft: #607b69;
+  --warning: #856939;
+  --warning-bg: #faf3e3;
+  --warning-border: #ecd9a8;
+  --warning-dot: #af8329;
+  --danger: #b42318;
+  --danger-hover: #932014;
+  --danger-bg: #fdf0ef;
+  --danger-border: #f3c7c2;
+  --danger-strong: #8f1d12;
+  --danger-soft-bg: #f4eeed;
+  --danger-soft-text: #7d6664;
+  --danger-soft-dot: #a67e79;
+  --danger-input-bg: #fffafa;
+  --guest-denied-icon: #8c625d;
+  --guest-card-border: #e4e9e5;
+  --toast-action: #C9D6E2;
+  --shadow-toast: #131B2B35;
 }
 * {
   box-sizing: border-box;
@@ -57,7 +85,7 @@ button {
   cursor: pointer;
 }
 button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible {
-  outline: 3px solid #2F4A63;
+  outline: 3px solid var(--primary);
   outline-offset: 2px;
 }
 .shell {
@@ -72,7 +100,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .sidebar {
   width: 238px;
   flex: 0 0 238px;
-  background: #fff;
+  background: var(--card);
   border-right: 1px solid var(--border);
   display: flex;
   flex-direction: column;
@@ -84,7 +112,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   gap: 10px;
   padding: 0 9px;
   text-decoration: none;
-  color: #131B2B;
+  color: var(--foreground);
   font-weight: 750;
   font-size: 21px;
   letter-spacing: -1.1px;
@@ -95,7 +123,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .brand-mark {
   width: 31px;
   height: 31px;
-  background: #2F4A63;
+  background: var(--primary);
   color: white;
   border-radius: 9px;
   display: grid;
@@ -109,7 +137,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   flex: 0 0 auto;
 }
 .brand-dot {
-  color: #2F4A63;
+  color: var(--primary);
 }
 .side-label {
   color: #707673;
@@ -135,15 +163,15 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   font-size: 13px;
 }
 .nav-item.active {
-  color: #2F4A63;
-  background: #E8EDF1;
+  color: var(--primary);
+  background: var(--secondary);
   font-weight: 650;
 }
 .nav-count {
   margin-left: auto;
   /* A01: heredaba #697572 (3,61:1 sobre #D8E1E8); primario = 6,95:1. */
-  color: #2F4A63;
-  background: #D8E1E8;
+  color: var(--primary);
+  background: var(--border);
   padding: 1px 7px;
   border-radius: 10px;
   font-size: 11px;
@@ -152,7 +180,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   margin-top: auto;
 }
 .connection {
-  background: #F3F7FA;
+  background: var(--surface-panel);
   padding: 12px 10px;
   display: flex;
   align-items: center;
@@ -227,8 +255,8 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   letter-spacing: .2px;
 }
 .avatar-owner {
-  background: #E8EDF1;
-  color: #2F4A63;
+  background: var(--secondary);
+  color: var(--primary);
 }
 .avatar-blue {
   background: #e1edf2;
@@ -239,8 +267,8 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   color: #826245;
 }
 .avatar-green {
-  background: #D8E1E8;
-  color: #2F4A63;
+  background: var(--border);
+  color: var(--primary);
 }
 .avatar-plum {
   background: #eee6ed;
@@ -252,7 +280,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 }
 .topbar {
   height: 61px;
-  background: #fff;
+  background: var(--card);
   border-bottom: 1px solid var(--border);
   display: flex;
   align-items: center;
@@ -284,7 +312,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   font-size: 11px;
 }
 .secure-label svg {
-  color: #2F4A63;
+  color: var(--primary);
 }
 .icon-button, .close-button {
   border: 0;
@@ -327,9 +355,9 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   font-size: 13px;
 }
 .primary-button {
-  background: #2F4A63;
+  background: var(--primary);
   color: white;
-  border: 1px solid #2F4A63;
+  border: 1px solid var(--primary);
   border-radius: 6px;
   padding: 10px 14px;
   display: inline-flex;
@@ -341,7 +369,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   transition: background .15s ease;
 }
 .primary-button:hover {
-  background: #294157;
+  background: var(--primary-hover);
 }
 .primary-button:disabled {
   opacity: .5;
@@ -352,12 +380,12 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   height: 29px;
   display: grid;
   place-items: center;
-  background: #E8EDF1;
-  color: #2F4A63;
+  background: var(--secondary);
+  color: var(--primary);
   border-radius: 7px;
 }
 .text-button {
-  color: #2F4A63;
+  color: var(--primary);
   background: none;
   border: 0;
   display: inline-flex;
@@ -371,7 +399,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   padding: 10px 17px;
   display: flex;
   align-items: center;
-  border-bottom: 1px solid #E8EDF1;
+  border-bottom: 1px solid var(--secondary);
 }
 .device-row:last-child {
   border-bottom: 0;
@@ -387,8 +415,8 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   place-items: center;
   width: 34px;
   height: 34px;
-  background: #E8EDF1;
-  color: #2F4A63;
+  background: var(--secondary);
+  color: var(--primary);
   border-radius: 7px;
 }
 .muted-glyph {
@@ -431,8 +459,8 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   height: 21px;
   border: 2px solid white;
   border-radius: 50%;
-  background: #E8EDF1;
-  color: #2F4A63;
+  background: var(--secondary);
+  color: var(--primary);
   margin-left: -4px;
   font-size: 7px;
   font-style: normal;
@@ -459,13 +487,13 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   display: grid;
   grid-template-columns: repeat(3,1fr);
   margin: 18px 0 37px;
-  background: #fff;
+  background: var(--card);
   border: 1px solid var(--border);
   border-radius: 8px;
 }
 .metric {
   padding: 15px 19px;
-  border-right: 1px solid #E8EDF1;
+  border-right: 1px solid var(--secondary);
 }
 .metric:last-child {
   border: 0;
@@ -491,7 +519,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   font-size: 16px;
 }
 .metric-note {
-  color: #2F4A63;
+  color: var(--primary);
   font-size: 11px;
   display: flex;
   align-items: center;
@@ -518,8 +546,8 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   font-size: 11px;
 }
 .subtle-button {
-  background: #fff;
-  border: 1px solid #D8E1E8;
+  background: var(--card);
+  border: 1px solid var(--border);
   color: #4A5A6E;
   border-radius: 6px;
   padding: 8px 11px;
@@ -530,7 +558,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   font-size: 11px;
 }
 .subtle-button:hover {
-  background: #F3F7FA;
+  background: var(--surface-panel);
 }
 .table-toolbar {
   display: flex;
@@ -538,7 +566,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   align-items: center;
   border: 1px solid var(--border);
   border-bottom: 0;
-  background: #fff;
+  background: var(--card);
   border-radius: 8px 8px 0 0;
   padding: 0 15px;
   min-height: 49px;
@@ -560,7 +588,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   gap: 6px;
 }
 .filter-tab.selected {
-  color: #2F4A63;
+  color: var(--primary);
   font-weight: 650;
 }
 .filter-tab.selected:after {
@@ -568,14 +596,14 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   position: absolute;
   bottom: 0;
   height: 2px;
-  background: #2F4A63;
+  background: var(--primary);
   left: 0;
   right: 0;
 }
 .filter-tab span {
   color: #67706c;
   border-radius: 8px;
-  background: #EFF3F6;
+  background: var(--background);
   padding: 1px 5px;
   font-size: 11px;
 }
@@ -593,14 +621,14 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   border: 0;
   outline: 0;
   width: 112px;
-  color: #131B2B;
+  color: var(--foreground);
   font-size: 11px;
   background: transparent;
 }
 .search-box kbd {
   font-size: 11px;
   color: #636f7d;
-  border: 1px solid #E8EDF1;
+  border: 1px solid var(--secondary);
   border-radius: 3px;
   padding: 0 3px;
 }
@@ -617,8 +645,8 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 }
 .table-head {
   min-height: 34px;
-  background: #F8FAFB;
-  border-bottom: 1px solid #E8EDF1;
+  background: var(--surface-alt);
+  border-bottom: 1px solid var(--secondary);
   color: #626f7b;
   font-size: 11px;
   font-weight: 700;
@@ -626,7 +654,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 }
 .person-row {
   min-height: 62px;
-  border-bottom: 1px solid #E8EDF1;
+  border-bottom: 1px solid var(--secondary);
 }
 .person-row:last-child {
   border-bottom: 0;
@@ -669,14 +697,14 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   gap: 4px;
   align-items: center;
   color: #4A5A6E;
-  background: #EFF3F6;
+  background: var(--background);
   border-radius: 4px;
   padding: 4px 6px;
   font-size: 11px;
   white-space: nowrap;
 }
 .permission-chip svg {
-  color: #2F4A63;
+  color: var(--primary);
 }
 .expiry-cell {
   display: flex;
@@ -693,8 +721,8 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  background: #E8EDF1;
-  color: #2F4A63;
+  background: var(--secondary);
+  color: var(--primary);
   border-radius: 12px;
   padding: 4px 8px;
   font-size: 11px;
@@ -705,21 +733,21 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   width: 5px;
   height: 5px;
   border-radius: 50%;
-  background: #2F4A63;
+  background: var(--primary);
 }
 .status-pill.revoked {
-  color: #7d6664;
-  background: #f4eeed;
+  color: var(--danger-soft-text);
+  background: var(--danger-soft-bg);
 }
 .status-pill.revoked span {
-  background: #a67e79;
+  background: var(--danger-soft-dot);
 }
 .status-pill.pending {
-  color: #856939;
-  background: #faf3e3;
+  color: var(--warning);
+  background: var(--warning-bg);
 }
 .status-pill.pending span {
-  background: #af8329;
+  background: var(--warning-dot);
 }
 .row-actions {
   display: flex;
@@ -736,7 +764,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   right: 0;
   top: calc(100% + 6px);
   min-width: 200px;
-  background: #fff;
+  background: var(--card);
   border: 1px solid var(--border);
   border-radius: 8px;
   box-shadow: 0 12px 32px rgb(20 38 53 / 18%);
@@ -761,22 +789,22 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   white-space: nowrap;
 }
 .menu-item:hover {
-  background: #EFF3F6;
-  color: #2F4A63;
+  background: var(--background);
+  color: var(--primary);
 }
 .menu-item svg {
   flex: 0 0 auto;
 }
 .menu-item.danger {
-  color: #b42318;
+  color: var(--danger);
 }
 .menu-item.danger:hover {
-  background: #fdf0ef;
-  color: #b42318;
+  background: var(--danger-bg);
+  color: var(--danger);
 }
 .menu-separator {
   height: 1px;
-  background: #E8EDF1;
+  background: var(--secondary);
   margin: 4px 6px;
 }
 .menu-backdrop {
@@ -872,9 +900,9 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   margin-top: 16px;
 }
 .danger-button {
-  background: #b42318;
-  color: #fff;
-  border: 1px solid #b42318;
+  background: var(--danger);
+  color: var(--primary-foreground);
+  border: 1px solid var(--danger);
   border-radius: 6px;
   padding: 10px 14px;
   display: inline-flex;
@@ -886,7 +914,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   transition: background .15s ease;
 }
 .danger-button:hover {
-  background: #932014;
+  background: var(--danger-hover);
 }
 .danger-button:disabled {
   opacity: .5;
@@ -903,7 +931,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   padding: 6px 4px;
 }
 .link-action:hover, .more-action:hover {
-  color: #2F4A63;
+  color: var(--primary);
 }
 .empty-state {
   padding: 32px;
@@ -915,7 +943,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   min-height: 40px;
   border: 1px solid var(--border);
   border-top: 0;
-  background: #fff;
+  background: var(--card);
   border-radius: 0 0 8px 8px;
   display: flex;
   align-items: center;
@@ -927,8 +955,8 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .create-panel {
   margin: 0 0 15px;
   padding: 16px;
-  border: 1px solid #C7D6E2;
-  background: #F3F7FA;
+  border: 1px solid var(--border-strong);
+  background: var(--surface-panel);
   border-radius: 8px;
 }
 .create-heading {
@@ -965,7 +993,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   padding: 0 9px;
   border: 1px solid var(--input);
   border-radius: 5px;
-  background: #fff;
+  background: var(--card);
   color: #34433d;
   font-size: 11px;
 }
@@ -1003,14 +1031,14 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 }
 .device-card {
   padding: 10px 12px;
-  background: #fff;
+  background: var(--card);
   border: 1px solid var(--border);
   border-radius: 8px;
   transition: border-color .15s ease, background .15s ease;
 }
 .device-card.selected {
-  border-color: #2F4A63;
-  background: #F8FAFB;
+  border-color: var(--primary);
+  background: var(--surface-alt);
 }
 .form-grid .device-choice {
   min-height: 0;
@@ -1034,8 +1062,8 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   flex: 0 0 auto;
   padding: 3px 8px;
   border-radius: 12px;
-  background: #E8EDF1;
-  color: #2F4A63;
+  background: var(--secondary);
+  color: var(--primary);
   font-size: 11px;
   font-weight: 650;
 }
@@ -1063,7 +1091,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   padding: 0 8px;
   border: 1px solid var(--input);
   border-radius: 5px;
-  background: #fff;
+  background: var(--card);
   color: #34433d;
   font-size: 12px;
 }
@@ -1075,7 +1103,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   width: 100%;
 }
 .limit-item select:disabled {
-  background: #f1f4f3;
+  background: var(--surface-disabled);
   color: #6f7672;
   cursor: not-allowed;
 }
@@ -1117,13 +1145,13 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   padding: 0 9px;
   border: 1px solid var(--input);
   border-radius: 5px;
-  background: #fff;
+  background: var(--card);
   color: #34433d;
   font-size: 11px;
 }
 .multi-pw-grid input.input-error {
-  border-color: #b42318;
-  background: #fffafa;
+  border-color: var(--danger);
+  background: var(--danger-input-bg);
 }
 .field-error {
   display: flex;
@@ -1133,7 +1161,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   grid-column: 1 / -1;
   font-size: 11px;
   font-weight: 600;
-  color: #b42318;
+  color: var(--danger);
 }
 .multi-pw-grid .field-hint {
   grid-column: 1 / -1;
@@ -1151,7 +1179,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   padding: 0 8px;
   border: 1px solid var(--input);
   border-radius: 5px;
-  background: #fff;
+  background: var(--card);
   color: var(--foreground);
   font-size: 12px;
   font-weight: 650;
@@ -1194,7 +1222,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   margin: 14px auto 10px;
   width: min(100%, 220px);
   padding: 10px;
-  background: #fff;
+  background: var(--card);
   border: 1px solid var(--border);
   border-radius: 8px;
 }
@@ -1243,7 +1271,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   font-size: 11px;
 }
 .disclaimer {
-  border-top: 1px solid #E8EDF1;
+  border-top: 1px solid var(--secondary);
   margin-top: 25px;
   padding-top: 14px;
   display: flex;
@@ -1253,10 +1281,10 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   font-size: 11px;
 }
 .disclaimer > svg {
-  color: #2F4A63;
+  color: var(--primary);
 }
 .disclaimer strong {
-  color: #2F4A63;
+  color: var(--primary);
   font-weight: 650;
 }
 .disclaimer button {
@@ -1276,18 +1304,18 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   gap: 9px;
   max-width: min(460px, calc(100vw - 32px));
   padding: 12px 14px;
-  background: #131B2B;
-  color: #fff;
+  background: var(--foreground);
+  color: var(--primary-foreground);
   border-radius: 7px;
-  box-shadow: 0 8px 30px #131B2B35;
+  box-shadow: 0 8px 30px var(--shadow-toast);
   font-size: 12px;
 }
 .toast > svg {
-  color: #C9D6E2;
+  color: var(--toast-action);
   flex: 0 0 auto;
 }
 .toast button {
-  color: #C9D6E2;
+  color: var(--toast-action);
   background: none;
   border: 0;
   margin-left: auto;
@@ -1658,7 +1686,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   padding: 0 10px;
   border: 1px solid var(--input);
   border-radius: 6px;
-  background: #fff;
+  background: var(--card);
   color: #34433d;
   font-size: 13px;
   width: 100%;
@@ -1671,9 +1699,9 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   margin: 0;
   font-size: 12px;
   font-weight: 600;
-  color: #b42318;
-  background: #fdf0ef;
-  border: 1px solid #f3c7c2;
+  color: var(--danger);
+  background: var(--danger-bg);
+  border: 1px solid var(--danger-border);
   border-radius: 6px;
   padding: 8px 10px;
 }
@@ -1685,8 +1713,8 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   font-size: 12px;
   padding: 10px 12px;
   border-radius: 6px;
-  background: #E8EDF1;
-  color: #2F4A63;
+  background: var(--secondary);
+  color: var(--primary);
 }
 .login-suggest {
   display: grid;
@@ -1703,7 +1731,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   gap: 5px;
   font-size: 12px;
   font-weight: 600;
-  color: #2F4A63;
+  color: var(--primary);
 }
 .setting-static {
   display: flex;
@@ -2006,14 +2034,14 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .guest-page {
   min-height: 100vh;
   min-height: 100dvh;
-  background: #EFF3F6;
+  background: var(--background);
   display: flex;
   flex-direction: column;
 }
 .guest-header {
   height: 66px;
-  background: #fff;
-  border-bottom: 1px solid #D8E1E8;
+  background: var(--card);
+  border-bottom: 1px solid var(--border);
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -2051,8 +2079,8 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   margin: 0 0 26px;
 }
 .guest-card {
-  background: #fff;
-  border: 1px solid #e4e9e5;
+  background: var(--card);
+  border: 1px solid var(--guest-card-border);
   border-radius: 10px;
   padding: 18px;
 }
@@ -2070,13 +2098,13 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   flex: 0 0 auto;
   display: grid;
   place-items: center;
-  background: #E8EDF1;
-  color: #2F4A63;
+  background: var(--secondary);
+  color: var(--primary);
   border-radius: 8px;
 }
 .guest-icon.denied {
-  background: #f4eeed;
-  color: #8c625d;
+  background: var(--danger-soft-bg);
+  color: var(--guest-denied-icon);
   margin-bottom: 20px;
 }
 .guest-card-head > span:nth-child(2) {
@@ -2096,11 +2124,11 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   align-items: center;
   gap: 6px;
   font-size: 11px;
-  color: #607b69;
+  color: var(--success-soft);
 }
 /* G08: tono por dominio/estado del mapper (todos ≥4,5:1, ver A01). */
 .guest-ready.tone-success {
-  color: #607b69;
+  color: var(--success-soft);
 }
 .guest-ready.tone-primary, .guest-ready.tone-info {
   color: var(--primary);
@@ -2111,8 +2139,8 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .unlock-button {
   width: 100%;
   margin: 19px 0 12px;
-  background: #2F4A63;
-  color: #fff;
+  background: var(--primary);
+  color: var(--primary-foreground);
   border: 0;
   border-radius: 6px;
   height: 44px;
@@ -2124,21 +2152,21 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   font-weight: 650;
 }
 .unlock-button:hover {
-  background: #294157;
+  background: var(--primary-hover);
 }
 .unlock-button:disabled {
   opacity: .7;
   cursor: default;
 }
 .unlock-button:disabled:hover {
-  background: #2F4A63;
+  background: var(--primary);
 }
 .slide-track {
   position: relative;
   height: 56px;
   margin: 19px 0 12px;
-  background: #E8EDF1;
-  border: 1px solid #E8EDF1;
+  background: var(--secondary);
+  border: 1px solid var(--secondary);
   border-radius: 8px;
   overflow: hidden;
   user-select: none;
@@ -2166,7 +2194,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   font-weight: 650;
   /* A01: la etiqueta cruza pista clara y relleno oscuro; difference sobre
    * blanco la mantiene legible sobre ambos (15,78:1 y 4,72:1 medidos). */
-  color: #fff;
+  color: var(--primary-foreground);
   mix-blend-mode: difference;
   pointer-events: none;
 }
@@ -2178,12 +2206,12 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   height: 48px;
   display: grid;
   place-items: center;
-  background: #2F4A63;
-  color: #fff;
+  background: var(--primary);
+  color: var(--primary-foreground);
   border-radius: 6px;
   cursor: grab;
   touch-action: none;
-  box-shadow: 0 2px 8px #131B2B35;
+  box-shadow: 0 2px 8px var(--shadow-toast);
 }
 .slide-knob:active {
   cursor: grabbing;
@@ -2199,7 +2227,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   width: 18px;
   height: 18px;
   border: 2px solid rgb(255 255 255 / 35%);
-  border-top-color: #fff;
+  border-top-color: var(--primary-foreground);
   border-radius: 50%;
   animation: device-scan .8s linear infinite;
 }
@@ -2251,8 +2279,8 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   border-radius: 50%;
   display: grid;
   place-items: center;
-  background: #E8EDF1;
-  color: #2F4A63;
+  background: var(--secondary);
+  color: var(--primary);
 }
 .guest-trust > span:last-child {
   display: flex;
@@ -2277,7 +2305,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   margin: 0 auto;
   /* Y01: el pie no queda bajo la barra del navegador. */
   padding: 14px 0 calc(14px + env(safe-area-inset-bottom));
-  border-top: 1px solid #E8EDF1;
+  border-top: 1px solid var(--secondary);
   color: #626f7b;
   font-size: 11px;
   display: flex;
@@ -2289,13 +2317,13 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   gap: 8px;
 }
 .guest-footer svg {
-  color: #2F4A63;
+  color: var(--primary);
 }
 .guest-footer strong {
-  color: #2F4A63;
+  color: var(--primary);
 }
 .guest-footer a {
-  color: #2F4A63;
+  color: var(--primary);
   text-decoration: none;
 }
 .guest-footer a:hover {
@@ -2315,8 +2343,8 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   margin: 0;
   padding: 8px 10px;
   border-radius: 6px;
-  background: #faf3e3;
-  color: #856939;
+  background: var(--warning-bg);
+  color: var(--warning);
   font-size: 11px;
   font-weight: 400;
 }
@@ -2329,7 +2357,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   height: 240px;
   border: 1px solid var(--border);
   border-radius: 6px;
-  background: #E8EDF1;
+  background: var(--secondary);
   overflow: hidden;
   z-index: 0;
   font: inherit;
@@ -2341,8 +2369,8 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   width: 18px;
   height: 18px;
   border-radius: 50%;
-  border: 3px solid #fff;
-  background: #2F4A63;
+  border: 3px solid var(--card);
+  background: var(--primary);
   box-shadow: 0 1px 6px rgb(19 27 43 / 45%);
   cursor: grab;
 }
@@ -2358,12 +2386,12 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   height: 38px;
   padding: 0 8px 0 10px;
   color: var(--muted-foreground);
-  background: #fff;
+  background: var(--card);
   border: 1px solid var(--input);
   border-radius: 6px;
 }
 .geo-search:focus-within {
-  border-color: #2F4A63;
+  border-color: var(--primary);
 }
 .geo-search > svg {
   flex: 0 0 auto;
@@ -2397,8 +2425,8 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   cursor: pointer;
 }
 .geo-search-clear:hover {
-  color: #2F4A63;
-  background: #EFF3F6;
+  color: var(--primary);
+  background: var(--background);
 }
 .geo-search-results {
   position: absolute;
@@ -2409,7 +2437,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   margin: 0;
   padding: 4px;
   list-style: none;
-  background: #fff;
+  background: var(--card);
   border: 1px solid var(--border);
   border-radius: 8px;
   box-shadow: 0 12px 32px rgb(20 38 53 / 18%);
@@ -2444,7 +2472,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   white-space: nowrap;
 }
 .geo-search-option:hover, .geo-search-option.active {
-  background: #EFF3F6;
+  background: var(--background);
 }
 .geo-search-state {
   padding: 10px;
@@ -2453,7 +2481,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   text-align: center;
 }
 .geo-search-error {
-  color: #b42318;
+  color: var(--danger);
 }
 .geo-search-attrib {
   padding: 6px 10px 4px;
@@ -2482,7 +2510,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   padding: 0 9px;
   border: 1px solid var(--input);
   border-radius: 5px;
-  background: #fff;
+  background: var(--card);
   color: #34433d;
   font-size: 11px;
 }
@@ -2493,8 +2521,8 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   margin: -14px 0 18px;
   padding: 9px 12px;
   border-radius: 7px;
-  background: #E8EDF1;
-  color: #2F4A63;
+  background: var(--secondary);
+  color: var(--primary);
   font-size: 11px;
   font-weight: 550;
 }
@@ -2508,8 +2536,8 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   border-width: 2px;
 }
 .guest-geo.geo-denied {
-  background: #fdf0ef;
-  color: #b42318;
+  background: var(--danger-bg);
+  color: var(--danger);
 }
 .guest-geo .text-button {
   margin-left: auto;
@@ -2542,19 +2570,19 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   font-weight: 650;
 }
 .pub-ok {
-  background: #eef6ee;
-  color: #2f6b3a;
-  border: 1px solid #cfe4d2;
+  background: var(--success-bg);
+  color: var(--success);
+  border: 1px solid var(--success-border);
 }
 .pub-warn {
-  background: #fdf0ef;
-  color: #8f1d12;
-  border: 1px solid #f3c7c2;
+  background: var(--danger-bg);
+  color: var(--danger-strong);
+  border: 1px solid var(--danger-border);
 }
 .pub-idle {
-  background: #faf3e3;
-  color: #856939;
-  border: 1px solid #ecd9a8;
+  background: var(--warning-bg);
+  color: var(--warning);
+  border: 1px solid var(--warning-border);
 }
 @media (max-width: 700px) {
   .geo-inputs {
