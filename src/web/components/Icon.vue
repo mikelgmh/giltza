@@ -87,6 +87,8 @@ const inner = computed(() => {
     :stroke-width="strokeWidth"
     stroke-linecap="round"
     stroke-linejoin="round"
+    aria-hidden="true"
+    focusable="false"
     v-html="inner"
   ></svg>
 </template>

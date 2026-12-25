@@ -1,8 +1,11 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, useTemplateRef, watch } from "vue";
 import { Locate, Loader2, Maximize, Minus, Plus } from "lucide-vue-next";
+import { useI18n } from "@/web/lib/i18n";
 import { cn } from "./cn";
 import { useMap } from "./composables/use-map";
+
+const { t } = useI18n();
 
 type Position = "top-left" | "top-right" | "bottom-left" | "bottom-right";
 
@@ -122,16 +125,16 @@ const groupClass =
 <template>
   <div :class="containerClass">
     <div v-if="showZoom" :class="groupClass">
-      <button type="button" :class="buttonClass" aria-label="Zoom in" @click="handleZoomIn">
+      <button type="button" :class="buttonClass" :aria-label="t('c.map.zoomIn')" @click="handleZoomIn">
         <Plus class="size-4" />
       </button>
-      <button type="button" :class="buttonClass" aria-label="Zoom out" @click="handleZoomOut">
+      <button type="button" :class="buttonClass" :aria-label="t('c.map.zoomOut')" @click="handleZoomOut">
         <Minus class="size-4" />
       </button>
     </div>
 
     <div v-if="showCompass" :class="groupClass">
-      <button type="button" :class="buttonClass" aria-label="Reset bearing to north" @click="handleResetBearing">
+      <button type="button" :class="buttonClass" :aria-label="t('c.map.resetNorth')" @click="handleResetBearing">
         <svg
           ref="compass"
           viewBox="0 0 24 24"
@@ -150,7 +153,7 @@ const groupClass =
       <button
         type="button"
         :class="buttonClass"
-        aria-label="Find my location"
+        :aria-label="t('c.map.locate')"
         :disabled="waitingForLocation"
         @click="handleLocate"
       >
@@ -160,7 +163,7 @@ const groupClass =
     </div>
 
     <div v-if="showFullscreen" :class="groupClass">
-      <button type="button" :class="buttonClass" aria-label="Toggle fullscreen" @click="handleFullscreen">
+      <button type="button" :class="buttonClass" :aria-label="t('c.map.fullscreen')" @click="handleFullscreen">
         <Maximize class="size-4" />
       </button>
     </div>

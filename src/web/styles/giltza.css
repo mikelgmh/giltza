@@ -175,7 +175,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 @media (max-width: 700px) { .discovery-panel { padding: 13px; }.discovery-heading { align-items: flex-start; }.discovery-heading p { max-width: 230px; }.discovery-device { gap: 8px; }.discovery-device .subtle-button { gap: 4px; }.discovery-footer { align-items: flex-start; }.discover-button { padding: 8px; font-size: 10px; } }
 .view-panel-intro { min-height: 78px; display: flex; align-items: center; gap: 12px; padding: 16px 18px; border-bottom: 1px solid var(--border); }
 .view-panel-intro > div { flex: 1; }
-.view-panel-intro h2 { margin: 0 0 3px; font-size: 15px; }
+.view-panel-intro h2, .view-panel-intro h1 { margin: 0 0 3px; font-size: 15px; }
 .view-panel-intro p { margin: 0; color: var(--muted-foreground); font-size: 11px; }
 .view-panel .device-row { min-height: 82px; }
 .device-row-detailed .device-access { width: auto; margin-left: auto; }

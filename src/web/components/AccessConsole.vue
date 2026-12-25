@@ -1504,7 +1504,7 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
             <div class="view-panel-intro">
               <span class="lock-icon"><Icon name="key-round" :size="18" /></span>
               <div>
-                <h2>{{ t("c.auth.title") }}</h2>
+                <h1>{{ t("c.auth.title") }}</h1>
                 <p>{{ t("c.auth.sub") }}</p>
               </div>
             </div>
@@ -1554,7 +1554,7 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
         <span>giltza<span class="brand-dot">.</span></span>
       </button>
       <div class="side-label">{{ t("c.space") }}</div>
-      <nav class="nav-list" aria-label="Navegación principal">
+      <nav class="nav-list" :aria-label="t('c.nav.mainLabel')">
         <button
           v-for="item in navItems"
           :key="item.id"
@@ -1582,7 +1582,7 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
       <header class="topbar">
         <div class="crumb"><strong>{{ titles[view] }}</strong></div>
         <div class="top-actions">
-          <button class="text-button" type="button" :title="t('c.lang.switch')" @click="toggleLang">
+          <button class="text-button" type="button" :title="t('c.lang.switch')" :aria-label="t('c.lang.switch')" @click="toggleLang">
             {{ lang === "es" ? "EN" : "ES" }}
           </button>
           <button class="icon-button" type="button" :aria-label="t('c.help')" @click="showNotice(t('c.n.help'))">
@@ -1643,7 +1643,7 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
               </div>
             </div>
           </div>
-          <section class="people-section" aria-label="Personas con acceso">
+          <section class="people-section" :aria-label="t('c.people.sectionLabel')">
             <div class="section-heading">
               <div>
                 <h2>{{ t("c.people.title") }}</h2>
@@ -1697,7 +1697,7 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
                     <label>{{ t("c.sch.from") }}<input v-model="schedule.startTime" type="time" /></label>
                     <label>{{ t("c.sch.until") }}<input v-model="schedule.endTime" type="time" /></label>
                   </div>
-                  <div v-if="schedule.mode === 'custom'" id="guest-sch-days" tabindex="-1" class="weekday-picker" role="group" aria-label="Días de la semana" :aria-invalid="formErrs.days ? 'true' : undefined" :aria-describedby="formErrs.days ? 'guest-sch-days-error' : undefined">
+                  <div v-if="schedule.mode === 'custom'" id="guest-sch-days" tabindex="-1" class="weekday-picker" role="group" :aria-label="t('c.sch.daysLabel')" :aria-invalid="formErrs.days ? 'true' : undefined" :aria-describedby="formErrs.days ? 'guest-sch-days-error' : undefined">
                     <button
                       v-for="(day, index) in weekdayLabels"
                       :key="day + index"
@@ -1917,7 +1917,7 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
               </div>
             </div>
             <div class="table-toolbar">
-              <div class="filter-tabs" role="group" aria-label="Filtrar personas">
+              <div class="filter-tabs" role="group" :aria-label="t('c.filter.label')">
                 <button
                   v-for="item in filterOptions"
                   :key="item.value"
