@@ -43,6 +43,10 @@ beforeAll(async () => {
   await setConfig("ha_token", "stub-token-not-real");
   globalThis.fetch = (async (input: any) => {
     const url = String(input?.url ?? input ?? "");
+    // B08 notifications are not actuations: answer them uncounted.
+    if (url.includes("/api/services/notify/")) {
+      return new Response("{}", { status: 200 });
+    }
     if (url.includes("/api/services/")) {
       serviceCalls++;
       return onService ? onService(url) : new Response("{}", { status: 200 });

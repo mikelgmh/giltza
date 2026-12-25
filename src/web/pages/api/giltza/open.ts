@@ -25,6 +25,7 @@ import {
   getClientIp,
   json,
 } from "@/shared/giltza";
+import { notifyOpenResult } from "@/shared/admin-notify";
 
 // PUBLIC endpoint (no admin auth): the guest link itself is the credential,
 // bound to a registered device key.
@@ -65,6 +66,9 @@ export const POST: APIRoute = async ({ request, clientAddress }) => {
     try {
       await logGuestAccess({ guestSlug: slug, entityId: entity_id, success: false, ip, errorCode: code, deviceLabel });
     } catch {}
+    // B08: admin notification for relevant motive codes only (helper
+    // filters); never throws and never changes this response.
+    await notifyOpenResult({ slug, entityId: entity_id, success: false, code, deviceLabel });
     return json({ error, code }, status);
   };
 
@@ -131,6 +135,9 @@ export const POST: APIRoute = async ({ request, clientAddress }) => {
     try {
       await logGuestAccess({ guestSlug: slug, entityId: entity_id, success: false, ip, errorCode: "ha_token_missing", deviceLabel });
     } catch {}
+    // B08: relevant failure (no effective HA token) — notify, best effort.
+    // (No HA call is possible without a token; this resolves to false.)
+    await notifyOpenResult({ slug, entityId: entity_id, success: false, code: "ha_token_missing", deviceLabel });
     return json({ error: "HA token is not set", code: "ha_token_missing" }, 500);
   }
   // Re-check the counter right before acting (covers races between check and HA call).
@@ -176,6 +183,18 @@ export const POST: APIRoute = async ({ request, clientAddress }) => {
       deviceLabel,
     });
   } catch {}
+  // B08: notify the admin about this attempt (success carries the B05
+  // verification result; failures notify only for relevant codes). Awaited
+  // but fully swallowed inside the helper (3s cap) — it can only delay the
+  // response, never block or invalidate the opening, which already happened.
+  await notifyOpenResult({
+    slug,
+    entityId: entity_id,
+    success: result.success,
+    code: result.success ? (verified ? "ok_verified" : "ok_unverified") : haActionCode(result),
+    verified,
+    deviceLabel,
+  });
   if (result.success) {
     try {
       // Atomic conditional consume: a lost race (limit hit concurrently)

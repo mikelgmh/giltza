@@ -21,6 +21,12 @@ export const HA_TIMEOUTS = {
   probeMs: 10_000,
 } as const;
 
+/**
+ * B08: admin notifications must never stall the guest flow, so their call
+ * gets a short dedicated cap (separate from the actuation timeout above).
+ */
+export const NOTIFY_TIMEOUT_MS = 3_000;
+
 /** Default service per discoverable domain — single source (B10 extends it). */
 export const DOMAIN_SERVICE_MAP: Record<string, string> = {
   button: "press",
@@ -213,6 +219,37 @@ export async function callHaAction(
     const msg = (e as Error)?.message || String(e);
     const timedOut = /timed out|timeout|aborted/i.test(msg);
     return { success: false, error: `Fetch error: ${msg}`, timedOut };
+  }
+}
+
+/**
+ * B08: POST one admin notification through an HA notify-style service
+ * (default notify/persistent_notification, see admin-notify.ts). Never
+ * throws: any failure/timeout is reported as `false` so callers can simply
+ * ignore it — a broken notification must never affect opening a door.
+ */
+export async function notifyHaService(
+  url: string,
+  token: string,
+  domain: string,
+  service: string,
+  data: { title: string; message: string },
+  timeoutMs: number = NOTIFY_TIMEOUT_MS,
+): Promise<boolean> {
+  if (!url) return false;
+  try {
+    const res = await fetch(`${url}/api/services/${domain}/${service}`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${token}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify(data),
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+    return res.ok;
+  } catch {
+    return false;
   }
 }
 

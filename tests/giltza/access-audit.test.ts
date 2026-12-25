@@ -37,6 +37,11 @@ beforeAll(async () => {
   await setConfig("ha_token", "stub-token-not-real");
   globalThis.fetch = (async (input: any, init?: any) => {
     const url = String(input?.url ?? input ?? "");
+    // B08 admin notifications ride /api/services/notify/... — simulate them
+    // separately so serviceCalls below counts ACTUATIONS only.
+    if (url.includes("/api/services/notify/")) {
+      return new Response("{}", { status: 200 });
+    }
     if (url.includes("/api/services/")) {
       serviceCalls.push(url);
       return haResponder(url);

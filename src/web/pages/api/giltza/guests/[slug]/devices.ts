@@ -9,6 +9,7 @@ import {
   verifyGuestPassword,
 } from "@/db";
 import { ensureTrustedProxies, getClientIp, json } from "@/shared/giltza";
+import { notifyFirstDeviceBind } from "@/shared/admin-notify";
 import { parseUserAgent } from "@/shared/user-agent";
 import { isFromHa, getAdminUserId } from "@/shared/admin-auth";
 import { createRateLimiter } from "@/shared/rate-limit";
@@ -161,5 +162,11 @@ export const POST: APIRoute = async ({ params, request, clientAddress }) => {
     ip,
     userAgent: request.headers.get("user-agent"),
   });
+  // B08: first bind of this link (0 -> 1) notifies the admin exactly once;
+  // repeat posts of the same key return earlier with `already: true`, and
+  // multi-device additions (bound >= 1) never re-fire this event.
+  if (bound === 0) {
+    await notifyFirstDeviceBind(slug);
+  }
   return json({ success: true }, 201);
 };
