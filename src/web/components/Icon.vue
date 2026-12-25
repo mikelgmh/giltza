@@ -13,10 +13,12 @@ import doorOpen from "lucide-static/icons/door-open.svg?raw";
 import download from "lucide-static/icons/download.svg?raw";
 import ellipsis from "lucide-static/icons/ellipsis.svg?raw";
 import externalLink from "lucide-static/icons/external-link.svg?raw";
+import gauge from "lucide-static/icons/gauge.svg?raw";
 import keyRound from "lucide-static/icons/key-round.svg?raw";
 import link2 from "lucide-static/icons/link-2.svg?raw";
 import lockKeyhole from "lucide-static/icons/lock-keyhole.svg?raw";
 import mapPin from "lucide-static/icons/map-pin.svg?raw";
+import mousePointerClick from "lucide-static/icons/mouse-pointer-click.svg?raw";
 import pencil from "lucide-static/icons/pencil.svg?raw";
 import play from "lucide-static/icons/play.svg?raw";
 import plus from "lucide-static/icons/plus.svg?raw";
@@ -25,6 +27,7 @@ import printer from "lucide-static/icons/printer.svg?raw";
 import qrCode from "lucide-static/icons/qr-code.svg?raw";
 import refreshCw from "lucide-static/icons/refresh-cw.svg?raw";
 import search from "lucide-static/icons/search.svg?raw";
+import scrollText from "lucide-static/icons/scroll-text.svg?raw";
 import send from "lucide-static/icons/send.svg?raw";
 import settings from "lucide-static/icons/settings.svg?raw";
 import shieldCheck from "lucide-static/icons/shield-check.svg?raw";
@@ -56,10 +59,12 @@ const sources: Record<string, string> = {
   download,
   ellipsis,
   "external-link": externalLink,
+  gauge,
   "key-round": keyRound,
   "link-2": link2,
   "lock-keyhole": lockKeyhole,
   "map-pin": mapPin,
+  "mouse-pointer-click": mousePointerClick,
   pencil,
   play,
   plus,
@@ -68,6 +73,7 @@ const sources: Record<string, string> = {
   "qr-code": qrCode,
   "refresh-cw": refreshCw,
   search,
+  "scroll-text": scrollText,
   send,
   settings,
   "shield-check": shieldCheck,

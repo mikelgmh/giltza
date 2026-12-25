@@ -4,6 +4,8 @@
  * Convención de estados HA asumida (sin verificar contra el HA real, ver
  * informe UI sección 4): lock=locked/unlocked, cover=open/closed,
  * switch/scene/automation/input_boolean=on/off, button=marca temporal.
+ * Dominios B10 con entrada propia: script=on(en ejecución)/off,
+ * valve=open/closed, input_button=marca temporal (como button).
  * `unknown`/`unavailable`/vacío nunca se presenta como listo: etiqueta
  * «Estado desconocido», icono circle-help y punto hueco.
  *
@@ -46,6 +48,9 @@ const DOMAIN_ICONS: Record<string, string> = {
   scene: "sparkles",
   automation: "play",
   input_boolean: "toggle-left",
+  script: "scroll-text",
+  valve: "gauge",
+  input_button: "mouse-pointer-click",
 };
 
 /** Dominio SOLO desde el contrato (G07/admin); nunca desde entity_id. */
@@ -60,6 +65,9 @@ const DOMAIN_ACTIONS: Record<string, string> = {
   scene: "devpres.action.activate",
   automation: "devpres.action.activate",
   input_boolean: "devpres.action.activate",
+  script: "devpres.action.run",
+  valve: "devpres.action.open",
+  input_button: "devpres.action.press",
 };
 
 export function presentDevice(device: PresentableDevice): DevicePresentation {
@@ -108,6 +116,18 @@ export function presentDevice(device: PresentableDevice): DevicePresentation {
       if (state === "on") return { ...base, labelKey: "devpres.inputBoolean.on", tone: "primary", knownState: true };
       if (state === "off") return { ...base, labelKey: "devpres.inputBoolean.off", knownState: true };
       break;
+    case "script":
+      // on = en ejecución (transitorio, tono info como button); off = detenido.
+      if (state === "on") return { ...base, labelKey: "devpres.script.on", actionLabelKey: "devpres.action.stop", tone: "info", knownState: true };
+      if (state === "off") return { ...base, labelKey: "devpres.script.off", knownState: true };
+      break;
+    case "valve":
+      if (state === "open") return { ...base, labelKey: "devpres.valve.open", actionLabelKey: "devpres.action.close", tone: "success", knownState: true };
+      if (state === "closed") return { ...base, labelKey: "devpres.valve.closed", tone: "primary", knownState: true };
+      break;
+    case "input_button":
+      // El estado de un input_button HA es una marca temporal: siempre listo.
+      return { ...base, labelKey: "devpres.inputButton.ready", tone: "info", knownState: true };
     default:
       if (state === "on") return { ...base, labelKey: "devpres.generic.on", actionLabelKey: "devpres.action.turnOff", tone: "primary", knownState: true };
       if (state === "off") return { ...base, labelKey: "devpres.generic.off", actionLabelKey: "devpres.action.turnOn", knownState: true };
