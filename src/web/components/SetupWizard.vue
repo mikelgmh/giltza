@@ -12,8 +12,23 @@ const emit = defineEmits<{ done: []; "add-first-door": []; close: [] }>();
 
 const { t } = useI18n();
 
-type Step = "ha" | "web";
+// Local administrator account (standalone): step 1 of the wizard creates
+// and PERSISTS it on the server; the HA step only runs afterwards, under
+// the local session that step 1 issues. Once created (or when one already
+// exists) the account step disappears from the flow.
+const needsLocalAccount = computed(
+  () => !props.initial.managedByAddon && props.initial.localAccountSet !== true,
+);
+const accountCreated = ref(false);
+const creatingAccount = ref(false);
+
+type Step = "account" | "ha" | "web";
 const steps = computed<Step[]>(() => [
+  ...(props.initial.managedByAddon
+    ? []
+    : needsLocalAccount.value && !accountCreated.value
+      ? (["account"] as Step[])
+      : []),
   ...(props.initial.managedByAddon ? [] : (["ha"] as Step[])),
   "web",
 ]);
@@ -21,6 +36,7 @@ const stepIdx = ref(0);
 const step = computed(() => steps.value[stepIdx.value] ?? "web");
 
 const stepIcons: Record<Step, string> = {
+  account: "users",
   ha: "link-2",
   web: "external-link",
 };
@@ -30,11 +46,6 @@ const haUrl = ref(props.initial.haUrl);
 const haToken = ref("");
 const haVersion = ref("");
 const haTesting = ref(false);
-// Local administrator account (standalone first run / legacy migration):
-// created in this same save so the HA token is asked exactly once.
-const needsLocalAccount = computed(
-  () => !props.initial.managedByAddon && props.initial.localAccountSet !== true,
-);
 const localUsername = ref("");
 const localPassword = ref("");
 const localPasswordConfirm = ref("");
@@ -139,21 +150,22 @@ function applyTrustSuggestion(): void {
 }
 
 function stepValid(s: Step): boolean {
-  if (s === "ha") return haUrlOk.value && haTokenOk.value && localAccountOk.value;
+  if (s === "account") return accountCreated.value || localAccountOk.value;
+  if (s === "ha") return haUrlOk.value && haTokenOk.value;
   return extOk.value && trustOk.value;
 }
 
 /** Validate the current step for a Next/Save attempt; fills `fieldErrors`. */
 function validateStep(s: Step): boolean {
   const next: Record<string, string> = {};
+  if (s === "account" && needsLocalAccount.value && !accountCreated.value) {
+    if (!localUserOk.value) next.localUsername = t("c.setup.err.localUsername");
+    if (!localPasswordOk.value) next.localPassword = t("c.setup.err.localPassword");
+    if (!localConfirmOk.value) next.localPasswordConfirm = t("c.setup.err.localPasswordConfirm");
+  }
   if (s === "ha") {
     if (!haUrlOk.value) next.haUrl = t("c.setup.err.haUrl");
     if (!haTokenOk.value) next.haToken = t("c.setup.err.haToken");
-    if (needsLocalAccount.value) {
-      if (!localUserOk.value) next.localUsername = t("c.setup.err.localUsername");
-      if (!localPasswordOk.value) next.localPassword = t("c.setup.err.localPassword");
-      if (!localConfirmOk.value) next.localPasswordConfirm = t("c.setup.err.localPasswordConfirm");
-    }
   }
   if (s === "web") {
     if (!extOk.value) next.externalUrl = t("c.setup.err.extUrl");
@@ -189,8 +201,38 @@ async function testHa(): Promise<void> {
   }
 }
 
-function next(): void {
+async function next(): Promise<void> {
   if (!validateStep(step.value)) return;
+  if (step.value === "account" && !accountCreated.value) {
+    // Step 1 persists the local account on the server RIGHT NOW (and the
+    // response sets the local session cookie), before HA is even shown.
+    // If the operator abandons here, signing in with these credentials
+    // later reopens the wizard at the HA step — never the dashboard.
+    creatingAccount.value = true;
+    error.value = "";
+    try {
+      await api("/api/giltza/auth/create-local-account", {
+        method: "POST",
+        body: JSON.stringify({ username: localUsername.value.trim(), password: localPassword.value }),
+      });
+      accountCreated.value = true;
+      localCreated.value = true;
+    } catch (e) {
+      const err = e as Error & { code?: string; field?: string };
+      if (err.field) {
+        fieldErrors.value = { ...fieldErrors.value, [err.field]: apiErrorText(e, t("c.setup.saveError", { error: String(e) })) };
+      } else {
+        error.value = apiErrorText(e, t("c.setup.saveError", { error: String(e) }));
+      }
+      return;
+    } finally {
+      creatingAccount.value = false;
+    }
+    // The account step drops out of the flow; land on the HA step.
+    const haIdx = steps.value.indexOf("ha");
+    if (haIdx >= 0) stepIdx.value = haIdx;
+    return;
+  }
   if (stepIdx.value < steps.value.length - 1) stepIdx.value += 1;
 }
 
@@ -213,7 +255,7 @@ function goStep(i: number): void {
 const canSave = computed(
   () =>
     (props.initial.managedByAddon || (haUrlOk.value && haTokenOk.value)) &&
-    localAccountOk.value &&
+    (!needsLocalAccount.value || accountCreated.value) &&
     extOk.value &&
     trustOk.value &&
     !saving.value &&
@@ -235,22 +277,17 @@ async function save(): Promise<void> {
       if (haUrl.value.trim()) body.haUrl = haUrl.value.trim();
       if (haToken.value) body.haToken = haToken.value;
     }
-    if (needsLocalAccount.value) {
-      body.localUsername = localUsername.value.trim();
-      body.localPassword = localPassword.value;
-    }
     if (externalUrl.value.trim() !== props.initial.externalUrl) body.externalUrl = externalUrl.value.trim();
     // Always persist the URL step (even empty/unchanged): an empty body
     // would 400 with "Nothing to update" and the wizard could never finish
     // without a URL. Saving empty == explicitly leaving it unset.
     if (body.externalUrl === undefined) body.externalUrl = externalUrl.value.trim();
     if (trustedProxies.value.trim() !== props.initial.trustedProxies) body.trustedProxies = trustedProxies.value.trim();
-    const r = await api<{ haVersion?: string; localAccountCreated?: boolean }>("/api/giltza/setup", {
+    const r = await api<{ haVersion?: string }>("/api/giltza/setup", {
       method: "PUT",
       body: JSON.stringify(body),
     });
     if (r.haVersion) haVersion.value = r.haVersion;
-    if (r.localAccountCreated) localCreated.value = true;
     saved.value = true;
   } catch (e) {
     const err = e as Error & { code?: string; field?: string };
@@ -277,7 +314,8 @@ async function skip(): Promise<void> {
 
 /** Which input fields belong to each step (to jump to server-reported errors). */
 function stepFields(s: Step): string[] {
-  if (s === "ha") return ["haUrl", "haToken", "localUsername", "localPassword", "localPasswordConfirm"];
+  if (s === "account") return ["localUsername", "localPassword", "localPasswordConfirm"];
+  if (s === "ha") return ["haUrl", "haToken"];
   return ["externalUrl", "trustedProxies"];
 }
 </script>
@@ -308,7 +346,53 @@ function stepFields(s: Step): string[] {
           </li>
         </ol>
 
-        <!-- Step 1: Home Assistant (standalone only) -->
+        <!-- Step 1: local administrator account (standalone, first run) -->
+        <section v-if="step === 'account'" class="setup-pane">
+          <div class="setup-pane-head">
+            <span class="lock-icon"><Icon name="users" :size="16" /></span>
+            <div>
+              <strong>{{ t("c.setup.localSection") }}</strong>
+              <p>{{ t("c.setup.localNote") }}</p>
+            </div>
+          </div>
+          <label class="setup-field">{{ t("c.auth.username") }}
+            <input
+              v-model="localUsername"
+              type="text"
+              autocomplete="username"
+              spellcheck="false"
+              @input="clearFieldError('localUsername')"
+            />
+          </label>
+          <p v-if="fieldErrors.localUsername" class="setup-error" role="alert">
+            <Icon name="x" :size="14" /> {{ fieldErrors.localUsername }}
+          </p>
+          <label class="setup-field">{{ t("c.auth.password") }}
+            <input
+              v-model="localPassword"
+              type="password"
+              autocomplete="new-password"
+              @input="clearFieldError('localPassword')"
+            />
+          </label>
+          <p v-if="fieldErrors.localPassword" class="setup-error" role="alert">
+            <Icon name="x" :size="14" /> {{ fieldErrors.localPassword }}
+          </p>
+          <label class="setup-field">{{ t("c.auth.confirmPassword") }}
+            <input
+              v-model="localPasswordConfirm"
+              type="password"
+              autocomplete="new-password"
+              @input="clearFieldError('localPasswordConfirm')"
+              @keyup.enter="next"
+            />
+          </label>
+          <p v-if="fieldErrors.localPasswordConfirm" class="setup-error" role="alert">
+            <Icon name="x" :size="14" /> {{ fieldErrors.localPasswordConfirm }}
+          </p>
+        </section>
+
+        <!-- Home Assistant (standalone only) -->
         <section v-if="step === 'ha'" class="setup-pane">
           <div class="setup-pane-head">
             <span class="lock-icon"><Icon name="link-2" :size="16" /></span>
@@ -361,49 +445,6 @@ function stepFields(s: Step): string[] {
           <p class="setup-note">
             <Icon name="key-round" :size="14" /> {{ t("c.setup.haLoginNote") }}
           </p>
-          <template v-if="needsLocalAccount">
-            <div class="setup-pane-head">
-              <span class="lock-icon"><Icon name="shield-check" :size="16" /></span>
-              <div>
-                <strong>{{ t("c.setup.localSection") }}</strong>
-                <p>{{ t("c.setup.localNote") }}</p>
-              </div>
-            </div>
-            <label class="setup-field">{{ t("c.auth.username") }}
-              <input
-                v-model="localUsername"
-                type="text"
-                autocomplete="username"
-                spellcheck="false"
-                @input="clearFieldError('localUsername')"
-              />
-            </label>
-            <p v-if="fieldErrors.localUsername" class="setup-error" role="alert">
-              <Icon name="x" :size="14" /> {{ fieldErrors.localUsername }}
-            </p>
-            <label class="setup-field">{{ t("c.auth.password") }}
-              <input
-                v-model="localPassword"
-                type="password"
-                autocomplete="new-password"
-                @input="clearFieldError('localPassword')"
-              />
-            </label>
-            <p v-if="fieldErrors.localPassword" class="setup-error" role="alert">
-              <Icon name="x" :size="14" /> {{ fieldErrors.localPassword }}
-            </p>
-            <label class="setup-field">{{ t("c.auth.confirmPassword") }}
-              <input
-                v-model="localPasswordConfirm"
-                type="password"
-                autocomplete="new-password"
-                @input="clearFieldError('localPasswordConfirm')"
-              />
-            </label>
-            <p v-if="fieldErrors.localPasswordConfirm" class="setup-error" role="alert">
-              <Icon name="x" :size="14" /> {{ fieldErrors.localPasswordConfirm }}
-            </p>
-          </template>
         </section>
 
         <!-- Public URL -->
@@ -462,10 +503,10 @@ function stepFields(s: Step): string[] {
             v-if="stepIdx < steps.length - 1"
             type="button"
             class="primary-button"
-            :disabled="!stepValid(step)"
+            :disabled="!stepValid(step) || creatingAccount"
             @click="next"
           >
-            {{ t("c.setup.next") }} <Icon name="arrow-up-right" :size="15" />
+            {{ creatingAccount ? t("c.auth.creating") : t("c.setup.next") }} <Icon name="arrow-up-right" :size="15" />
           </button>
           <span v-else class="setup-actions-right">
             <button type="button" class="subtle-button" :disabled="saving || saved" @click="skip">

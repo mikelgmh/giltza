@@ -439,6 +439,7 @@
   "c.setup.title": "Bienvenida a Giltza",
   "c.setup.sub": "Configura lo esencial. Podrás cambiarlo más tarde.",
   "c.setup.stepOf": "Paso {n} de {total}",
+  "c.setup.step.account": "Tu cuenta",
   "c.setup.step.ha": "Home Assistant",
   "c.setup.step.web": "Acceso web",
   "c.setup.err.haUrl": "Debe ser una URL http(s) válida.",

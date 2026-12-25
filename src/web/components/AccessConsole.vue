@@ -879,7 +879,14 @@ async function enterConsole(): Promise<void> {
   authState.value = "ok";
   await loadSetup();
   prefillSettings();
-  await loadAll();
+  // Standalone setup still incomplete (e.g. local account created in
+  // wizard step 1 but HA not saved yet — the abandonment path): the
+  // wizard owns the screen and dashboard data is NOT pulled behind it.
+  // onSetupDone loads everything once setup completes. Add-on mode
+  // (ingress session, wizard only asks for the public URL) is unchanged.
+  const incompleteStandalone =
+    !!setupStatus.value && !setupStatus.value.complete && setupStatus.value.values.managedByAddon === false;
+  if (!incompleteStandalone) await loadAll();
 }
 
 const loginValid = computed(() =>
@@ -1005,8 +1012,7 @@ onMounted(async () => {
     // account must be created once before the console opens.
     authState.value = "create-account";
   } else if (admin) {
-    authState.value = "ok";
-    await loadAll();
+    await enterConsole();
   } else if (freshStandalone) {
     authState.value = "ok";
     // Console data loads when the wizard finishes (onSetupDone): until

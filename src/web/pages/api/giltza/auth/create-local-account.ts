@@ -1,33 +1,51 @@
 import type { APIRoute } from "astro";
 import { IS_ADDON } from "@/env";
 import { getAdminUserId } from "@/shared/admin-auth";
+import { createAdminSession } from "@/shared/auth";
+import { sessionCookieHeader } from "@/shared/session-cookie";
+import { getEffectiveConfig } from "@/shared/setup";
 import { validateLocalAccountFields, normalizeLocalUsername } from "@/shared/local-account";
 import { createLocalAccount, hasLocalAccount } from "@/db/local-account";
 import { json } from "@/shared/giltza";
 
 /**
- * POST /api/giltza/auth/create-local-account — one-time creation of the
- * standalone local administrator account for a legacy install (HA config
- * already stored by the old flow, no local account yet).
+ * POST /api/giltza/auth/create-local-account — persists the standalone
+ * local administrator account. This is wizard step 1 (and the legacy
+ * migration gate): the account exists on the server before anything else.
  *
- * Requires an existing admin session (live pre-update session or the
- * session issued by the one-time legacy HA-token login). Refused once a
- * local account exists, and refused in add-on mode (ingress needs none).
+ * Authorization, by install state:
+ * - Fresh install (no complete HA config anywhere, no account yet): the
+ *   first-run wizard may call this with NO session. The account is
+ *   created and a `session` cookie is issued in the same response, so
+ *   step 2 (HA URL+token via PUT /setup) runs under that local session.
+ * - Legacy install (complete HA config stored by the old flow, no
+ *   account yet): a session is required — either a live pre-update
+ *   session or the one issued by the one-time HA-token migration login.
+ * - Any account already exists: 409, never overwrite.
+ * - Add-on mode: 400 (ingress needs no local account).
+ *
  * The password is stored only as a scrypt hash; it is never logged.
  */
 export const POST: APIRoute = async ({ request, cookies, clientAddress }) => {
   if (IS_ADDON) {
     return json({ error: "Local accounts are not needed in add-on mode (open via Ingress)", code: "not_needed" }, 400);
   }
-  const admin = await getAdminUserId(request, cookies, clientAddress);
-  if (admin !== "session") {
-    return json({ error: "Forbidden", code: "forbidden" }, 403);
-  }
   if (await hasLocalAccount().catch(() => false)) {
     return json(
       { error: "A local administrator account already exists", code: "account_exists", field: "localUsername" },
       409,
     );
+  }
+
+  const admin = await getAdminUserId(request, cookies, clientAddress);
+  const eff = await getEffectiveConfig();
+  const hasCompleteHaConfig = !!eff.haUrl && !!eff.haToken;
+  // Unauthenticated creation is only the fresh-install step 1: once a
+  // complete HA config exists (legacy install), claiming the first local
+  // account requires proving HA ownership via a session first.
+  const freshUnauthenticated = admin !== "session" && !hasCompleteHaConfig;
+  if (admin !== "session" && !freshUnauthenticated) {
+    return json({ error: "Forbidden", code: "forbidden" }, 403);
   }
 
   let body: any = {};
@@ -45,7 +63,17 @@ export const POST: APIRoute = async ({ request, cookies, clientAddress }) => {
   }
   try {
     const acc = await createLocalAccount(username, password);
-    return json({ ok: true, username: acc.username || normalizeLocalUsername(username) });
+    const payload = { ok: true, username: acc.username || normalizeLocalUsername(username) };
+    if (freshUnauthenticated) {
+      // Step 1 just proved nothing yet beyond being first on a fresh
+      // install — issue the local session so step 2 (HA) runs under it.
+      const session = await createAdminSession();
+      return new Response(JSON.stringify(payload), {
+        status: 200,
+        headers: { "Content-Type": "application/json", "Set-Cookie": sessionCookieHeader(session, request) },
+      });
+    }
+    return json(payload);
   } catch (e) {
     const err = e as Error & { code?: string; field?: string };
     if (err.code === "account_exists") {

@@ -441,55 +441,7 @@ describe("PUT /api/giltza/setup", () => {
     await clearSetupKeys();
   });
 
-  it("fresh standalone: unauthenticated PUT with HA + local account creates both and issues a session", async () => {
-    const { PUT, GET } = await import("@/web/pages/api/giltza/setup");
-    const { getConfig } = await import("@/db");
-    const { getLocalAccountRow, verifyLocalAccount } = await import("@/db/local-account");
-    await clearSetupKeys();
-    globalThis.fetch = mock(async (url: any) => {
-      if (String(url).includes("/api/config")) {
-        return new Response(JSON.stringify({ version: "2026.1.0" }), { status: 200 });
-      }
-      throw new Error("unexpected fetch: " + String(url));
-    });
-    const request = new Request("http://localhost/api/giltza/setup", {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        haUrl: "https://ha.test",
-        haToken: "tok-once",
-        externalUrl: "",
-        localUsername: "Owner",
-        localPassword: STRONG,
-      }),
-    });
-    const res = (await PUT({ request, cookies: noCookies } as any)) as Response;
-    expect(res.status).toBe(200);
-    const body = (await res.json()) as any;
-    expect(body.complete).toBe(true);
-    expect(body.localAccountCreated).toBe(true);
-    expect(body.values.localAccountSet).toBe(true);
-    expect(body.values.haToken).toBeUndefined();
-    // Session issued in the same response: straight into the console.
-    const setCookie = res.headers.get("set-cookie") ?? "";
-    expect(setCookie).toContain("session=");
-    expect(await getConfig("ha_url")).toBe("https://ha.test");
-    expect(await getConfig("ha_token")).toBe("tok-once");
-    const row = await getLocalAccountRow("owner");
-    expect(row!.passwordHash).toMatch(/^scrypt\$/);
-    expect(row!.passwordHash).not.toContain(STRONG);
-    expect(await verifyLocalAccount("owner", STRONG)).toBe(true);
-    // The issued cookie really authenticates the setup API.
-    const session = /^session=([^;]+)/.exec(setCookie)![1];
-    const getRes = (await GET({
-      request: new Request("http://localhost/api/giltza/setup"),
-      cookies: { get: (n: string) => (n === "session" ? { value: session } : undefined) },
-    } as any)) as Response;
-    expect(getRes.status).toBe(200);
-    await clearSetupKeys();
-  });
-
-  it("fresh standalone: unauthenticated PUT without a local account is refused and saves nothing", async () => {
+  it("step 2 HA save requires a session: unauthenticated PUT is 403 and saves nothing", async () => {
     const { PUT } = await import("@/web/pages/api/giltza/setup");
     const { getConfig } = await import("@/db");
     const { hasLocalAccount } = await import("@/db/local-account");
@@ -501,15 +453,75 @@ describe("PUT /api/giltza/setup", () => {
       body: JSON.stringify({ haUrl: "https://ha.test", haToken: "tok", externalUrl: "" }),
     });
     const res = (await PUT({ request, cookies: noCookies } as any)) as Response;
-    expect(res.status).toBe(400);
-    const body = (await res.json()) as any;
-    expect(body.field).toBe("localUsername");
+    expect(res.status).toBe(403);
     expect(await getConfig("ha_url")).toBe("");
     expect(await hasLocalAccount()).toBe(false);
     await clearSetupKeys();
   });
 
-  it("fresh standalone: unauthenticated dryRun probe still works without an account and saves nothing", async () => {
+  it("authenticated PUT saves HA but never creates the local account (step 1 owns that)", async () => {
+    const { PUT } = await import("@/web/pages/api/giltza/setup");
+    const { getConfig } = await import("@/db");
+    const { hasLocalAccount } = await import("@/db/local-account");
+    await clearSetupKeys();
+    globalThis.fetch = mock(async (url: any) => {
+      if (String(url).includes("/api/config")) {
+        return new Response(JSON.stringify({ version: "2026.1.0" }), { status: 200 });
+      }
+      throw new Error("unexpected fetch: " + String(url));
+    });
+    const cookies = await adminCookies();
+    const request = new Request("http://localhost/api/giltza/setup", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        haUrl: "https://ha.test",
+        haToken: "tok-once",
+        externalUrl: "",
+      }),
+    });
+    const res = (await PUT({ request, cookies } as any)) as Response;
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as any;
+    expect(body.localAccountCreated).toBeUndefined();
+    expect(body.values.haToken).toBeUndefined();
+    expect(body.values.localAccountSet).toBe(false);
+    // Setup stays incomplete until step 1 created the account.
+    expect(body.complete).toBe(false);
+    expect(body.missing).toEqual(["localAccount"]);
+    expect(await getConfig("ha_url")).toBe("https://ha.test");
+    expect(await getConfig("ha_token")).toBe("tok-once");
+    expect(await hasLocalAccount()).toBe(false);
+    await clearSetupKeys();
+  });
+
+  it("PUT rejects local-account fields outright (creation only via create-local-account)", async () => {
+    const { PUT } = await import("@/web/pages/api/giltza/setup");
+    const { getConfig } = await import("@/db");
+    const { hasLocalAccount } = await import("@/db/local-account");
+    await clearSetupKeys();
+    globalThis.fetch = mock(async () => new Response(JSON.stringify({ version: "2026.1.0" }), { status: 200 }));
+    const cookies = await adminCookies();
+    const request = new Request("http://localhost/api/giltza/setup", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        haUrl: "https://ha.test",
+        haToken: "tok",
+        externalUrl: "",
+        localUsername: "Owner",
+        localPassword: STRONG,
+      }),
+    });
+    const res = (await PUT({ request, cookies } as any)) as Response;
+    expect(res.status).toBe(400);
+    expect(((await res.json()) as any).field).toBe("localUsername");
+    expect(await getConfig("ha_url")).toBe("");
+    expect(await hasLocalAccount()).toBe(false);
+    await clearSetupKeys();
+  });
+
+  it("unauthenticated dryRun is also 403 (the HA step only runs under a session)", async () => {
     const { PUT } = await import("@/web/pages/api/giltza/setup");
     const { getConfig } = await import("@/db");
     await clearSetupKeys();
@@ -520,25 +532,8 @@ describe("PUT /api/giltza/setup", () => {
       body: JSON.stringify({ haUrl: "https://ha.test", haToken: "tok", dryRun: true }),
     });
     const res = (await PUT({ request, cookies: noCookies } as any)) as Response;
-    expect(res.status).toBe(200);
-    expect(((await res.json()) as any).haVersion).toBe("2026.1.0");
+    expect(res.status).toBe(403);
     expect(await getConfig("ha_url")).toBe("");
-    await clearSetupKeys();
-  });
-
-  it("rejects account fields once a local account exists (no silent overwrite)", async () => {
-    const { PUT } = await import("@/web/pages/api/giltza/setup");
-    await clearSetupKeys();
-    await createTestAccount("first");
-    const cookies = await adminCookies();
-    const request = new Request("http://localhost/api/giltza/setup", {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ externalUrl: "", localUsername: "second", localPassword: STRONG }),
-    });
-    const res = (await PUT({ request, cookies } as any)) as Response;
-    expect(res.status).toBe(400);
-    expect(((await res.json()) as any).code).toBe("account_exists");
     await clearSetupKeys();
   });
 });

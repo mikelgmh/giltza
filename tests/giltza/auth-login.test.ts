@@ -386,6 +386,61 @@ describe("POST /api/giltza/auth/login (legacy HA migration, no local account)", 
   });
 });
 
+describe("POST /api/giltza/auth/create-local-account (wizard step 1)", () => {
+  async function postCreate(body: unknown, cookies: Cookies = noCookies) {
+    const { POST } = await import("@/web/pages/api/giltza/auth/create-local-account");
+    const res = (await POST({
+      request: new Request("http://localhost/api/giltza/auth/create-local-account", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      }),
+      cookies,
+    } as any)) as Response;
+    let parsed: any = null;
+    try { parsed = await res.json(); } catch {}
+    return { status: res.status, body: parsed, setCookie: res.headers.get("set-cookie") };
+  }
+
+  it("fresh install: unauthenticated step 1 creates the account and issues the local session", async () => {
+    const { getLocalAccountRow, verifyLocalAccount, hasLocalAccount } = await import("@/db/local-account");
+    expect(await hasLocalAccount()).toBe(false);
+    const r = await postCreate({ username: "Owner", password: STRONG });
+    expect(r.status).toBe(200);
+    expect(r.body.username).toBe("owner");
+    const session = sessionFromSetCookie(r.setCookie);
+    const row = await getLocalAccountRow("owner");
+    expect(row!.passwordHash).toMatch(/^scrypt\$/);
+    expect(row!.passwordHash).not.toContain(STRONG);
+    expect(await verifyLocalAccount("owner", STRONG)).toBe(true);
+    // The issued cookie is a real local session (step 2 runs under it).
+    const { getAdminUserId } = await import("@/shared/admin-auth");
+    expect(await getAdminUserId(new Request("http://localhost/api/giltza/setup"), cookiesWith(session))).toBe("session");
+    // Second creation attempt (even with that session): 409.
+    const again = await postCreate({ username: "other", password: STRONG }, cookiesWith(session));
+    expect(again.status).toBe(409);
+    expect(again.body.code).toBe("account_exists");
+  });
+
+  it("fresh install: weak password is field-level 400 and creates nothing", async () => {
+    const { hasLocalAccount } = await import("@/db/local-account");
+    const r = await postCreate({ username: "owner", password: "weak" });
+    expect(r.status).toBe(400);
+    expect(r.body.field).toBe("localPassword");
+    expect(await hasLocalAccount()).toBe(false);
+  });
+
+  it("legacy install (complete HA config): unauthenticated step 1 is refused 403", async () => {
+    const { setConfig } = await import("@/db");
+    const { hasLocalAccount } = await import("@/db/local-account");
+    await setConfig("ha_url", "https://ha.stored");
+    await setConfig("ha_token", "stored-tok");
+    const r = await postCreate({ username: "owner", password: STRONG });
+    expect(r.status).toBe(403);
+    expect(await hasLocalAccount()).toBe(false);
+  });
+});
+
 describe("session-gated admin APIs", () => {
   it("accepts the local-login cookie on /setup once setup is complete", async () => {
     const { setConfig } = await import("@/db");

@@ -4,8 +4,10 @@ import { test, expect, type Page } from "@playwright/test";
  * Standalone login redesign (owner bug: HA credentials were asked twice):
  * with every /api/giltza/** request mocked via page.route.
  *
- * 1) Fresh install: the wizard is the ONLY screen asking HA URL+token
- *    (plus the new local administrator account) — no login gate before it.
+ * 1) Fresh install: wizard step 1 creates+persist the local account,
+ *    step 2 asks HA URL+token once under that session — no login gate
+ *    before it. Abandoning after step 1 and signing in locally reopens
+ *    the wizard at HA without ever loading the dashboard.
  * 2) After setup, a reload shows the LOCAL username/password login with
  *    no HA fields; a wrong password gets the generic error, the right
  *    one opens the console.
@@ -17,16 +19,24 @@ import { test, expect, type Page } from "@playwright/test";
 const STRONG = "ClaveSegura1!";
 
 interface MockState {
-  mode: "fresh" | "installed" | "legacy";
+  // fresh: nothing yet · noha: local account exists, HA not saved yet
+  // (the abandonment state) · legacy: HA stored, no local account ·
+  // installed: everything complete.
+  mode: "fresh" | "noha" | "installed" | "legacy";
   session: boolean;
   setupPutBodies: any[];
   loginBodies: any[];
   createBodies: any[];
+  devicesCalls: number;
+  putHadSession: boolean | null;
 }
 
 function valuesFor(mode: MockState["mode"]) {
   if (mode === "fresh") {
     return { haUrl: "", haTokenSet: false, externalUrl: "", trustedProxies: "", suggestedProxy: null, managedByAddon: false, localAccountSet: false };
+  }
+  if (mode === "noha") {
+    return { haUrl: "", haTokenSet: false, externalUrl: "", trustedProxies: "", suggestedProxy: null, managedByAddon: false, localAccountSet: true };
   }
   if (mode === "legacy") {
     return { haUrl: "https://ha.test", haTokenSet: true, externalUrl: "", trustedProxies: "", suggestedProxy: null, managedByAddon: false, localAccountSet: false };
@@ -46,7 +56,7 @@ async function mockApi(page: Page, state: MockState): Promise<void> {
     };
 
     if (p.endsWith("/auth/status")) {
-      return json({ admin: state.session, needsLocalAccount: state.mode !== "installed" });
+      return json({ admin: state.session, needsLocalAccount: state.mode === "fresh" || state.mode === "legacy" });
     }
     if (p.endsWith("/auth/login") && method === "POST") {
       const b = bodyJson();
@@ -67,26 +77,32 @@ async function mockApi(page: Page, state: MockState): Promise<void> {
     if (p.endsWith("/auth/create-local-account") && method === "POST") {
       const b = bodyJson();
       state.createBodies.push(b);
-      state.mode = "installed";
-      return json({ ok: true, username: b.username });
+      state.session = true;
+      if (state.mode === "legacy") state.mode = "installed";
+      // Fresh step 1: account now exists but HA is still missing — the
+      // access gate (create-account) and the wizard both rely on the
+      // session this response issues.
+      return json({ ok: true, username: b.username }, 200, { "Set-Cookie": "session=step1-ok; Path=/; HttpOnly" });
     }
     if (p.endsWith("/setup") && method === "PUT") {
       const b = bodyJson();
       state.setupPutBodies.push(b);
+      state.putHadSession = state.session;
       state.mode = "installed";
       state.session = true;
       return json(
-        { complete: true, missing: [], values: valuesFor("installed"), haVersion: "2026.1.0", localAccountCreated: true },
+        { complete: true, missing: [], values: valuesFor("installed"), haVersion: "2026.1.0" },
         200,
         { "Set-Cookie": "session=wizard-ok; Path=/; HttpOnly" },
       );
     }
     if (p.endsWith("/setup")) {
       if (state.mode === "fresh") return json({ complete: false, missing: ["haUrl", "haToken", "localAccount"], values: valuesFor("fresh") });
+      if (state.mode === "noha") return json({ complete: false, missing: ["haUrl", "haToken"], values: valuesFor("noha") });
       if (state.mode === "legacy") return json({ complete: false, missing: ["localAccount"], values: valuesFor("legacy") });
       return json({ complete: true, missing: [], values: valuesFor("installed") });
     }
-    if (p.endsWith("/devices")) return json([]);
+    if (p.endsWith("/devices")) { state.devicesCalls++; return json([]); }
     if (p.endsWith("/guests")) return json([]);
     if (p.endsWith("/activity")) return json([]);
     if (p.endsWith("/status")) {
@@ -96,23 +112,35 @@ async function mockApi(page: Page, state: MockState): Promise<void> {
   });
 }
 
-test("fresh standalone: wizard asks HA once plus local account, then straight into the console", async ({ page }) => {
-  const state: MockState = { mode: "fresh", session: false, setupPutBodies: [], loginBodies: [], createBodies: [] };
+test("fresh standalone: step 1 creates local account, step 2 asks HA once, then straight into the console", async ({ page }) => {
+  const state: MockState = { mode: "fresh", session: false, setupPutBodies: [], loginBodies: [], createBodies: [], devicesCalls: 0, putHadSession: null };
   await mockApi(page, state);
 
   await page.goto("/");
-  // Wizard first — no login gate in front of it.
+  // Wizard first — no login gate in front of it — and step 1 is the local
+  // account: HA fields do not exist yet.
   await expect(page.getByText("Welcome to Giltza")).toBeVisible();
   await expect(page.getByRole("button", { name: "Sign in" })).toHaveCount(0);
-  await expect(page.getByLabel("Home Assistant URL")).toBeVisible();
-  await expect(page.getByLabel("Access token")).toBeVisible();
+  await expect(page.getByLabel("Home Assistant URL")).toHaveCount(0);
+  await expect(page.getByLabel("Access token")).toHaveCount(0);
   await expect(page.getByLabel("Username", { exact: true })).toBeVisible();
 
-  await page.getByLabel("Home Assistant URL").fill("https://ha.test");
-  await page.getByLabel("Access token").fill("tok-once");
   await page.getByLabel("Username", { exact: true }).fill("owner");
   await page.getByLabel("Password", { exact: true }).fill(STRONG);
   await page.getByLabel("Confirm password").fill(STRONG);
+  await page.getByRole("button", { name: "Continue" }).click();
+
+  // Step 1 persisted the account on the server BEFORE any HA field exists.
+  await expect.poll(() => state.createBodies.length).toBe(1);
+  expect(state.createBodies[0]).toEqual({ username: "owner", password: STRONG });
+  expect(state.createBodies[0].haToken).toBeUndefined();
+  expect(state.setupPutBodies).toHaveLength(0);
+
+  // Step 2: HA URL+token, exactly once, under the step-1 session.
+  await expect(page.getByLabel("Home Assistant URL")).toBeVisible();
+  await expect(page.getByLabel("Access token")).toBeVisible();
+  await page.getByLabel("Home Assistant URL").fill("https://ha.test");
+  await page.getByLabel("Access token").fill("tok-once");
   await page.getByRole("button", { name: "Continue" }).click();
 
   await expect(page.locator(".setup-pane-head strong", { hasText: "Web access" })).toBeVisible();
@@ -121,22 +149,56 @@ test("fresh standalone: wizard asks HA once plus local account, then straight in
   await expect(page.getByText("All set")).toBeVisible();
   await expect(page.getByText("Administrator account created.")).toBeVisible();
 
-  // Exactly one HA ask, carrying the local account in the same save.
   expect(state.setupPutBodies).toHaveLength(1);
   const sent = state.setupPutBodies[0];
   expect(sent.haUrl).toBe("https://ha.test");
   expect(sent.haToken).toBe("tok-once");
-  expect(sent.localUsername).toBe("owner");
-  expect(sent.localPassword).toBe(STRONG);
-  expect(sent.localPasswordConfirm).toBeUndefined();
+  expect(sent.localUsername).toBeUndefined();
+  expect(sent.localPassword).toBeUndefined();
+  expect(state.putHadSession).toBe(true);
   expect(state.loginBodies).toHaveLength(0);
 
   await page.getByRole("button", { name: "Open the console" }).click();
   await expect(page.locator(".sidebar")).toBeVisible();
 });
 
+test("abandoned after step 1: local login reopens the wizard at HA, never the dashboard", async ({ page }) => {
+  const state: MockState = { mode: "noha", session: false, setupPutBodies: [], loginBodies: [], createBodies: [], devicesCalls: 0, putHadSession: null };
+  await mockApi(page, state);
+
+  await page.goto("/");
+  // Back with local credentials: login gate first, no dashboard data.
+  await expect(page.getByLabel("Username", { exact: true })).toBeVisible();
+  await expect(page.getByLabel("Home Assistant URL")).toHaveCount(0);
+  expect(state.devicesCalls).toBe(0);
+
+  await page.getByLabel("Username", { exact: true }).fill("owner");
+  await page.getByLabel("Password", { exact: true }).fill(STRONG);
+  await page.getByRole("button", { name: "Sign in" }).click();
+
+  // Straight back to the wizard HA step — account fields are gone, the
+  // dashboard behind it has not loaded a single device.
+  await expect(page.getByText("Welcome to Giltza")).toBeVisible();
+  await expect(page.getByLabel("Home Assistant URL")).toBeVisible();
+  await expect(page.getByLabel("Access token")).toBeVisible();
+  await expect(page.getByLabel("Username", { exact: true })).toHaveCount(0);
+  expect(state.devicesCalls).toBe(0);
+
+  await page.getByLabel("Home Assistant URL").fill("https://ha.test");
+  await page.getByLabel("Access token").fill("tok-once");
+  await page.getByRole("button", { name: "Continue" }).click();
+  await page.getByRole("button", { name: "Save" }).click();
+  await expect(page.getByText("All set")).toBeVisible();
+  expect(state.createBodies).toHaveLength(0);
+  expect(state.putHadSession).toBe(true);
+
+  await page.getByRole("button", { name: "Open the console" }).click();
+  await expect(page.locator(".sidebar")).toBeVisible();
+  await expect.poll(() => state.devicesCalls).toBeGreaterThan(0);
+});
+
 test("installed standalone: reload shows local login without HA fields; generic error on wrong password", async ({ page }) => {
-  const state: MockState = { mode: "installed", session: false, setupPutBodies: [], loginBodies: [], createBodies: [] };
+  const state: MockState = { mode: "installed", session: false, setupPutBodies: [], loginBodies: [], createBodies: [], devicesCalls: 0, putHadSession: null };
   await mockApi(page, state);
 
   await page.goto("/");
@@ -162,7 +224,7 @@ test("installed standalone: reload shows local login without HA fields; generic 
 });
 
 test("legacy standalone: one-time HA token login, then create the local account", async ({ page }) => {
-  const state: MockState = { mode: "legacy", session: false, setupPutBodies: [], loginBodies: [], createBodies: [] };
+  const state: MockState = { mode: "legacy", session: false, setupPutBodies: [], loginBodies: [], createBodies: [], devicesCalls: 0, putHadSession: null };
   await mockApi(page, state);
 
   await page.goto("/");

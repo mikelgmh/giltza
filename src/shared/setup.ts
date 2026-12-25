@@ -160,8 +160,10 @@ export interface SetupInput {
   haToken?: string;
   externalUrl?: string;
   trustedProxies?: string;
-  /** Local administrator account to create in the same save (standalone
-   *  first-run wizard / legacy migration). Both fields travel together. */
+  /** Local administrator fields: validated here so malformed pairs get
+   *  field-level errors, but the setup PUT itself refuses them — the
+   *  account is created only by POST /auth/create-local-account
+   *  (wizard step 1), never via this config save. */
   localUsername?: string;
   localPassword?: string;
 }

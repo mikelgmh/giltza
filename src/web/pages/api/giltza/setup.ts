@@ -1,9 +1,7 @@
 import type { APIRoute } from "astro";
 import { setConfig } from "@/db";
-import { hasLocalAccount, createLocalAccount } from "@/db/local-account";
+import { hasLocalAccount } from "@/db/local-account";
 import { isFromHa, getAdminUserId } from "@/shared/admin-auth";
-import { createAdminSession } from "@/shared/auth";
-import { sessionCookieHeader } from "@/shared/session-cookie";
 import { json } from "@/shared/giltza";
 import {
   getEffectiveConfig,
@@ -83,29 +81,24 @@ export const PUT: APIRoute = async ({ request, cookies, clientAddress }) => {
   const adminId = fromHa ? "ingress" : await getAdminUserId(request, cookies, clientAddress);
   const localSet = await localAccountSet();
 
-  // Fresh standalone install (no HA config anywhere, no local account):
-  // the first-run wizard is the ONLY place HA URL+token are asked, so this
-  // PUT may arrive with no session at all — but only while it also creates
-  // the local administrator account in the same save (dryRun probes aside).
-  // Every later save (Ajustes, legacy migration) still requires a session.
-  const freshStandalone = !eff.managedByAddon && !localSet && !eff.haUrl && !eff.haToken;
-  const unauthenticatedFresh = freshStandalone && !fromHa && !adminId;
-  if (!fromHa && !adminId && !unauthenticatedFresh) {
+  // Every setup save requires an admin identity: ingress in add-on mode,
+  // or the local session in standalone. On a fresh install that local
+  // session comes from wizard step 1 (POST /auth/create-local-account);
+  // the HA step (this PUT) never runs unauthenticated.
+  if (!fromHa && !adminId) {
     return json({ error: "Forbidden", code: "forbidden" }, 403);
   }
-  if (unauthenticatedFresh && !dryRun && (value.localUsername === undefined || value.localPassword === undefined)) {
+  // The local account is created ONLY by step 1
+  // (POST /auth/create-local-account), never as a side effect of this
+  // HA/config save — keeping a second creation path here would duplicate
+  // the authorization rules and the ordering.
+  if (value.localUsername !== undefined || value.localPassword !== undefined) {
     return json(
       {
-        error: "A local administrator account is required to finish setup",
+        error: "Create the local administrator account in step 1 before saving the Home Assistant configuration",
         code: "invalid_body",
         field: "localUsername",
       },
-      400,
-    );
-  }
-  if (localSet && value.localUsername !== undefined) {
-    return json(
-      { error: "A local administrator account already exists", code: "account_exists", field: "localUsername" },
       400,
     );
   }
@@ -135,28 +128,13 @@ export const PUT: APIRoute = async ({ request, cookies, clientAddress }) => {
       managedByAddon: eff.managedByAddon,
       externalUrl: value.externalUrl ?? eff.externalUrl,
       setupSeen: eff.setupSeen,
-      localAccount: localSet || value.localUsername !== undefined,
+      localAccount: localSet,
     };
     const status = computeSetupStatus(candidate);
     return json({ complete: status.complete, missing: status.missing, haVersion });
   }
 
   // ── Save (only reached when every validation + probe passed) ──
-  // Local account first: if its creation fails (race on the unique
-  // username) no HA config is persisted half-way.
-  let localAccountCreated = false;
-  if (value.localUsername !== undefined && value.localPassword !== undefined) {
-    try {
-      await createLocalAccount(value.localUsername, value.localPassword);
-      localAccountCreated = true;
-    } catch (e) {
-      const err = e as Error & { code?: string; field?: string };
-      return json(
-        { error: err.message || "Could not create the local account", code: err.code ?? "invalid_body", field: err.field ?? "localUsername" },
-        err.code === "account_exists" ? 409 : 400,
-      );
-    }
-  }
   if (value.haUrl !== undefined) {
     await setConfig("ha_url", value.haUrl);
   }
@@ -182,20 +160,5 @@ export const PUT: APIRoute = async ({ request, cookies, clientAddress }) => {
   }
 
   const after = await values();
-  const payload = {
-    ...after,
-    ...(haVersion ? { haVersion } : {}),
-    ...(localAccountCreated ? { localAccountCreated: true } : {}),
-  };
-  // First-run wizard: the session is issued right here so saving HA+account
-  // drops the operator straight into the console — no second login, and
-  // the HA token is never asked again.
-  if (unauthenticatedFresh && localAccountCreated) {
-    const session = await createAdminSession();
-    return new Response(JSON.stringify(payload), {
-      status: 200,
-      headers: { "Content-Type": "application/json", "Set-Cookie": sessionCookieHeader(session, request) },
-    });
-  }
-  return json(payload);
+  return json({ ...after, ...(haVersion ? { haVersion } : {}) });
 };
