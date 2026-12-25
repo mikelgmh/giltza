@@ -994,6 +994,17 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   margin-top: 12px;
   padding-top: 12px;
 }
+/* En móvil el alta es la acción primaria del diálogo: a ancho completo,
+ * en vez de quedar pegada a la izquierda por la regla genérica
+ * .create-footer (column/flex-start) mientras en desktop va a la derecha. */
+@media (max-width: 700px) {
+  .form-dialog .form-footer {
+    align-items: stretch;
+  }
+  .form-dialog .form-footer .primary-button {
+    width: 100%;
+  }
+}
 .bound-list {
   display: flex;
   flex-direction: column;
@@ -1128,6 +1139,21 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   font-weight: 600;
   font-size: 11px;
   min-width: 0;
+}
+/* Etiqueta de campo como UN solo item flex: sin este span, el texto y un
+ * <span> hijo (p. ej. «(obligatorio)») se convierten en dos filas flex
+ * anónimas y el campo de esa columna baja ~21px respecto a sus vecinos
+ * (medido: input Nombre a y=187 frente a Relación a y=165). Dentro del
+ * span el texto fluye en una sola línea con su baseline compartida. */
+.field-label {
+  display: block;
+  line-height: 1.35;
+  min-width: 0;
+}
+.field-required {
+  color: var(--muted-foreground);
+  font-weight: 400;
+  white-space: nowrap;
 }
 .form-grid input, .form-grid select {
   min-width: 0;
@@ -1282,7 +1308,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   font-weight: 650;
 }
 .limit-item input, .limit-item select {
-  height: 32px;
+  height: 34px;
   padding: 0 8px;
   border: 1px solid var(--input);
   border-radius: 5px;
@@ -1956,7 +1982,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 }
 .schedule-fields input, .schedule-mode select {
   min-width: 0;
-  height: 35px;
+  height: 34px;
   padding: 0 8px;
   border: 1px solid var(--input);
   border-radius: 5px;

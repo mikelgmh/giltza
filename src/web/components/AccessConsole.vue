@@ -2459,13 +2459,13 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
               </div>
               <div class="create-panel">
               <div class="form-grid">
-                <label>{{ t("c.form.name") }} <span class="field-required">({{ t("c.form.required") }})</span><input id="guest-name-input" v-model="name" autofocus aria-required="true" :placeholder="t('c.form.namePh')" /></label>
-                <label>{{ t("c.form.relation") }}
+                <label><span class="field-label">{{ t("c.form.name") }} <span class="field-required">({{ t("c.form.required") }})</span></span><input id="guest-name-input" v-model="name" autofocus aria-required="true" :placeholder="t('c.form.namePh')" /></label>
+                <label><span class="field-label">{{ t("c.form.relation") }}</span>
                   <select v-model="relation">
                     <option v-for="opt in relationOptions" :key="opt.value" :value="opt.value">{{ t(opt.labelKey) }}</option>
                   </select>
                 </label>
-                <label>{{ t("c.form.expiry") }}
+                <label><span class="field-label">{{ t("c.form.expiry") }}</span>
                   <select v-model="expires">
                     <option v-for="opt in expiryOptions" :key="opt.value" :value="opt.value">{{ t(opt.labelKey) }}</option>
                   </select>
@@ -2474,7 +2474,7 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
                 <h3 class="adv-heading"><button type="button" class="adv-toggle" :aria-expanded="advOpen.schedule" aria-controls="adv-schedule-body" @click="advOpen.schedule = !advOpen.schedule"><Icon name="chevron-down" :size="15" /><span>{{ t("c.sch.title") }}</span><span class="adv-summary">{{ scheduleSummary }}</span></button></h3>
                 <div v-if="advOpen.schedule" id="adv-schedule-body" class="schedule-panel">
                 <div class="schedule-heading"><strong>{{ t("c.sch.title") }}</strong><span>{{ t("c.sch.sub") }}</span></div>
-                <label class="schedule-mode">{{ t("c.sch.repeat") }}
+                <label class="schedule-mode"><span class="field-label">{{ t("c.sch.repeat") }}</span>
                   <select :value="schedule.mode" @change="schedule = { ...schedule, mode: ($event.target as HTMLSelectElement).value as ScheduleMode }; clearFormErr('range'); clearFormErr('days')">
                     <option value="once">{{ t("c.sch.once") }}</option>
                     <option value="daily">{{ t("c.sch.daily") }}</option>
@@ -2483,18 +2483,18 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
                   </select>
                 </label>
                 <div v-if="schedule.mode === 'once'" class="schedule-fields">
-                  <label>{{ t("c.sch.from") }}<input id="guest-sch-start-date" v-model="schedule.startDate" type="date" @input="clearFormErr('range')" /></label>
-                  <label>{{ t("c.sch.at") }}<input id="guest-sch-start-time" v-model="schedule.startTime" type="time" @input="clearFormErr('range')" /></label>
-                  <label>{{ t("c.sch.until") }}<input id="guest-sch-end-date" v-model="schedule.endDate" type="date" :aria-invalid="formErrs.range ? 'true' : undefined" :aria-describedby="formErrs.range ? 'guest-sch-range-error' : undefined" @input="clearFormErr('range')" /></label>
-                  <label>{{ t("c.sch.at") }}<input id="guest-sch-end-time" v-model="schedule.endTime" type="time" @input="clearFormErr('range')" /></label>
+                  <label><span class="field-label">{{ t("c.sch.from") }}</span><input id="guest-sch-start-date" v-model="schedule.startDate" type="date" @input="clearFormErr('range')" /></label>
+                  <label><span class="field-label">{{ t("c.sch.at") }}</span><input id="guest-sch-start-time" v-model="schedule.startTime" type="time" @input="clearFormErr('range')" /></label>
+                  <label><span class="field-label">{{ t("c.sch.until") }}</span><input id="guest-sch-end-date" v-model="schedule.endDate" type="date" :aria-invalid="formErrs.range ? 'true' : undefined" :aria-describedby="formErrs.range ? 'guest-sch-range-error' : undefined" @input="clearFormErr('range')" /></label>
+                  <label><span class="field-label">{{ t("c.sch.at") }}</span><input id="guest-sch-end-time" v-model="schedule.endTime" type="time" @input="clearFormErr('range')" /></label>
                 </div>
                 <p v-if="schedule.mode === 'once' && formErrs.range" id="guest-sch-range-error" class="field-error" role="alert">{{ formErrs.range }}</p>
                 <template v-else>
                   <div class="schedule-fields schedule-recurring">
-                    <label>{{ t("c.sch.validFrom") }}<input v-model="schedule.startDate" type="date" /></label>
-                    <label>{{ t("c.sch.untilOpt") }}<input v-model="schedule.endDate" type="date" /></label>
-                    <label>{{ t("c.sch.from") }}<input v-model="schedule.startTime" type="time" /></label>
-                    <label>{{ t("c.sch.until") }}<input v-model="schedule.endTime" type="time" /></label>
+                    <label><span class="field-label">{{ t("c.sch.validFrom") }}</span><input v-model="schedule.startDate" type="date" /></label>
+                    <label><span class="field-label">{{ t("c.sch.untilOpt") }}</span><input v-model="schedule.endDate" type="date" /></label>
+                    <label><span class="field-label">{{ t("c.sch.from") }}</span><input v-model="schedule.startTime" type="time" /></label>
+                    <label><span class="field-label">{{ t("c.sch.until") }}</span><input v-model="schedule.endTime" type="time" /></label>
                   </div>
                   <div v-if="schedule.mode === 'custom'" id="guest-sch-days" tabindex="-1" class="weekday-picker" role="group" :aria-label="t('c.sch.daysLabel')" :aria-invalid="formErrs.days ? 'true' : undefined" :aria-describedby="formErrs.days ? 'guest-sch-days-error' : undefined">
                     <button
@@ -2628,7 +2628,7 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
                     >
                   </label>
                   <div v-if="allowMulti" class="multi-pw-grid">
-                    <label>{{ t("c.form.pw") }}
+                    <label><span class="field-label">{{ t("c.form.pw") }}</span>
                       <input
                         id="guest-multi-password"
                         v-model="multiPassword"
@@ -2641,7 +2641,7 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
                         @input="clearFormErr('password')"
                       />
                     </label>
-                    <label>{{ t("c.form.pwConfirm") }}
+                    <label><span class="field-label">{{ t("c.form.pwConfirm") }}</span>
                       <input
                         id="guest-multi-password-confirm"
                         v-model="multiPasswordConfirm"
@@ -2687,13 +2687,13 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
                     />
                     <p class="field-hint">{{ t("c.form.geoPickHint") }}</p>
                     <div class="geo-inputs">
-                      <label>{{ t("c.form.geoLat") }}
+                      <label><span class="field-label">{{ t("c.form.geoLat") }}</span>
                         <input id="guest-geo-lat" v-model="geoLat" type="number" step="any" placeholder="40.4168" :aria-invalid="formErrs.geo ? 'true' : undefined" :aria-describedby="formErrs.geo ? 'guest-geo-error' : undefined" @input="clearFormErr('geo')" />
                       </label>
-                      <label>{{ t("c.form.geoLng") }}
+                      <label><span class="field-label">{{ t("c.form.geoLng") }}</span>
                         <input id="guest-geo-lng" v-model="geoLng" type="number" step="any" placeholder="-3.7038" :aria-invalid="formErrs.geo ? 'true' : undefined" :aria-describedby="formErrs.geo ? 'guest-geo-error' : undefined" @input="clearFormErr('geo')" />
                       </label>
-                      <label>{{ t("c.form.geoRadius") }}
+                      <label><span class="field-label">{{ t("c.form.geoRadius") }}</span>
                         <input id="guest-geo-radius" v-model="geoRadius" type="number" min="10" max="5000" step="1" :aria-invalid="formErrs.geo ? 'true' : undefined" :aria-describedby="formErrs.geo ? 'guest-geo-error' : 'guest-geo-radius-hint'" @input="clearFormErr('geo')" />
                       </label>
                     </div>
