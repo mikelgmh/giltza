@@ -1249,6 +1249,38 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 }
 .device-choice-list--stack {
   grid-template-columns: 1fr;
+  /* Lista acotada dentro del diálogo: con 120 dispositivos medía 7.792px
+   * y solo se podía recorrer con el scroll del panel. Ahora crece hasta
+   * ~4 tarjetas y scrollea por sí misma (el panel sigue scrolleando el
+   * resto de secciones; overscroll-contain no encadena al llegar al
+   * borde). Las tarjetas siguen en el DOM: Tab las alcanza todas y el
+   * buscador filtra sin tocar la selección. */
+  max-height: min(264px, 38dvh);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding-right: 2px;
+}
+/* Scoped a .form-dialog para ganar a `.form-grid label/input` (0,1,1),
+ * que si no apila icono e input en columna y le pone borde propio al
+ * input buscador (visto en captura con 120 dispositivos). */
+.form-dialog .form-devices-search {
+  flex-direction: row;
+  align-items: center;
+  height: 34px;
+  margin-bottom: 8px;
+}
+.form-dialog .form-devices-search input {
+  width: auto;
+  flex: 1;
+  min-width: 0;
+  height: auto;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+.form-devices-matches {
+  margin: 0 0 8px;
 }
 .device-card {
   padding: 10px 12px;

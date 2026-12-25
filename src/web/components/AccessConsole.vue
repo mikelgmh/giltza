@@ -166,6 +166,17 @@ const name = ref("");
 const relation = ref("Visita");
 const expires = ref<ExpiryPreset>("24h");
 const selectedDevices = ref<number[]>([]);
+/** Buscador de la lista de dispositivos del formulario: estado solo de UI
+ *  (como advOpen, fuera de formStateSnapshot: filtrar nunca ensucia el
+ *  formulario ni toca la selección, que sigue contando sobre el total). */
+const formDeviceQuery = ref("");
+const filteredFormDevices = computed(() => {
+  const q = formDeviceQuery.value.trim().toLowerCase();
+  if (!q) return devices.value;
+  return devices.value.filter(
+    (d) => d.name.toLowerCase().includes(q) || d.entity_id.toLowerCase().includes(q) || d.domain.toLowerCase().includes(q),
+  );
+});
 /** Optional per-device use limit: "" = unlimited, otherwise integer >= 1. */
 const entityLimits = ref<Record<number, string>>({});
 const entityResets = ref<Record<number, string>>({});
@@ -1190,6 +1201,7 @@ function resetGeo(): void {
 
 function resetForm(): void {
   closeAdvSections();
+  formDeviceQuery.value = "";
   name.value = "";
   relation.value = "Visita";
   expires.value = "24h";
@@ -1219,6 +1231,7 @@ function openCreate(): void {
 
 function openEdit(person: Guest): void {
   closeAdvSections();
+  formDeviceQuery.value = "";
   formReturnTo = currentInvoker();
   closeMenu();
   name.value = person.name;
@@ -1265,6 +1278,7 @@ function openEdit(person: Guest): void {
  *  the source guest is left untouched. */
 function openDuplicate(person: Guest): void {
   closeAdvSections();
+  formDeviceQuery.value = "";
   closeMenu();
   name.value = "";
   relation.value = person.relation;
@@ -2526,9 +2540,11 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
                     <span>{{ t("c.form.devices") }}</span>
                     <span class="devices-count">{{ t("c.form.devicesCount", { n: selectedDevices.length, total: devices.length }) }}</span>
                   </legend>
+                  <label v-if="devices.length > 8" class="search-box form-devices-search"><Icon name="search" :size="15" /><input id="guest-devices-search" v-model="formDeviceQuery" type="search" :placeholder="t('c.form.devicesSearchPh')" :aria-label="t('c.form.devicesSearch')" /></label>
+                  <p v-if="devices.length > 8 && formDeviceQuery.trim()" class="field-hint form-devices-matches" role="status">{{ t("c.form.devicesMatches", { n: filteredFormDevices.length, total: devices.length }) }}</p>
                   <div class="device-choice-list device-choice-list--stack">
                     <div
-                      v-for="device in devices"
+                      v-for="device in filteredFormDevices"
                       :key="device.id"
                       :class="selectedDevices.includes(device.id) ? 'device-card selected' : 'device-card'"
                     >
@@ -2560,6 +2576,7 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
                       </label>
                     </div>
                   </div>
+                  <p v-if="devices.length > 0 && filteredFormDevices.length === 0" class="field-hint" role="status">{{ t("c.form.devicesNoMatch") }}</p>
                   <p v-if="formErrs.devices" id="guest-devices-error" class="field-error" role="alert">{{ formErrs.devices }}</p>
                   <div v-if="devices.length === 0">
                     <button class="primary-button" type="button" @click="goAddDeviceFromForm">
