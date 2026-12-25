@@ -678,3 +678,64 @@ test("A Escape con picker abierto: cierra solo el picker (select enfocado, diál
   await page.locator("#guest-name-input").fill("Ana Escape");
   await escapeWithPickerOpen("sucio");
 });
+
+test("B Tab revela el foco: 6ª tarjeta dentro de la lista acotada y campo bajo el fold visible sin scroll manual", async ({ page }) => {
+  await abortMapTiles(page);
+  await page.emulateMedia({ colorScheme: "light", reducedMotion: "no-preference" });
+  await openModal(page, 390, 120);
+
+  // Tabular desde el buscador hasta la 6ª tarjeta: la lista acotada
+  // (4 visibles) debe desplazar para revelarla, sin scroll manual.
+  await page.locator("#guest-devices-search").focus();
+  for (let i = 0; i < 6; i++) await page.keyboard.press("Tab");
+  const sixth = page.locator(".device-card input[type='checkbox']").nth(5);
+  await expect(sixth).toBeFocused();
+  const listRect = await page.locator(".device-choice-list--stack").boundingBox();
+  await expect.poll(async () => {
+    const b = await sixth.boundingBox();
+    return !!b && !!listRect && b.y >= listRect.y - 2 && b.y + b.height <= listRect.y + listRect.height + 2;
+  }, { timeout: 10_000 }).toBe(true);
+
+  // Campo bajo el fold del panel: con geo abierta, rebobinar el panel
+  // arriba y tabular desde Nombre hasta el radio debe revelarlo.
+  await page.keyboard.press("Escape"); // limpio: cierra sin confirmación
+  await expect(page.locator(".form-dialog")).toHaveCount(0);
+  await openModal(page, 390, 1);
+  await page.locator(".adv-toggle", { hasText: "Ubicación" }).click();
+  await page.locator(".device-choice", { hasText: "Limitar por ubicación" }).locator("input[type='checkbox']").check();
+  await expect(page.locator("#guest-geo-radius")).toBeVisible();
+  await page.evaluate(() => {
+    const p = document.querySelector(".form-dialog .create-panel");
+    if (p) p.scrollTop = 0;
+    document.getElementById("guest-name-input")?.focus({ preventScroll: true });
+  });
+  let reached = false;
+  for (let i = 0; i < 80 && !reached; i++) {
+    await page.keyboard.press("Tab");
+    reached = (await page.evaluate(() => document.activeElement?.id)) === "guest-geo-radius";
+  }
+  expect(reached).toBe(true);
+  const panelRect = await page.locator(".form-dialog .create-panel").boundingBox();
+  await expect.poll(async () => {
+    const b = await page.locator("#guest-geo-radius").boundingBox();
+    return !!b && !!panelRect && b.y >= panelRect.y - 2 && b.y + b.height <= panelRect.y + panelRect.height + 2;
+  }, { timeout: 10_000 }).toBe(true);
+});
+
+test("B Tab desde tabindex=-1 (fieldset de dispositivos): continúa en orden DOM al siguiente enfocable, no a Cerrar", async ({ page }) => {
+  await page.emulateMedia({ colorScheme: "light", reducedMotion: "no-preference" });
+  await openModal(page, 390, 3);
+  await page.locator("#guest-name-input").fill("Sin Puerta");
+  await page.locator(".form-dialog .form-footer .primary-button").click();
+  await expect(page.locator("#guest-devices")).toBeFocused();
+  await page.keyboard.press("Tab");
+  // Siguiente enfocable en orden DOM tras el fieldset: su primera tarjeta
+  // (antes el trap saltaba al primer focusable de la lista, el botón Cerrar).
+  await expect(page.locator(".device-card input[type='checkbox']").first()).toBeFocused();
+  await expect(page.locator(".close-button")).not.toBeFocused();
+  // Shift+Tab desde la primera tarjeta vuelve al enfocable anterior en
+  // orden DOM: el select de Caducidad (el fieldset tabindex=-1 no es
+  // parada de Tab, se salta en ambos sentidos).
+  await page.keyboard.press("Shift+Tab");
+  expect(await page.evaluate(() => (document.activeElement as HTMLElement | null)?.tagName)).toBe("SELECT");
+});

@@ -26,6 +26,21 @@ export function nextTrapIndex(currentIndex: number, count: number, shiftKey: boo
   return shiftKey ? (currentIndex - 1 + count) % count : (currentIndex + 1) % count;
 }
 
+/**
+ * Índice siguiente cuando el elemento enfocado NO está en la lista de
+ * focusables (p. ej. un destino tabindex=-1 como el fieldset de
+ * dispositivos o el grupo de días, que recibe foco al validar).
+ * `followingIndex` es el índice del primer focusable DESPUÉS del
+ * elemento activo en orden DOM (-1 si no hay ninguno detrás).
+ * Tab continúa hacia ese siguiente en orden DOM (no salta al primero);
+ * Shift+Tab va al anterior (con wrap en los extremos).
+ */
+export function trapIndexAfterExternalFocus(followingIndex: number, count: number, shiftKey: boolean): number {
+  if (count <= 0) return -1;
+  if (!shiftKey) return followingIndex < 0 ? 0 : followingIndex;
+  return followingIndex < 0 ? count - 1 : (followingIndex - 1 + count) % count;
+}
+
 /** Visible, enabled focusable descendants of `container`, in DOM order. */
 export function collectFocusable(container: HTMLElement): HTMLElement[] {
   const found = Array.from(container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR));
@@ -96,8 +111,26 @@ function onDocumentKeydown(e: KeyboardEvent): void {
   }
   const active = document.activeElement as HTMLElement | null;
   const current = active ? focusables.indexOf(active) : -1;
-  const next = nextTrapIndex(current, focusables.length, e.shiftKey);
-  focusables[next]?.focus({ preventScroll: true });
+  let next: number;
+  if (current >= 0) {
+    next = nextTrapIndex(current, focusables.length, e.shiftKey);
+  } else if (active && top.container.contains(active)) {
+    // Foco en un tabindex=-1 dentro del diálogo (validación): seguir en
+    // orden DOM desde su posición, no saltar al primer focusable.
+    const following = focusables.findIndex(
+      (el) => !!(active.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING),
+    );
+    next = trapIndexAfterExternalFocus(following, focusables.length, e.shiftKey);
+  } else {
+    next = nextTrapIndex(current, focusables.length, e.shiftKey);
+  }
+  // Sin preventScroll: el UA desplaza los contenedores scrollables
+  // (panel, listas acotadas) para revelar el elemento enfocado, como
+  // hace un Tab nativo. El revelado es instantáneo (sin animación
+  // suave introducida), así que reduced-motion queda respetado por
+  // construcción. El foco inicial/de retorno sí usa preventScroll:
+  // el diálogo acaba de montar o el scroll de página está congelado.
+  focusables[next]?.focus();
 }
 
 /**

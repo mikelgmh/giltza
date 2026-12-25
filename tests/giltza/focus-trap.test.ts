@@ -1,5 +1,5 @@
 import { describe, it, expect } from "bun:test";
-import { nextTrapIndex, FOCUSABLE_SELECTOR } from "@/web/lib/focus-trap";
+import { nextTrapIndex, trapIndexAfterExternalFocus, FOCUSABLE_SELECTOR } from "@/web/lib/focus-trap";
 
 // Pure core of the modal focus trap (src/web/lib/focus-trap.ts): the DOM
 // parts (collecting focusables, moving real focus) need a browser; these
@@ -31,6 +31,30 @@ describe("nextTrapIndex", () => {
     expect(nextTrapIndex(0, 0, false)).toBe(-1);
     expect(nextTrapIndex(-1, 0, true)).toBe(-1);
     expect(nextTrapIndex(0, -1, false)).toBe(-1);
+  });
+});
+
+describe("trapIndexAfterExternalFocus (foco en tabindex=-1)", () => {
+  it("Tab continúa en orden DOM desde la posición del elemento externo", () => {
+    // followingIndex = primer focusable tras el activo (fieldset de
+    // dispositivos → siguiente es el toggle de límites, índice 5).
+    expect(trapIndexAfterExternalFocus(5, 9, false)).toBe(5);
+    expect(trapIndexAfterExternalFocus(0, 9, false)).toBe(0);
+  });
+
+  it("Shift+Tab va al anterior en orden DOM, con wrap al principio", () => {
+    expect(trapIndexAfterExternalFocus(5, 9, true)).toBe(4);
+    expect(trapIndexAfterExternalFocus(0, 9, true)).toBe(8);
+  });
+
+  it("sin focusables detrás: Tab envuelve al primero y Shift+Tab al último", () => {
+    expect(trapIndexAfterExternalFocus(-1, 9, false)).toBe(0);
+    expect(trapIndexAfterExternalFocus(-1, 9, true)).toBe(8);
+  });
+
+  it("returns -1 when there is nothing to focus", () => {
+    expect(trapIndexAfterExternalFocus(0, 0, false)).toBe(-1);
+    expect(trapIndexAfterExternalFocus(-1, 0, true)).toBe(-1);
   });
 });
 
