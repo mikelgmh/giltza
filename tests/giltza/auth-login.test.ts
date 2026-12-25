@@ -136,11 +136,16 @@ function mockHaConfig(version = "2026.1.0", status = 200) {
   });
 }
 
-async function login(body: unknown, url = "http://localhost/api/giltza/auth/login", clientAddress?: string) {
+async function login(
+  body: unknown,
+  url = "http://localhost/api/giltza/auth/login",
+  clientAddress?: string,
+  extraHeaders: Record<string, string> = {},
+) {
   const { POST } = await import("@/web/pages/api/giltza/auth/login");
   const request = new Request(url, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: { "Content-Type": "application/json", ...extraHeaders },
     body: JSON.stringify(body),
   });
   const res = (await POST({ request, cookies: noCookies, clientAddress } as any)) as Response;
@@ -248,6 +253,71 @@ describe("POST /api/giltza/auth/login (local account)", () => {
     }
     expect(last!.status).toBe(429);
     expect(last!.body.code).toBe("rate_limited");
+  });
+
+  it("forged X-Forwarded-For from a direct peer does not rotate the bucket", async () => {
+    await createAccount("xff-direct");
+    let last: Awaited<ReturnType<typeof login>> | null = null;
+    for (let i = 0; i < 11; i++) {
+      last = await login(
+        { username: "xff-direct", password: "WrongPass1!" },
+        undefined,
+        "198.51.100.9",
+        { "x-forwarded-for": `203.0.113.${i}` },
+      );
+    }
+    // Same direct peer throughout: the forged header is ignored, so the
+    // 11th failure still hits the one shared bucket.
+    expect(last!.status).toBe(429);
+  });
+
+  it("via a TRUSTED_PROXY peer the forwarded IP buckets separately", async () => {
+    await createAccount("proxied");
+    const saved = process.env.TRUSTED_PROXIES;
+    process.env.TRUSTED_PROXIES = "10.9.9.9";
+    try {
+      let last: Awaited<ReturnType<typeof login>> | null = null;
+      for (let i = 0; i < 11; i++) {
+        last = await login(
+          { username: "proxied", password: "WrongPass1!" },
+          undefined,
+          "10.9.9.9",
+          { "x-forwarded-for": "203.0.113.50" },
+        );
+      }
+      expect(last!.status).toBe(429);
+      // A different forwarded client behind the same proxy: fresh bucket.
+      const other = await login(
+        { username: "proxied", password: "WrongPass1!" },
+        undefined,
+        "10.9.9.9",
+        { "x-forwarded-for": "203.0.113.51" },
+      );
+      expect(other.status).toBe(401);
+    } finally {
+      if (saved === undefined) delete process.env.TRUSTED_PROXIES;
+      else process.env.TRUSTED_PROXIES = saved;
+    }
+  });
+
+  it("successful logins do not count (reset): 12 in a row never 429, and success clears failures", async () => {
+    await createAccount("steady");
+    for (let i = 0; i < 12; i++) {
+      const r = await login({ username: "steady", password: STRONG }, undefined, "192.0.2.77");
+      expect(r.status).toBe(200);
+    }
+    // Same (single) local account, fresh IP bucket: 9 failures, a
+    // success (resets), then 9 more failures — never 429.
+    for (let i = 0; i < 9; i++) {
+      const r = await login({ username: "steady", password: "WrongPass1!" }, undefined, "192.0.2.78");
+      expect(r.status).toBe(401);
+    }
+    const ok = await login({ username: "steady", password: STRONG }, undefined, "192.0.2.78");
+    expect(ok.status).toBe(200);
+    for (let i = 0; i < 9; i++) {
+      const r = await login({ username: "steady", password: "WrongPass1!" }, undefined, "192.0.2.78");
+      expect(r.status).toBe(401); // bucket was reset by the success
+    }
   });
 
   it("keeps the session valid when the stored HA token rotates", async () => {
