@@ -1,3 +1,10 @@
+## [2.20.4](https://github.com/mikelgmh/giltza/compare/v2.20.3...v2.20.4) (2026-12-25)
+
+
+### Bug Fixes
+
+* **guest:** end fill 4px past knob right edge for symmetric gap ([782915d](https://github.com/mikelgmh/giltza/commit/782915d84031d917e11cffcf0d493b5a73a86ccd))
+
 ## [2.20.3](https://github.com/mikelgmh/giltza/compare/v2.20.2...v2.20.3) (2026-12-25)
 
 
