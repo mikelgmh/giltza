@@ -420,14 +420,7 @@ const actError = ref("");
 const actUnmatched = ref(false);
 /** 1-based current page of the applied filters; any applied refresh resets it to 1. */
 const actPage = ref(1);
-/**
- * Filtered total from the endpoint, or null until Backend ships it.
- * CABLEADO PENDIENTE: read the documented total field/header in
- * fetchActivityPage below (extractActivityTotal already accepts `total` /
- * `totalCount` / `count` / `totalRecords` fields and an X-Total-Count-style
- * header defensively); this ref + computeActivityPagination is the only
- * consumer, so wiring the exact contract is a one-line change there.
- */
+/** Filtered total from the endpoint's X-Total-Count header, or null when absent (degraded pagination). */
 const actTotal = ref<number | null>(null);
 const actLastPageRowCount = ref(0);
 const actPrevPageBtn = ref<HTMLButtonElement | null>(null);
@@ -464,14 +457,10 @@ async function fetchActivityPage(
   if (!res.ok) {
     throw codedError(await res.text().catch(() => ""), `HTTP ${res.status}`, res.status);
   }
+  // Exact total contract: read X-Total-Count before parsing the bare-array body.
+  const headerTotal = res.headers.get("X-Total-Count");
   const payload: unknown = await res.json().catch(() => null);
-  // CABLEADO PENDIENTE (total del endpoint): when Backend documents the exact
-  // field/header, prune the defensive candidates in extractActivityTotal to
-  // that one contract at this call site. Bare-array payloads (today) yield
-  // total null and the UI degrades to inferring hasNext from a full page.
-  const headerTotal =
-    res.headers.get("X-Total-Count") ?? res.headers.get("X-Total") ?? res.headers.get("Total-Count");
-  return { rows: extractActivityRows<ActivityItem>(payload), total: extractActivityTotal(payload, headerTotal) };
+  return { rows: extractActivityRows<ActivityItem>(payload), total: extractActivityTotal(headerTotal) };
 }
 
 const actPageState = computed(() =>
