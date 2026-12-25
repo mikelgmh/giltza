@@ -110,8 +110,8 @@ test("modal 390 con 120 dispositivos: lista acotada con scroll propio, buscador 
   const panelScrollH = await page.locator(".form-dialog .create-panel").evaluate((el) => el.scrollHeight);
   expect(panelScrollH).toBeLessThan(1500);
 
-  // First device comes pre-selected (server preselect behaviour).
-  await expect(page.locator(".devices-count")).toContainText("1 de 120 seleccionados");
+  // T7: with 120 devices nothing comes pre-selected (0 de 120).
+  await expect(page.locator(".devices-count")).toContainText("0 de 120 seleccionados");
 
   // Search finds the needle and checking it survives clearing the filter.
   const search = page.locator("#guest-devices-search");
@@ -121,13 +121,13 @@ test("modal 390 con 120 dispositivos: lista acotada con scroll propio, buscador 
   await expect(page.locator(".device-card")).toHaveCount(1);
   await expect(page.locator(".form-devices-matches")).toContainText("1 de 120 coinciden");
   await page.locator(".device-card input[type='checkbox']").check();
-  await expect(page.locator(".devices-count")).toContainText("2 de 120 seleccionados");
+  await expect(page.locator(".devices-count")).toContainText("1 de 120 seleccionados");
   await search.fill("zzz-sin-resultados");
   await expect(page.locator(".device-card")).toHaveCount(0);
   await expect(page.getByText("Ningún dispositivo coincide con la búsqueda.")).toBeVisible();
   await search.fill("");
   await expect(page.locator(".device-card")).toHaveCount(120);
-  await expect(page.locator(".devices-count")).toContainText("2 de 120 seleccionados");
+  await expect(page.locator(".devices-count")).toContainText("1 de 120 seleccionados");
 });
 
 test("modal: selects con estilos computados, foco por teclado, picker abierto y opción por teclado", async ({ page }) => {
@@ -187,7 +187,9 @@ test("modal: selects con estilos computados, foco por teclado, picker abierto y 
   }
 
   // Per-door reset select (limits section): 34px same as other fields and
-  // disabled styling while no limit is set.
+  // disabled styling while no limit is set. (T7: with 3 devices none is
+  // pre-selected, so select the first door explicitly.)
+  await page.locator(".device-card input[type='checkbox']").first().check();
   await page.locator(".adv-toggle", { hasText: "Límites por puerta" }).click();
   const resetSel = page.locator(".limit-item select").first();
   await expect(resetSel).toBeVisible();
@@ -225,6 +227,9 @@ test("modal: al validar, la sección avanzada colapsada se abre sola y el foco c
   await page.emulateMedia({ colorScheme: "light", reducedMotion: "no-preference" });
   await openModal(page, 1280, 3);
   await page.locator("#guest-name-input").fill("Ana Ejemplo");
+  // T7: 3 devices → none pre-selected; the multi error is only reached
+  // once a door is chosen (devices validation runs earlier).
+  await page.locator(".device-card input[type='checkbox']").first().check();
 
   const toggle = page.locator(".adv-toggle", { hasText: "Varios dispositivos" });
   await toggle.click();
@@ -348,4 +353,15 @@ test("T3 duplicar: Escape sin tocar nada cierra sin confirm; tras teclear sí co
   await expect(page.getByText("¿Descartar cambios?")).toBeVisible();
   await page.getByRole("button", { name: "Descartar cambios" }).click();
   await expect(page.locator(".form-dialog")).toHaveCount(0);
+});
+
+test("T7 preselección: con 3 dispositivos arranca 0 de 3 y Crear sin puerta enfoca el error de dispositivos", async ({ page }) => {
+  await page.emulateMedia({ colorScheme: "light", reducedMotion: "no-preference" });
+  await openModal(page, 390, 3);
+  await expect(page.locator(".devices-count")).toContainText("0 de 3 seleccionados");
+  await page.locator("#guest-name-input").fill("Sin Puerta");
+  await page.locator(".form-dialog .form-footer .primary-button").click();
+  await expect(page.locator("#guest-devices-error")).toBeVisible();
+  await expect(page.locator("#guest-devices")).toBeFocused();
+  await expect(page.locator(".devices-count")).toContainText("0 de 3 seleccionados");
 });

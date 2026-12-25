@@ -429,7 +429,10 @@ function expiryLabel(g: Guest): string {
 
 async function loadDevices(): Promise<void> {
   devices.value = await api<Device[]>("/api/giltza/devices");
-  if (selectedDevices.value.length === 0 && devices.value.length > 0) {
+  // T7: preseleccionar solo si hay exactamente 1 dispositivo; con 2+ el
+  // formulario arranca sin selección (0 de N) y obligar a elegir es
+  // honesto — validar sin puerta da el error de dispositivos con foco.
+  if (selectedDevices.value.length === 0 && devices.value.length === 1) {
     selectedDevices.value = [devices.value[0]!.id];
   }
 }
@@ -1209,7 +1212,7 @@ function resetForm(): void {
   relation.value = "Visita";
   expires.value = "24h";
   schedule.value = initialSchedule();
-  selectedDevices.value = devices.value.length > 0 ? [devices.value[0]!.id] : [];
+  selectedDevices.value = devices.value.length === 1 ? [devices.value[0]!.id] : [];
   entityLimits.value = {};
   entityResets.value = {};
   editingSlug.value = null;
