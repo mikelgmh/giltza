@@ -61,6 +61,15 @@ export const guestEntities = pgTable("guest_entities", {
   pk: primaryKey({ columns: [table.guestSlug, table.entityId] }),
 }));
 
+// Standalone local administrator account(s): username unique (stored
+// normalized lower-case) + scrypt password hash (never plaintext).
+export const localAccounts = pgTable("local_accounts", {
+  id: serial("id").primaryKey(),
+  username: text("username").notNull().unique(),
+  passwordHash: text("password_hash").notNull(),
+  createdAt: text("created_at").notNull().default(sql`TO_CHAR(NOW(), 'YYYY-MM-DD HH24:MI:SS')`),
+});
+
 export const guestDevices = pgTable("guest_devices", {
   id: serial("id").primaryKey(),
   guestSlug: text("guest_slug").notNull(),

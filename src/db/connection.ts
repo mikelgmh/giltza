@@ -14,6 +14,7 @@ export let accessLogTable: any;
 export let guestsTable: any;
 export let guestEntitiesTable: any;
 export let guestDevicesTable: any;
+export let localAccountsTable: any;
 export let nowSql: NowSql;
 
 async function createDb(prov: Dialect, url: string) {
@@ -73,10 +74,10 @@ function assertPgPassword(url: string): void {
 async function loadSchema(prov: Dialect) {
   if (prov === "postgres") {
     const mod = await import("./schema-pg");
-    return { entities: mod.entities, config: mod.config, accessLog: mod.accessLog, guests: mod.guests, guestEntities: mod.guestEntities, guestDevices: mod.guestDevices };
+    return { entities: mod.entities, config: mod.config, accessLog: mod.accessLog, guests: mod.guests, guestEntities: mod.guestEntities, guestDevices: mod.guestDevices, localAccounts: mod.localAccounts };
   }
   const mod = await import("./schema-sqlite");
-  return { entities: mod.entities, config: mod.config, accessLog: mod.accessLog, guests: mod.guests, guestEntities: mod.guestEntities, guestDevices: mod.guestDevices };
+  return { entities: mod.entities, config: mod.config, accessLog: mod.accessLog, guests: mod.guests, guestEntities: mod.guestEntities, guestDevices: mod.guestDevices, localAccounts: mod.localAccounts };
 }
 
 /** Tables dropped on boot (guest-links-only rewrite keeps no per-user tables). */
@@ -218,6 +219,7 @@ async function init() {
   guestsTable = schema.guests;
   guestEntitiesTable = schema.guestEntities;
   guestDevicesTable = schema.guestDevices;
+  localAccountsTable = schema.localAccounts;
 
   if (prov === "postgres") {
     nowSql = sql`TO_CHAR(NOW(), 'YYYY-MM-DD HH24:MI:SS')`;
@@ -286,6 +288,12 @@ async function init() {
       user_agent TEXT NULL,
       created_at TEXT NOT NULL DEFAULT (datetime('now')),
       UNIQUE(guest_slug, device_hash)
+    )`);
+    _db.run(sql`CREATE TABLE IF NOT EXISTS local_accounts (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      username TEXT NOT NULL UNIQUE,
+      password_hash TEXT NOT NULL,
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
     )`);
     addColumn("access_log.guest_slug", () => _db.run(sql`ALTER TABLE access_log ADD COLUMN guest_slug TEXT NULL`));
     addColumnStrict("entities.payload", () => _db.run(sql`ALTER TABLE entities ADD COLUMN payload TEXT NULL`));
@@ -367,6 +375,12 @@ async function init() {
       user_agent TEXT NULL,
       created_at TEXT NOT NULL DEFAULT TO_CHAR(NOW(), 'YYYY-MM-DD HH24:MI:SS'),
       UNIQUE(guest_slug, device_hash)
+    )`);
+    await _db.execute(sql`CREATE TABLE IF NOT EXISTS local_accounts (
+      id SERIAL PRIMARY KEY,
+      username TEXT NOT NULL UNIQUE,
+      password_hash TEXT NOT NULL,
+      created_at TEXT NOT NULL DEFAULT TO_CHAR(NOW(), 'YYYY-MM-DD HH24:MI:SS')
     )`);
     await addColumnAsync("access_log.guest_slug", () => _db.execute(sql`ALTER TABLE access_log ADD COLUMN IF NOT EXISTS guest_slug TEXT NULL`));
     await addColumnStrictAsync("entities.payload", () => _db.execute(sql`ALTER TABLE entities ADD COLUMN IF NOT EXISTS payload TEXT NULL`));

@@ -10,6 +10,16 @@ export {
   type PayloadValidation,
 } from "./entities";
 export { getConfig, setConfig, getReceiveRequests, setReceiveRequests } from "./config";
+export {
+  hasLocalAccount,
+  countLocalAccounts,
+  getLocalAccountRow,
+  createLocalAccount,
+  verifyLocalAccount,
+  deleteLocalAccount,
+  deleteAllLocalAccounts,
+  type LocalAccount,
+} from "./local-account";
 export { logAccess, getRecentLogs, getRecentLogsWithUsers, getActivityLogs, countActivityLogs, type ActivityFilters } from "./access-log";
 export {
   createGuest,

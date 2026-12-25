@@ -65,6 +65,15 @@ export const guestEntities = sqliteTable("guest_entities", {
   pk: primaryKey({ columns: [table.guestSlug, table.entityId] }),
 }));
 
+// Standalone local administrator account(s): username unique (stored
+// normalized lower-case) + scrypt password hash (never plaintext).
+export const localAccounts = sqliteTable("local_accounts", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  username: text("username").notNull().unique(),
+  passwordHash: text("password_hash").notNull(),
+  createdAt: text("created_at").notNull().default(sql`(datetime('now'))`),
+});
+
 export const guestDevices = sqliteTable("guest_devices", {
   id: integer("id").primaryKey({ autoIncrement: true }),
   guestSlug: text("guest_slug").notNull(),
