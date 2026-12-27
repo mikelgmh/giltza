@@ -48,3 +48,14 @@ export function createRateLimiter(maxAttempts: number, windowMs: number): RateLi
     },
   };
 }
+
+/**
+ * The single login brute-force brake (10 failed attempts / 10 min per
+ * real client IP + identity), shared by `POST /auth/login` and
+ * `POST /auth/change-password`: both guess the same local password, so
+ * they must share ONE bucket per `ip:local:<username>` key — failed
+ * current-password checks count toward the login limit and vice versa,
+ * and a success on either endpoint resets the bucket. One module-level
+ * instance keeps that true in-process (see the in-memory caveat above).
+ */
+export const loginRateLimiter: RateLimiter = createRateLimiter(10, 10 * 60_000);

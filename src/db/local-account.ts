@@ -51,6 +51,41 @@ export async function getLocalAccountRow(username: string): Promise<LocalAccount
   };
 }
 
+/**
+ * The sole local administrator row (the table is a singleton by
+ * constraint). Server-side only, for the change-password endpoint,
+ * which acts on "the" account: the admin session subject is the fixed
+ * `ha-admin` label and carries no username.
+ */
+export async function getSoleLocalAccountRow(): Promise<LocalAccountRow | null> {
+  const db = await getDb();
+  const rows = await db.select().from(localAccountsTable).limit(1);
+  if (!rows.length) return null;
+  return {
+    username: String(rows[0].username),
+    passwordHash: String(rows[0].passwordHash ?? rows[0].password_hash ?? ""),
+  };
+}
+
+/**
+ * Replace the sole account's password hash with a freshly-salted scrypt
+ * hash of `newPassword` (same primitives as account creation; throws on
+ * a weak password via `hashGuestPassword`). Returns false when no local
+ * account exists. The caller must already have verified the current
+ * password — this function never sees it.
+ */
+export async function updateSoleLocalAccountPassword(newPassword: string): Promise<boolean> {
+  const row = await getSoleLocalAccountRow();
+  if (!row) return false;
+  const passwordHash = hashGuestPassword(newPassword);
+  const db = await getDb();
+  await db
+    .update(localAccountsTable)
+    .set({ passwordHash })
+    .where(eq(localAccountsTable.username, row.username));
+  return true;
+}
+
 function accountExistsError(): Error & { field?: string; code?: string } {
   const err = new Error("A local administrator account already exists") as Error & {
     field?: string;

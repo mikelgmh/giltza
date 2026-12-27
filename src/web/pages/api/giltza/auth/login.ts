@@ -4,7 +4,7 @@ import { isFromHa } from "@/shared/admin-auth";
 import { createAdminSession, createMigrationSession, MIGRATION_TTL } from "@/shared/auth";
 import { sessionCookieHeader } from "@/shared/session-cookie";
 import { probeHaAdmin, getEffectiveConfig } from "@/shared/setup";
-import { createRateLimiter } from "@/shared/rate-limit";
+import { loginRateLimiter } from "@/shared/rate-limit";
 import { hasLocalAccount, verifyLocalAccount } from "@/db/local-account";
 import { json, getClientIp, ensureTrustedProxies } from "@/shared/giltza";
 
@@ -16,8 +16,10 @@ import { json, getClientIp, ensureTrustedProxies } from "@/shared/giltza";
 // behind a configured proxy buckets by the forwarded client IP. Counters
 // are in-memory (reset on restart, not shared across instances — see
 // src/shared/rate-limit.ts) and a successful login resets its bucket, so
-// legitimate use never accumulates toward 429.
-const loginLimiter = createRateLimiter(10, 10 * 60_000);
+// legitimate use never accumulates toward 429. The limiter instance is
+// the shared `loginRateLimiter` (rate-limit.ts): change-password checks
+// count toward the same buckets, since they guess the same password.
+const loginLimiter = loginRateLimiter;
 
 async function rateGate(request: Request, clientAddress: string | undefined, identity: string) {
   await ensureTrustedProxies().catch(() => {});
