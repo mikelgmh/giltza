@@ -17,6 +17,7 @@ import gauge from "lucide-static/icons/gauge.svg?raw";
 import keyRound from "lucide-static/icons/key-round.svg?raw";
 import link2 from "lucide-static/icons/link-2.svg?raw";
 import lockKeyhole from "lucide-static/icons/lock-keyhole.svg?raw";
+import logOut from "lucide-static/icons/log-out.svg?raw";
 import mapPin from "lucide-static/icons/map-pin.svg?raw";
 import mousePointerClick from "lucide-static/icons/mouse-pointer-click.svg?raw";
 import pencil from "lucide-static/icons/pencil.svg?raw";
@@ -63,6 +64,7 @@ const sources: Record<string, string> = {
   "key-round": keyRound,
   "link-2": link2,
   "lock-keyhole": lockKeyhole,
+  "log-out": logOut,
   "map-pin": mapPin,
   "mouse-pointer-click": mousePointerClick,
   pencil,

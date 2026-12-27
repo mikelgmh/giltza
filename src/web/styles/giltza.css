@@ -153,6 +153,15 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   display: flex;
   flex-direction: column;
   padding: 25px 15px 16px;
+  /* Sticky so the session block at the bottom (connection, profile,
+     sign-out) stays in the viewport while the workspace scrolls past
+     it — without this the shell grows with the content and that block
+     falls below the fold. */
+  position: sticky;
+  top: 0;
+  align-self: flex-start;
+  height: 100vh;
+  height: 100dvh;
 }
 .brand {
   display: flex;
@@ -322,6 +331,33 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .avatar-plum {
   background: var(--avatar-plum-bg);
   color: var(--avatar-plum-text);
+}
+/* Cerrar sesión (solo sesión local standalone): bloque de sesión del
+   sidebar en escritorio; gemelo en la topbar en móvil (ver media 700px). */
+.logout-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 9px 11px;
+  margin-top: 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--card);
+  color: var(--text-base);
+  font-weight: 600;
+  font-size: 12px;
+  white-space: nowrap;
+}
+.logout-button:hover {
+  background: var(--surface-panel);
+}
+.logout-button:disabled {
+  opacity: .5;
+  cursor: not-allowed;
+}
+.logout-mobile {
+  display: none;
 }
 .workspace {
   min-width: 0;
@@ -2235,6 +2271,19 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   color: var(--muted-foreground);
   font-size: 11px;
 }
+.account-section {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding-top: 18px;
+  border-top: 1px solid var(--border);
+}
+.account-section h3 {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: -.2px;
+}
 @media (max-width: 700px) {
   .schedule-fields {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -2307,6 +2356,8 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
     border-bottom: 1px solid var(--border);
     flex-direction: row;
     align-items: center;
+    /* Back to the plain top bar: no sticky pinning on mobile. */
+    position: static;
   }
   .brand {
     font-size: 19px;
@@ -2353,6 +2404,13 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   }
   .top-actions {
     gap: 12px;
+  }
+  /* El sidebar móvil oculta .side-bottom: el botón de cerrar sesión
+     vive en la topbar, visible sin scroll, con diana >= 44px. */
+  .logout-mobile {
+    display: inline-flex;
+    min-width: 44px;
+    margin-top: 0;
   }
   .content {
     padding: 27px 16px 24px;

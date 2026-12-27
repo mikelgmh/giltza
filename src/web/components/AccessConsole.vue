@@ -921,6 +921,120 @@ async function saveSettings(): Promise<void> {
   }
 }
 
+/* ── Cuenta de administrador (solo standalone con cuenta local) ──
+ * Visible only with a local standalone session: add-on mode shows
+ * neither (HA ingress is the identity there — no fake change-password
+ * or logout). `setupStatus.values` carries both facts from /setup:
+ * `managedByAddon` false is standalone, `localAccountSet` true means
+ * the local administrator account exists. */
+
+const showLocalSessionControls = computed(() => {
+  const v = setupStatus.value?.values;
+  return !!v && !v.managedByAddon && v.localAccountSet === true;
+});
+
+const cpCurrent = ref("");
+const cpNew = ref("");
+const cpConfirm = ref("");
+const cpBusy = ref(false);
+const cpErrors = ref<Record<string, string>>({});
+
+const CP_INPUT_ID: Record<string, string> = {
+  currentPassword: "settings-current-password",
+  newPassword: "settings-new-password",
+  confirmPassword: "settings-confirm-password",
+};
+
+function clearCpError(field: string): void {
+  if (cpErrors.value[field]) {
+    const { [field]: _drop, ...rest } = cpErrors.value;
+    cpErrors.value = rest;
+  }
+}
+
+/** Disabled until every field is filled, like the login form. */
+const cpValid = computed(() => cpCurrent.value !== "" && cpNew.value !== "" && cpConfirm.value !== "");
+
+function validateChangePassword(): boolean {
+  const next: Record<string, string> = {};
+  if (cpCurrent.value === "") next.currentPassword = t("c.set.err.currentPassword");
+  if (!isValidLocalPassword(cpNew.value)) next.newPassword = t("c.setup.err.localPassword");
+  if (cpConfirm.value !== cpNew.value) next.confirmPassword = t("c.setup.err.localPasswordConfirm");
+  cpErrors.value = next;
+  return Object.keys(next).length === 0;
+}
+
+async function doChangePassword(): Promise<void> {
+  if (!validateChangePassword()) {
+    await nextTick();
+    const firstBad = cpErrors.value.currentPassword
+      ? CP_INPUT_ID.currentPassword
+      : cpErrors.value.newPassword
+        ? CP_INPUT_ID.newPassword
+        : CP_INPUT_ID.confirmPassword;
+    document.getElementById(firstBad)?.focus({ preventScroll: true });
+    return;
+  }
+  dismissNotice();
+  cpBusy.value = true;
+  try {
+    await api("/api/giltza/auth/change-password", {
+      method: "POST",
+      body: JSON.stringify({
+        currentPassword: cpCurrent.value,
+        newPassword: cpNew.value,
+        confirmPassword: cpConfirm.value,
+      }),
+    });
+    // The server rotated the session cookie (old one revoked), so
+    // this browser simply keeps working — only the form resets.
+    cpCurrent.value = "";
+    cpNew.value = "";
+    cpConfirm.value = "";
+    cpErrors.value = {};
+    showNotice(t("c.set.passwordChanged"));
+  } catch (e) {
+    const err = e as Error & { code?: string; field?: string };
+    const fieldText: Record<string, string> = {
+      currentPassword: t("c.set.err.currentPassword"),
+      newPassword: t("c.setup.err.localPassword"),
+      confirmPassword: t("c.setup.err.localPasswordConfirm"),
+    };
+    if (err.field && fieldText[err.field]) {
+      cpErrors.value = { ...cpErrors.value, [err.field]: fieldText[err.field]! };
+      await nextTick();
+      document.getElementById(CP_INPUT_ID[err.field] ?? "")?.focus({ preventScroll: true });
+    } else {
+      showErrorNotice(errorText(e, t));
+    }
+  } finally {
+    cpBusy.value = false;
+  }
+}
+
+/** Server-side logout (durable revocation), then leave for /login with
+ *  no dashboard data left on screen. */
+const loggingOut = ref(false);
+
+async function doLogout(): Promise<void> {
+  if (loggingOut.value) return;
+  loggingOut.value = true;
+  try {
+    await api("/api/giltza/auth/logout", { method: "POST" });
+  } catch (e) {
+    loggingOut.value = false;
+    showErrorNotice(errorText(e, t));
+    return;
+  }
+  guests.value = [];
+  devices.value = [];
+  activity.value = [];
+  status.value = null;
+  setupStatus.value = null;
+  loaded.value = false;
+  window.location.href = apiUrl("/login");
+}
+
 /* ── Standalone admin login (local Giltza account) ──
  * Normal path: username + password against the local account created in
  * the first-run wizard. The HA token is never asked here again. Two
@@ -2430,6 +2544,9 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
           <div class="avatar avatar-owner"><Icon name="shield-check" :size="16" /></div>
           <span><strong>{{ t("c.role.admin") }}</strong></span>
         </div>
+        <button v-if="showLocalSessionControls" type="button" class="logout-button" :disabled="loggingOut" @click="doLogout">
+          <Icon name="log-out" :size="15" />{{ t("c.auth.logout") }}
+        </button>
       </div>
     </aside>
 
@@ -2437,6 +2554,9 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
       <header class="topbar">
         <div class="crumb"><strong>{{ titles[view] }}</strong></div>
         <div class="top-actions">
+          <button v-if="showLocalSessionControls" type="button" class="logout-button logout-mobile" :disabled="loggingOut" @click="doLogout">
+            <Icon name="log-out" :size="16" /><span>{{ t("c.auth.logout") }}</span>
+          </button>
           <button class="text-button" type="button" :title="t('c.lang.switch')" :aria-label="t('c.lang.switch')" @click="toggleLang">
             {{ lang === "es" ? "EN" : "ES" }}
           </button>
@@ -3243,6 +3363,68 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
                 <Icon name="check" :size="15" />
                 {{ setSaving ? t("c.setup.saving") : t("c.setup.save") }}
               </button>
+            </div>
+            <div v-if="showLocalSessionControls" class="account-section">
+              <h3>{{ t("c.set.accountTitle") }}</h3>
+              <p class="login-note">
+                <Icon name="key-round" :size="14" /> {{ t("c.set.accountSub") }}
+              </p>
+              <label class="login-field">{{ t("c.set.currentPassword") }}
+                <input
+                  id="settings-current-password"
+                  v-model="cpCurrent"
+                  type="password"
+                  autocomplete="current-password"
+                  :aria-invalid="cpErrors.currentPassword ? 'true' : undefined"
+                  :aria-describedby="cpErrors.currentPassword ? 'settings-current-password-error' : undefined"
+                  @input="clearCpError('currentPassword')"
+                  @keyup.enter="doChangePassword"
+                />
+              </label>
+              <p v-if="cpErrors.currentPassword" id="settings-current-password-error" class="login-error" role="alert">
+                <Icon name="x" :size="14" /> {{ cpErrors.currentPassword }}
+              </p>
+              <label class="login-field">{{ t("c.set.newPassword") }}
+                <input
+                  id="settings-new-password"
+                  v-model="cpNew"
+                  type="password"
+                  autocomplete="new-password"
+                  :aria-invalid="cpErrors.newPassword ? 'true' : undefined"
+                  :aria-describedby="cpErrors.newPassword ? 'settings-new-password-error' : undefined"
+                  @input="clearCpError('newPassword')"
+                  @keyup.enter="doChangePassword"
+                />
+              </label>
+              <p v-if="cpErrors.newPassword" id="settings-new-password-error" class="login-error" role="alert">
+                <Icon name="x" :size="14" /> {{ cpErrors.newPassword }}
+              </p>
+              <label class="login-field">{{ t("c.set.confirmNewPassword") }}
+                <input
+                  id="settings-confirm-password"
+                  v-model="cpConfirm"
+                  type="password"
+                  autocomplete="new-password"
+                  :aria-invalid="cpErrors.confirmPassword ? 'true' : undefined"
+                  :aria-describedby="cpErrors.confirmPassword ? 'settings-confirm-password-error' : undefined"
+                  @input="clearCpError('confirmPassword')"
+                  @keyup.enter="doChangePassword"
+                />
+              </label>
+              <p v-if="cpErrors.confirmPassword" id="settings-confirm-password-error" class="login-error" role="alert">
+                <Icon name="x" :size="14" /> {{ cpErrors.confirmPassword }}
+              </p>
+              <div class="login-actions">
+                <button
+                  type="button"
+                  class="primary-button"
+                  :disabled="cpBusy || !cpValid"
+                  @click="doChangePassword"
+                >
+                  <Icon name="key-round" :size="15" />
+                  {{ t("c.set.changePassword") }}
+                </button>
+              </div>
             </div>
           </div>
         </section>
