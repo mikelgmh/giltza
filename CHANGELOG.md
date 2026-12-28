@@ -1,3 +1,10 @@
+# [2.29.0](https://github.com/mikelgmh/giltza/compare/v2.28.0...v2.29.0) (2026-12-28)
+
+
+### Features
+
+* **security:** live rate-limit panel with bucket snapshots and unblock ([834e9d2](https://github.com/mikelgmh/giltza/commit/834e9d2b3aeac623930e1ff6b64a60993f320224))
+
 # [2.28.0](https://github.com/mikelgmh/giltza/compare/v2.27.0...v2.28.0) (2026-12-28)
 
 
