@@ -759,6 +759,7 @@
   "g.door.usedOf": "{used} de {max} usadas",
   "g.door.renews": "Renova em {date}",
   "g.door.opened": "Porta aberta",
+  "g.door.sent": "Ordem enviada",
   "g.door.couldNotOpen": "Não foi possível abrir",
   "err.passkey_required": "Este acesso exige a sua passkey para abrir.",
   "err.passkey_invalid": "A verificação da passkey falhou.",

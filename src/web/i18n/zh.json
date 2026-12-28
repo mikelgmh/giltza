@@ -759,6 +759,7 @@
   "g.door.usedOf": "已使用 {used}/{max} 次",
   "g.door.renews": "将于 {date} 续期",
   "g.door.opened": "门已打开",
+  "g.door.sent": "指令已发送",
   "g.door.couldNotOpen": "无法打开",
   "err.passkey_required": "此访问需要使用通行密钥开启。",
   "err.passkey_invalid": "通行密钥验证失败。",

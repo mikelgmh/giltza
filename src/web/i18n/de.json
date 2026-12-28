@@ -759,6 +759,7 @@
   "g.door.usedOf": "{used} von {max} genutzt",
   "g.door.renews": "Wird am {date} erneuert",
   "g.door.opened": "Tür geöffnet",
+  "g.door.sent": "Befehl gesendet",
   "g.door.couldNotOpen": "Konnte nicht öffnen",
   "err.passkey_required": "Für diesen Zugang ist zum Öffnen ein Passkey nötig.",
   "err.passkey_invalid": "Die Passkey-Überprüfung ist fehlgeschlagen.",

@@ -445,8 +445,11 @@ function doorStatusText(entity: GuestEntity): string {
   return entity.remaining === 1 ? t("g.door.leftOne") : t("g.door.leftMany", { n: entity.remaining });
 }
 
-/** Per-entity unlock widget state: idle button → armed slider → opened/error pause. */
-const sliderState = ref<Record<string, "idle" | "armed" | "opened" | "error">>({});
+/** Per-entity unlock widget state: idle button → armed slider → opened/error
+ *  pause. "sent" is the green success pause for an accepted-but-unverified
+ *  order (B05 `accepted_unverified`): same celebratory animation as
+ *  "opened", but the copy never claims the door is open. */
+const sliderState = ref<Record<string, "idle" | "armed" | "opened" | "sent" | "error">>({});
 const slideP = ref<Record<string, number>>({});
 const sliding = ref<Record<string, boolean>>({});
 const sliderTrack = ref<Record<string, HTMLElement | null>>({});
@@ -502,8 +505,25 @@ function cancelSlider(entityId: string): void {
   nextTick(() => focusRef(armButtonRefs.value[entityId]));
 }
 
-function sliderMode(entityId: string): "idle" | "armed" | "opened" | "error" {
+type SliderMode = "idle" | "armed" | "opened" | "sent" | "error";
+
+function sliderMode(entityId: string): SliderMode {
   return sliderState.value[entityId] ?? "idle";
+}
+
+/** Green success pause (reference animation: green track, white knob with
+ *  check, header rings/swing, drain bar). Both verified ("opened") and
+ *  accepted-unverified ("sent") orders get it — they differ only in copy,
+ *  never in claiming more than the server reported. */
+function isSuccessMode(entityId: string): boolean {
+  const mode = sliderMode(entityId);
+  return mode === "opened" || mode === "sent";
+}
+
+/** Error pause, red mirror of the green success pause: red track/knob/
+ *  header/drain over the 2 s error state (see slideConfirmed). */
+function isErrorMode(entityId: string): boolean {
+  return sliderMode(entityId) === "error";
 }
 
 function findEntity(entityId: string): GuestEntity | undefined {
@@ -610,9 +630,13 @@ async function slideConfirmed(entityId: string): Promise<void> {
   slideP.value = { ...slideP.value, [entityId]: 1 };
   const result = await unlock(entityId);
   window.clearTimeout(openedTimer.value[entityId]);
-  if (result === "confirmed") {
-    vibrate(25);
-    sliderState.value = { ...sliderState.value, [entityId]: "opened" };
+  if (result === "confirmed" || result === "sent") {
+    // El haptic sigue siendo solo para el éxito verificado; la pausa verde
+    // de 5 s es para ambos éxitos (confirmado y orden aceptada), como en
+    // el diseño de referencia. La copia honesta la pone la plantilla:
+    // "opened" dice abierta / «Ya puedes pasar»; "sent" solo «Orden enviada».
+    if (result === "confirmed") vibrate(25);
+    sliderState.value = { ...sliderState.value, [entityId]: result === "confirmed" ? "opened" : "sent" };
     openedTimer.value[entityId] = window.setTimeout(() => {
       const knobEl = sliderKnobRefs.value[entityId];
       const hadFocus = !!knobEl && document.activeElement === knobEl;
@@ -632,12 +656,6 @@ async function slideConfirmed(entityId: string): Promise<void> {
       if (hadFocus) nextTick(() => focusRef(armButtonRefs.value[entityId]));
     }, 2000);
     nextTick(() => focusRef(sliderKnobRefs.value[entityId]));
-  } else {
-    // "sent" (order accepted, state not confirmed open): back to idle; the
-    // per-entity message explains what actually happened.
-    sliderState.value = { ...sliderState.value, [entityId]: "idle" };
-    slideP.value = { ...slideP.value, [entityId]: 0 };
-    if (!geoAlert.value && !geoAccuracyAlert.value) nextTick(() => focusRef(armButtonRefs.value[entityId]));
   }
 }
 
@@ -1532,9 +1550,10 @@ async function retryGeoReading(): Promise<void> {
         <template v-if="showEntities">
         <article v-for="(entity, entityIndex) in info!.entities" :key="entity.entity_id" class="guest-card rise relative grid gap-4 overflow-hidden rounded-3xl border bg-card p-5 shadow-sm" :style="{ animationDelay: `${entityIndex * 80}ms` }">
           <div class="guest-card-head flex items-center gap-3">
-            <span class="relative grid size-12 shrink-0 place-items-center rounded-2xl transition-colors duration-300" :class="sliderMode(entity.entity_id) === 'opened' ? 'bg-green-700 text-white' : 'soft'">
-              <template v-if="sliderMode(entity.entity_id) === 'opened'"><i class="ring-out" /><i class="ring-out [animation-delay:.3s]" /></template>
-              <Icon :name="entityPres(entity).icon" :size="22" :class="sliderMode(entity.entity_id) === 'opened' ? 'swing' : ''" />
+            <span class="relative grid size-12 shrink-0 place-items-center rounded-2xl transition-colors duration-300" :class="isSuccessMode(entity.entity_id) ? 'bg-green-700 text-white' : isErrorMode(entity.entity_id) ? 'bg-red-700 text-white' : 'soft'">
+              <template v-if="isSuccessMode(entity.entity_id)"><i class="ring-out" /><i class="ring-out [animation-delay:.3s]" /></template>
+              <template v-else-if="isErrorMode(entity.entity_id)"><i class="ring-out-error" /><i class="ring-out-error [animation-delay:.3s]" /></template>
+              <Icon :name="entityPres(entity).icon" :size="22" :class="isSuccessMode(entity.entity_id) ? 'swing' : isErrorMode(entity.entity_id) ? 'shake' : ''" />
             </span>
             <div class="min-w-0">
               <h2 class="m-0 text-lg font-semibold">{{ entity.name }}</h2>
@@ -1548,19 +1567,20 @@ async function retryGeoReading(): Promise<void> {
             <div v-else class="h-1.5 overflow-hidden rounded-full bg-muted" role="img" :aria-label="t('g.door.usedOf', { used: entity.maxUses - entity.remaining, max: entity.maxUses })"><div class="h-full rounded-full bg-primary transition-all duration-500" :style="{ width: `${(entity.remaining / entity.maxUses) * 100}%` }" /></div>
             <p class="m-0 text-xs text-muted-foreground">{{ t("g.door.usedOf", { used: entity.maxUses - entity.remaining, max: entity.maxUses }) }}<template v-if="resetKind(entity)"> · {{ t("g.door.renews", { date: nextResetLabel(entity) }) }}</template></p>
           </div>
-          <p v-if="isExhausted(entity)" class="m-0 rounded-full bg-muted p-5 text-center text-sm text-muted-foreground">{{ exhaustedText(entity) }}</p>
+          <p v-if="isExhausted(entity) && !isSuccessMode(entity.entity_id) && !isErrorMode(entity.entity_id)" class="m-0 rounded-full bg-muted p-5 text-center text-sm text-muted-foreground">{{ exhaustedText(entity) }}</p>
           <div v-else class="grid gap-1">
             <div
               :ref="(el) => { sliderTrack[entity.entity_id] = el as HTMLElement | null }"
               class="slide-track relative h-[68px] overflow-hidden rounded-full select-none"
-              :class="sliderMode(entity.entity_id) === 'opened' ? 'bg-green-700' : sliderMode(entity.entity_id) === 'error' ? 'shake bg-muted' : 'bg-muted'"
+              :class="isSuccessMode(entity.entity_id) ? 'bg-green-700' : isErrorMode(entity.entity_id) ? 'shake bg-red-700' : 'bg-muted'"
               @keydown.esc.prevent="cancelSlider(entity.entity_id)"
             >
               <div v-if="sliderMode(entity.entity_id) === 'armed'" class="slide-fill absolute inset-y-0 left-0 rounded-full bg-primary/15" :class="sliding[entity.entity_id] ? '' : 'transition-all duration-500 ease-[cubic-bezier(.3,1.5,.5,1)]'" :style="{ width: `calc(${slideP[entity.entity_id] ?? 0} * (100% - 68px) + 68px)`, opacity: opening[entity.entity_id] ? 0 : 1 }" />
-              <span class="slide-label absolute inset-0 grid place-items-center pl-10 text-sm font-medium" :class="sliderMode(entity.entity_id) === 'opened' ? 'pop text-white' : 'text-muted-foreground'" :style="{ opacity: sliderMode(entity.entity_id) === 'opened' || sliderMode(entity.entity_id) === 'error' ? 1 : Math.max(0, 1 - (slideP[entity.entity_id] ?? 0) * 1.4), transition: 'opacity .3s' }" aria-hidden="true">
+              <span class="slide-label absolute inset-0 grid place-items-center pl-10 text-sm font-medium" :class="isSuccessMode(entity.entity_id) || isErrorMode(entity.entity_id) ? 'pop text-white' : 'text-muted-foreground'" :style="{ opacity: isSuccessMode(entity.entity_id) || isErrorMode(entity.entity_id) ? 1 : Math.max(0, 1 - (slideP[entity.entity_id] ?? 0) * 1.4), transition: 'opacity .3s' }" aria-hidden="true">
                 <template v-if="sliderMode(entity.entity_id) === 'opened'">{{ t("g.door.opened") }}</template>
+                <template v-else-if="sliderMode(entity.entity_id) === 'sent'">{{ t("g.door.sent") }}</template>
                 <template v-else-if="opening[entity.entity_id]">{{ t("g.opening") }}</template>
-                <template v-else-if="sliderMode(entity.entity_id) === 'error'">{{ t("g.door.couldNotOpen") }}</template>
+                <template v-else-if="isErrorMode(entity.entity_id)">{{ t("g.door.couldNotOpen") }}</template>
                 <span v-else class="nudge flex items-center gap-2">{{ t("g.slide") }}<Icon name="arrow-right" :size="16" /></span>
               </span>
               <button
@@ -1578,7 +1598,7 @@ async function retryGeoReading(): Promise<void> {
                 v-else
                 :ref="(el) => { sliderKnobRefs[entity.entity_id] = el as HTMLElement | null }"
                 class="slide-knob absolute top-1.5 grid size-14 cursor-pointer touch-none place-items-center overflow-hidden rounded-full shadow-md outline-none focus-visible:ring-4 focus-visible:ring-ring/40 active:cursor-grabbing"
-                :class="[sliderMode(entity.entity_id) === 'opened' ? 'bg-white text-green-700' : 'bg-primary text-primary-foreground', sliding[entity.entity_id] ? 'scale-105' : 'transition-all duration-500 ease-[cubic-bezier(.3,1.5,.5,1)]']"
+                :class="[isSuccessMode(entity.entity_id) ? 'bg-white text-green-700' : isErrorMode(entity.entity_id) ? 'bg-white text-red-700' : 'bg-primary text-primary-foreground', sliding[entity.entity_id] ? 'scale-105' : 'transition-all duration-500 ease-[cubic-bezier(.3,1.5,.5,1)]']"
                 :style="{ left: `calc(6px + ${slideP[entity.entity_id] ?? 0} * (100% - 68px))` }"
                 :tabindex="opening[entity.entity_id] ? -1 : 0"
                 role="slider"
@@ -1596,8 +1616,8 @@ async function retryGeoReading(): Promise<void> {
                 @pointercancel="() => slideEnd(entity.entity_id)"
               >
                 <span v-if="!!opening[entity.entity_id]" class="slide-spinner animate-spin"><Icon name="loader-circle" :size="20" /></span>
-                <Icon v-else-if="sliderMode(entity.entity_id) === 'opened'" name="check" :size="20" class="pop" />
-                <Icon v-else-if="sliderMode(entity.entity_id) === 'error'" name="x" :size="20" />
+                <Icon v-else-if="isSuccessMode(entity.entity_id)" name="check" :size="20" class="pop" />
+                <Icon v-else-if="isErrorMode(entity.entity_id)" name="x" :size="20" class="pop" />
                 <Icon v-else name="arrow-right" :size="20" class="pop" />
               </div>
             </div>
@@ -1611,7 +1631,8 @@ async function retryGeoReading(): Promise<void> {
           >
             <span>{{ entityMessages[entity.entity_id]!.text }}</span>
           </div>
-          <div v-if="sliderMode(entity.entity_id) === 'opened'" class="drain absolute bottom-0 left-0 h-1 bg-green-700" />
+          <div v-if="isSuccessMode(entity.entity_id)" class="drain absolute bottom-0 left-0 h-1 bg-green-700" />
+          <div v-else-if="isErrorMode(entity.entity_id)" class="drain-error absolute bottom-0 left-0 h-1 bg-red-700" />
         </article>
         </template>
         <div class="guest-trust flex items-center gap-3 rounded-2xl border bg-card p-4 shadow-xs">

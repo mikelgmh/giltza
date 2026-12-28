@@ -320,10 +320,12 @@ button {
 .rise { animation: rise .5s cubic-bezier(.2,.8,.2,1) both; }
 .pop { animation: pop .4s cubic-bezier(.3,1.6,.5,1) both; }
 .ring-out { position: absolute; inset: 0; border-radius: 1rem; border: 2px solid #15803d; animation: ring 1s ease-out both; }
+.ring-out-error { position: absolute; inset: 0; border-radius: 1rem; border: 2px solid #b91c1c; animation: ring 1s ease-out both; }
 .swing { animation: swing .6s; }
 .shake { animation: shake .5s; }
 .nudge { animation: nudge 1.6s ease-in-out infinite; }
 .drain { animation: drain 5s linear both; }
+.drain-error { animation: drain 2s linear both; }
 .float { animation: float 3s ease-in-out infinite; }
 
 /* Transición entre estados del deslizador (botón ↔ pista ↔ abierta):

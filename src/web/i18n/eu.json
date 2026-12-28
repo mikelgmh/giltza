@@ -759,6 +759,7 @@
   "g.door.usedOf": "{used}/{max} erabiliak",
   "g.door.renews": "{date}-an berritzen da",
   "g.door.opened": "Atea irekita",
+  "g.door.sent": "Agindua bidalita",
   "g.door.couldNotOpen": "Ezin izan da ireki",
   "err.passkey_required": "Sarbide honek passkey-a eskatzen du irekitzeko.",
   "err.passkey_invalid": "Passkey-egiaztapenak huts egin du.",

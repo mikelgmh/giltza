@@ -759,6 +759,7 @@
   "g.door.usedOf": "{max} 回中 {used} 回使用",
   "g.door.renews": "{date} に更新されます",
   "g.door.opened": "ドアが開きました",
+  "g.door.sent": "送信済み",
   "g.door.couldNotOpen": "開けませんでした",
   "err.passkey_required": "このアクセスを開くにはパスキーが必要です。",
   "err.passkey_invalid": "パスキーの確認に失敗しました。",
