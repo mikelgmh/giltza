@@ -51,6 +51,10 @@ const haTesting = ref(false);
 const localUsername = ref("");
 const localPassword = ref("");
 const localPasswordConfirm = ref("");
+// One-time enrollment token (T1): only needed when creating the first
+// account from a non-local address; loopback/ingress needs none. Sent as
+// `setupToken` only when the operator actually typed one.
+const setupToken = ref("");
 const localCreated = ref(false);
 
 // Step 2: public URL
@@ -213,9 +217,14 @@ async function next(): Promise<void> {
     creatingAccount.value = true;
     error.value = "";
     try {
+      const createBody: Record<string, string> = {
+        username: localUsername.value.trim(),
+        password: localPassword.value,
+      };
+      if (setupToken.value.trim()) createBody.setupToken = setupToken.value.trim();
       await api("/api/giltza/auth/create-local-account", {
         method: "POST",
-        body: JSON.stringify({ username: localUsername.value.trim(), password: localPassword.value }),
+        body: JSON.stringify(createBody),
       });
       accountCreated.value = true;
       localCreated.value = true;
@@ -398,6 +407,15 @@ function stepFields(s: Step): string[] {
           <p v-if="fieldErrors.localPasswordConfirm" class="setup-error m-0 flex items-center gap-1.5 text-xs text-destructive" role="alert">
             <Icon name="x" :size="14" /> {{ fieldErrors.localPasswordConfirm }}
           </p>
+          <label class="setup-field grid gap-1.5 text-sm font-medium">{{ t("c.setup.setupToken") }}
+            <Input
+              v-model="setupToken"
+              type="password"
+              autocomplete="off"
+              spellcheck="false"
+            />
+          </label>
+          <p class="setup-hint m-0 text-xs text-muted-foreground">{{ t("c.setup.setupTokenHint") }}</p>
         </section>
 
         <section v-if="step === 'ha'" class="setup-pane grid gap-4">

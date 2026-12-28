@@ -580,6 +580,8 @@
   "c.setup.err.localPasswordConfirm": "As palavras-passe não coincidem.",
   "c.setup.localCreated": "Conta de administrador criada.",
   "c.setup.publishWarning": "Importante: termina este passo e a configuração do Home Assistant antes de publicar a porta ou ligar um proxy ou túnel público. Enquanto a configuração estiver incompleta, qualquer pessoa que alcance este endereço poderá criar a primeira conta.",
+  "c.setup.setupToken": "Token de registo (SETUP_TOKEN)",
+  "c.setup.setupTokenHint": "Só é necessário ao criar a primeira conta a partir de um endereço não local: o valor SETUP_TOKEN configurado no servidor. Deixa vazio em localhost.",
   "devpres.unknown": "Estado desconhecido",
   "devpres.lock.locked": "Bloqueada",
   "devpres.lock.unlocked": "Desbloqueada",

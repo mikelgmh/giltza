@@ -580,6 +580,8 @@
   "c.setup.err.localPasswordConfirm": "两次输入的密码不一致。",
   "c.setup.localCreated": "管理员账户已创建。",
   "c.setup.publishWarning": "重要：在公开端口或连接公共代理/隧道之前，请先完成此步骤和 Home Assistant 配置。配置未完成期间，任何访问此地址的人都可能创建第一个账户。",
+  "c.setup.setupToken": "设置令牌 (SETUP_TOKEN)",
+  "c.setup.setupTokenHint": "仅当从非本地地址创建第一个帐户时才需要：服务器上配置的 SETUP_TOKEN 值。在 localhost 上请留空。",
   "devpres.unknown": "状态未知",
   "devpres.lock.locked": "已锁定",
   "devpres.lock.unlocked": "已解锁",

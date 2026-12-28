@@ -41,9 +41,43 @@ export const MIGRATION_TTL = 10 * 60 * 1000; // 10 minutes
 /** Known placeholder that must NEVER be accepted as a signing secret. */
 export const PLACEHOLDER_SESSION_SECRET = "change-me-in-production";
 
+/**
+ * Minimum length for a usable session signing secret (T2): a random value
+ * of at least 32 characters (e.g. `openssl rand -hex 32`, which yields 64
+ * hex characters). Shorter values are treated as unset: they can never
+ * sign a session, and `getSessionSecret` falls back to the random DB
+ * secret instead of honouring a guessable/short env secret.
+ */
+export const MIN_SESSION_SECRET_LENGTH = 32;
+
+/**
+ * Placeholder values that must NEVER be accepted as a signing secret,
+ * including the historic code default, the `.env.example` example and the
+ * `ha-test` compose default. Matched case-insensitively. Most of these
+ * are also shorter than MIN_SESSION_SECRET_LENGTH, so the length rule
+ * rejects them too — the denylist is defence in depth for long
+ * placeholders an operator might copy verbatim from old docs/examples.
+ */
+export const KNOWN_PLACEHOLDER_SESSION_SECRETS: readonly string[] = [
+  PLACEHOLDER_SESSION_SECRET,
+  "cambia-esto-en-produccion",
+  "cambia-esto-en-prod",
+  "change-me-in-production-please-change-me",
+  "cambia-esto-en-produccion-por-favor",
+  "please-change-this-secret-in-production",
+];
+
+const PLACEHOLDER_SET = new Set(KNOWN_PLACEHOLDER_SESSION_SECRETS.map((s) => s.toLowerCase()));
+
 function usableSecret(raw: string | null | undefined): string {
   const t = (raw ?? "").trim();
-  return t && t !== PLACEHOLDER_SESSION_SECRET ? t : "";
+  if (!t || t.length < MIN_SESSION_SECRET_LENGTH) return "";
+  return PLACEHOLDER_SET.has(t.toLowerCase()) ? "" : t;
+}
+
+/** True when `raw` may be used as a session signing secret (T2 rules). */
+export function isUsableSessionSecret(raw: string | null | undefined): boolean {
+  return usableSecret(raw) !== "";
 }
 
 function sign(data: string, secret: string): string {
@@ -56,18 +90,19 @@ function safeEqual(a: string, b: string): boolean {
 }
 
 /** Create a signed session token for `subject` (pure: secret is passed in).
- *  Fail-closed: an empty or placeholder secret can never mint a session. */
+ *  Fail-closed: an empty, placeholder or shorter-than-32-chars secret can
+ *  never mint a session. */
 export function createSession(subject: string, secret: string, ttlMs: number = SESSION_TTL): string {
   const clean = String(subject).trim();
   if (!clean || clean.includes(":")) throw new Error("Invalid session subject");
   const usable = usableSecret(secret);
-  if (!usable) throw new Error("Refusing to create a session with an empty or placeholder secret");
+  if (!usable) throw new Error("Refusing to create a session with an empty, placeholder or too-short (<32 chars) secret");
   const data = `${clean}:${Date.now() + ttlMs}`;
   return `${data}:${sign(data, usable)}`;
 }
 
 /** Verify a session token against `secret`. Returns the session or null.
- *  Fail-closed: an empty/placeholder secret verifies nothing, ever. */
+ *  Fail-closed: an empty/placeholder/too-short secret verifies nothing, ever. */
 export function verifySession(token: string, secret: string): AdminSession | null {
   const usable = usableSecret(secret);
   if (!token || !usable) return null;
@@ -90,12 +125,14 @@ export function verifySession(token: string, secret: string): AdminSession | nul
  * Effective signing secret: the `SESSION_SECRET` env var wins; otherwise the
  * persisted `session_secret` row in the DB (generated once on first boot).
  * Read live from `process.env` so tests and operators can rotate it without
- * a restart. FAIL-CLOSED: the historic `"change-me-in-production"`
- * placeholder (in env OR stored in the DB by an old install) is treated as
- * unset — never returned as a valid secret — and when no usable secret can
- * be obtained (e.g. DB down with no env secret) this returns "" so session
- * creation refuses and verification denies everything, instead of ever
- * falling back to a guessable value.
+ * a restart. FAIL-CLOSED: known placeholder values (the historic
+ * `"change-me-in-production"`, the `.env.example` example and the
+ * `ha-test` default) and any secret shorter than
+ * MIN_SESSION_SECRET_LENGTH (32), in env OR stored in the DB by an old
+ * install, are treated as unset — never returned as a valid secret — and
+ * when no usable secret can be obtained (e.g. DB down with no env secret)
+ * this returns "" so session creation refuses and verification denies
+ * everything, instead of ever falling back to a guessable value.
  */
 export async function getSessionSecret(): Promise<string> {
   const env = usableSecret(process.env.SESSION_SECRET);

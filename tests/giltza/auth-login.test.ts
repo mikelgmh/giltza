@@ -15,6 +15,10 @@ delete process.env.HA_URL;
 delete process.env.HA_TOKEN;
 const savedSessionSecret = process.env.SESSION_SECRET;
 delete process.env.SESSION_SECRET;
+const savedSetupToken = process.env.SETUP_TOKEN;
+delete process.env.SETUP_TOKEN;
+const savedGiltzaSetupToken = process.env.GILTZA_SETUP_TOKEN;
+delete process.env.GILTZA_SETUP_TOKEN;
 
 if (existsSync(TEST_DB)) {
   try { unlinkSync(TEST_DB); } catch {}
@@ -24,6 +28,8 @@ afterAll(async () => {
   if (savedHaUrl === undefined) delete process.env.HA_URL; else process.env.HA_URL = savedHaUrl;
   if (savedHaToken === undefined) delete process.env.HA_TOKEN; else process.env.HA_TOKEN = savedHaToken;
   if (savedSessionSecret === undefined) delete process.env.SESSION_SECRET; else process.env.SESSION_SECRET = savedSessionSecret;
+  if (savedSetupToken === undefined) delete process.env.SETUP_TOKEN; else process.env.SETUP_TOKEN = savedSetupToken;
+  if (savedGiltzaSetupToken === undefined) delete process.env.GILTZA_SETUP_TOKEN; else process.env.GILTZA_SETUP_TOKEN = savedGiltzaSetupToken;
   (globalThis as any).WebSocket = RealWebSocket;
   const { setConfig } = await import("@/db");
   for (const k of ["ha_url", "ha_token", "external_url"]) {
@@ -171,15 +177,67 @@ async function createAccount(username = "owner") {
 }
 
 describe("auth sessions (shared/auth)", () => {
+  const LONG_SECRET = "0123456789abcdef0123456789abcdef0123"; // >= 32 chars (T2)
+  const OTHER_LONG_SECRET = "fedcba9876543210fedcba9876543210fedc";
+
   it("creates and verifies a session, rejects tampered and expired ones", async () => {
     const { createSession, verifySession } = await import("@/shared/auth");
-    const token = createSession("ha-admin", "secret");
-    expect(verifySession(token, "secret")).toMatchObject({ subject: "ha-admin" });
-    expect(verifySession(token + "x", "secret")).toBeNull();
-    expect(verifySession(token, "other")).toBeNull();
-    expect(verifySession("not-a-token", "secret")).toBeNull();
-    const expired = createSession("ha-admin", "secret", -1000);
-    expect(verifySession(expired, "secret")).toBeNull();
+    const token = createSession("ha-admin", LONG_SECRET);
+    expect(verifySession(token, LONG_SECRET)).toMatchObject({ subject: "ha-admin" });
+    expect(verifySession(token + "x", LONG_SECRET)).toBeNull();
+    expect(verifySession(token, OTHER_LONG_SECRET)).toBeNull();
+    expect(verifySession("not-a-token", LONG_SECRET)).toBeNull();
+    const expired = createSession("ha-admin", LONG_SECRET, -1000);
+    expect(verifySession(expired, LONG_SECRET)).toBeNull();
+  });
+
+  it("T2: rejects short secrets and known placeholders (.env.example / ha-test)", async () => {
+    const { createSession, verifySession, isUsableSessionSecret, KNOWN_PLACEHOLDER_SESSION_SECRETS, MIN_SESSION_SECRET_LENGTH } =
+      await import("@/shared/auth");
+    expect(MIN_SESSION_SECRET_LENGTH).toBe(32);
+    expect(KNOWN_PLACEHOLDER_SESSION_SECRETS).toContain("cambia-esto-en-produccion");
+    expect(KNOWN_PLACEHOLDER_SESSION_SECRETS).toContain("cambia-esto-en-prod");
+    for (const bad of ["secret", "short", "a".repeat(31), "cambia-esto-en-produccion", "cambia-esto-en-prod", "change-me-in-production"]) {
+      expect(isUsableSessionSecret(bad)).toBe(false);
+      expect(() => createSession("ha-admin", bad)).toThrow();
+      expect(verifySession("ha-admin:9999999999999:deadbeef", bad)).toBeNull();
+    }
+    // Exactly 32 chars and not a known placeholder: usable.
+    expect(isUsableSessionSecret("a".repeat(32))).toBe(true);
+    expect(isUsableSessionSecret(LONG_SECRET)).toBe(true);
+    // Placeholder env values are never honoured as the effective secret.
+    for (const bad of ["cambia-esto-en-produccion", "cambia-esto-en-prod", "a".repeat(20)]) {
+      const saved = process.env.SESSION_SECRET;
+      process.env.SESSION_SECRET = bad;
+      try {
+        const { getSessionSecret } = await import("@/shared/auth");
+        const effective = await getSessionSecret();
+        expect(effective).not.toBe(bad);
+        expect(effective).toMatch(/^[0-9a-f]{64}$/);
+      } finally {
+        if (saved === undefined) delete process.env.SESSION_SECRET;
+        else process.env.SESSION_SECRET = saved;
+      }
+    }
+  });
+
+  it("T1 helpers: setup-token matching is fail-closed and timing-safe shaped", async () => {
+    const { isValidSetupToken, getConfiguredSetupToken, presentedSetupToken } = await import("@/shared/setup-token");
+    expect(isValidSetupToken("tok-123", "tok-123")).toBe(true);
+    expect(isValidSetupToken("tok-123", "tok-124")).toBe(false);
+    expect(isValidSetupToken("", "tok-123")).toBe(false);
+    expect(isValidSetupToken("tok-123", "")).toBe(false);
+    expect(isValidSetupToken("tok-123", undefined)).toBe(false);
+    expect(getConfiguredSetupToken({ SETUP_TOKEN: " env-tok " } as any)).toBe("env-tok");
+    expect(getConfiguredSetupToken({ GILTZA_SETUP_TOKEN: "alias-tok" } as any)).toBe("alias-tok");
+    expect(getConfiguredSetupToken({} as any)).toBe("");
+    const req = new Request("http://localhost/api/giltza/auth/create-local-account", {
+      method: "POST",
+      headers: { "x-setup-token": "header-tok" },
+    });
+    expect(presentedSetupToken(req, { setupToken: "body-tok" })).toBe("header-tok");
+    expect(presentedSetupToken(new Request("http://localhost/x"), { setupToken: "body-tok" })).toBe("body-tok");
+    expect(presentedSetupToken(new Request("http://localhost/x"), { username: "owner" })).toBe("");
   });
 
   it("persists one session secret across calls", async () => {
@@ -604,15 +662,22 @@ describe("POST /api/giltza/auth/login (legacy HA migration, no local account)", 
 });
 
 describe("POST /api/giltza/auth/create-local-account (wizard step 1)", () => {
-  async function postCreate(body: unknown, cookies: Cookies = noCookies) {
+  // T1: the legitimate wizard flow arrives from loopback in tests; public
+  // peers are exercised explicitly below.
+  async function postCreate(
+    body: unknown,
+    cookies: Cookies = noCookies,
+    opts: { clientAddress?: string; headers?: Record<string, string> } = {},
+  ) {
     const { POST } = await import("@/web/pages/api/giltza/auth/create-local-account");
     const res = (await POST({
       request: new Request("http://localhost/api/giltza/auth/create-local-account", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", ...(opts.headers ?? {}) },
         body: JSON.stringify(body),
       }),
       cookies,
+      clientAddress: "clientAddress" in opts ? opts.clientAddress : "127.0.0.1",
     } as any)) as Response;
     let parsed: any = null;
     try { parsed = await res.json(); } catch {}
@@ -665,7 +730,97 @@ describe("POST /api/giltza/auth/create-local-account (wizard step 1)", () => {
     await setConfig("ha_token", "stored-tok");
     const r = await postCreate({ username: "owner", password: STRONG });
     expect(r.status).toBe(403);
+    expect(r.body.code).toBe("forbidden");
     expect(await hasLocalAccount()).toBe(false);
+  });
+
+  it("T1: fresh install from a public peer without the setup token is refused 403", async () => {
+    const { hasLocalAccount } = await import("@/db/local-account");
+    const r = await postCreate({ username: "owner", password: STRONG }, noCookies, { clientAddress: "203.0.113.10" });
+    expect(r.status).toBe(403);
+    expect(r.body.code).toBe("setup_token_required");
+    expect(r.setCookie).toBeNull();
+    expect(await hasLocalAccount()).toBe(false);
+  });
+
+  it("T1: fresh install with a missing client address fails closed (not local)", async () => {
+    const { hasLocalAccount } = await import("@/db/local-account");
+    const r = await postCreate({ username: "owner", password: STRONG }, noCookies, { clientAddress: undefined });
+    expect(r.status).toBe(403);
+    expect(r.body.code).toBe("setup_token_required");
+    expect(await hasLocalAccount()).toBe(false);
+  });
+
+  it("T1: public client behind a same-host proxy (loopback socket, public XFF) is refused", async () => {
+    const { hasLocalAccount } = await import("@/db/local-account");
+    const r = await postCreate(
+      { username: "owner", password: STRONG },
+      noCookies,
+      { clientAddress: "127.0.0.1", headers: { "x-forwarded-for": "203.0.113.99" } },
+    );
+    expect(r.status).toBe(403);
+    expect(r.body.code).toBe("setup_token_required");
+    expect(await hasLocalAccount()).toBe(false);
+  });
+
+  it("T1: public peer with a wrong setup token is refused 403", async () => {
+    const { hasLocalAccount } = await import("@/db/local-account");
+    process.env.SETUP_TOKEN = "correct-enrollment-token-0123456789";
+    try {
+      const r = await postCreate(
+        { username: "owner", password: STRONG, setupToken: "wrong-token" },
+        noCookies,
+        { clientAddress: "203.0.113.10" },
+      );
+      expect(r.status).toBe(403);
+      expect(await hasLocalAccount()).toBe(false);
+    } finally {
+      delete process.env.SETUP_TOKEN;
+    }
+  });
+
+  it("T1: public peer with the correct SETUP_TOKEN (header) creates the account and gets the session", async () => {
+    const { hasLocalAccount } = await import("@/db/local-account");
+    process.env.SETUP_TOKEN = "correct-enrollment-token-0123456789";
+    try {
+      const r = await postCreate(
+        { username: "owner", password: STRONG },
+        noCookies,
+        { clientAddress: "203.0.113.10", headers: { "x-setup-token": "correct-enrollment-token-0123456789" } },
+      );
+      expect(r.status).toBe(200);
+      expect(r.body.username).toBe("owner");
+      const session = sessionFromSetCookie(r.setCookie);
+      const { getAdminUserId } = await import("@/shared/admin-auth");
+      expect(await getAdminUserId(new Request("http://localhost/api/giltza/setup"), cookiesWith(session))).toBe("session");
+      expect(await hasLocalAccount()).toBe(true);
+    } finally {
+      delete process.env.SETUP_TOKEN;
+    }
+  });
+
+  it("T1: public peer with the correct SETUP_TOKEN (body field) creates the account", async () => {
+    const { hasLocalAccount } = await import("@/db/local-account");
+    process.env.SETUP_TOKEN = "correct-enrollment-token-0123456789";
+    try {
+      const r = await postCreate(
+        { username: "owner", password: STRONG, setupToken: "correct-enrollment-token-0123456789" },
+        noCookies,
+        { clientAddress: "198.51.100.7" },
+      );
+      expect(r.status).toBe(200);
+      expect(await hasLocalAccount()).toBe(true);
+    } finally {
+      delete process.env.SETUP_TOKEN;
+    }
+  });
+
+  it("T1: loopback wizard flow still works with no token configured", async () => {
+    const { hasLocalAccount } = await import("@/db/local-account");
+    expect(process.env.SETUP_TOKEN).toBeUndefined();
+    const r = await postCreate({ username: "owner", password: STRONG }, noCookies, { clientAddress: "::1" });
+    expect(r.status).toBe(200);
+    expect(await hasLocalAccount()).toBe(true);
   });
 });
 

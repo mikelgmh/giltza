@@ -580,6 +580,8 @@
   "c.setup.err.localPasswordConfirm": "Pasahitzek ez dute bat egiten.",
   "c.setup.localCreated": "Administratzaile-kontua sortuta.",
   "c.setup.publishWarning": "Garrantzitsua: amaitu urrats hau eta Home Assistant konfigurazioa ataka argitaratu edo proxy/tunel publiko bat konektatu aurretik. Konfigurazioa osatu gabe dagoen bitartean, helbide honetara iristen den edonor lehen kontua sor dezake.",
+  "c.setup.setupToken": "Konfigurazio-tokena (SETUP_TOKEN)",
+  "c.setup.setupTokenHint": "Lehen kontua tokikoa ez den helbidetik sortzen duzunean bakarrik beharrezkoa: zerbitzarian konfiguratutako SETUP_TOKEN balioa. Utzi hutsik localhost-en.",
   "devpres.unknown": "Egoera ezezaguna",
   "devpres.lock.locked": "Blokeatuta",
   "devpres.lock.unlocked": "Desblokeatuta",

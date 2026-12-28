@@ -580,6 +580,8 @@
   "c.setup.err.localPasswordConfirm": "パスワードが一致しません。",
   "c.setup.localCreated": "管理者アカウントを作成しました。",
   "c.setup.publishWarning": "重要：ポートを公開したり公開プロキシ/トンネルを接続する前に、この手順とHome Assistantの設定を完了してください。設定が未完了の間は、この住所に到達できる誰でも最初のアカウントを作成できてしまいます。",
+  "c.setup.setupToken": "セットアップトークン (SETUP_TOKEN)",
+  "c.setup.setupTokenHint": "ローカルでないアドレスから最初のアカウントを作成する場合のみ必要です。サーバーに設定された SETUP_TOKEN 値を入力してください。localhost では空のままにしてください。",
   "devpres.unknown": "不明なステータス",
   "devpres.lock.locked": "ロック済み",
   "devpres.lock.unlocked": "ロック解除済み",

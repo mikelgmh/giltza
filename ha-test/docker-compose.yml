@@ -21,7 +21,7 @@ services:
     environment:
       - SUPERVISOR_TOKEN=${HA_TOKEN:-token-de-prueba}
       - HA_URL=http://homeassistant:8123
-      - SESSION_SECRET=${SESSION_SECRET:-cambia-esto-en-prod}
+      - SESSION_SECRET=${SESSION_SECRET:-}
     depends_on:
       - homeassistant
     restart: unless-stopped

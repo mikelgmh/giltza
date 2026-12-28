@@ -1,12 +1,13 @@
 import type { APIRoute } from "astro";
 import { IS_ADDON } from "@/env";
-import { getAdminUserId } from "@/shared/admin-auth";
+import { getAdminUserId, isLoopbackPeer } from "@/shared/admin-auth";
 import { createAdminSession, verifyMigrationSession, SESSION_COOKIE } from "@/shared/auth";
 import { sessionCookieHeader } from "@/shared/session-cookie";
 import { getEffectiveConfig } from "@/shared/setup";
 import { validateLocalAccountFields, normalizeLocalUsername } from "@/shared/local-account";
 import { createLocalAccount, hasLocalAccount } from "@/db/local-account";
-import { json } from "@/shared/giltza";
+import { getClientIp, json } from "@/shared/giltza";
+import { isValidSetupToken, presentedSetupToken } from "@/shared/setup-token";
 
 /**
  * POST /api/giltza/auth/create-local-account — persists the standalone
@@ -15,9 +16,17 @@ import { json } from "@/shared/giltza";
  *
  * Authorization, by install state:
  * - Fresh install (no complete HA config anywhere, no account yet): the
- *   first-run wizard may call this with NO session. The account is
- *   created and a `session` cookie is issued in the same response, so
- *   step 2 (HA URL+token via PUT /setup) runs under that local session.
+ *   first-run wizard may call this with NO session, but ONLY from a
+ *   trusted local peer or with the one-time enrollment setup token (T1):
+ *   a loopback effective client or HA ingress, or a valid `SETUP_TOKEN`
+ *   (env) presented via the `X-Setup-Token` header / `setupToken` body
+ *   field. A public peer without the token gets 403 — above all a public
+ *   client arriving through a same-host reverse proxy (loopback socket,
+ *   public `X-Forwarded-For`) is judged by its forwarded address, not by
+ *   the loopback socket. Fail-closed: a missing/unknown client address is
+ *   NOT local. The account is created and a `session` cookie is issued
+ *   in the same response, so step 2 (HA URL+token via PUT /setup) runs
+ *   under that local session.
  * - Legacy install (complete HA config stored by the old flow, no
  *   account yet): an admin-capable credential is required — either a
  *   live pre-update session or the scoped migration session from the
@@ -41,6 +50,16 @@ export const POST: APIRoute = async ({ request, cookies, clientAddress }) => {
     );
   }
 
+  // Parse the body up front (deferring the 400 below the auth checks, as
+  // before) so the enrollment token can be read from it on the fresh path.
+  let body: any = {};
+  let bodyInvalid = false;
+  try {
+    body = await request.json();
+  } catch {
+    bodyInvalid = true;
+  }
+
   const admin = await getAdminUserId(request, cookies, clientAddress);
   const viaMigration = await verifyMigrationSession(cookies.get(SESSION_COOKIE)?.value);
   const hasSession = admin === "session" || viaMigration;
@@ -51,16 +70,44 @@ export const POST: APIRoute = async ({ request, cookies, clientAddress }) => {
   // account requires proving HA ownership via a session first (full
   // pre-update session or the scoped migration session).
   const freshUnauthenticated = !hasSession && !hasCompleteHaConfig;
+  // T1 gate for that fresh path: trusted local peer (loopback effective
+  // client / ingress) or the one-time SETUP_TOKEN. `getClientIp` resolves
+  // the effective client: the socket peer wins unless it sits on a trusted
+  // path (loopback same-host proxy / TRUSTED_PROXIES), in which case the
+  // forwarded address decides — so a public client behind a same-host
+  // proxy is NOT mistaken for a local one.
+  let freshAuthorized = false;
+  if (freshUnauthenticated) {
+    const effectiveIp = getClientIp(request, clientAddress);
+    const forwardedPresent =
+      !!(request.headers.get("x-forwarded-for") ?? "").trim() || !!(request.headers.get("x-real-ip") ?? "").trim();
+    // `getClientIp` returns "unknown" for a loopback socket with no
+    // forwarding headers, so the bare loopback socket must count on its
+    // own; with forwarding headers present (same-host proxy), the
+    // forwarded address decides instead.
+    const fromTrustedLocalPeer =
+      admin === "ingress" ||
+      (isLoopbackPeer(clientAddress) && (!forwardedPresent || isLoopbackPeer(effectiveIp)));
+    freshAuthorized =
+      fromTrustedLocalPeer || isValidSetupToken(presentedSetupToken(request, body));
+    if (!freshAuthorized) {
+      return json(
+        {
+          error:
+            "First account creation from a non-local address requires the enrollment setup token (SETUP_TOKEN) or a local connection",
+          code: "setup_token_required",
+        },
+        403,
+      );
+    }
+  }
   if (!hasSession && !freshUnauthenticated) {
     return json({ error: "Forbidden", code: "forbidden" }, 403);
   }
-
-  let body: any = {};
-  try {
-    body = await request.json();
-  } catch {
+  if (bodyInvalid) {
     return json({ error: "Invalid JSON body", code: "invalid_body" }, 400);
   }
+
   const username = typeof body?.username === "string" ? body.username : "";
   const password = typeof body?.password === "string" ? body.password : "";
   const errors = validateLocalAccountFields(username, password);
@@ -81,9 +128,9 @@ export const POST: APIRoute = async ({ request, cookies, clientAddress }) => {
         headers: { "Content-Type": "application/json", "Set-Cookie": sessionCookieHeader(session, request) },
       });
     }
-    if (freshUnauthenticated) {
-      // Step 1 just proved nothing yet beyond being first on a fresh
-      // install — issue the local session so step 2 (HA) runs under it.
+    if (freshAuthorized) {
+      // Step 1 just proved local/operator presence on a fresh install —
+      // issue the local session so step 2 (HA) runs under it.
       const session = await createAdminSession();
       return new Response(JSON.stringify(payload), {
         status: 200,

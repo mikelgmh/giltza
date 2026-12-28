@@ -653,6 +653,8 @@
   "c.setup.err.localPasswordConfirm": "Passwords do not match.",
   "c.setup.localCreated": "Administrator account created.",
   "c.setup.publishWarning": "Important: finish this step and the Home Assistant configuration before publishing the port or attaching a public proxy or tunnel. While setup is incomplete, anyone who can reach this address could create the first account.",
+  "c.setup.setupToken": "Setup token (SETUP_TOKEN)",
+  "c.setup.setupTokenHint": "Only needed when creating the first account from a non-local address: the SETUP_TOKEN value configured on the server. Leave empty on localhost.",
   "devpres.unknown": "Unknown state",
   "devpres.lock.locked": "Locked",
   "devpres.lock.unlocked": "Unlocked",
