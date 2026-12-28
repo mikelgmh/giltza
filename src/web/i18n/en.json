@@ -657,6 +657,7 @@
   "c.setup.err.localPasswordConfirm": "Passwords do not match.",
   "c.setup.localCreated": "Administrator account created.",
   "c.setup.publishWarning": "Important: finish this step and the Home Assistant configuration before publishing the port or attaching a public proxy or tunnel. While setup is incomplete, anyone who can reach this address could create the first account.",
+  "c.setup.singleInstanceWarning": "Important: run Giltza as a single instance only. Do not load-balance or replicate it — security limits, door-open locks and sign-in challenges are kept in memory in this process, so replicas would silently weaken them.",
   "c.setup.setupToken": "Setup token (SETUP_TOKEN)",
   "c.setup.setupTokenHint": "Only needed when creating the first account from a non-local address: the SETUP_TOKEN value configured on the server. Leave empty on localhost.",
   "devpres.unknown": "Unknown state",

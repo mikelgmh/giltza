@@ -367,6 +367,9 @@ function stepFields(s: Step): string[] {
           <h2 class="m-0 mt-1 text-2xl font-semibold tracking-tight">{{ t("c.setup.title") }}</h2>
           <p class="setup-sub mt-1 mb-0 text-sm text-muted-foreground">{{ t("c.setup.sub") }}</p>
         </div>
+        <p v-if="stepIdx === 0" class="setup-note m-0 flex items-start gap-2 rounded-lg bg-secondary p-3 text-xs text-secondary-foreground">
+          <Icon name="shield-check" :size="14" /> {{ t("c.setup.singleInstanceWarning") }}
+        </p>
         <ol class="setup-steps m-0 flex list-none flex-wrap gap-2 p-0" aria-hidden="false">
           <li
             v-for="(s, i) in steps"

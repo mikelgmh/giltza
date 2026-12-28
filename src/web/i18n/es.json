@@ -657,6 +657,7 @@
   "c.setup.err.localPasswordConfirm": "Las contraseñas no coinciden.",
   "c.setup.localCreated": "Cuenta de administrador creada.",
   "c.setup.publishWarning": "Importante: termina este paso y la configuración de Home Assistant antes de publicar el puerto o conectar un proxy o túnel público. Mientras la configuración esté incompleta, cualquiera que alcance esta dirección podría crear la primera cuenta.",
+  "c.setup.singleInstanceWarning": "Importante: ejecuta Giltza solo como única instancia. No lo balancees ni lo repliques: los límites de seguridad, los bloqueos de apertura y los desafíos de acceso se guardan en memoria en este proceso, así que las réplicas los debilitarían en silencio.",
   "c.setup.setupToken": "Token de registro (SETUP_TOKEN)",
   "c.setup.setupTokenHint": "Solo necesario si creas la primera cuenta desde una dirección no local: el valor de SETUP_TOKEN configurado en el servidor. Déjalo vacío si trabajas en localhost.",
   "devpres.unknown": "Estado desconocido",
