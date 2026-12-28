@@ -1,3 +1,10 @@
+# [2.31.0](https://github.com/mikelgmh/giltza/compare/v2.30.0...v2.31.0) (2026-12-28)
+
+
+### Features
+
+* **guests:** unified editable link URL, waiting dialog on reissue, live bind countdowns ([db80db5](https://github.com/mikelgmh/giltza/commit/db80db5c64306a7fe8378f0f874fede57aab4b1b))
+
 # [2.30.0](https://github.com/mikelgmh/giltza/compare/v2.29.0...v2.30.0) (2026-12-28)
 
 
