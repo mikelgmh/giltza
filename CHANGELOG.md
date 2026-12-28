@@ -1,3 +1,10 @@
+## [2.32.4](https://github.com/mikelgmh/giltza/compare/v2.32.3...v2.32.4) (2026-12-28)
+
+
+### Bug Fixes
+
+* **web:** discovery categories as outline chips with filled selection ([bb288d7](https://github.com/mikelgmh/giltza/commit/bb288d7021789c0a7c5f4f4b0c12c556dac11835))
+
 ## [2.32.3](https://github.com/mikelgmh/giltza/compare/v2.32.2...v2.32.3) (2026-12-28)
 
 
