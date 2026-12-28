@@ -1,10 +1,10 @@
-# 🏠 Giltza
+# Giltza
 
-**A web console to manage home access via Home Assistant, with guest links, schedules, multi-device passwords, usage limits, geofencing, multilingual support, a token-authenticated REST API with interactive Scalar docs, and Docker deployment.**
+Giltza is a web console for managing home access through Home Assistant. An administrator creates a personal guest link for each person and grants that link specific Home Assistant entities (locks, buttons, switches, and similar devices discovered from Home Assistant) for a defined period or schedule. Guests open granted doors from a mobile web page. Every open attempt is checked on the server and recorded in an activity log. Giltza runs as a Home Assistant add-on (through Supervisor ingress) or as a standalone service, locally or in Docker. The console is available in nine interface languages, and a token-authenticated REST API and MCP server expose the same operations to Home Assistant automations, scripts, and AI clients.
 
 ## Contents
 
-- [✨ Features](#features)
+- [Features](#features)
   - [Personal access links](#personal-access-links)
   - [Device binding](#device-binding)
   - [Usage limits](#usage-limits)
@@ -12,98 +12,134 @@
   - [Guest page](#guest-page)
   - [Admin console](#admin-console)
   - [Platform](#platform)
-- [📋 Prerequisites](#prerequisites)
-- [🏠 Install as a Home Assistant add-on](#install-as-a-home-assistant-add-on)
-- [🚀 Quick start (local)](#quick-start-local)
-- [🐳 Docker](#docker)
+- [Prerequisites](#prerequisites)
+- [Install as a Home Assistant add-on](#install-as-a-home-assistant-add-on)
+- [Quick start (local)](#quick-start-local)
+- [Docker](#docker)
   - [SQLite (default)](#sqlite-default)
   - [PostgreSQL](#postgresql)
   - [Manual build](#manual-build)
-- [🔌 Programmatic API (v1)](#programmatic-api-v1)
-- [🔧 Environment variables](#environment-variables)
-- [🌍 Exposing the console publicly](#exposing-the-console-publicly)
-- [🔒 Security](#security)
-  - [What protects you](#what-protects-you)
-  - [Known limitations and risks](#known-limitations-and-risks)
-  - [Best practices](#best-practices)
-- [🗄️ Database](#database)
-  - [SQLite](#sqlite)
-  - [PostgreSQL](#postgresql-1)
+- [Configuration and environment variables](#configuration-and-environment-variables)
+- [Exposing the console publicly](#exposing-the-console-publicly)
+- [Security](#security)
+  - [Threat model and trust boundaries](#threat-model-and-trust-boundaries)
+  - [Guest link credentials](#guest-link-credentials)
+  - [First-bind window](#first-bind-window)
+  - [Device binding enforcement](#device-binding-enforcement)
+  - [Multi-device passwords](#multi-device-passwords)
+  - [Server-side enforcement on open](#server-side-enforcement-on-open)
+  - [Geofencing enforcement](#geofencing-enforcement)
+  - [Administrator authentication](#administrator-authentication)
+    - [Add-on mode: Supervisor ingress](#add-on-mode-supervisor-ingress)
+    - [Standalone mode: local administrator account](#standalone-mode-local-administrator-account)
+    - [Legacy migration behind websocket-blocking proxies](#legacy-migration-behind-websocket-blocking-proxies)
+    - [First-run setup risk](#first-run-setup-risk)
+  - [API and MCP tokens](#api-and-mcp-tokens)
+  - [Rate limiting](#rate-limiting)
+  - [Transport and deployment hardening](#transport-and-deployment-hardening)
+  - [Secrets handling](#secrets-handling)
+  - [Known limitations and residual risks](#known-limitations-and-residual-risks)
+  - [Operator checklist](#operator-checklist)
+  - [Incident response](#incident-response)
+- [Programmatic API v1](#programmatic-api-v1)
+  - [API tokens](#api-tokens)
+  - [Endpoints](#endpoints)
+  - [Interactive documentation](#interactive-documentation)
+  - [MCP server](#mcp-server)
+- [Database](#database)
+  - [SQLite database](#sqlite-database)
+  - [PostgreSQL database](#postgresql-database)
   - [Drizzle commands](#drizzle-commands)
-- [🌐 Multilingual](#multilingual)
-- [🧹 Cleaning up](#cleaning-up)
-- [🛠️ Development](#development)
-- [🔖 Releases (automated)](#releases-automated)
+- [Multilingual](#multilingual)
+- [Development](#development)
+- [Releases (automated)](#releases-automated)
 - [Project structure](#project-structure)
-- [📄 License](#license)
+- [License](#license)
 
----
-
-## ✨ Features
+## Features
 
 ### Personal access links
-- **Guest links** — Each person gets a unique link (`/guest/<slug>`) with access to specific entities (locks, buttons, switches — discovered from Home Assistant, never hardcoded).
-- **Expiry presets & schedules** — 24h, end-of-day, 7 days, permanent, or custom: one-off calendar ranges, daily, weekdays, or picked weekdays with time windows. Expired links auto-deactivate via cron (never deleted).
-- **QR codes** — Show/download the QR of any access; copy or **regenerate** links (rotation invalidates the old one and copies the new one).
+
+- Each person gets a unique guest link at `/guest/<slug>` with access to specific entities. Entities are locks, buttons, switches, covers, and similar devices discovered from Home Assistant; nothing is hardcoded.
+- Expiry presets are 24 hours, today until 22:00, 7 days, permanent, or custom. Custom access can use a one-off calendar range, a daily time window, a weekday (Monday to Friday) window, or picked weekdays with a time window.
+- Expired links are deactivated automatically by a background cron that runs every 60 seconds. Deactivation never deletes the access or its history. Schedules are evaluated on the server for each open attempt.
+- The console can show or download a QR code for any access, copy its link, and regenerate its link. Regeneration invalidates the old link, drops existing device bindings, and starts a new first-bind window (see [Security](#security)).
+- Personalised slugs are optional. A custom slug makes the link `/guest/<custom>`; see [Guest link credentials](#guest-link-credentials) for the format and the security trade-off.
 
 ### Device binding
-- **Single binding by default** — A link binds to the first browser that opens it; re-posting the same key is idempotent, another device gets `409`.
-- **Multi-device (optional, password-protected)** — Allow unlimited devices per access, guarded by a mandatory strong password (8+ chars, upper/lower/number/symbol, scrypt-hashed, brute-force rate-limited). New browsers link by entering the password; the taken page becomes a password prompt.
-- **Admin device control** — See every linked device (browser, OS, IP, date), unlink all to allow a fresh bind.
+
+- By default a link binds to the first browser that opens it. Re-posting the same device key is idempotent, and a different device is rejected with HTTP 409.
+- Multi-device access is optional and password-protected. When it is enabled, a strong password is mandatory and unlimited additional devices can bind after entering it. New browsers are shown a password prompt instead of the taken page.
+- Administrators can list the devices bound to an access (browser, operating system, IP address, and bind date) and unlink all of them to allow a fresh first bind.
 
 ### Usage limits
-- **Per-entity counters** — Optional max uses per lock/device (unlimited by default). Each successful open increments the counter; exhausted entities are rejected server-side **before** touching Home Assistant.
-- **Guest feedback** — Exhausted doors show as disabled with a “limit reached (X of Y)” message.
+
+- Each granted entity can have an optional maximum number of uses. Unlimited is the default. A successful open increments the counter for that entity.
+- Counters can optionally roll over on a daily window (local midnight) or a weekly window (Monday).
+- Exhausted entities are rejected on the server before Home Assistant is touched. On the guest page they are shown as disabled with a limit-reached message.
 
 ### Geofencing
-- **Area-restricted access** — Optional per-access location (point + radius picked on an embedded map). The guest page asks for location permission on load (spinner → tick / error states, iOS guidance included).
-- **Server-side enforcement** — Coordinates are verified with haversine on every open; outside the area the guest gets a dialog (never revealing the required location). Location is only ever sent when opening, never when linking.
+
+- An access can optionally be restricted to an area: a point plus a radius (10 to 5000 metres) picked on a map in the admin console.
+- The guest page asks for location permission and shows progress and error states, with guidance for denied permission.
+- A fresh GPS fix is requested when the guest opens a door and sent only at open time, never at link or bind time. The server checks the coordinates on every open and shows a dialog when the guest is outside the area, without revealing the required point.
 
 ### Guest page
-- **Slide to open**, live lock state, bound/not-bound/taken flows, link cooldown countdown after rate limits, QR-style dialogs instead of native alerts.
+
+- Guests open doors with an arm-and-slide control, see live lock state for granted entities, and follow bound, not-bound, and already-taken flows.
+- The page shows when the invitation ends and the time remaining (in days or hours, or no end date), any access schedule, and each door's remaining openings out of its limit (or unlimited, with the renewal date when a daily or weekly reset applies).
+- A guest link can be installed to the home screen as a standalone app that launches that invitation directly (on iOS, via Share then "Add to Home Screen"). The service worker is network-only and never caches API responses, so there is no offline viewing or opening and a revoked or expired state cannot be resurrected from cache.
+- After a rate limit, the page shows a cooldown countdown based on the server-provided retry delay instead of polling aggressively.
+- Results are shown in in-page dialogs rather than native browser alerts.
 
 ### Admin console
-- **Inicio / Accesos / Dispositivos / Actividad / Datos / API / MCP / Seguridad / Ajustes** — Home dashboard (chart + recent activity), people table with search + filters and an overflow menu (edit, copy link, QR, regenerate, revoke/restore, delete, linked devices, view activity), device discovery from HA, real activity log, data summary/exports, the API view for API tokens + connection examples (with a drawer link to the embedded Scalar API reference at `/docs`), the MCP page (endpoint, tool catalogue, client snippets), and the Seguridad panel (live rate-limit buckets with per-bucket unblock).
-- **First-run setup wizard** — HA connection probe, public URL help, re-openable from settings.
-- **Standalone admin login** — Outside the HA add-on, sign in with a local Giltza administrator account (username + password created in the setup wizard); the HA URL + token are asked exactly once in the wizard.
-- **Multilingual** — Nine UI languages (es, en, pt, it, fr, de, eu, zh, ja), toggle in the header, dictionaries kept in key parity (`src/web/i18n/`, enforced by tests).
+
+The console views are named below in English. The interface defaults to English and is available in nine languages, selectable with the language selector (see [Multilingual](#multilingual)):
+
+- **Home**: dashboard with a chart and recent activity.
+- **Access**: people table with search and filters, plus an overflow menu per access (edit, copy link, QR code, duplicate access, regenerate, revoke or restore, delete, linked devices, view activity).
+- **Devices**: discover entities from Home Assistant and link them as doors/devices. Linked devices can be renamed and given an optional advanced service payload.
+- **Activity**: the access log, with filters and CSV export.
+- **Data**: summary counters (total people and passes by state - active, expired, revoked - devices, total events, today's accesses, last access, app version, Home Assistant connection, and public URL) and exports (passes CSV, devices CSV, and the whole dataset as JSON).
+- **API**: API token management and connection examples, with a link to the embedded Scalar API reference at `/docs`.
+- **API documentation**: the interactive Scalar reference, also served standalone at `/docs` (see [Interactive documentation](#interactive-documentation)).
+- **MCP**: MCP endpoint URL, tool catalogue, and copy-ready client snippets.
+- **Security**: live rate-limit buckets with per-bucket unblock.
+- **Settings**: Home Assistant connection, public URL, trusted proxies, the language selector, a way to reopen the setup wizard, and - in standalone installs only - changing the local administrator password (password change shares the sign-in rate-limit buckets; see [Rate limiting](#rate-limiting)).
+
+Global search: Ctrl/Cmd+K opens the search palette (also available from the header search), which searches people and devices and offers navigation actions (all views, New access, Add device, API documentation, Settings, and - in standalone installs only - Change password). On mobile it opens inside the drawer.
+
+The first-run setup wizard configures the installation. In standalone mode, step 1 creates the local Giltza administrator account and step 2 stores the Home Assistant URL and token. In add-on mode the wizard only asks for the optional public URL, because Home Assistant is Supervisor-managed. Progress is saved atomically after validation and a live Home Assistant probe, and saved changes apply without a restart.
+
+Outside the add-on, the administrator signs in at `/login` with the local account. The Home Assistant token is not asked again after setup. The nine interface languages are selected with the language selector in the Settings view (and on guest pages); English is the default (see [Multilingual](#multilingual)).
 
 ### Platform
-- **Home Assistant add-on** — Ingress support (subpath-aware assets), `panel_icon`, supervisor-managed config.
-- **Database** — SQLite (default) or PostgreSQL via Drizzle ORM, auto-migrated on boot.
-- **Security** — Scrypt password hashing, rate limits on opens/links/password attempts, unguessable slugs + device keys (only hashes stored).
-- **Docker** — Ready-to-deploy with Docker Compose.
-- **Programmatic API + MCP** — Bearer-token REST v1 (`/api/v1/*`) for Home Assistant and scripts, an MCP server (`/api/mcp`) for AI clients, and Scalar docs at `/docs` (see below).
-- **Automated releases** — semantic-release on push to `main` (see below).
 
----
+- Home Assistant add-on with ingress support (subpath-aware assets), `panel_icon`, and Supervisor-managed connection settings.
+- SQLite by default or PostgreSQL, through Drizzle ORM, created and migrated automatically on boot.
+- Docker image and Docker Compose deployment (see [Docker](#docker)).
+- Token-authenticated REST API v1 at `/api/v1/*`, Scalar documentation at `/docs`, and an MCP server at `/mcp` (see [Programmatic API v1](#programmatic-api-v1)).
+- Automated releases with semantic-release on push to `main` (see [Releases (automated)](#releases-automated)).
+- Access is managed exclusively through guest links. Earlier versions included a Telegram bot, removed in v1.2. There is no migration of Telegram users: recreate their access as guest links. On boot, older databases are cleaned automatically (legacy Telegram tables and orphan config keys are dropped; guest access history is kept).
 
-## 📋 Prerequisites
+## Prerequisites
 
-- A **Home Assistant** instance (Supervisor add-on, or standalone with a Long-Lived Access Token)
-- [Bun](https://bun.sh) (for development) or [Docker](https://docker.com) (for deployment)
+- A Home Assistant instance, either as a Supervisor add-on or standalone with a Long-Lived Access Token for Giltza.
+- [Bun](https://bun.sh) for development, or [Docker](https://docker.com) for deployment.
 
----
+## Install as a Home Assistant add-on
 
-## 🏠 Install as a Home Assistant add-on
+1. In Home Assistant, go to Settings, then Add-ons, then Add-on Store.
+2. Click the menu (top-right corner), choose Repositories, add `https://github.com/mikelgmh/giltza`, then close the dialog.
+3. Search for Giltza in the store and open it.
+4. Click Install, then Start.
+5. Optionally enable Show in sidebar, Watchdog, and Auto update.
 
-1. In Home Assistant, go to **Settings > Add-ons > Add-on Store**.
-2. Click the **⋮** menu (top-right corner) > **Repositories**, add
-   `https://github.com/mikelgmh/giltza`, then close the dialog.
-3. Search for **Giltza** in the store and open it.
-4. Click **Install**, then **Start**.
-5. Optionally enable **Show in sidebar**, **Watchdog**, and **Auto update**.
+To update, click Update and then Restart on the add-on page.
 
-To update to the latest version, just click **Update** and then **Restart**
-in the add-on page.
+On first launch, complete the setup wizard in the web console. Set the public URL there if guest links should work away from home (see [Exposing the console publicly](#exposing-the-console-publicly)).
 
-On first launch, complete the setup wizard in the web console — set your
-public URL there if you want guest links to work away from home
-(see “Exposing the console publicly” below).
-
----
-
-## 🚀 Quick start (local)
+## Quick start (local)
 
 ### 1. Clone and configure
 
@@ -119,7 +155,7 @@ cp .env.example .env
 ```bash
 bun install
 bun run build:web
-bun run start        # web console (http://localhost:8099) + expiry cron
+bun run start        # web console (http://localhost:8099) plus expiry cron
 ```
 
 Or run each part separately:
@@ -129,27 +165,13 @@ bun run dev:web      # web console with hot reload
 bun run dev:cron     # expiry cron with watch mode
 ```
 
-> **Just browsing locally?** `bun run dev:seed` seeds the dev database (local admin if none exists, a dummy unreachable HA, sample doors/guests) so `bun run dev:web` skips the wizard — see [Development](#development). Running it is idempotent, and it refuses to run inside the add-on.
+> Just browsing locally? `bun run dev:seed` seeds the dev database (local admin if none exists, a dummy unreachable Home Assistant, sample doors and guests) so `bun run dev:web` skips the wizard. See [Development](#development). Running it is idempotent, and it refuses to run while `SUPERVISOR_TOKEN` is set.
 
-Open http://localhost:8099, complete the first-run wizard — step 1 creates
-your local Giltza administrator account (username + password), step 2 asks
-for the Home Assistant URL + token once. From then on, `/` is the public
-guest home (the saved accesses of the browser importing it; with a valid
-administrator session it opens the console instead) and the administrator
-signs in at http://localhost:8099/login with that local account — the
-home header links there ("Sign in" / "Iniciar sesión").
+Open http://localhost:8099 and complete the first-run wizard. Step 1 creates your local Giltza administrator account (username and password). Step 2 asks for the Home Assistant URL and token once. After setup, `/` is the public guest home (the saved accesses of the browser that imported them), or the console when a valid administrator session is present. Administrators sign in at http://localhost:8099/login with the local account; the guest home header links there.
 
-> ⚠️ **Finish the wizard before exposing the port.** On a virgin install,
-> wizard step 1 necessarily starts unauthenticated, so anyone who can
-> reach the address while setup is incomplete could create (claim) the
-> first administrator account. Complete both wizard steps on a trusted
-> network first, and only then publish the port or attach a reverse
-> proxy/tunnel. While setup is incomplete with a public URL configured,
-> the server logs a loud warning about exactly this.
+> Finish the wizard before exposing the port. On a virgin standalone install, wizard step 1 necessarily starts unauthenticated, so anyone who can reach the address while setup is incomplete could claim the first administrator account. Complete both wizard steps on a trusted network first, and only then publish the port or attach a reverse proxy or tunnel. While setup is incomplete with a public URL configured, the server logs a loud warning about exactly this. See [First-run setup risk](#first-run-setup-risk).
 
----
-
-## 🐳 Docker
+## Docker
 
 ### SQLite (default)
 
@@ -157,7 +179,7 @@ home header links there ("Sign in" / "Iniciar sesión").
 docker compose up -d
 ```
 
-The SQLite database is stored in a Docker volume (`bot-data`).
+This builds and starts the `bot` service. The SQLite database is stored in the `bot-data` Docker volume at `/app/data/bot.sqlite`.
 
 ### PostgreSQL
 
@@ -165,7 +187,7 @@ The SQLite database is stored in a Docker volume (`bot-data`).
 docker compose --profile pg up -d
 ```
 
-This starts both a PostgreSQL container and an app instance configured for PostgreSQL.
+This starts a PostgreSQL container (`postgres:16-alpine`) and an app instance (`bot-pg`) configured for PostgreSQL. Set a strong `DB_PASSWORD` in `.env` first; there is no default password, and an empty or `changeme` value fails fast at boot (see [Transport and deployment hardening](#transport-and-deployment-hardening)).
 
 Stop with:
 
@@ -180,137 +202,48 @@ docker build -t giltza .
 docker run --env-file .env -v bot-data:/app/data giltza
 ```
 
----
+## Configuration and environment variables
 
----
+Add-on installs do not need any of this for authentication. In add-on mode, sign-in and permissions go through Home Assistant via Supervisor ingress, and the Home Assistant connection is Supervisor-managed (internal URL `http://supervisor/core` with the Supervisor token). Do not set `HA_URL` or `HA_TOKEN` in add-on mode. The variables below are for standalone installs (local and Docker) unless stated otherwise.
 
-## 🔌 Programmatic API (v1)
-
-Giltza exposes a token-authenticated REST API so Home Assistant automations
-and your own scripts can inspect and manage guest passes without a browser
-session — for example, revoke a cleaner's access when you leave home, or
-create a temporary pass from a calendar automation.
-
-### API tokens
-
-Create and revoke tokens in the console's **API** view. A token is
-shown **once** at creation (`gz_…`); only its SHA-256 hash is stored — the
-list only ever shows a short display prefix, scope, creation/last-used dates
-and status. Scopes:
-
-- `read` — list/inspect guests, devices, activity and status.
-- `write` — everything above, plus create passes, activate/deactivate them
-  (`PATCH …/guests/{slug}` with `{"active": false}`) and regenerate links.
-
-Revoking is immediate. Treat tokens like passwords: a leaked `write` token
-can manage passes, but it cannot change Home Assistant connection settings,
-door definitions or admin accounts. Never use the admin session cookie or
-your HA token as an API token.
-
-### Endpoints
-
-| Method & path | Scope | Description |
-|---|---|---|
-| `GET /api/v1/guests` | read | All guests (`valid`, `accessStatus`, granted `entities`) |
-| `POST /api/v1/guests` | write | Create a pass (same body as the console form) |
-| `GET /api/v1/guests/{slug}` | read | One guest |
-| `PATCH /api/v1/guests/{slug}` | write | `{"active": true/false}` — activate/deactivate (reversible) |
-| `POST /api/v1/guests/{slug}/regenerate` | write | Rotate the guest link (old one stops working) |
-| `POST /api/v1/guests/{slug}/custom-link` | write | Set a personalised slug (e.g. `/guest/mikel`); drops bindings + fresh bind window |
-| `GET /api/v1/devices` | read | Doors with live HA state (`unknown` if HA is unreachable) |
-| `GET /api/v1/activity` | read | Access log: filters, `X-Total-Count` header, CSV via `format=csv` |
-| `GET /api/v1/status` | read | HA connectivity/version, app version, counters |
-
-First version intentionally has no guest DELETE and no full-edit PUT in v1 —
-deactivation is the reversible off switch.
-
-```bash
-BASE=http://localhost:8099/api/v1
-curl -H "Authorization: Bearer gz_..." "$BASE/guests"
-curl -X PATCH -H "Authorization: Bearer gz_..." -H "Content-Type: application/json" \
-  -d '{"active": false}' "$BASE/guests/<slug>"
-```
-
-Errors are JSON `{ "error", "code" }`: `401` for `token_missing` /
-`token_invalid` / `token_revoked`, `403 forbidden_scope` when a read token
-tries to write, `400` for invalid bodies, `404 guest_not_found`.
-
-### Interactive docs (Scalar)
-
-Open **Documentación API** at the bottom of the console drawer (or from
-API → Conexión): the Scalar reference is embedded in the console and
-also served standalone at `/docs`, with a built-in "try it" console — paste
-your token under **Authentication** to call the API from the browser. The
-OpenAPI 3.1 document lives at `/api/v1/openapi.json` (generated from
-`src/shared/openapi.ts`, kept in sync with the handlers in `src/shared/*-api.ts`).
-
-Home Assistant native entities (one switch/sensor/button per person) are a
-planned integration built on this API; until then, `rest_command` or any
-script with a `write` token covers automations.
-
-### MCP server
-
-The same tokens also unlock an MCP (Model Context Protocol) server for AI
-assistants at `/api/mcp` (Streamable HTTP, stateless). The console **MCP**
-page shows the endpoint URL, the tool catalogue and copy-ready connection
-snippets. Tools: `list_guests`, `get_guest`, `list_devices`, `get_activity`,
-`get_status` (any scope) and `create_guest`, `set_guest_active`,
-`regenerate_guest_link`, `set_custom_link` (write scope only — read tokens do not see them).
-
-```bash
-claude mcp add --transport http giltza http://localhost:8099/mcp \
-  --header "Authorization: Bearer gz_..."
-```
-
-## 🔧 Environment variables
-
-> **Add-on installs don't need any of this for authentication.**
-> When installed as a Home Assistant add-on, sign-in and permissions go
-> through Home Assistant itself (Supervisor-managed): `HA_URL` and `HA_TOKEN`
-> are provided by the Supervisor and must **not** be set. The variables below
-> are for **standalone** installs (local / Docker) only.
+Configuration precedence: an explicit environment value wins. The database `config` table (populated by the setup wizard or Settings) fills in the gaps. The add-on Configuration tab only covers networking (`port`); everything else is configured in the web UI and stored in the database.
 
 | Variable | Required | Default | Description |
-|----------|----------|---------|-------------|
-| `HA_URL` | Standalone only | — | Home Assistant URL (e.g. `https://home.example.com`). Not needed as an add-on (Supervisor-managed) |
-| `HA_TOKEN` | Standalone only | — | Home Assistant Long-Lived Access Token. Not needed as an add-on (Supervisor-managed) |
-| `SESSION_SECRET` | ❌ | (generated + stored in DB) | Static secret to sign standalone admin sessions |
-| `DATABASE_PROVIDER` | ❌ | `sqlite` | `sqlite` or `postgres` |
-| `DATABASE_URL` | ❌ | `bot.sqlite` | Connection string |
-| `DB_PASSWORD` | ❌* | — (no default) | PostgreSQL password. Required for the `pg` compose profile / postgres provider; generate with `openssl rand -base64 32`. Empty or `changeme` fails fast at boot |
-| `TRUSTED_PROXIES` | ❌ | — (loopback only) | Comma-separated proxy IPs trusted for `X-Forwarded-For` (rate limiting). Needed when the proxy runs on another host. Env wins if set; otherwise set it in the web console (Ajustes / setup wizard), no restart needed |
-| `EXTERNAL_URL` | ❌ | — | Public base URL for shareable guest links |
-| `PORT` | ❌ | `8099` | HTTP port for the web console |
+|---|---|---|---|
+| `HA_URL` | Standalone, unless set in the wizard | - | Home Assistant URL (such as `https://home.example.com`). Not needed as an add-on. Can also be stored by wizard step 2. |
+| `HA_TOKEN` | Standalone, unless set in the wizard | - | Home Assistant Long-Lived Access Token. Not needed as an add-on. Use a dedicated, minimal Home Assistant user for Giltza (see [Secrets handling](#secrets-handling)). Can also be stored by wizard step 2. |
+| `SESSION_SECRET` | No | Generated and stored in the database | Secret used to sign standalone admin sessions (HMAC-SHA-256). Set it in the environment to keep sessions valid across database resets. Changing it invalidates existing sessions. |
+| `DATABASE_PROVIDER` | No | `sqlite` | `sqlite` or `postgres`. |
+| `DATABASE_URL` | No | `bot.sqlite` | Connection string. Docker Compose sets `/app/data/bot.sqlite`; the add-on uses `/data/bot.sqlite` automatically. |
+| `DB_PASSWORD` | Required for PostgreSQL | None (no default) | PostgreSQL password for the `pg` Compose profile or the `postgres` provider. Generate one with `openssl rand -base64 32`. Empty or `changeme` fails fast at boot. |
+| `TRUSTED_PROXIES` | No | Loopback only | Comma-separated socket-peer IPs trusted to supply `X-Forwarded-For` for rate limiting. Needed when the reverse proxy runs on another host. The environment value wins; otherwise set it in Settings or the setup wizard, with no restart needed. |
+| `EXTERNAL_URL` | No | - | Public base URL (for example `https://doors.example.com`, no trailing slash) used to copy absolute public guest links. Can also be set in the wizard or Settings. If the environment value is not an `https` URL, the server warns at boot (see [Transport and deployment hardening](#transport-and-deployment-hardening)). |
+| `PORT` | No | `8099` | HTTP port for the web console. In add-on mode the configured add-on port option is propagated as `PORT`. |
+| `ALLOW_DEV_ADMIN` | No, development only | Unset | Local-development bypass only: with `ALLOW_DEV_ADMIN=1` and no `SUPERVISOR_TOKEN`, the console skips the login check so it can be browsed locally. Never set this in production. It is hard-disabled when `NODE_ENV=production` (fatal log plus boot refusal). |
 
 Copy `.env.example` to `.env` and fill in your values.
 
----
+## Exposing the console publicly
 
-## 🌍 Exposing the console publicly
+Guest links (`/guest/<slug>`) work outside your home only if the web console is reachable from the internet over HTTPS. Inside your LAN the links work with the local address. For access from anywhere else:
 
-Guest links (`/guest/<slug>`) only work outside your home if the web
-console is reachable from the internet over **https**. Inside your LAN the
-links work with the local address; for access from anywhere else:
+Requirements:
 
-**Requirements**
+- The server port (`PORT`, default `8099`) reachable from outside.
+- A public HTTPS address: a reverse proxy (Nginx, Caddy, Cloudflare Tunnel), Nabu Casa, DuckDNS, or your own domain or IP with a certificate.
+- That address set as `EXTERNAL_URL` (standalone environment) or in the web console (setup wizard or Settings), so the console copies absolute public links.
 
-- The server's port (`PORT`, default `8099`) reachable from outside.
-- A public **https** address: reverse proxy (Nginx, Caddy, Cloudflare
-  Tunnel), Nabu Casa, DuckDNS, or your own domain/IP with a certificate.
-- Set that address as `EXTERNAL_URL` (standalone) or in the web console
-  (setup wizard / Ajustes) so the console copies absolute public links.
+After configuring it, verify reachability: the Access and Settings views probe `GET /api/giltza/health` on the configured public URL from the browser and report whether it is reachable (with a version-mismatch warning), unreachable, or not configured, with a Retry action. The endpoint is unauthenticated by design; see [Transport and deployment hardening](#transport-and-deployment-hardening) for exactly what it exposes.
 
-**Reverse proxy example (Caddy)**
+Reverse proxy example (Caddy):
 
 ```caddyfile
-puertas.example.com {
+doors.example.com {
     reverse_proxy 192.168.1.10:8099
 }
 ```
 
-Caddy issues the certificate automatically. With Nginx use certbot (or your
-own certs) and preserve the original host + protocol so the app sees who the
-browser asked for (required by the CSRF same-origin check):
+Caddy issues the certificate automatically and, by default, preserves `Host` and sets `X-Forwarded-*` headers. With Nginx, use certbot (or your own certificates) and preserve the original host and protocol so the application sees which host the browser asked for. This is required by the admin same-origin check:
 
 ```nginx
 proxy_pass http://192.168.1.10:8099;
@@ -319,156 +252,357 @@ proxy_set_header X-Forwarded-Proto $scheme;
 proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
 ```
 
-(Caddy's `reverse_proxy` preserves `Host` and sets `X-Forwarded-*` by default.)
+Your proxy must also sanitize client-supplied `X-Forwarded-For` (see [Rate limiting](#rate-limiting)), and must forward `X-Forwarded-Proto` so the session cookie gets its `Secure` flag when appropriate. In add-on mode administration goes through Supervisor ingress, and in standalone mode it uses the local Giltza administrator account, not the Home Assistant token.
 
-**Security warnings**
+For the full requirements and the reasons behind them, see [Transport and deployment hardening](#transport-and-deployment-hardening) and the [Operator checklist](#operator-checklist).
 
-- The admin console is protected by your **Home Assistant login** (Ingress
-  in the add-on, URL + token standalone): never expose plain http, and use
-  a strong, unique HA token for Giltza.
-- Guest links are unguessable and bound to the first browser that opens
-  them, but anyone holding a link + bound device can open doors — share
-  them only with the intended guest.
-- Keep Giltza and Home Assistant updated.
+## Security
 
-**Migration note:** up to v1.1 Giltza included a Telegram bot; it has been
-removed — access is managed exclusively with guest links (see `DOCS.md`).
+Giltza controls physical access to a home. This section describes what each mechanism protects, what it does not protect, and what an operator must configure. The dated source-code audit in [SECURITY_NOTES.md](SECURITY_NOTES.md) (2026-12-05) records findings H1-H3, M1-M10, and L1-L4 and a "To verify" list; where current code differs from that audit, this README follows the code.
 
-## 🔒 Security
+### Threat model and trust boundaries
 
-Giltza guards **physical access to your home**. This is the honest threat model:
-what each mechanism protects, and what it does **not**.
+Assets to protect:
 
-### What protects you
+- Guest link slugs, which are bearer credentials for opening granted doors.
+- Bound guest devices: the browser (and its stored device key) a link is bound to.
+- Multi-device guest passwords, where enabled.
+- The standalone administrator account, its password, and live admin session cookies.
+- The Home Assistant long-lived token Giltza uses server-side. It can act as its Home Assistant user, so it is effectively full Home Assistant control for anyone who obtains it.
+- API and MCP bearer tokens, and the database and its backups, which contain or protect the items above.
+- The integrity of the activity log, and guest privacy (GPS coordinates sent at open time).
 
-- **Unguessable guest links** — Each access gets a unique `/guest/<slug>` URL.
-  The slug is the credential: a readable name prefix plus 128 bits of
-  cryptographic randomness (`crypto.randomBytes`, hex-encoded). Link rotation
-  (`regenerate`) invalidates the old URL and drops old device bindings.
-  The public guest-status endpoint is rate-limited (30 req/min/IP) so slugs
-  cannot be probed at speed.
-- **Single device binding + hashed device keys** — A link binds to the first
-  browser that opens it; re-posting the same key is idempotent, any other device
-  gets `409`. The browser key travels in the `X-Device-Key` header (never in
-  the URL, so it stays out of logs and history); the server stores only its
-  **SHA-256 hash**, never the key itself.
-- **Optional multi-device passwords** — Multi-device access requires a strong
-  password (8+ chars, upper/lower/number/symbol), stored as **scrypt** hashes and
-  rate-limited against brute force (10 attempts / 10 min per IP + link).
-- **Server-side enforcement** — Expiry, schedules, per-device use limits, and
-  geofencing are all re-checked on the **server on every open**, before touching
-  Home Assistant. Exhausted entities are rejected without actuating anything,
-  and the use counter is incremented atomically (`UPDATE … WHERE uses < max_uses`)
-  so concurrent opens cannot overshoot the limit.
-- **Geofencing without leaking the target** — Guests only learn whether an area
-  restriction exists (plus an approximate radius); the exact point lives only on
-  the server and in the admin console, and `outside_area` errors never reveal it.
-  The guest page sends a fresh GPS fix at open time, the server discards
-  absurdly imprecise fixes, and unbound browsers get live states masked as
-  `unknown`.
-- **Signed admin sessions** — Standalone sign-in uses a local Giltza
-  administrator account (username + password, scrypt-hashed) created in
-  wizard step 1; the Home Assistant token is asked once, in wizard step 2,
-  and is never an admin credential again (legacy installs migrate once
-  with a proven-admin check against the stored HA). Login issues an
-  HMAC-signed `HttpOnly`, `SameSite=Lax` session cookie (12h TTL), with
-  the `Secure` flag whenever the login arrived over HTTPS. Session-cookie state changes additionally pass a
-  same-origin check (`Origin`/`Referer` vs `Host`/`EXTERNAL_URL`). In add-on mode,
-  admin requests must arrive through the Supervisor ingress proxy (peer-IP
-  checked, fail-closed: unresolvable Supervisor IPs deny, never trust), so a
-  forged `X-Ingress-Path` header from outside is rejected.
-- **API tokens (programmatic access)** — `/api/v1/*` authenticates with dedicated Bearer tokens (`gz_…`, 256-bit random) created in the API view; only their SHA-256 hashes are stored (the list shows a short prefix, scope, dates and status), scopes are `read`/`write`, revocation is immediate, and every use stamps `lastUsedAt`. The plaintext token is shown exactly once at creation. A leaked `write` token can create/revoke/regenerate passes but cannot change HA connection settings, door definitions or admin accounts.
-- **First-bind window** — A newly issued link (creation, regeneration, custom slug, or admin unlink) can bind its first device only within **5 minutes** (`link_issued_at`); after that, a never-bound link stops working until it is reissued. Already-bound devices keep working. The console's post-creation waiting dialog supervises this window live (polling bound-device count) and returns to the editor on timeout without losing the form. Regenerating or customising a link from the console reopens that waiting dialog, and the access table/editor show the live countdown while a link is unbound.
-- **Legacy migration behind a websocket-blocking proxy** — The one-time
-  legacy migration (creating the first local account on an install that
-  predates local accounts) requires a *proven* Home Assistant
-  administrator, checked live against the stored HA URL. If your reverse
-  proxy strips websocket upgrades (`Upgrade`/`Connection` headers), that
-  check cannot complete and the migration correctly fails closed with
-  `403` — even with the right token. This is deliberate: the migration
-  claims the first administrator account, so an unverifiable role must
-  never pass, and this must not be "worked around" by disabling the
-  check. To migrate legitimately in that situation, either allow the
-  websocket upgrade on the proxy path to Home Assistant, or temporarily
-  point the stored HA URL at Home Assistant's direct LAN address,
-  perform the migration (create the local account), and restore the
-  public HA URL afterwards.
-- **Rate limits** — Opens (5/min/IP), device binds (20/min/IP), guest-status
-  reads (30/min/IP), guest passwords (10/10 min per IP+slug **and** globally
-  per slug), and admin sign-in (10/10 min per IP+account **and** globally per
-  account, so rotating IPs does not multiply the guessing budget) are
-  throttled in memory. The client IP
-  comes from the socket peer; `X-Forwarded-For` is only trusted from loopback
-  or `TRUSTED_PROXIES` peers, so attackers cannot rotate buckets by forging
-  headers. Limits reset on restart and are not shared across instances.
-- **Least-privilege container** — The image pins its base (`oven/bun:1.4`) and
-  drops to an unprivileged user at runtime (the entrypoint fixes volume
-  ownership first). PostgreSQL deployments fail fast without a strong
-  `DB_PASSWORD` (there is no default credential), and the SQLite file holding
-  the HA token is created with `0600` permissions.
+Trust boundaries:
 
-### Known limitations and risks
+- Public guest link: anyone who holds the URL, with no account, can reach the guest endpoints. The slug, plus a successful device bind, is the credential.
+- Bound guest device: a browser holding the device key in `localStorage`. Possession of the link and of that browser (or a copy of its key) is treated as possession of a key to the granted doors.
+- Standalone admin session: a browser holding the signed `session` cookie. State-changing requests with that cookie must also pass the same-origin check described below.
+- Home Assistant Supervisor ingress: in add-on mode, the admin console is trusted only when the request arrives through the Supervisor ingress proxy, verified by socket peer IP. A published port does not by itself grant admin access.
+- Home Assistant long-lived token: a server-side credential presented to the Home Assistant API. It is stored in the environment or database and must be treated accordingly.
+- API and MCP bearer tokens: non-browser credentials for `/api/v1/*` and `/mcp`, scoped read or write.
+- Reverse proxy: terminates TLS and forwards `Host`, `X-Forwarded-Proto`, and `X-Forwarded-For`. Giltza relies on those headers only under the conditions described below (preserved `Host`; forwarded client IP trusted only from loopback or listed proxies).
+- Container and database host: the container filesystem, volumes, database file, and backups. File permissions are one layer, not a substitute for encrypted backups and host access control.
 
-- **Anyone holding a link + its bound device can open doors.** Treat links like
-  keys: share only with the intended guest, revoke when done, rotate if leaked.
-- **GPS can be spoofed.** Geofencing verifies the coordinates the phone
-  *reports*; mock-location apps and emulators can lie. Fresh fixes at open time
-  plus server-side accuracy rejection raise the bar for casual misuse, but it is
-  not a security boundary against a determined attacker.
-- **No PIN on the guest phone.** If the bound phone is unlocked and unattended,
-  its owner (or anyone holding it) can open the granted doors. There is no
-  per-open authentication on the guest side by design.
-- **Plain HTTP exposes everything.** Without HTTPS, slugs, device keys, guest
-  passwords, the admin session, and guest GPS coordinates travel in cleartext.
-  **Always put a TLS reverse proxy (Caddy, Nginx, Cloudflare Tunnel) in front
-  of any publicly reachable install** — plain `http://` is LAN-only. When the
-  public URL is https, the server emits `Strict-Transport-Security` and warns
-  loudly at boot if `EXTERNAL_URL` is not https. Your proxy must preserve
-  `Host` and forward the real protocol (`X-Forwarded-Proto`), otherwise the
-  CSRF same-origin check cannot tell your console apart from an attacker's page.
-- **The HA token is all-powerful.** Giltza needs a Home Assistant long-lived
-  token that can actuate your devices; that token is stored (env/DB) and can do
-  everything that HA user can. Use a **dedicated HA user + token only for
-  Giltza**, rotate it periodically, keep database backups encrypted, and rely on
-  the `0600` SQLite file permissions (plus volume ownership) as one layer only.
-- **Rate limits are per-instance and in-memory.** A restart clears them. Set
-  `TRUSTED_PROXIES` when the proxy runs on another host, and run behind a
-  trusted reverse proxy that sanitizes `X-Forwarded-For`.
-- **`ALLOW_DEV_ADMIN=1` is hard-disabled in production (dev only).** It is
-  ignored when `NODE_ENV=production` (fatal log + boot refusal) — never set it
-  outside local development without Home Assistant. Additionally, do not browse
-  untrusted pages while logged in as admin.
+What Giltza is not:
 
-### Best practices
+- It is not a substitute for a physical lock standard or a certified access-control system. It is an authorization layer in front of Home Assistant entities you already control.
+- A valid link plus its bound device is effectively a key. Anyone holding both can open the granted doors within the access validity, schedule, use limits, and geofence (where configured).
+- Server-side checks verify what the client reports. In particular, GPS coordinates are verified as reported; they are not proof of physical presence against a determined attacker (see [Known limitations and residual risks](#known-limitations-and-residual-risks)).
+- No penetration test and no dependency CVE scan were run as part of the 2026-12-05 audit. Do not read this section as such an audit of your deployment.
 
-1. Serve publicly only over **https** (see “Exposing the console publicly”).
-2. Use a **dedicated, minimal HA user/token** for Giltza; rotate it.
-3. Give every guest the **shortest expiry** that works, plus schedules/use
-   limits where it matters; **revoke or delete** accesses you no longer need.
-4. **Rotate links** (`regenerate`) instead of forwarding old ones.
-5. Keep **Giltza and Home Assistant updated**, and run `bun audit` on your
-   deployments; see [SECURITY_NOTES.md](SECURITY_NOTES.md) for the current
-   audited findings list.
+### Guest link credentials
 
----
+The slug is the guest-link credential. Generated slugs have the form:
 
-## 🗄️ Database
-
-### SQLite
-
-No setup needed. The database is auto-created.
-
+```text
+<readable-name-prefix>-<32 lowercase hex characters>
 ```
+
+- The readable prefix is derived from the guest name (lowercased, accents removed, non-alphanumeric runs replaced with hyphens). It is cosmetic, for recognition in URLs and logs. All guessing resistance comes from the suffix.
+- The suffix is 16 bytes (128 bits) from `crypto.randomBytes`, hex-encoded to 32 lowercase characters. The full slug therefore still matches the URL-safe pattern `^[a-z0-9-]+$`.
+- This replaced an earlier `Math.random` suffix (4 characters, about 21 bits). `Math.random` is not a cryptographic random generator, and 21 bits was brute-forceable, especially combined with an unthrottled guest-status oracle. The guest-status endpoint is now rate-limited (see [Rate limiting](#rate-limiting)). Existing links created before the change keep working; only newly created and regenerated slugs use 128 bits.
+- Uniqueness is enforced (slug is the primary key, with a collision-retry loop on generation).
+
+Regeneration (link rotation) mints a fresh generated slug, moves the guest's entity grants to it, deletes the old device bindings, and resets `link_issued_at`. The old link stops working. Bindings are deliberately not carried over: the browser key is stored under the old slug, so a moved binding could never match again. The access-log history stays under the old slug as an audit trail.
+
+Personalised (custom) slugs:
+
+- Format: 3 to 50 characters, lowercase letters, digits, and hyphens, starting and ending with a letter or digit. A fixed reserved list is rejected (covering internal routes such as `api`, `login`, `docs`, `mcp`, `guest`, `admin`, `setup`, and `settings`, plus internal view identifiers). An occupied slug returns HTTP 409 `slug_taken`.
+- Setting a custom slug follows the same move as regeneration: grants follow the guest, device bindings are dropped, and the first-bind window restarts.
+- Trade-off: a custom slug has no random suffix, so its guessing resistance is exactly the unpredictability of the string you choose. A bare predictable name such as `/guest/mikel` is guessable by anyone who can guess the name. If you use a custom slug, choose a long, hard-to-guess value (for example a multi-word passphrase with digits). Otherwise prefer the generated slug.
+
+### First-bind window
+
+A newly issued link can bind its first device only within 5 minutes of issuance. The anchor is `link_issued_at`, set at creation, on regeneration, on setting a custom slug, and when an administrator unlinks bound devices.
+
+- While bound count is zero and the window has passed, the link is not linkable and a bind attempt is rejected (`bind_window_expired`). A never-bound link stops working until it is reissued (regenerate the link or set a custom slug, which resets the anchor).
+- Devices that are already bound keep working after the window expires. The window gates only the first bind; it does not expire bound devices.
+- Additional devices under multi-device access are gated by the multi-device password, not by this window.
+- In the console, the post-creation waiting dialog supervises the window live (polling bound-device count) and returns to the editor on timeout without losing the form. Regenerating or customising a link from the console reopens that waiting dialog, and the access table/editor show the live countdown while a link is unbound.
+- Legacy rows without `link_issued_at` fall back to `created_at` as the anchor (in practice already expired); reissue the link rather than relying on those rows.
+
+### Device binding enforcement
+
+- Single binding by default: the first browser to bind wins. Re-posting the same device key is idempotent (success with `already: true`). A different device key when at least one device is bound, without multi-device access, is rejected with HTTP 409 `device_already_registered`.
+- The browser generates its device key with `crypto.randomUUID()` and stores it in `localStorage` under a per-slug key (`giltza.device.<slug>`).
+- Where the key travels: the shipped guest page sends it in the `X-Device-Key` request header for the guest-status read, and in the JSON request body for bind and open requests. It is never placed in the URL by the shipped client, so it stays out of browser history and URL logs.
+- Legacy fallback (residual exposure): the guest-status endpoint still accepts `?deviceKey=` (or `?device_key=`) as a query parameter for older cached clients; the header takes precedence when both are present. For those stale clients the key can still appear in server and proxy access logs and browser history until caches turn over. The fallback is accepted for backwards compatibility and should be removed in a later release.
+- The server stores only the SHA-256 hash of the device key (`device_hash`, unique per guest slug), never the raw key. Registration also records the client IP and user agent for the admin device list.
+- Administrator device control: the console lists bound devices (label, parsed browser and OS, IP, bind date; never hashes) and can unlink all devices for an access. Unlinking removes every binding and, when bindings existed, resets `link_issued_at` so the next device can bind within a fresh 5-minute window.
+- Bind attempts are rate-limited per client IP (see [Rate limiting](#rate-limiting)), and failed attempts are logged.
+
+### Multi-device passwords
+
+Multi-device access is opt-in per guest access. When enabled, a password is mandatory; server-side validation rejects weak passwords (`weak_password`). The policy, shared with the local administrator account, is:
+
+- Length: minimum 8 characters, maximum 128 characters.
+- Character classes: at least one lowercase letter, one uppercase letter, one digit, and one symbol (non-alphanumeric character).
+
+Storage and verification:
+
+- Passwords are hashed with scrypt (N=16384, r=8, p=1, 16-byte random salt, 32-byte derived key) and verified with a constant-time comparison. Plaintext passwords are never stored or returned; APIs expose only a `hasPassword` boolean.
+- Flow: if a link already has a bound device and multi-device access with a password is enabled, a new browser is shown a password prompt (the taken page becomes a password prompt). Entering the correct password binds that additional device; unlimited devices can bind this way, each after presenting the password. A missing password returns `password_required`; a wrong password returns `invalid_password`.
+- Brute-force throttling: password attempts are rate-limited both per IP plus slug and globally per slug (see [Rate limiting](#rate-limiting)), so rotating source IPs does not multiply the guessing budget for a given link.
+
+### Server-side enforcement on open
+
+Every open attempt is re-checked on the server before Home Assistant is called. The public open endpoint applies, in order: the open rate limit; guest exists, is active, and is currently valid (expiry and schedule); the requested entity is granted to this guest; the entity is not exhausted; the presenting device key is registered for this guest; geofence checks where configured; and a re-check of the grant and exhaustion immediately before actuation. Only then is exactly one Home Assistant service call made, after which the resulting state is verified where the domain supports it and the use counter is consumed on success. Failures are recorded in the activity log with a motive code.
+
+Expiry and schedules:
+
+- Expiry presets: `24h` (24 hours), `today22` (today at 22:00, or tomorrow at 22:00 if that time has passed), `7d` (7 days), `permanent` (no expiry), and `custom` (explicit `expiresAt`, required for this preset).
+- Schedule modes: `once` (calendar date and time range), `daily` (time window every day), `weekdays` (Monday to Friday time window), and `custom` (picked weekdays, 0 = Monday to 6 = Sunday, plus time window). Overnight windows such as 22:00 to 06:00 are supported.
+- A background cron runs every 60 seconds and deactivates guests whose `expires_at` has passed. It deactivates; it never deletes. Recurring schedules are evaluated per request, not by the cron.
+
+Per-entity use limits:
+
+- Each grant has `maxUses` (null means unlimited) and a `uses` counter, with an optional reset policy (`daily` at local midnight, `weekly` on Monday, or none for a lifetime total). Effective uses are computed after applying any rollover.
+- Exhausted entities are rejected before any Home Assistant call (`entity_exhausted`), and the guest page shows them disabled with a limit-reached message.
+- Consumption after a successful Home Assistant call is a single conditional atomic update: increment only where `max_uses IS NULL OR uses < max_uses` (or the reset window has rolled over), returning the updated row; zero rows updated is reported as `exhausted` instead of silently overshooting. All use consumption goes through this one code path.
+- Bounded race-window caveat: across separate processes, concurrent opens that both pass the pre-check can both actuate before either consumes, so overshoot is bounded to at most one extra actuation in that exact race window (the counted limit still caps). In the normal single-process deployment, opens for the same guest and entity are serialized in-process, so a concurrent twin re-reads the grant and is rejected before actuating. If the atomic path is unavailable in a database driver, the code falls back to a non-atomic read-plus-write with a loud server warning, rather than degrading silently.
+
+### Geofencing enforcement
+
+Geofencing is opt-in per access and supplementary. It is not a security boundary against a determined attacker (see [Known limitations and residual risks](#known-limitations-and-residual-risks)).
+
+- Configuration: a center point (latitude, longitude) plus a radius in metres, validated to latitude -90 to 90, longitude -180 to 180, and radius 10 to 5000. The exact point is stored on the server and shown only in the admin console.
+- What the guest learns: the guest-status response exposes only whether a geofence exists (`hasGeo`) and the configured radius (`geoRadiusM`). It never exposes the center coordinates.
+- At open time, and only at open time, the guest page requests a fresh GPS fix and sends latitude, longitude, and reported accuracy with the open request. Location is never sent at link or bind time. Missing coordinates on a geofenced access are rejected (`outside_area`).
+- The server computes distance with a haversine implementation (geolib) and rejects opens outside the radius (`outside_area`). Error responses never reveal the required point, and neither responses nor the activity log store guest coordinates.
+- Accuracy filter: a fix claiming accuracy worse than `max(1000 metres, 5 times the radius)` is rejected as too imprecise to decide distance (`gps_inaccurate`, a distinct code). An absent or unparseable accuracy claim is treated as sufficient (nothing to judge), so older clients keep working. The filter is deliberately lenient so ordinary indoor GPS still opens; it filters garbage fixes, it does not stop spoofing.
+- Related disclosure control: for unbound browsers, live entity states in the guest-status response are masked as `unknown`. Names, counters, expiry, schedule, and radius are still returned before linking because the guest page needs them; exact geofence coordinates are never disclosed.
+
+### Administrator authentication
+
+There are two admin authentication modes. Add-on mode needs no Giltza login. Standalone mode uses a local Giltza administrator account and a signed session cookie.
+
+| Mode | Credential | How it is verified |
+|---|---|---|
+| Add-on (Home Assistant Supervisor ingress) | The authenticated Home Assistant user, asserted by the Supervisor ingress proxy | Ingress header trusted only when the socket peer is the Supervisor (see below) |
+| Standalone (local or Docker) | Local Giltza administrator username and password, created in setup wizard step 1 | Scrypt password check at `/login`; HMAC-signed `session` cookie afterwards |
+
+#### Add-on mode: Supervisor ingress
+
+- The Supervisor authenticates the Home Assistant user and proxies the request with an `X-Ingress-Path` header. There is no Giltza password in this mode.
+- The header alone is not trusted. In add-on mode the request is accepted as ingress admin only when the TCP socket peer IP is one of the resolved Supervisor addresses (the `supervisor` and `hassio` hostnames are resolved and cached). A loopback peer is also trusted. A missing client address is denied.
+- Fail-closed behaviour: if Supervisor addresses cannot be resolved (empty set, non-loopback peer), ingress authentication is denied with a server warning, never granted. The header-trust fallback only applies outside add-on mode, which returns earlier.
+- Consequence: a forged `X-Ingress-Path` header sent from outside the Supervisor network (for example through the published port) is rejected. Publishing port 8099 for public guest links does not by itself grant admin access; admin endpoints additionally require ingress identity or, in standalone mode, a valid session.
+- `config.yaml` publishes `8099/tcp` so a reverse proxy or tunnel can reach the guest pages. Admin APIs still require the checks above.
+
+#### Standalone mode: local administrator account
+
+- Account creation: wizard step 1 creates the single local administrator account (username and password). Usernames are 3 to 64 characters, starting with a letter or digit and then letters, digits, `.`, `_`, or `-`; they are stored normalized (trimmed, lowercased) so uniqueness and login are case-insensitive. Passwords must satisfy the same strong policy as multi-device guest passwords (8 to 128 characters with upper, lower, digit, and symbol) and are stored only as scrypt hashes (parameters as in [Multi-device passwords](#multi-device-passwords)). Only one local account can exist; later creation attempts return HTTP 409.
+- Home Assistant credentials are separate: the Home Assistant URL and token are collected once, in wizard step 2 (tested live against Home Assistant before saving), or supplied by environment. They are never used as the admin credential afterwards. Sessions are signed with an independent secret (`SESSION_SECRET` or the generated database secret), never derived from the Home Assistant token, so rotating the Home Assistant token does not by itself invalidate admin sessions.
+- Normal sign-in: `POST /api/giltza/auth/login` with username and password, checked against the scrypt hash. Unknown username and wrong password return the same generic HTTP 401 (`invalid_credentials`), with no user-enumeration signal. Sign-in attempts are rate-limited per IP plus account and globally per account (see [Rate limiting](#rate-limiting)); a successful sign-in resets those buckets.
+- Session cookie: login issues a `session` cookie signed with HMAC-SHA-256, subject fixed, with a 12-hour TTL. Attributes are `HttpOnly`, `SameSite=Lax`, `Path=/`, and `Secure` is appended only when the login request arrived over HTTPS (directly, or via `X-Forwarded-Proto: https` from the proxy), so plain-HTTP LAN logins keep working. Logout clears the cookie (mirroring the `Secure` flag) and also revokes the presented token server-side in a durable denylist until its expiry, so a copied cookie stops working immediately, not only in that browser.
+- `SESSION_SECRET` handling: the environment variable, when set to a usable value, wins. Otherwise a random secret (32 random bytes, hex-encoded) is generated on first boot and stored in the database (`session_secret` config row). Set `SESSION_SECRET` in the environment to keep sessions valid across database resets. The historic placeholder value `change-me-in-production` is treated as unset and is never accepted for signing or verification; if no usable secret can be obtained (for example database unavailable and no environment secret), session creation refuses and verification denies everything (fail closed).
+- Same-origin check (second CSRF layer): state-changing requests (`POST`, `PUT`, `PATCH`, `DELETE`) to `/api/giltza/*` that carry a `session` cookie and are not ingress-authenticated must be same-origin. When the browser sends `Origin` (or, failing that, `Referer`), its host must match one of: the request URL host, the `Host` header, or the host of the configured `EXTERNAL_URL`. Requests with neither header (non-browser clients such as curl) are allowed. An unparseable source or request URL is denied. `X-Forwarded-Host` is deliberately not trusted in this check, because client code can control it; operators behind a reverse proxy must preserve `Host` (the `EXTERNAL_URL` host covers proxies that rewrite it to an internal name).
+- Why Astro `checkOrigin` is disabled under ingress: `astro.config.ts` sets `security.checkOrigin: false`. The Supervisor ingress proxy rewrites `Host` while the browser sends the public Home Assistant `Origin`, so Astro's Origin-versus-Host check would reject legitimate console `POST`/`PATCH`/`DELETE` requests. Enforcement instead lives in `src/web/middleware.ts` using `isSameOriginRequest` above. Ingress-authenticated (peer-verified) requests skip this check, and public guest endpoints carry no session cookie, so they are unaffected.
+
+#### Legacy migration behind websocket-blocking proxies
+
+Installs created before local accounts existed migrate once: the operator signs in one last time with the stored Home Assistant token (body `haToken` only; any caller-supplied `haUrl` is ignored and the stored effective Home Assistant URL is always used). The token is validated live against that Home Assistant, including a websocket `auth/current_user` probe, and migration additionally requires a proven Home Assistant administrator (`isAdmin` must be true). Success issues a narrow migration session (subject `ha-migration`, 10-minute TTL) that authenticates nothing except creating the first local account, and it dies as soon as a local account exists. Once a local account exists, this migration mode is refused.
+
+Websocket caveat: the proven-admin check runs over the Home Assistant websocket API. If a reverse proxy strips websocket upgrades (`Upgrade`/`Connection` headers) on the path to Home Assistant, the check cannot complete, the role is unknown rather than proven, and migration correctly fails closed with HTTP 403 (`not_admin`), even with the correct token. This is by design: migration claims the first administrator account, so an unverifiable role must never pass. Do not disable this check. Legitimate workarounds:
+
+1. Allow the websocket upgrade on the proxy path to Home Assistant (forward `Upgrade` and `Connection` for the websocket endpoint), then retry the migration.
+2. Temporarily point the stored Home Assistant URL at Home Assistant's direct LAN address, perform the migration (create the local account), and restore the public Home Assistant URL afterwards.
+
+#### First-run setup risk
+
+Wizard step 1 necessarily starts unauthenticated on a virgin standalone install (no local account and no complete Home Assistant config yet): the endpoint that creates the first account cannot require a credential that does not exist yet. Anyone who can reach the address during incomplete setup could therefore claim the first administrator account.
+
+- Finish setup on a trusted network before exposing anything: complete both wizard steps (local administrator account, then Home Assistant) over the LAN first, and only then publish the port or attach a reverse proxy or tunnel.
+- While setup is incomplete and a public URL is configured, the server logs a loud warning once per public URL telling the operator to finish the wizard before exposing the port. The unauthenticated setup-status response in that state is redacted (configured Home Assistant URL, public URL, and trusted-proxy list are blanked).
+- After the account exists, account creation is closed (HTTP 409 if an account already exists), and legacy installs with a complete stored Home Assistant config require a session or the proven-admin migration described above before the first account can be created.
+- In add-on mode there is no local account to claim: the wizard is a single optional public-URL step behind Supervisor ingress.
+
+### API and MCP tokens
+
+Programmatic access (`/api/v1/*` and `/mcp`) uses dedicated bearer tokens, created and revoked in the console API view. Rules:
+
+- Format and entropy: tokens start with the `gz_` prefix followed by 32 random bytes (`crypto.randomBytes`), base64url-encoded (256 bits of randomness). The plaintext token is shown exactly once, at creation time.
+- Storage: only the SHA-256 hash of the token is stored. The token list shows only a short display prefix (the first characters of the token, including `gz_`), plus name, scope, creation date, last-used date, and revoked/status information. Revoked tokens are kept as a soft-revoked audit trail (`revokedAt`), not deleted.
+- Scopes: `read` allows list and inspect operations (guests, devices, activity, status). `write` includes everything `read` does, plus exactly these extra operations: create a guest pass, activate or deactivate a guest (`PATCH /api/v1/guests/{slug}` with `{"active": ...}`), regenerate a guest link, and set a personalised link (`POST /api/v1/guests/{slug}/custom-link`). The same split applies to MCP tools (see [MCP server](#mcp-server)).
+- What even a `write` token cannot do: the v1 and MCP surfaces expose no endpoints for Home Assistant connection settings, door/entity definitions, API-token administration, or administrator accounts. A leaked `write` token can manage guest passes within the exposed surface; it cannot reconfigure the Home Assistant connection, redefine doors, create or revoke tokens, or change admin credentials. Those remain session/ingress-admin operations in the console.
+- Revocation is immediate: a revoked token is rejected on every subsequent call (`token_revoked`). Each use stamps `lastUsedAt` on a best-effort basis, at most once per minute per token.
+- Errors: missing token returns HTTP 401 `token_missing`; unknown token returns HTTP 401 `token_invalid`; revoked token returns HTTP 401 `token_revoked`; a `read` token attempting a write returns HTTP 403 `forbidden_scope`.
+- Never reuse the standalone admin session cookie or the Home Assistant long-lived token as an API token. Create a separate token per client, with the least scope that client needs (see [Programmatic API v1](#programmatic-api-v1)).
+
+### Rate limiting
+
+All limiters are fixed-window (the window starts at the first attempt in the window), in-memory, per instance, and reset on restart. Blocked requests return HTTP 429 with a JSON body containing `code: "rate_limited"` and `retryAfter` (seconds until the window resets). No `Retry-After` HTTP response header is emitted; clients should read the JSON field. A successful admin sign-in (or password change) resets that account's sign-in buckets.
+
+| Surface | Limit | Key |
+|---|---|---|
+| Door opens (`POST /api/giltza/open`) | 5 per minute | Client IP |
+| Device binds (`POST /api/giltza/guests/{slug}/devices`) | 20 per minute | Client IP |
+| Guest-status reads (`GET /api/giltza/guests/{slug}/access`) | 30 per minute | Client IP |
+| Multi-device guest password attempts | 10 per 10 minutes per IP + slug, and 10 per 10 minutes globally per slug | IP + slug; slug |
+| Admin sign-in, and password change (shared buckets) | 10 per 10 minutes per IP + account, and 10 per 10 minutes globally per account | IP + account identity; account identity |
+
+Notes on interpretation:
+
+- "Per IP" always means per derived client IP (below), not per raw header value.
+- The global per-account and per-slug buckets bound guessing even when source IPs rotate. Trade-off: an attacker can lock an account (or a guest password) for at most one window at a time by exhausting the global bucket.
+- The Security panel (Security view) shows live buckets for every limiter (who is blocked, why, and until when) and lets an administrator unblock a single bucket. Panel data is in-memory and per instance, like the limiters themselves.
+
+How the client IP is derived (`getClientIp`):
+
+- The socket peer address (provided by the server adapter) is authoritative for untrusted callers. If the peer is present and is neither loopback nor a listed trusted proxy, that peer IP is the client identity and forwarding headers are ignored, so a direct attacker cannot rotate rate-limit buckets by forging `X-Forwarded-For`. Such an untrusted peer that sends forwarding headers is merely recorded as a suggested proxy candidate for the wizard/Settings UI; it is never trusted automatically.
+- Forwarding headers are honoured only on a trusted path: when the socket peer is loopback (same-host proxy, the documented setup) or is listed in `TRUSTED_PROXIES` (environment value wins over the database value from Settings/wizard). On that path the first `X-Forwarded-For` entry is used, falling back to `X-Real-IP`, then `unknown`. When no socket peer is available (for example tests or a direct local run), the headers are used as before.
+- Operator requirement: if your reverse proxy runs on another host (not loopback), you must list its IP in `TRUSTED_PROXIES` and your proxy must sanitize `X-Forwarded-For` (strip or rewrite client-supplied values), otherwise rate limiting either buckets every guest behind the proxy IP or trusts spoofable headers.
+
+Limitation: limiters live in process memory only. A restart clears all buckets, and multiple instances do not share counters. They are a brute-force brake for the single-instance deployment Giltza targets, not a distributed quota.
+
+### Transport and deployment hardening
+
+- HTTPS is mandatory for any publicly reachable install; plain HTTP is LAN-only. Without TLS, the following travel in cleartext between client and server: guest slugs, device keys, multi-device guest passwords, the admin session cookie, API/MCP bearer tokens, and precise guest GPS coordinates. Giltza itself serves plain HTTP and terminates TLS at the operator's proxy (Caddy, Nginx, Cloudflare Tunnel, Nabu Casa, or a tunnel); it does not redirect to HTTPS.
+- HSTS: when the `EXTERNAL_URL` environment variable is an `https` URL, every response carries `Strict-Transport-Security: max-age=31536000; includeSubDomains`, pinning compliant browsers to HTTPS for future visits.
+- Boot warning: `run.sh` warns loudly at boot whenever the `EXTERNAL_URL` environment variable does not start with `https://` (including when unset), because traffic then travels in cleartext. Behind a TLS-terminating proxy, set `EXTERNAL_URL` to the public HTTPS address.
+- Public health endpoint: `GET /api/giltza/health` is unauthenticated by design (with `Access-Control-Allow-Origin: *`) so any browser can verify that the configured public URL really reaches this server; it returns only `ok`, the app name (`giltza`), the version, the configured public URL (or `null`), and the derived booleans `externalUrlConfigured` and `https` - no secrets, tokens, or hashes.
+- Session `Secure` flag: as described under [Standalone mode: local administrator account](#standalone-mode-local-administrator-account), the cookie gets `Secure` when the login arrived over HTTPS, detected from the request URL or `X-Forwarded-Proto`. Your proxy must forward the real protocol (`X-Forwarded-Proto`) or the flag will not be set behind a TLS proxy.
+- Proxy requirements (see the retained examples in [Exposing the console publicly](#exposing-the-console-publicly)): preserve the original `Host` header (required for the admin same-origin check to tell your console from an attacker's page; `EXTERNAL_URL` covers host-rewriting proxies), forward `X-Forwarded-Proto`, and sanitize `X-Forwarded-For` (with `TRUSTED_PROXIES` configured when the proxy is off-host, per [Rate limiting](#rate-limiting)).
+- Add-on mode notes: administration requires peer-verified Supervisor ingress as described above, so the published `8099` port needed for public guest links does not expose the admin APIs. Guest links still need HTTPS in front of the port when reachable from the internet; ingress alone is not reachable by guests.
+- Least-privilege container: the image pins its base (`oven/bun:1.4`, not a floating tag) and runs the server processes as the unprivileged `app` user (uid 10001). The container starts as root only so the entrypoint can fix volume ownership, then drops privileges with `gosu` before starting the web server and cron. `.dockerignore` excludes `.env`, SQLite files, `node_modules`, and VCS/editor files from the build context.
+- Volume ownership caveat: fresh volumes inherit the image-owned data directory. Pre-existing root-owned volumes from older installs are repaired by the entrypoint for the known data locations and SQLite files (it never touches the Supervisor-owned `/data/options.json`). Custom database paths outside those locations can still need a one-time manual ownership fix; the server logs a fatal, specific error if the database is not writable instead of failing silently later.
+- PostgreSQL password fail-fast: deployments refuse to start when the PostgreSQL password is empty or the old default `changeme` (the application throws a clear error, and the Compose `db` service receives no default password). Generate a strong value with `openssl rand -base64 32` and store it in `.env` as `DB_PASSWORD`. There is intentionally no default credential.
+- SQLite file permissions: the SQLite database file is created with owner-only permissions (`0600`, best effort) because it holds the Home Assistant token. Treat this as one layer only; the host-side visibility of add-on storage is Supervisor-managed (see the verification list below).
+
+### Secrets handling
+
+- The Home Assistant long-lived token is all-powerful for its Home Assistant user, and Giltza must store it (environment or database) to call the Home Assistant API; Home Assistant REST tokens are not scoped to individual entities. Anyone who reads the database file, a backup, the environment, or add-on options material obtains full control as that Home Assistant user. Server-side calls are correctly limited to granted entities, but the stored credential itself is not.
+- Use a dedicated, minimal Home Assistant user and token only for Giltza. Do not reuse your personal administrator token. Rotate the token periodically in Home Assistant, and update the Giltza configuration (environment or Settings/wizard) after rotation.
+- Keep database backups encrypted, and restrict who can read the database file, backups, and `.env`. The `0600` SQLite permissions help inside the container; they do not protect backups or host-side copies.
+- The Home Assistant token is never returned by the setup API: setup values expose only `haTokenSet` (a boolean), never the token itself, and tokens are never logged.
+- `ALLOW_DEV_ADMIN=1` is a development-only bypass (no `SUPERVISOR_TOKEN`, non-add-on, local browsing) that skips the admin login check. It is hard-disabled in production: with `NODE_ENV=production` the bypass returns denied with a fatal log line, and both `run.sh` and the cron entrypoint refuse to boot in that combination. Never set it on a deployed or publicly reachable instance.
+
+### Known limitations and residual risks
+
+Read these as accepted risks, not as problems the mechanisms above claim to solve:
+
+- Anyone holding a guest link plus its bound device (browser or copied device key) can open the granted doors. Treat links like keys: share only with the intended guest, revoke when done, and rotate if leaked. Forwarding a link forwards access until it expires, is revoked, hits its use limit, or is rotated.
+- There is no per-open PIN or re-authentication on the guest phone by design. An unlocked, unattended bound phone is sufficient for whoever holds it to open the granted doors. (The multi-device password gates adding devices; it is not a per-open prompt.)
+- GPS geofencing is spoofable. The server verifies the coordinates the phone reports; mock-location apps, rooted phones, and emulators can report arbitrary coordinates, with or without plausible accuracy values. Fresh fixes at open time and the accuracy filter raise the bar for casual misuse and garbage fixes only. Geofencing is not a boundary against a determined attacker holding a link and device key.
+- Slug-validity oracle remains, at throttled rates: the guest-status endpoint distinguishes HTTP 404 (unknown slug) from HTTP 200 (known slug) at up to 30 requests per minute per IP. This is accepted because the guest page needs a "not found" state and 128-bit generated slugs make even a slow oracle impractical. Predictable custom slugs weaken this protection (see [Guest link credentials](#guest-link-credentials)).
+- The legacy `?deviceKey=` query fallback on the guest-status endpoint still exposes device keys to URL logging (server logs, proxy logs, browser history) for stale cached clients that use it, until they refresh to the header-based client.
+- Rate limits are per-instance and in-memory: a restart clears brute-force buckets, multiple instances each have their own budget, and the global per-account/per-slug buckets can be exhausted by an attacker to lock out legitimate sign-in or password attempts for one window.
+- The same-origin check allows header-less non-browser requests (no `Origin`/`Referer`) by design, and `SameSite=Lax` does not cover every legacy-browser edge case. Do not browse untrusted pages while signed in as administrator.
+- The application does not enforce HTTPS by itself: it serves plain HTTP, emits HSTS only when the `EXTERNAL_URL` environment variable is HTTPS, and relies on the operator's TLS proxy. A misconfigured or missing proxy exposes every credential and coordinate listed above in cleartext.
+- The Home Assistant token remains a static, plaintext, all-powerful stored credential by necessity. Rotation automation and backup encryption are operator responsibilities, not features Giltza provides.
+- Dependency and runtime verification status (from SECURITY_NOTES.md, 2026-12-05, "To verify"): that audit was a source-code review plus unit tests and a production build. It did not run a penetration test or a dependency CVE scan (`bun audit` was not run as part of it; run `bun audit` on your deployment and review pinned versions). It also left unverified on real deployments: Supervisor IP resolution on a real HassOS install (the fail-closed branch assumes the happy path works), reverse-proxy header handling (that the proxy strips client-supplied `X-Forwarded-For` and that the console works through it), host-side permissions of add-on database backups, and Docker image behaviour of the pinned base with the privilege-dropping entrypoint on fresh and pre-existing volumes. Verify these in your environment; do not treat the audit notes as a clean bill for your deployment.
+
+### Operator checklist
+
+1. Serve the console publicly only over HTTPS, behind a TLS reverse proxy or tunnel you control. Plain HTTP is for LAN use only.
+2. Finish the setup wizard on a trusted network before publishing any port, proxy, or tunnel (see [First-run setup risk](#first-run-setup-risk)).
+3. Create a dedicated, minimal Home Assistant user and long-lived token used only by Giltza. Rotate the token periodically and after any suspected exposure. Never reuse it as an API token or admin credential.
+4. Give every guest the shortest expiry that works, plus schedules and per-entity use limits where they matter. Prefer deactivation (reversible) for temporary removal and deletion only when the access is permanently retired.
+5. Revoke or delete accesses you no longer need. Do not leave permanent, unlimited accesses lying around.
+6. Rotate links (`regenerate`) instead of forwarding old links. Remember that regeneration drops device bindings and starts a new 5-minute first-bind window, so hand the new link to the guest promptly.
+7. Unlink devices when a guest changes phone or a device is lost, stolen, or retired (see [Incident response](#incident-response)).
+8. Create separate API tokens per client with the least scope they need (`read` unless writes are required). Revoke tokens you no longer use, and never reuse the admin session cookie or the Home Assistant token as an API token.
+9. When the reverse proxy runs on another host, list it in `TRUSTED_PROXIES` and make sure the proxy sanitizes `X-Forwarded-For`. Preserve `Host` and forward `X-Forwarded-Proto`.
+10. Keep Giltza and Home Assistant updated. Run `bun audit` on your deployment and review the results; see the verification status in [Known limitations and residual risks](#known-limitations-and-residual-risks).
+11. Back up the database only in encrypted form, with access restricted to the application owner. Backups contain the Home Assistant token (or protect the PostgreSQL credentials) and all access definitions.
+12. Do not browse untrusted pages while signed in as administrator, and sign out (or let the 12-hour session expire) when finished on a shared machine.
+13. Review the Activity log regularly for unexpected failures, exhausted-limit hits, geofence rejections, and binds you do not recognise. Use the Security panel to inspect rate-limit buckets and unblock legitimate users you have verified.
+
+### Incident response
+
+Short, practical steps, in the order that limits damage first. All actions below are existing console/API features.
+
+- Leaked guest link: regenerate the link from the Access view or `POST /api/v1/guests/{slug}/regenerate` with a `write` token. Rotation invalidates the old link immediately and drops its device bindings, so the leaked URL and the previously bound device stop working. If the access should simply be off for now, deactivate it instead (console revoke/restore, or `PATCH {"active": false}`), which is reversible. Delete the access only when it is permanently retired.
+- Lost or stolen bound phone: in the console, unlink all devices for that access (the access's linked-devices action in the Access view, or the Devices device list for the guest), so the stored device-key hash can no longer be presented. Deactivate the access if the phone might be used before you can hand over a replacement, then reissue the link (regenerate, or unlink followed by a fresh bind within the new 5-minute window) for the replacement device. Also change the multi-device password if the access uses one and the phone may have known it.
+- Leaked API token: revoke it immediately in the API view (or via the admin token endpoint). Revocation takes effect on the next call. Check the token's `lastUsedAt` in the list and review the Activity log for actions you do not recognise, then issue a replacement token (least scope) only if the client still needs access.
+- Suspected Home Assistant token compromise: revoke and rotate the token in Home Assistant (profile security/long-lived tokens), then update the Giltza configuration (environment `HA_TOKEN` or Settings/wizard) with the new token. Review the Activity log for opens you did not authorise; note that Giltza's own activity records show guest-slug attempts, while direct Home Assistant misuse of the leaked token would appear in Home Assistant's own history. Giltza admin sessions are unaffected by the Home Assistant rotation (independent signing secret), so rotate the token for the Home Assistant side, not as a session remedy.
+- Suspected admin compromise: deactivate affected guest passes first (Access view revoke, or API `PATCH {"active": false}` with a still-trusted `write` token), then change the local administrator password and rotate `SESSION_SECRET` so existing session cookies stop verifying. Review the Activity log and the Security rate-limit panel, unlink devices and regenerate links for accesses you cannot account for, and revoke API tokens you did not create. Treat the database as exposed if the host or backups may have been read (rotate the Home Assistant token as above as well).
+
+## Programmatic API v1
+
+Giltza exposes a token-authenticated REST API so Home Assistant automations and your own scripts can inspect and manage guest passes without a browser session. For example, revoke a cleaner's access when you leave home, or create a temporary pass from a calendar automation.
+
+### API tokens
+
+Create and revoke tokens in the console's API view. A token is shown once at creation (`gz_...`); only its SHA-256 hash is stored. The list shows a short display prefix, scope, creation and last-used dates, and status. Scopes:
+
+- `read`: list and inspect guests, devices, activity, and status.
+- `write`: everything above, plus creating passes, activating or deactivating them, regenerating links, and setting personalised links.
+
+Revoking is immediate. Treat tokens like passwords. A leaked `write` token can manage passes within the exposed surface, but it cannot change Home Assistant connection settings, door definitions, or admin accounts. Never use the admin session cookie or your Home Assistant token as an API token. See [API and MCP tokens](#api-and-mcp-tokens) for storage, error codes, and limits.
+
+### Endpoints
+
+| Method and path | Scope | Description |
+|---|---|---|
+| `GET /api/v1/guests` | read | All guests (`valid`, `accessStatus`, granted `entities`) |
+| `POST /api/v1/guests` | write | Create a pass (same body as the console form) |
+| `GET /api/v1/guests/{slug}` | read | One guest |
+| `PATCH /api/v1/guests/{slug}` | write | `{"active": true/false}` to activate or deactivate (reversible) |
+| `POST /api/v1/guests/{slug}/regenerate` | write | Rotate the guest link (old one stops working, bindings dropped) |
+| `POST /api/v1/guests/{slug}/custom-link` | write | Set a personalised slug (for example `/guest/mikel`); drops bindings and starts a fresh bind window |
+| `GET /api/v1/devices` | read | Linked doors/devices with live Home Assistant state (`unknown` if Home Assistant is unreachable) |
+| `GET /api/v1/activity` | read | Access log: combinable filters, `X-Total-Count` header, CSV via `format=csv` |
+| `GET /api/v1/status` | read | Home Assistant connectivity and version, app version, public URL, counters |
+
+The first version intentionally has no guest DELETE and no full-edit PUT in v1. Deactivation is the reversible off switch.
+
+```bash
+BASE=http://localhost:8099/api/v1
+curl -H "Authorization: Bearer gz_..." "$BASE/guests"
+curl -X PATCH -H "Authorization: Bearer gz_..." -H "Content-Type: application/json" \
+  -d '{"active": false}' "$BASE/guests/<slug>"
+```
+
+Errors are JSON objects with `error` and `code` fields:
+
+| HTTP status | Codes | Meaning |
+|---|---|---|
+| 401 | `token_missing`, `token_invalid`, `token_revoked` | No token, unknown token, or revoked token |
+| 403 | `forbidden_scope` | A `read` token attempted a write operation |
+| 400 | `invalid_body`, `weak_password`, `invalid_slug`, `not_found` | Invalid request body or referenced entity |
+| 404 | `guest_not_found` | No guest with that slug |
+| 409 | `slug_taken` | Personalised slug already in use (custom-link only) |
+
+### Interactive documentation
+
+Open API documentation at the bottom of the console drawer, or from the Connection section of the API view. The Scalar reference is embedded in the console and also served standalone at `/docs`, with a built-in try-it console. Paste your token under Authentication to call the API from the browser. The OpenAPI 3.1 document lives at `/api/v1/openapi.json` (generated from `src/shared/openapi.ts`, kept in sync with the handlers in `src/shared/*-api.ts`).
+
+Home Assistant native entities (one switch, sensor, or button per person) are a planned integration built on this API. Until then, `rest_command` or any script with a `write` token covers automations.
+
+### MCP server
+
+The same tokens also unlock an MCP (Model Context Protocol) server for AI clients. It is mounted at `/mcp` (Streamable HTTP, stateless, JSON responses). The console MCP page shows the endpoint URL, the tool catalogue, and copy-ready connection snippets.
+
+Tools available to any valid token: `list_guests`, `get_guest`, `list_devices`, `get_activity`, `get_status`. Tools available only to `write` tokens: `create_guest`, `set_guest_active`, `regenerate_guest_link`, `set_custom_link`. Write tools are not registered for `read` tokens, so a read token does not see them in `tools/list`; calling one with a read token returns HTTP 403 `forbidden_scope`.
+
+```bash
+claude mcp add --transport http giltza http://localhost:8099/mcp \
+  --header "Authorization: Bearer gz_..."
+```
+
+## Database
+
+The database is created and migrated automatically on boot for both providers; no separate setup step is required.
+
+### SQLite database
+
+```dotenv
 DATABASE_PROVIDER=sqlite
 DATABASE_URL=bot.sqlite
 ```
 
-### PostgreSQL
+Defaults by mode: local runs use `bot.sqlite` in the working directory; Docker Compose uses `/app/data/bot.sqlite` in the `bot-data` volume; the add-on uses `/data/bot.sqlite`, which survives add-on updates and backups. The file is created with owner-only permissions (`0600`); see [Transport and deployment hardening](#transport-and-deployment-hardening).
 
-```
+### PostgreSQL database
+
+```dotenv
 DATABASE_PROVIDER=postgres
 DATABASE_URL=postgres://giltza:password@host:5432/giltza
+DB_PASSWORD=<strong-password>
 ```
+
+For the Compose `pg` profile, set `DB_PASSWORD` (generate with `openssl rand -base64 32`); Compose builds `DATABASE_URL` from it. The application also fails fast at boot if the password in `DATABASE_URL` is empty or `changeme`. In standalone setups `DATABASE_URL` carries the password itself.
 
 ### Drizzle commands
 
@@ -479,36 +613,15 @@ bun run db:migrate     # Run pending migrations
 bun run db:studio      # Open Drizzle Studio GUI
 ```
 
----
+Older databases are cleaned automatically on boot: legacy Telegram tables (`users`, `user_entities`, `pins`) and orphan config keys (`bot_token`, `telegram_enabled`, `admin_id`) are dropped. Guest access history (`access_log`) is kept.
 
-## 🌐 Multilingual
+## Multilingual
 
-Supported languages: `es` (Spanish, source), `en` (English), `pt`
-(Portuguese), `it` (Italian), `fr` (French), `de` (German), `eu` (Basque),
-`zh` (Chinese) and `ja` (Japanese) — nine in total.
+Supported languages (nine in total), with English first as the default: `en` English, `es` Spanish, `pt` Portuguese, `it` Italian, `fr` French, `de` German, `eu` Basque, `zh` Chinese, and `ja` Japanese.
 
-The console language toggles in the header. Web dictionaries live in
-`src/web/i18n/` and are kept in key parity across all nine languages
-(enforced by tests). Guest pages use the same dictionaries. The Scalar API
-reference at `/docs` keeps Scalar's own English UI; the spec descriptions
-are in English too.
+Selection: a dropdown selector in the console Settings view and on guest pages. The choice is stored in the `lang` cookie for one year. On first visit, before any choice is stored, the initial language is the browser language when supported (its primary subtag, so `es-ES` selects Spanish and `pt-BR` selects Portuguese) and English otherwise. Missing translations fall back to English. Web dictionaries live in `src/web/i18n/` and are kept in key parity across all nine languages, enforced by tests. Guest pages use the same dictionaries. The Scalar API reference at `/docs` keeps Scalar's own English UI, and the spec descriptions are in English too.
 
----
-
-## 🧹 Cleaning up
-
-Before committing, you can safely delete local SQLite journal files and editor settings:
-
-```bash
-rm bot.sqlite-shm bot.sqlite-wal
-rm -rf .vscode
-```
-
-These are auto-generated or local-only files. All are already in `.gitignore`.
-
----
-
-## 🛠️ Development
+## Development
 
 ```bash
 bun run dev:web       # Web console with hot reload
@@ -516,62 +629,58 @@ bun run dev:cron      # Expiry cron with watch mode
 bun run dev:seed      # Seed dev DB: skip the wizard, sample doors/guests, dummy HA
 bun run db:studio     # Browse database with Drizzle Studio
 bun test              # Unit tests (Bun; uses a throwaway test.sqlite)
-bun run test:e2e      # Playwright e2e (all APIs mocked — no DB or HA needed)
+bun run test:e2e      # Playwright e2e (all APIs mocked; no DB or HA needed)
 bun run build:web     # Production build
 ```
 
-`dev:seed` is the local-browsing shortcut: it creates a local admin
-(`dev` / `Dev12345!` when none exists yet — an existing account is kept),
-points HA at an unreachable dummy (`127.0.0.1:9`, which the app tolerates
-with `unknown` device states), marks setup as seen, and adds sample doors,
-guests and activity. It refuses to run when `SUPERVISOR_TOKEN` is set.
+`dev:seed` is the local-browsing shortcut. It creates a local admin (`dev` / `Dev12345!` when none exists yet; an existing account is kept), points Home Assistant at an unreachable dummy (`127.0.0.1:9`, which the app tolerates with `unknown` device states), marks setup as seen, and adds sample doors, guests, and activity. It refuses to run when `SUPERVISOR_TOKEN` is set. These seeded credentials are for local development only; never seed a deployed instance.
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) for branches, Conventional Commits,
-and how to run tests/build.
+See [CONTRIBUTING.md](CONTRIBUTING.md) for branches, Conventional Commits, canonical configuration (`src/env.ts`, plus `/data/options.json` in add-on mode; never use a relative SQLite path inside the container, persistent storage is `/data`), admin API auth rules, i18n parity, and how to run tests and the build.
 
-## 🔖 Releases (automated)
+Cleaning up before committing: local SQLite journal files and editor settings are safe to delete (they are already in `.gitignore`):
 
-Pushes to `main` run `semantic-release`: the version is derived from
-Conventional Commit messages (`feat:` → minor, `fix:` → patch), and
-`package.json`, `src/env.ts` (`APP_VERSION`), `config.yaml`, and
-`CHANGELOG.md` are bumped and tagged automatically. Never bump the version
-by hand — just write proper commit messages. Details in
-[CONTRIBUTING.md](CONTRIBUTING.md) (including the one-time GitHub
-workflow-permissions setup).
+```bash
+rm bot.sqlite-shm bot.sqlite-wal
+rm -rf .vscode
+```
+
+## Releases (automated)
+
+Pushes to `main` run the tests and the production build, then `semantic-release`. The version is derived from Conventional Commit messages (`feat:` to minor, `fix:`/`perf:` to patch, a `BREAKING CHANGE` in the body to major; `docs`, `test`, `chore`, `refactor`, and `ci` do not trigger a release by themselves). `package.json`, `src/env.ts` (`APP_VERSION`), `config.yaml`, and `CHANGELOG.md` are bumped and tagged automatically, and a GitHub release is created. Never bump the version by hand and never commit with a `release:` prefix; the release bot owns those commits. Details, including the one-time GitHub workflow-permissions setup, are in [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Project structure
 
-```
+```text
 src/
-├── cron.ts               # Guest-link expiry cron (runs next to the web server)
-├── env.ts                # Environment / add-on options resolution
-├── shared/
-│   ├── auth.ts           # Signed admin sessions
-│   ├── admin-auth.ts     # Ingress vs session admin check (+ dev bypass)
-│   ├── setup.ts          # Effective config + validation + HA probes
-│   ├── giltza.ts         # Guest expiry, HA actions, rate-limit helpers
-│   ├── ha-client.ts      # The single Home Assistant API client
-│   ├── geo.ts            # Geofencing helpers (geolib)
-│   ├── guest-password.ts # Multi-device password rules
-│   ├── user-agent.ts     # Browser/OS parsing for linked devices
-│   ├── guest-api.ts      # Shared guest cores (console + v1 API)
-│   ├── activity-api.ts   # Shared activity response (JSON/CSV + total header)
-│   ├── status-api.ts     # Shared status payload
-│   ├── device-api.ts     # Shared device list + live HA state
-│   ├── api-auth.ts       # Bearer API-token auth and scopes for /api/v1
-│   ├── openapi.ts        # OpenAPI 3.1 spec served at /api/v1/openapi.json
-│   ├── mcp.ts            # MCP server tools (shared cores, /api/mcp)
-│   └── local-account.ts  # Local admin account rules
-├── db/                   # Drizzle schemas (sqlite/pg): guests, entities, API tokens, access log, config
-└── web/
-    ├── components/       # AccessConsole (all views), ApiDocs (Scalar), SetupWizard, guest views, ui/ primitives
-    ├── pages/            # index/login/guest pages, docs.astro (Scalar), api/giltza/ (session APIs), api/v1/ (token APIs), mcp.ts (MCP endpoint)
-    └── i18n/             # es/en/pt/it/fr/de/eu/zh/ja dictionaries (key parity)
-scripts/dev-seed.ts       # Optional: seed the dev DB (skip wizard, sample data)
++-- cron.ts                # Guest-link expiry cron (runs next to the web server)
++-- env.ts                 # Environment / add-on options resolution
++-- shared/
+|   +-- auth.ts            # Signed admin sessions, session secret, logout revocation
+|   +-- admin-auth.ts      # Ingress vs session admin check, same-origin check, dev bypass
+|   +-- session-cookie.ts  # Session cookie attributes (Secure over HTTPS)
+|   +-- setup.ts           # Effective config + validation + HA probes
+|   +-- giltza.ts          # Guest expiry, HA re-exports, client-IP / trusted-proxy resolution
+|   +-- ha-client.ts       # The single Home Assistant API client
+|   +-- geo.ts             # Geofencing helpers (geolib haversine, accuracy filter)
+|   +-- guest-password.ts  # Guest multi-device password rules (shared with local admin)
+|   +-- rate-limit.ts      # Fixed-window in-memory limiters + registry for the security panel
+|   +-- user-agent.ts      # Browser/OS parsing for linked devices
+|   +-- guest-api.ts       # Shared guest cores (console + v1 API + MCP)
+|   +-- activity-api.ts    # Shared activity response (JSON/CSV + total header)
+|   +-- status-api.ts      # Shared status payload
+|   +-- device-api.ts      # Shared device list + live HA state
+|   +-- api-auth.ts        # Bearer API-token auth and scopes for /api/v1 and MCP
+|   +-- openapi.ts         # OpenAPI 3.1 spec served at /api/v1/openapi.json
+|   +-- mcp.ts             # MCP server tools (shared cores, served at /mcp)
+|   +-- local-account.ts   # Local admin account rules
++-- db/                    # Drizzle schemas (sqlite/pg): guests, entities, devices, API tokens, access log, config, local accounts
++-- web/
+|   +-- components/        # AccessConsole (all views), ApiDocs (Scalar), SetupWizard, guest views, ui/ primitives
+|   +-- pages/             # index/login/guest pages, docs.astro (Scalar), mcp.ts (MCP endpoint), api/giltza/ (session APIs), api/v1/ (token APIs)
+|   +-- i18n/              # es/en/pt/it/fr/de/eu/zh/ja dictionaries (key parity)
+scripts/dev-seed.ts        # Optional: seed the dev DB (skip wizard, sample data)
 ```
 
----
-
-## 📄 License
+## License
 
 Open source. Contributions welcome.
