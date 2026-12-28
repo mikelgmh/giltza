@@ -114,6 +114,45 @@ describe("PUT /api/giltza/guests/[slug]", () => {
     expect(plain.body.schedule).toBeNull();
   });
 
+  it("rejects invalid schedules with 400 invalid_schedule and stores nothing (T10)", async () => {
+    const guest = await db.createGuest({ name: "Schedule Invalid" });
+    const good = { mode: "daily", startTime: "09:00", endTime: "18:00" };
+    const ok = await putGuest(guest.slug, { expiryPreset: "custom", expiresAt: "2030-12-24 18:00:00", schedule: good }, cookies);
+    expect(ok.status).toBe(200);
+    expect(ok.body.schedule).toMatchObject({ mode: "daily" });
+
+    const invalid: Array<[string, unknown]> = [
+      ["unknown mode", { mode: "sometimes", startTime: "09:00", endTime: "18:00" }],
+      ["malformed time", { mode: "daily", startTime: "25:00", endTime: "18:00" }],
+      ["missing endTime", { mode: "daily", startTime: "09:00" }],
+      ["once end <= start", { mode: "once", startDate: "2030-12-24", startTime: "18:00", endDate: "2030-12-24", endTime: "09:00" }],
+      ["once unparseable date", { mode: "once", startDate: "2026-02-30", startTime: "09:00", endTime: "18:00" }],
+      ["custom day out of range", { mode: "custom", days: [7], startTime: "09:00", endTime: "18:00" }],
+      ["custom empty days", { mode: "custom", days: [], startTime: "09:00", endTime: "18:00" }],
+      ["non-object schedule", "daily"],
+    ];
+    for (const [label, schedule] of invalid) {
+      const { status, body } = await putGuest(guest.slug, { schedule }, cookies);
+      expect(status, label).toBe(400);
+      expect(body.code, label).toBe("invalid_schedule");
+      expect(body.error, label).toContain("Invalid schedule");
+      // The previously stored valid schedule is untouched by the rejection.
+      expect((await db.getGuestBySlug(guest.slug))!.schedule, label).toMatchObject({ mode: "daily" });
+    }
+  });
+
+  it("accepts an overnight recurring schedule via PUT (T10)", async () => {
+    const guest = await db.createGuest({ name: "Schedule Overnight" });
+    const schedule = { mode: "daily", startTime: "22:00", endTime: "06:00" };
+    const { status, body } = await putGuest(
+      guest.slug,
+      { expiryPreset: "custom", expiresAt: "2030-12-24 06:00:00", schedule },
+      cookies,
+    );
+    expect(status).toBe(200);
+    expect(body.schedule).toMatchObject({ mode: "daily", startTime: "22:00", endTime: "06:00" });
+  });
+
   it("returns 404 for an unknown slug", async () => {
     const { status, body } = await putGuest("no-existe-0000", { name: "Nadie" }, cookies);
     expect(status).toBe(404);

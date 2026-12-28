@@ -83,6 +83,20 @@ describe("deriveGuestAccessStatus (A06)", () => {
     expect(deriveGuestAccessStatus(guest({ schedule }), NOW)).toBe("fuera_de_horario");
   });
 
+  test("fuera_de_horario (never vigente): invalid stored schedules fail closed (T10)", () => {
+    const bad = [
+      guest({ schedule: { mode: "sometimes", startTime: "00:00", endTime: "23:59" } }),
+      guest({ schedule: { mode: "daily", startTime: "25:00", endTime: "18:00" } }),
+      guest({ schedule: { mode: "daily", startTime: "09:00" } }),
+      guest({ schedule: { mode: "once", startDate: "not-a-date", endTime: "18:00" } }),
+      guest({ schedule: "{corrupt" }),
+    ];
+    for (const g of bad) {
+      expect(deriveGuestAccessStatus(g, NOW)).toBe("fuera_de_horario");
+      expect(isGuestAccessValid(g, NOW)).toBe(false);
+    }
+  });
+
   test("invariant: vigente <=> isGuestAccessValid across the matrix", () => {
     const cases = [
       guest(),
@@ -94,6 +108,9 @@ describe("deriveGuestAccessStatus (A06)", () => {
       guest({ schedule: { mode: "once", startDate: ymd(day(2)), startTime: "09:00", endDate: ymd(day(2)), endTime: "18:00" } }),
       guest({ schedule: { mode: "once", startDate: ymd(day(-2)), startTime: "09:00", endDate: ymd(day(2)), endTime: "18:00" } }),
       guest({ schedule: { mode: "once", startDate: ymd(day(-5)), startTime: "09:00", endDate: ymd(day(-4)), endTime: "18:00" } }),
+      guest({ schedule: { mode: "sometimes", startTime: "00:00", endTime: "23:59" } }),
+      guest({ schedule: { mode: "daily", startTime: "22:00", endTime: "06:00" } }),
+      guest({ schedule: { mode: "custom", days: [7], startTime: "09:00", endTime: "18:00" } }),
     ];
     for (const g of cases) {
       expect(deriveGuestAccessStatus(g, NOW) === "vigente").toBe(isGuestAccessValid(g, NOW));

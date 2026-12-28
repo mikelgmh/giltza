@@ -152,6 +152,54 @@ describe("MCP endpoint (/api/mcp)", () => {
     expect((await db.getGuestBySlug(slug))?.active).toBeTruthy();
   });
 
+  // T10: create_guest schedule is a structured schema (not a free-form
+  // record). Structural violations fail SDK validation; cross-field rules
+  // (once end-after-start, calendar dates, required days/times) fail in
+  // the shared core with code invalid_schedule. Nothing invalid is stored.
+  it("rejects invalid create_guest schedules and accepts a valid overnight one (T10)", async () => {
+    const callCreate = (schedule: unknown) =>
+      rpc(
+        { jsonrpc: "2.0", id: 20, method: "tools/call", params: { name: "create_guest", arguments: { name: "MCP T10", schedule } } },
+        writeToken,
+      );
+    const rawText = (body: any): string => body?.result?.content?.[0]?.text ?? "";
+    const parsedText = (body: any): any => {
+      try { return JSON.parse(rawText(body)); } catch { return null; }
+    };
+
+    // Schema-level rejections (mode enum, time format, days range).
+    for (const schedule of [
+      { mode: "sometimes", startTime: "09:00", endTime: "18:00" },
+      { mode: "daily", startTime: "25:00", endTime: "18:00" },
+      { mode: "custom", days: [7], startTime: "09:00", endTime: "18:00" },
+      { mode: "custom", days: ["mon"], startTime: "09:00", endTime: "18:00" },
+    ]) {
+      const res = await callCreate(schedule);
+      expect(res.body?.result?.isError, JSON.stringify(schedule)).toBe(true);
+    }
+
+    // Shared-validator rejections (cross-field rules) carry invalid_schedule.
+    for (const schedule of [
+      { mode: "once", startDate: "2030-12-24", startTime: "18:00", endDate: "2030-12-24", endTime: "09:00" },
+      { mode: "once", startDate: "2026-02-30", startTime: "09:00", endTime: "18:00" },
+      { mode: "custom", startTime: "09:00", endTime: "18:00" },
+      { mode: "daily", startTime: "09:00" },
+    ]) {
+      const res = await callCreate(schedule);
+      expect(res.body?.result?.isError, JSON.stringify(schedule)).toBe(true);
+      expect(parsedText(res.body)?.code, JSON.stringify(schedule)).toBe("invalid_schedule");
+    }
+
+    const ok = await callCreate({ mode: "daily", startTime: "22:00", endTime: "06:00" });
+    expect(ok.body?.result?.isError).toBeUndefined();
+    const created = parsedText(ok.body);
+    expect(created.schedule).toMatchObject({ mode: "daily", startTime: "22:00", endTime: "06:00" });
+    const stored = (await db.getGuestBySlug(created.slug))!;
+    expect(stored.schedule).toMatchObject({ mode: "daily", startTime: "22:00", endTime: "06:00" });
+    expect(db.isGuestAccessValid(stored, new Date("2026-12-24T23:00:00"))).toBe(true);
+    expect(db.isGuestAccessValid(stored, new Date("2026-12-24T12:00:00"))).toBe(false);
+  });
+
   it("answers ping", async () => {
     const res = await rpc({ jsonrpc: "2.0", id: 9, method: "ping", params: {} }, readToken);
     expect(res.status).toBe(200);
