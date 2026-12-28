@@ -93,6 +93,7 @@ async function openConsole(page: Page, width: number): Promise<void> {
   await page.setViewportSize({ width, height: 950 });
   await mockApi(page);
   await page.goto("/", { waitUntil: "networkidle" });
+  if (width < 768) await page.getByTestId("mobile-drawer-toggle").click();
   await page.locator(".nav-item", { hasText: "Accesos" }).click();
   await expect(page.locator(".person-row").first()).toBeVisible();
 }
@@ -265,6 +266,7 @@ test("Personas 1024: per-cell labels hidden, real thead visible", async ({ page 
 
 async function openActivity(page: Page, width: number): Promise<void> {
   await openConsole(page, width);
+  if (width < 768) await page.getByTestId("mobile-drawer-toggle").click();
   await page.locator(".nav-item", { hasText: "Actividad" }).click();
   await expect(page.locator(".activity-panel .act-filters")).toBeVisible();
   await expect(page.locator(".activity-panel .event-row").first()).toBeVisible();

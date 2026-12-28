@@ -476,15 +476,41 @@ onBeforeUnmount(() => {
 const openMenuSlug = ref<string | null>(null);
 const view = ref<View>("inicio");
 const sidebarCollapsed = ref(false);
+/** Mobile-only: the sidebar becomes an off-canvas drawer (see aside classes). */
+const mobileDrawerOpen = ref(false);
 const searchOpen = ref(false);
+/** Mobile drawer palette (separate from the desktop topbar one). */
+const mobileSearchOpen = ref(false);
 function onSearchShortcut(e: KeyboardEvent): void {
+  if (e.key === "Escape") {
+    mobileDrawerOpen.value = false;
+    mobileSearchOpen.value = false;
+  }
   if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
     e.preventDefault();
+    if (window.matchMedia("(max-width: 767px)").matches) {
+      openMobileSearch();
+      return;
+    }
     searchOpen.value = !searchOpen.value;
     if (searchOpen.value) {
       void nextTick(() => document.getElementById("global-search-input")?.focus());
     }
   }
+}
+/** Mobile search icon: open the drawer and focus the search field inside it. */
+function openMobileSearch(): void {
+  mobileDrawerOpen.value = true;
+  mobileSearchOpen.value = true;
+  void nextTick(() => document.getElementById("mobile-search-input")?.focus());
+}
+
+function onMobileSearchKeydown(e: KeyboardEvent): void {
+  if (e.key === "Escape") {
+    mobileSearchOpen.value = false;
+    return;
+  }
+  onSearchKeydown(e);
 }
 onMounted(() => window.addEventListener("keydown", onSearchShortcut));
 onBeforeUnmount(() => window.removeEventListener("keydown", onSearchShortcut));
@@ -2325,6 +2351,9 @@ async function regenerateLink(slug: string) {
 }
 
 function setViewAndTop(next: View) {
+  mobileDrawerOpen.value = false;
+  mobileSearchOpen.value = false;
+  searchOpen.value = false;
   view.value = next;
   showForm.value = false;
   editingSlug.value = null;
@@ -2962,14 +2991,63 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
       </section>
     </template>
     <template v-else>
-    <aside class="sidebar shrink-0 p-2 pb-0 md:sticky md:top-0 md:h-dvh md:p-2">
-      <div :class="`flex w-full flex-col gap-2 rounded-xl border bg-card p-2 shadow-xs transition-[width] duration-200 md:h-full md:rounded-none md:border-0 md:shadow-none ${sidebarCollapsed ? 'md:w-[68px]' : 'md:w-60'}`">
+    <div v-if="mobileDrawerOpen" class="fixed inset-0 z-40 bg-black/50 md:hidden" @click="mobileDrawerOpen = false; mobileSearchOpen = false"></div>
+    <aside :class="`sidebar fixed inset-y-0 left-0 z-50 w-72 max-w-[85vw] transition-transform duration-200 md:sticky md:top-0 md:h-dvh md:w-auto md:max-w-none md:shrink-0 md:translate-x-0 ${mobileDrawerOpen ? 'translate-x-0' : '-translate-x-full'}`">
+      <div :class="`flex h-full w-full flex-col gap-2 overflow-y-auto border-r bg-card p-2 shadow-xl transition-[width] duration-200 md:border-0 md:shadow-none ${sidebarCollapsed ? 'md:w-[68px]' : 'md:w-60'}`">
       <Button variant="ghost" class="brand gap-2 px-2 text-lg font-semibold tracking-tight" :class="sidebarCollapsed ? 'justify-center md:justify-center' : 'justify-start'" type="button" :aria-label="t('c.brand.home')" @click="setViewAndTop('inicio')">
         <img class="brand-logo size-8 shrink-0" :src="logoUrl" alt="giltza" width="32" height="32" />
         <span :class="sidebarCollapsed ? 'md:hidden' : ''">giltza<span class="text-primary">.</span></span>
       </Button>
-      <div class="side-label hidden h-8 items-center px-2 text-xs font-medium text-muted-foreground md:flex" :class="sidebarCollapsed ? 'md:hidden' : ''">{{ t("c.space") }}</div>
-      <nav class="nav-list flex gap-1 overflow-x-auto md:flex-col" :aria-label="t('c.nav.mainLabel')">
+      <div class="relative md:hidden">
+        <Popover v-model:open="mobileSearchOpen">
+          <span class="pointer-events-none absolute top-1/2 left-3 z-10 -translate-y-1/2 text-muted-foreground"><Icon name="search" :size="15" /></span>
+          <PopoverAnchor as-child>
+            <Input
+              id="mobile-search-input"
+              v-model="query"
+              class="pl-9"
+              :placeholder="t('c.search')"
+              :aria-label="t('c.search')"
+              aria-haspopup="listbox"
+              :aria-expanded="mobileSearchOpen"
+              @focus="mobileSearchOpen = true"
+              @input="mobileSearchOpen = true"
+              @keydown="onMobileSearchKeydown"
+            />
+          </PopoverAnchor>
+          <PopoverContent align="start" :side-offset="6" class="w-[min(92vw,380px)] p-0">
+            <Command :search="query" :model-value="highlightValue" @update:model-value="(v: string) => (highlightValue = v)">
+              <CommandList>
+                <CommandEmpty>{{ t("c.searchEmpty") }}</CommandEmpty>
+                <CommandGroup v-if="palettePeople.length" :heading="t('c.searchPeople')">
+                  <CommandItem v-for="g in palettePeople" :key="g.slug" :value="`persona-${g.slug}`" @select="goToGuest(g)">
+                    <span class="avatar soft size-7 shrink-0 text-xs">{{ initialsOf(g.name) }}</span>
+                    <span class="min-w-0 flex-1 truncate">{{ g.name }}</span>
+                    <small class="shrink-0 text-xs text-muted-foreground">{{ relationLabel(g.relation) }}</small>
+                  </CommandItem>
+                </CommandGroup>
+                <CommandSeparator v-if="palettePeople.length && paletteDevices.length" />
+                <CommandGroup v-if="paletteDevices.length" :heading="t('c.searchDevices')">
+                  <CommandItem v-for="d in paletteDevices" :key="d.id" :value="`dispositivo-${d.id}`" @select="goToDevice()">
+                    <Icon name="lock-keyhole" :size="16" />
+                    <span class="min-w-0 flex-1 truncate">{{ d.name }}</span>
+                    <small class="shrink-0 text-xs text-muted-foreground">{{ d.domain }}</small>
+                  </CommandItem>
+                </CommandGroup>
+                <CommandSeparator v-if="palettePeople.length || paletteDevices.length" />
+                <CommandGroup v-if="paletteLinks.length" :heading="t('c.searchGo')">
+                  <CommandItem v-for="l in paletteLinks" :key="l.id" :value="l.id" @select="l.run">
+                    <Icon :name="l.icon" :size="16" />
+                    <span>{{ l.label }}</span>
+                  </CommandItem>
+                </CommandGroup>
+              </CommandList>
+            </Command>
+          </PopoverContent>
+        </Popover>
+      </div>
+      <div class="side-label flex h-8 items-center px-2 text-xs font-medium text-muted-foreground" :class="sidebarCollapsed ? 'md:hidden' : ''">{{ t("c.space") }}</div>
+      <nav class="nav-list flex flex-col gap-1" :aria-label="t('c.nav.mainLabel')">
         <Button
           v-for="item in navItems"
           :key="item.id"
@@ -2984,13 +3062,13 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
         </Button>
       </nav>
       <div class="mt-auto grid gap-2">
-        <div class="connection rounded-lg border bg-secondary/40 px-3 py-2 text-xs text-muted-foreground max-md:hidden" :class="sidebarCollapsed ? 'md:hidden' : ''">
+        <div class="connection rounded-lg border bg-secondary/40 px-3 py-2 text-xs text-muted-foreground" :class="sidebarCollapsed ? 'md:hidden' : ''">
           <strong class="block text-xs font-medium text-foreground">Home Assistant</strong>{{ haLine }}
         </div>
-        <Separator class="max-md:hidden" />
+        <Separator />
         <button
           type="button"
-          class="nav-item flex h-8 items-center gap-2 rounded-md px-2 text-left text-sm outline-none hover:bg-accent hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 max-md:hidden"
+          class="nav-item flex h-8 items-center gap-2 rounded-md px-2 text-left text-sm outline-none hover:bg-accent hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50"
           :class="[sidebarCollapsed ? 'md:justify-center' : 'justify-start', view === 'apidocs' ? 'bg-accent font-medium text-foreground' : 'text-muted-foreground']"
           :aria-label="t('c.nav.apiDocs')"
           :aria-current="view === 'apidocs' ? 'page' : undefined"
@@ -3009,7 +3087,7 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
           <Icon name="settings" :size="17" /><span :class="sidebarCollapsed ? 'md:hidden' : ''">{{ t("c.nav.settings") }}</span>
         </button>
       </div>
-      <div class="side-bottom hidden gap-2 md:grid">
+      <div class="side-bottom grid gap-2">
         <DropdownMenu v-if="showLocalSessionControls">
           <DropdownMenuTrigger as-child>
             <button type="button" class="profile profile-button flex w-full items-center gap-2 rounded-lg p-2 text-left outline-none hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50" :class="sidebarCollapsed ? 'md:justify-center' : ''" :aria-label="t('c.role.admin')">
@@ -3042,13 +3120,20 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
       </div>
     </aside>
 
-    <section class="workspace @container/main mx-2 mb-2 mt-2 grid min-w-0 flex-1 grid-cols-[minmax(0,1fr)] content-start gap-4 rounded-xl border bg-background shadow-xs md:ml-0 md:mt-2">
-      <header class="topbar flex h-12 min-w-0 items-center gap-2 border-b border-border px-4 lg:px-6">
+    <section class="workspace @container/main mx-2 mb-2 mt-2 grid min-w-0 flex-1 grid-cols-[minmax(0,1fr)] content-start gap-4 overflow-clip rounded-xl border bg-background shadow-xs md:ml-0 md:mt-2">
+      <header class="topbar sticky top-0 z-30 flex h-12 min-w-0 items-center gap-2 border-b border-border bg-background px-4 lg:px-6">
+        <Button variant="ghost" size="icon" class="shrink-0 md:hidden" type="button" data-testid="mobile-drawer-toggle" :aria-label="t('c.nav.toggleSidebar')" :aria-expanded="mobileDrawerOpen" @click="mobileDrawerOpen = !mobileDrawerOpen">
+          <Icon name="menu" :size="20" />
+        </Button>
+        <Button variant="ghost" class="gap-2 px-1 text-lg font-semibold tracking-tight md:hidden" type="button" :aria-label="t('c.brand.home')" @click="setViewAndTop('inicio')">
+          <img class="size-7" :src="logoUrl" alt="" aria-hidden="true" />
+          <span>giltza<span class="text-primary">.</span></span>
+        </Button>
         <Button variant="ghost" size="icon" class="hidden shrink-0 md:inline-flex -ml-1" type="button" :aria-label="t('c.nav.toggleSidebar')" @click="toggleSidebar">
           <Icon name="panel-left" :size="18" />
         </Button>
         <Separator orientation="vertical" class="mx-1 hidden data-[orientation=vertical]:h-4 sm:block" />
-        <Breadcrumb>
+        <Breadcrumb class="max-md:hidden">
           <BreadcrumbList>
             <BreadcrumbItem v-if="view !== 'inicio'" class="hidden md:inline-flex">
               <BreadcrumbLink href="#" @click.prevent="setViewAndTop('inicio')">{{ t("c.nav.inicio") }}</BreadcrumbLink>
@@ -3060,7 +3145,10 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
           </BreadcrumbList>
         </Breadcrumb>
         <div class="top-actions ml-auto flex items-center gap-2">
-          <div class="relative hidden w-56 sm:block lg:w-64">
+          <Button variant="ghost" size="icon" class="md:hidden" type="button" :aria-label="t('c.search')" @click="openMobileSearch()">
+            <Icon name="search" :size="18" />
+          </Button>
+          <div class="relative hidden w-56 md:block lg:w-64">
             <Popover v-model:open="searchOpen">
               <span class="pointer-events-none absolute top-1/2 left-3 z-10 -translate-y-1/2 text-muted-foreground"><Icon name="search" :size="15" /></span>
               <PopoverAnchor as-child>
@@ -3108,17 +3196,6 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
               </PopoverContent>
             </Popover>
           </div>
-          <Button v-if="showLocalSessionControls" variant="ghost" type="button" class="logout-button logout-mobile h-11 md:hidden" :disabled="loggingOut" @click="doLogout">
-            <Icon name="log-out" :size="16" /><span>{{ t("c.auth.logout") }}</span>
-          </Button>
-          <Select :model-value="lang" @update:model-value="(v: string | number) => setLang(String(v) as Lang)">
-            <SelectTrigger class="h-8 w-[104px] text-xs sm:w-[124px]" :aria-label="t('c.lang.switch')">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem v-for="l in LANGUAGE_OPTIONS" :key="l.code" :value="l.code">{{ l.label }}</SelectItem>
-            </SelectContent>
-          </Select>
         </div>
       </header>
       <div class="content grid grid-cols-[minmax(0,1fr)] content-start gap-4 px-4 py-4 md:gap-6 md:py-6 lg:px-6">
@@ -3291,7 +3368,7 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
                 <td class="person-cell px-4 py-3 max-[700px]:block">
                   <div class="person-inner flex items-center gap-3">
                     <div :class="`avatar avatar-${colorOf(person.slug)} size-9`">{{ initialsOf(person.name) }}</div>
-                    <div class="min-w-0">
+                    <div class="min-w-0 flex-1">
                       <strong class="block break-words" :title="person.name">{{ person.name }}</strong
                       ><small class="text-xs text-muted-foreground">{{ relationLabel(person.relation) }}</small>
                     </div>
@@ -3996,6 +4073,16 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
                 </Button>
               </span>
             </div>
+            <label class="login-field grid gap-1.5 text-sm font-medium">{{ t("c.lang.switch") }}
+              <Select :model-value="lang" @update:model-value="(v: string | number) => setLang(String(v) as Lang)">
+                <SelectTrigger class="w-full" :aria-label="t('c.lang.switch')">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem v-for="l in LANGUAGE_OPTIONS" :key="l.code" :value="l.code">{{ l.label }}</SelectItem>
+                </SelectContent>
+              </Select>
+            </label>
             <label class="login-field grid gap-1.5 text-sm font-medium">{{ t("c.setup.extLabel") }}
               <Input
                 id="settings-ext-url"

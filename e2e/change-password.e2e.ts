@@ -205,29 +205,33 @@ test("add-on: no account section in Ajustes and no sign-out button anywhere", as
   expect(state.logoutCalls).toBe(0);
 });
 
-test("mobile 390px: sign-out is in the topbar, at least 44px, visible without scroll or horizontal overflow, and lands on /login", async ({ page }) => {
+test("mobile 390px: sign-out lives in the drawer profile menu (not the topbar), fits the viewport, and lands on /login", async ({ page }) => {
   const state: MockState = { addon: false, session: true, password: STRONG, logoutCalls: 0, changeBodies: [] };
   await mockApi(page, state);
   await page.setViewportSize({ width: 390, height: 844 });
 
   await page.goto("/");
-  await expect(page.locator(".sidebar")).toBeVisible();
-
-  // The <=700px sidebar hides .side-bottom, so the visible twin is the topbar one.
-  await expect(page.locator(".sidebar .profile-button")).toBeHidden();
-  const mobileLogout = page.locator(".topbar .logout-button");
-  await expect(mobileLogout).toBeVisible();
-  await expect(mobileLogout).toHaveText(/Sign out/);
-  const box = await mobileLogout.boundingBox();
-  expect(box).not.toBeNull();
-  expect(box!.height).toBeGreaterThanOrEqual(44);
-  expect(box!.y).toBeGreaterThanOrEqual(0);
-  expect(box!.y + box!.height).toBeLessThanOrEqual(844);
+  // Mobile topbar is just logo + search; there is no topbar sign-out any more.
+  await expect(page.getByTestId("mobile-drawer-toggle")).toBeVisible();
+  await expect(page.locator(".topbar .logout-button")).toHaveCount(0);
 
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth);
   expect(overflow).toBeLessThanOrEqual(390);
 
-  await mobileLogout.click();
+  // Sign-out is reached through the drawer, like on desktop.
+  await page.getByTestId("mobile-drawer-toggle").click();
+  const profile = page.locator(".sidebar .profile-button");
+  await expect(profile).toBeVisible();
+  await profile.click();
+  const signOut = page.getByRole("menuitem", { name: /Sign out/ });
+  await expect(signOut).toBeVisible();
+  const box = await signOut.boundingBox();
+  expect(box).not.toBeNull();
+  expect(box!.y).toBeGreaterThanOrEqual(0);
+  expect(box!.y + box!.height).toBeLessThanOrEqual(844);
+  expect(box!.x + box!.width).toBeLessThanOrEqual(390);
+
+  await signOut.click();
   await expect(page).toHaveURL(/\/login$/);
   expect(state.logoutCalls).toBe(1);
   await expect(page.getByLabel("Username", { exact: true })).toBeVisible();

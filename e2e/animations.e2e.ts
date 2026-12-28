@@ -174,9 +174,11 @@ test("admin 390: view entrance present, no new horizontal overflow after switchi
   await page.emulateMedia({ colorScheme: "light", reducedMotion: "no-preference" });
   await mockAdminApi(page);
   await page.goto("/", { waitUntil: "networkidle" });
+  await page.getByTestId("mobile-drawer-toggle").click();
   await page.locator(".nav-item").nth(1).click();
   await expect(page.locator(".person-row").first()).toBeVisible();
   expect(await hOverflow(page)).toBeLessThanOrEqual(1);
+  await page.getByTestId("mobile-drawer-toggle").click();
   await page.locator(".nav-item").nth(3).click();
   await expect(page.locator(".activity-panel .act-filters")).toBeVisible();
   const panelAnim = await animOf(page, ".activity-panel");
@@ -189,6 +191,7 @@ test("admin reduced-motion: entrances compute to none and press transform stays 
   await page.emulateMedia({ colorScheme: "light", reducedMotion: "reduce" });
   await mockAdminApi(page);
   await page.goto("/", { waitUntil: "networkidle" });
+  await page.getByTestId("mobile-drawer-toggle").click();
   await page.locator(".nav-item").nth(1).click();
   await expect(page.locator(".person-row").first()).toBeVisible();
   expect((await animOf(page, ".metrics")).animationName).toBe("none");

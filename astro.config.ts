@@ -7,6 +7,9 @@ export default defineConfig({
   output: "server",
   adapter: node({ mode: "standalone" }),
   integrations: [vue()],
+  // The overlay bar sits over the mobile drawer bottom in dev (blocking
+  // clicks/e2e there); the app has its own UI, so keep it off entirely.
+  devToolbar: { enabled: false },
   srcDir: "src/web",
   publicDir: "src/web/public",
   outDir: "dist",

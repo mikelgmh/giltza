@@ -176,7 +176,7 @@
   "c.filter.revoked": "取り消済み",
   "c.filter.expired": "期限切れ",
   "c.filter.label": "ユーザーを絞り込み",
-  "c.search": "ユーザーを検索",
+  "c.search": "検索",
   "c.searchPeople": "ユーザー",
   "c.searchDevices": "デバイス",
   "c.searchGo": "移動先",

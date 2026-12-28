@@ -649,6 +649,7 @@ button {
 /* Banner de alcanzabilidad pública (accesos + ajustes). */
 .pub-banner {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
   border-radius: var(--radius-lg);
@@ -660,6 +661,8 @@ button {
 }
 .pub-banner.pub-ok { background: #eef6ee; color: #2f6b3a; border-color: #cfe4d2; }
 .pub-banner.pub-warn { background: var(--warning-bg); color: var(--warning); border-color: #ecd9a8; }
+.pub-banner > svg { flex-shrink: 0; }
+.pub-banner .pub-text { flex: 1 1 180px; min-width: 0; }
 .pub-banner .pub-actions { margin-left: auto; display: inline-flex; align-items: center; gap: 8px; }
 
 .flip { transform: rotate(180deg); }
@@ -694,5 +697,88 @@ select[data-slot="native-select"]:disabled {
 @media (max-width: 700px) {
   input, select, textarea {
     font-size: 16px !important;
+  }
+
+  /* Responsive tables: stack as labelled blocks. Leaving table layout
+     entirely (colgroup hidden) is essential: with table-fixed the desktop
+     column percentages keep squeezing the block cells to a few px. */
+  .people-table, .devices-table, .activity-table,
+  .people-table tbody, .devices-table tbody, .activity-table tbody,
+  .people-table tr, .devices-table tr, .activity-table tr,
+  .people-table td, .devices-table td, .activity-table td {
+    display: block;
+    width: auto;
+  }
+  .people-table colgroup, .devices-table colgroup, .activity-table colgroup {
+    display: none;
+  }
+
+  /* The stacked tables' grid wrappers must not size their implicit column
+     by max-content, or the section overflows the viewport to the right. */
+  .people-section, .devices-view {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  /* Compact mobile rows: primary field full width, the two secondary
+     fields side by side, actions on their own row — no tall empty cells. */
+  .people-table tr, .devices-table tr, .activity-table tr {
+    display: flex;
+    flex-wrap: wrap;
+  }
+  .people-table td, .devices-table td, .activity-table td {
+    flex: 1 1 100%;
+  }
+  .people-table .expiry-cell, .people-table .status-cell,
+  .activity-table td:nth-child(2), .activity-table td:nth-child(3) {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+  /* Devices: two rows of two (status+people, connection+actions). */
+  .devices-table td:nth-child(2), .devices-table td:nth-child(3),
+  .devices-table td:nth-child(4), .devices-table td:nth-child(5) {
+    flex: 1 1 50%;
+    min-width: 0;
+  }
+
+  /* Avisos (pub banner): standard alert shape — icon aligned with the
+     first text line, actions on their own row indented under the text. */
+  .pub-banner {
+    align-items: flex-start;
+  }
+  .pub-banner .pub-actions {
+    flex: 1 1 100%;
+    margin-left: 0;
+    padding-left: 22px;
+    flex-wrap: wrap;
+  }
+
+  /* Spanish-first mobile density: stacked table rows breathe much less. */
+  .people-table td, .devices-table td, .activity-table td {
+    padding-top: 6px;
+    padding-bottom: 6px;
+  }
+  .people-table tr > td:first-child, .devices-table tr > td:first-child, .activity-table tr > td:first-child {
+    padding-top: 10px;
+  }
+  .people-table tr > td:last-child, .devices-table tr > td:last-child, .activity-table tr > td:last-child {
+    padding-bottom: 10px;
+  }
+
+  /* Panel headers (Dispositivos/Ajustes): the action button drops to its
+     own full-width row instead of squeezing the title between icon/button. */
+  .view-panel-intro > button {
+    flex: 1 1 100%;
+  }
+
+  /* Segmented filters: one scrollable row, never a broken pill. */
+  .filter-tabs {
+    max-width: 100%;
+    min-width: 0;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+  }
+  .filter-tabs .filter-tab {
+    flex-shrink: 0;
+    white-space: nowrap;
   }
 }

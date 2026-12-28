@@ -130,6 +130,7 @@ test("Formulario admin 390/320: todos los campos visibles computan >=16px, sin o
   await page.route("**photon.komoot.io/**", (route) => route.abort());
   await mockAdmin(page);
   await page.goto("/", { waitUntil: "networkidle" });
+  await page.getByTestId("mobile-drawer-toggle").click();
   await page.locator(".nav-item", { hasText: "Access" }).click();
   await expect(page.locator(".person-row").first()).toBeVisible();
 
@@ -181,17 +182,20 @@ test("Admin 390: buscadores de Personas/Actividad/Descubrimiento, fechas, ajuste
   await page.setViewportSize({ width: 390, height: 900 });
   await mockAdmin(page);
   await page.goto("/", { waitUntil: "networkidle" });
+  await page.getByTestId("mobile-drawer-toggle").click();
   await page.locator(".nav-item", { hasText: "Access" }).click();
   await expect(page.locator(".person-row").first()).toBeVisible();
   await expectAllFieldsAtLeast16(page, ".table-toolbar .search-box input", "personas-search 390");
 
   // Activity: search + Desde/Hasta date inputs.
+  await page.getByTestId("mobile-drawer-toggle").click();
   await page.locator(".nav-item", { hasText: "Activity" }).click();
   await expect(page.locator(".act-filters .act-date input").first()).toBeVisible();
   await expectAllFieldsAtLeast16(page, ".act-filters input", "activity 390");
   expect(await hOverflow(page)).toBeLessThanOrEqual(1);
 
   // Devices: discovery search, then rename input + payload textarea on edit.
+  await page.getByTestId("mobile-drawer-toggle").click();
   await page.locator(".nav-item", { hasText: "Devices" }).click();
   await page.locator(".discover-button").click();
   await expect(page.locator(".device-search input")).toBeVisible();
@@ -203,6 +207,7 @@ test("Admin 390: buscadores de Personas/Actividad/Descubrimiento, fechas, ajuste
   await expectAllFieldsAtLeast16(page, ".device-name-input, .device-payload-input", "device-edit 390");
 
   // Settings: public URL + trusted proxies (.login-field inputs).
+  await page.getByTestId("mobile-drawer-toggle").click();
   await page.locator(".nav-item", { hasText: "Settings" }).click();
   await expect(page.locator("#settings-ext-url")).toBeVisible();
   await expectAllFieldsAtLeast16(page, ".login-field input", "settings 390");
