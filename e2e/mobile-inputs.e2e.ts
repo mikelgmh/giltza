@@ -143,7 +143,7 @@ test("Formulario admin 390/320: todos los campos visibles computan >=16px, sin o
   // (limit + reset, both passwords, geo search + lat/lng/radius).
   const frontDoorSwitch = page.getByRole("switch", { name: "Front door" });
   if ((await frontDoorSwitch.getAttribute("aria-checked")) !== "true") await frontDoorSwitch.click();
-  await page.getByRole("switch", { name: "Allow more than one device" }).click();
+  await page.getByRole("switch", { name: "Allow other devices with a password" }).click();
   await page.getByRole("switch", { name: "Restrict by location" }).click();
   await page.waitForTimeout(600);
   await expect(page.locator("#guest-geo-radius")).toBeVisible();
