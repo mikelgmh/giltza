@@ -1,3 +1,10 @@
+## [2.34.3](https://github.com/mikelgmh/giltza/compare/v2.34.2...v2.34.3) (2026-12-28)
+
+
+### Bug Fixes
+
+* **web:** apply activity filters automatically without refresh ([9283d05](https://github.com/mikelgmh/giltza/commit/9283d05f220c86104c5b4dc037bfcaac311dda12))
+
 ## [2.34.2](https://github.com/mikelgmh/giltza/compare/v2.34.1...v2.34.2) (2026-12-28)
 
 
