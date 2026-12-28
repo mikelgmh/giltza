@@ -1,3 +1,12 @@
+# [2.25.0](https://github.com/mikelgmh/giltza/compare/v2.24.1...v2.25.0) (2026-12-28)
+
+
+### Features
+
+* **auth:** POST /auth/change-password with session rotation and shared login rate-limit ([8bba71d](https://github.com/mikelgmh/giltza/commit/8bba71d885194b52f04da9a52ad9a4aa4a35b739))
+* **web:** admin account section in Ajustes and sign-out in sidebar/topbar (standalone only) ([3aef14f](https://github.com/mikelgmh/giltza/commit/3aef14fa5d240b021f5a8844123f036e3a170a1c))
+* **web:** complete vue-shadcn redesign with Home and Data pages, command palette and 9 languages ([93d6961](https://github.com/mikelgmh/giltza/commit/93d6961db454fe35bd28c2a365c480076eee3e1f)), closes [#1565c0](https://github.com/mikelgmh/giltza/issues/1565c0)
+
 ## [2.24.1](https://github.com/mikelgmh/giltza/compare/v2.24.0...v2.24.1) (2026-12-25)
 
 
