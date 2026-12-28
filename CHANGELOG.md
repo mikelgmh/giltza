@@ -1,3 +1,10 @@
+## [2.34.1](https://github.com/mikelgmh/giltza/compare/v2.34.0...v2.34.1) (2026-12-28)
+
+
+### Bug Fixes
+
+* **web:** require current password to enroll an admin passkey ([3948888](https://github.com/mikelgmh/giltza/commit/39488884ce122fe68ed6edb469b61fd3528d362e))
+
 # [2.34.0](https://github.com/mikelgmh/giltza/compare/v2.33.1...v2.34.0) (2026-12-28)
 
 
