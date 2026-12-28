@@ -26,6 +26,23 @@ jobs:
 
       - run: bun install --frozen-lockfile
 
+      # Audit gate: fail on high-or-above advisories in the lockfile.
+      # `bun audit` itself has no severity behaviour other than exit 1 when a
+      # finding at/above --audit-level exists, so the level filter does the
+      # gating (run plain `bun audit` locally for the full list).
+      # The single --ignore below is GHSA-fc4x-77cm-c82f (promzard <=4.0.0,
+      # high): upstream has published NO patched version (latest 4.0.0 is
+      # still in the affected range), and promzard is only reachable via
+      # semantic-release > @semantic-release/npm > npm > init-package-json
+      # interactive `npm init` prompting, which the release flow
+      # (npmPublish: false) and the production runtime never invoke. Remove
+      # the ignore as soon as promzard ships a fixed release or leaves the
+      # tree. The tar/glob/minimatch/css-select/css-what overrides in
+      # package.json clear the remaining advisories at lockfile level; the
+      # copies bundled inside the npm tarball are upstream artefacts.
+      - name: Audit dependencies (bun audit, fail on high+)
+        run: bun audit --audit-level=high --ignore=GHSA-fc4x-77cm-c82f
+
       - run: bun test --coverage --coverage-reporter=lcov
         env:
           HA_URL: https://homeassistant.example.com
