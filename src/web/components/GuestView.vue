@@ -458,8 +458,20 @@ const armTimers = ref<Record<string, number | undefined>>({});
 const armButtonRefs = ref<Record<string, HTMLButtonElement | null>>({});
 const sliderKnobRefs = ref<Record<string, HTMLElement | null>>({});
 
-/** Armed sliders silently disarm after 8s idle (no countdown bar, no message). */
+/** Armed sliders disarm after 8s idle; the timeout cancellation is
+ *  announced through the per-entity live message (see cancelSlider). */
 const ARM_TIMEOUT_MS = 8_000;
+
+/** Distinct accessible name for each door's arm button: the visible action
+ *  (or the cooldown wait) qualified with the door/entity name, so several
+ *  doors never announce identically. */
+function doorArmLabel(entity: GuestEntity): string {
+  const action =
+    openCooldownLeft.value > 0
+      ? t("g.open.wait", { n: openCooldownLeft.value })
+      : t(entityPres(entity).actionLabelKey);
+  return `${action}: ${entity.name}`;
+}
 
 function focusRef(el: HTMLElement | null | undefined): void {
   try {
@@ -490,14 +502,17 @@ function startArmTimer(entityId: string): void {
   clearArmTimer(entityId);
   armTimers.value[entityId] = window.setTimeout(() => {
     if (sliderMode(entityId) === "armed" && !opening.value[entityId] && !sliding.value[entityId]) {
-      cancelSlider(entityId);
+      cancelSlider(entityId, "timeout");
     }
   }, ARM_TIMEOUT_MS);
 }
 
-/** Disarm a slider without actuating: back to idle, focus to the arm button. */
-function cancelSlider(entityId: string): void {
+/** Disarm a slider without actuating: back to idle, focus to the arm button.
+ *  A timeout disarm (8s idle) also posts a neutral message to the entity's
+ *  role=status live region so screen-reader users hear why it closed. */
+function cancelSlider(entityId: string, reason?: "timeout"): void {
   if (opening.value[entityId]) return;
+  if (reason === "timeout") setEntityMessage(entityId, t("g.slideTimeout"), "neutral");
   clearArmTimer(entityId);
   sliding.value = { ...sliding.value, [entityId]: false };
   sliderState.value = { ...sliderState.value, [entityId]: "idle" };
@@ -1522,6 +1537,7 @@ async function retryGeoReading(): Promise<void> {
           class="guest-taken-fallback"
           readonly
           rows="4"
+          :aria-label="t('g.taken.fallbackLabel')"
           :model-value="takenAdminMessage"
           @focus="(e) => (e.currentTarget as HTMLTextAreaElement).select()"
         />
@@ -1650,6 +1666,7 @@ async function retryGeoReading(): Promise<void> {
                 style="left: 6px; width: calc(100% - 12px)"
                 type="button"
                 :disabled="!!opening[entity.entity_id] || (!info.deviceRegistered && !linkDone && !info.requirePasskey) || (info.hasGeo && geoStatus !== 'granted') || openCooldownLeft > 0"
+                :aria-label="doorArmLabel(entity)"
                 @click="armSlider(entity.entity_id)"
               >
                 <span class="flex items-center gap-2 font-medium whitespace-nowrap"><Icon name="lock-keyhole" :size="20" />{{ openCooldownLeft > 0 ? t("g.open.wait", { n: openCooldownLeft }) : t(entityPres(entity).actionLabelKey) }}</span>
@@ -1662,7 +1679,7 @@ async function retryGeoReading(): Promise<void> {
                 :style="{ left: `calc(6px + ${slideP[entity.entity_id] ?? 0} * (100% - 68px))` }"
                 :tabindex="opening[entity.entity_id] ? -1 : 0"
                 role="slider"
-                :aria-label="t('g.slide')"
+                :aria-label="t('g.door.slideFor', { name: entity.name })"
                 :aria-busy="!!opening[entity.entity_id]"
                 :aria-disabled="opening[entity.entity_id] ? 'true' : undefined"
                 :aria-valuemin="0"
@@ -1681,7 +1698,7 @@ async function retryGeoReading(): Promise<void> {
                 <Icon v-else name="arrow-right" :size="20" class="pop" />
               </div>
             </div>
-            <button v-if="sliderMode(entity.entity_id) === 'armed' && !opening[entity.entity_id]" type="button" class="h-6 justify-self-start text-xs text-muted-foreground underline-offset-4 transition-all duration-300 hover:underline" @click="cancelSlider(entity.entity_id)">{{ t("g.slideCancel") }}</button>
+            <button v-if="sliderMode(entity.entity_id) === 'armed' && !opening[entity.entity_id]" type="button" class="h-6 justify-self-start text-xs text-muted-foreground underline-offset-4 transition-all duration-300 hover:underline" :aria-label="`${t('g.slideCancel')}: ${entity.name}`" @click="cancelSlider(entity.entity_id)">{{ t("g.slideCancel") }}</button>
           </div>
           <div
             v-if="entityMessages[entity.entity_id]"
@@ -1722,12 +1739,13 @@ async function retryGeoReading(): Promise<void> {
         role="alertdialog"
         aria-modal="true"
         tabindex="-1"
+        aria-describedby="guest-geo-outside-body"
         :aria-label="t('g.geo.outsideTitle')"
       >
         <div class="qr-heading flex items-start justify-between gap-4">
           <div>
             <strong class="text-base">{{ t("g.geo.outsideTitle") }}</strong>
-            <p class="mt-1 mb-0 text-sm text-muted-foreground">{{ t("g.geo.outsideBody") }}</p>
+            <p id="guest-geo-outside-body" class="mt-1 mb-0 text-sm text-muted-foreground">{{ t("g.geo.outsideBody") }}</p>
           </div>
           <Button variant="ghost" size="icon" class="close-button shrink-0" type="button" :aria-label="t('g.geo.closeNotice')" @click="geoAlert = false"><Icon name="x" :size="18" /></Button>
         </div>
@@ -1743,12 +1761,13 @@ async function retryGeoReading(): Promise<void> {
         role="alertdialog"
         aria-modal="true"
         tabindex="-1"
+        aria-describedby="guest-geo-accuracy-body"
         :aria-label="t('g.geo.lowAccuracyTitle')"
       >
         <div class="qr-heading flex items-start justify-between gap-4">
           <div>
             <strong class="text-base">{{ t("g.geo.lowAccuracyTitle") }}</strong>
-            <p class="mt-1 mb-0 text-sm text-muted-foreground">{{ t("g.geo.lowAccuracyBody") }}</p>
+            <p id="guest-geo-accuracy-body" class="mt-1 mb-0 text-sm text-muted-foreground">{{ t("g.geo.lowAccuracyBody") }}</p>
           </div>
           <Button variant="ghost" size="icon" class="close-button shrink-0" type="button" :aria-label="t('g.geo.closeNotice')" @click="geoAccuracyAlert = false"><Icon name="x" :size="18" /></Button>
         </div>

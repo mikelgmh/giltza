@@ -499,6 +499,12 @@ let confirmReturnTo: HTMLElement | null = null;
 let formTrap: ModalTrapHandle | null = null;
 let qrTrap: ModalTrapHandle | null = null;
 let confirmTrap: ModalTrapHandle | null = null;
+const discoveryDialogRef = ref<HTMLElement | null>(null);
+let discoveryReturnTo: HTMLElement | null = null;
+let discoveryTrap: ModalTrapHandle | null = null;
+const drawerRef = ref<HTMLElement | null>(null);
+let drawerReturnTo: HTMLElement | null = null;
+let drawerTrap: ModalTrapHandle | null = null;
 
 /**
  * Element that invoked the dialog about to open, captured BEFORE it
@@ -563,6 +569,8 @@ onBeforeUnmount(() => {
   formTrap?.release();
   qrTrap?.release();
   confirmTrap?.release();
+  discoveryTrap?.release();
+  drawerTrap?.release();
   window.clearTimeout(actSearchTimer);
   stopBindWaitTimers();
   bindWaitTrap?.release();
@@ -596,10 +604,52 @@ function onSearchShortcut(e: KeyboardEvent): void {
 }
 /** Mobile search icon: open the drawer and focus the search field inside it. */
 function openMobileSearch(): void {
+  if (!mobileDrawerOpen.value) {
+    drawerReturnTo =
+      currentInvoker() ??
+      (document.querySelector('[data-testid="mobile-drawer-toggle"]') as HTMLElement | null);
+  }
   mobileDrawerOpen.value = true;
   mobileSearchOpen.value = true;
   void nextTick(() => document.getElementById("mobile-search-input")?.focus());
 }
+
+function toggleMobileDrawer(): void {
+  if (!mobileDrawerOpen.value) {
+    drawerReturnTo =
+      currentInvoker() ??
+      (document.querySelector('[data-testid="mobile-drawer-toggle"]') as HTMLElement | null);
+  }
+  mobileDrawerOpen.value = !mobileDrawerOpen.value;
+}
+
+/* Mobile drawer (T24): on the mobile breakpoint the open drawer traps focus
+ * like a modal (shared trap; Escape closes, focus returns to the invoker).
+ * On desktop the same aside is the permanent sidebar — no trap there. The
+ * closed drawer is visibility:hidden (template), hence keyboard-unreachable. */
+watch(mobileDrawerOpen, async (open) => {
+  if (open) {
+    if (!window.matchMedia("(max-width: 767px)").matches) return;
+    await nextTick();
+    const el = drawerRef.value;
+    if (el) {
+      drawerTrap = activateModalTrap(el, {
+        returnTo:
+          drawerReturnTo ??
+          (document.querySelector('[data-testid="mobile-drawer-toggle"]') as HTMLElement | null),
+        initialFocus: mobileSearchOpen.value ? "#mobile-search-input" : undefined,
+        onEscape: () => {
+          mobileDrawerOpen.value = false;
+          mobileSearchOpen.value = false;
+        },
+      });
+    }
+  } else {
+    drawerTrap?.release();
+    drawerTrap = null;
+    drawerReturnTo = null;
+  }
+});
 
 function onMobileSearchKeydown(e: KeyboardEvent): void {
   if (e.key === "Escape") {
@@ -719,6 +769,26 @@ const showDevicePicker = ref(false);
 const deviceSearch = ref("");
 const discoveredDevices = ref<DiscoverCandidate[] | null>(null);
 const scanning = ref(false);
+
+watch(showDevicePicker, async (open) => {
+  if (open) {
+    await nextTick();
+    const el = discoveryDialogRef.value;
+    if (el) {
+      discoveryTrap = activateModalTrap(el, {
+        returnTo: discoveryReturnTo,
+        initialFocus: "#discovery-search-input",
+        onEscape: () => {
+          showDevicePicker.value = false;
+        },
+      });
+    }
+  } else {
+    discoveryTrap?.release();
+    discoveryTrap = null;
+    discoveryReturnTo = null;
+  }
+});
 
 function pad(n: number): string {
   return String(n).padStart(2, "0");
@@ -2850,6 +2920,7 @@ function setViewAndTop(next: View) {
 }
 
 async function startDiscovery() {
+  if (!showDevicePicker.value) discoveryReturnTo = currentInvoker();
   showDevicePicker.value = true;
   deviceSearch.value = "";
   discFilter.value = "lock";
@@ -3463,7 +3534,10 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
                 </p>
                 <label class="login-field grid gap-1.5 text-sm font-medium">{{ t("c.setup.haTokenLabel") }}
                   <Input
+                    id="login-ha-token"
                     v-model="loginHaToken"
+                    :aria-invalid="notice ? 'true' : undefined"
+                    :aria-describedby="notice ? 'login-error' : undefined"
                     type="password"
                     autocomplete="current-password"
                     :placeholder="t('c.setup.haTokenPh')"
@@ -3474,7 +3548,10 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
               <template v-else>
                 <label class="login-field grid gap-1.5 text-sm font-medium">{{ t("c.auth.username") }}
                   <Input
+                    id="login-username"
                     v-model="loginUsername"
+                    :aria-invalid="notice ? 'true' : undefined"
+                    :aria-describedby="notice ? 'login-error' : undefined"
                     type="text"
                     autocomplete="username"
                     spellcheck="false"
@@ -3483,14 +3560,17 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
                 </label>
                 <label class="login-field grid gap-1.5 text-sm font-medium">{{ t("c.auth.password") }}
                   <Input
+                    id="login-password"
                     v-model="loginPassword"
+                    :aria-invalid="notice ? 'true' : undefined"
+                    :aria-describedby="notice ? 'login-error' : undefined"
                     type="password"
                     autocomplete="current-password"
                     @keyup.enter="doLogin"
                   />
                 </label>
               </template>
-              <p v-if="notice" class="login-error m-0 flex items-center gap-1.5 text-sm text-destructive" role="alert"><Icon name="x" :size="14" /> {{ notice }}</p>
+              <p v-if="notice" id="login-error" class="login-error m-0 flex items-center gap-1.5 text-sm text-destructive" role="alert"><Icon name="x" :size="14" /> {{ notice }}</p>
               <div class="login-actions">
                 <Button
                   type="button"
@@ -3549,34 +3629,43 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
             <div class="login-body grid gap-4 px-6 pt-4 pb-6">
               <label class="login-field grid gap-1.5 text-sm font-medium">{{ t("c.auth.username") }}
                 <Input
+                  id="create-username"
                   v-model="newUsername"
+                  :aria-invalid="createErrors.localUsername ? 'true' : undefined"
+                  :aria-describedby="createErrors.localUsername ? 'create-username-error' : undefined"
                   type="text"
                   autocomplete="username"
                   spellcheck="false"
                   @input="delete createErrors.localUsername"
                 />
               </label>
-              <p v-if="createErrors.localUsername" class="login-error m-0 flex items-center gap-1.5 text-sm text-destructive" role="alert"><Icon name="x" :size="14" /> {{ createErrors.localUsername }}</p>
+              <p v-if="createErrors.localUsername" id="create-username-error" class="login-error m-0 flex items-center gap-1.5 text-sm text-destructive" role="alert"><Icon name="x" :size="14" /> {{ createErrors.localUsername }}</p>
               <label class="login-field grid gap-1.5 text-sm font-medium">{{ t("c.auth.password") }}
                 <Input
+                  id="create-password"
                   v-model="newPassword"
+                  :aria-invalid="createErrors.localPassword ? 'true' : undefined"
+                  :aria-describedby="createErrors.localPassword ? 'create-password-error' : undefined"
                   type="password"
                   autocomplete="new-password"
                   @input="delete createErrors.localPassword"
                   @keyup.enter="doCreateLocalAccount"
                 />
               </label>
-              <p v-if="createErrors.localPassword" class="login-error m-0 flex items-center gap-1.5 text-sm text-destructive" role="alert"><Icon name="x" :size="14" /> {{ createErrors.localPassword }}</p>
+              <p v-if="createErrors.localPassword" id="create-password-error" class="login-error m-0 flex items-center gap-1.5 text-sm text-destructive" role="alert"><Icon name="x" :size="14" /> {{ createErrors.localPassword }}</p>
               <label class="login-field grid gap-1.5 text-sm font-medium">{{ t("c.auth.confirmPassword") }}
                 <Input
+                  id="create-password-confirm"
                   v-model="newPasswordConfirm"
+                  :aria-invalid="createErrors.localPasswordConfirm ? 'true' : undefined"
+                  :aria-describedby="createErrors.localPasswordConfirm ? 'create-password-confirm-error' : undefined"
                   type="password"
                   autocomplete="new-password"
                   @input="delete createErrors.localPasswordConfirm"
                   @keyup.enter="doCreateLocalAccount"
                 />
               </label>
-              <p v-if="createErrors.localPasswordConfirm" class="login-error m-0 flex items-center gap-1.5 text-sm text-destructive" role="alert"><Icon name="x" :size="14" /> {{ createErrors.localPasswordConfirm }}</p>
+              <p v-if="createErrors.localPasswordConfirm" id="create-password-confirm-error" class="login-error m-0 flex items-center gap-1.5 text-sm text-destructive" role="alert"><Icon name="x" :size="14" /> {{ createErrors.localPasswordConfirm }}</p>
               <p class="login-note m-0 flex items-start gap-2 rounded-lg bg-secondary p-3 text-xs text-secondary-foreground">
                 <Icon name="key-round" :size="14" /> {{ t("c.setup.localNote") }}
               </p>
@@ -3598,8 +3687,9 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
       </section>
     </template>
     <template v-else>
+    <a href="#main-content" class="skip-link">{{ t("c.skipToContent") }}</a>
     <div v-if="mobileDrawerOpen" class="fixed inset-0 z-40 bg-black/50 md:hidden" @click="mobileDrawerOpen = false; mobileSearchOpen = false"></div>
-    <aside :class="`sidebar fixed inset-y-0 left-0 z-50 w-72 max-w-[85vw] transition-transform duration-200 md:sticky md:top-0 md:h-dvh md:w-auto md:max-w-none md:shrink-0 md:translate-x-0 ${mobileDrawerOpen ? 'translate-x-0' : '-translate-x-full'}`">
+    <aside id="mobile-drawer" ref="drawerRef" tabindex="-1" :class="`sidebar fixed inset-y-0 left-0 z-50 w-72 max-w-[85vw] transition-[transform,visibility] duration-200 md:sticky md:top-0 md:h-dvh md:w-auto md:max-w-none md:shrink-0 md:visible md:translate-x-0 ${mobileDrawerOpen ? 'visible translate-x-0' : 'invisible -translate-x-full'}`">
       <div :class="`flex h-full w-full flex-col gap-2 overflow-y-auto border-r bg-card p-2 shadow-xl transition-[width] duration-200 md:border-0 md:shadow-none ${sidebarCollapsed ? 'md:w-[68px]' : 'md:w-60'}`">
       <Button variant="ghost" class="brand gap-2 px-2 text-lg font-semibold tracking-tight" :class="sidebarCollapsed ? 'justify-center md:justify-center' : 'justify-start'" type="button" :aria-label="t('c.brand.home')" @click="setViewAndTop('inicio')">
         <img class="brand-logo size-8 shrink-0" :src="logoUrl" alt="giltza" width="32" height="32" />
@@ -3615,8 +3705,11 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
               class="pl-9"
               :placeholder="t('c.search')"
               :aria-label="t('c.search')"
+              role="combobox"
               aria-haspopup="listbox"
               :aria-expanded="mobileSearchOpen"
+              :aria-controls="mobileSearchOpen ? 'palette-mobile-scroll' : undefined"
+              :aria-activedescendant="mobileSearchOpen && highlightValue ? `palette-mobile-${highlightValue}` : undefined"
               @focus="mobileSearchOpen = true"
               @input="mobileSearchOpen = true"
               @keydown="onMobileSearchKeydown"
@@ -3624,10 +3717,10 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
           </PopoverAnchor>
           <PopoverContent align="start" :side-offset="6" class="w-[min(92vw,380px)] p-0">
             <Command :search="query" :model-value="highlightValue" @update:model-value="(v: string) => (highlightValue = v)">
-              <CommandList>
+              <CommandList id="palette-mobile-scroll">
                 <CommandEmpty>{{ t("c.searchEmpty") }}</CommandEmpty>
                 <CommandGroup v-if="palettePeople.length" :heading="t('c.searchPeople')">
-                  <CommandItem v-for="g in palettePeople" :key="g.slug" :value="`persona-${g.slug}`" @select="goToGuest(g)">
+                  <CommandItem v-for="g in palettePeople" :key="g.slug" :item-id="`palette-mobile-persona-${g.slug}`" :value="`persona-${g.slug}`" @select="goToGuest(g)">
                     <span class="avatar soft size-7 shrink-0 text-xs">{{ initialsOf(g.name) }}</span>
                     <span class="min-w-0 flex-1 truncate">{{ g.name }}</span>
                     <small class="shrink-0 text-xs text-muted-foreground">{{ relationLabel(g.relation) }}</small>
@@ -3635,7 +3728,7 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
                 </CommandGroup>
                 <CommandSeparator v-if="palettePeople.length && paletteDevices.length" />
                 <CommandGroup v-if="paletteDevices.length" :heading="t('c.searchDevices')">
-                  <CommandItem v-for="d in paletteDevices" :key="d.id" :value="`dispositivo-${d.id}`" @select="goToDevice()">
+                  <CommandItem v-for="d in paletteDevices" :key="d.id" :item-id="`palette-mobile-dispositivo-${d.id}`" :value="`dispositivo-${d.id}`" @select="goToDevice()">
                     <Icon name="lock-keyhole" :size="16" />
                     <span class="min-w-0 flex-1 truncate">{{ d.name }}</span>
                     <small class="shrink-0 text-xs text-muted-foreground">{{ d.domain }}</small>
@@ -3643,7 +3736,7 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
                 </CommandGroup>
                 <CommandSeparator v-if="palettePeople.length || paletteDevices.length" />
                 <CommandGroup v-if="paletteLinks.length" :heading="t('c.searchGo')">
-                  <CommandItem v-for="l in paletteLinks" :key="l.id" :value="l.id" @select="l.run">
+                  <CommandItem v-for="l in paletteLinks" :key="l.id" :item-id="`palette-mobile-${l.id}`" :value="l.id" @select="l.run">
                     <Icon :name="l.icon" :size="16" />
                     <span>{{ l.label }}</span>
                   </CommandItem>
@@ -3727,9 +3820,9 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
       </div>
     </aside>
 
-    <section class="workspace @container/main mx-2 mb-2 mt-2 grid min-w-0 flex-1 grid-cols-[minmax(0,1fr)] content-start gap-4 overflow-clip rounded-xl border bg-background shadow-xs md:ml-0 md:mt-2">
+    <section id="main-content" tabindex="-1" class="workspace @container/main mx-2 mb-2 mt-2 grid min-w-0 flex-1 grid-cols-[minmax(0,1fr)] content-start gap-4 overflow-clip rounded-xl border bg-background shadow-xs md:ml-0 md:mt-2">
       <header class="topbar sticky top-0 z-30 flex h-12 min-w-0 items-center gap-2 border-b border-border bg-background px-4 lg:px-6">
-        <Button variant="ghost" size="icon" class="shrink-0 md:hidden" type="button" data-testid="mobile-drawer-toggle" :aria-label="t('c.nav.toggleSidebar')" :aria-expanded="mobileDrawerOpen" @click="mobileDrawerOpen = !mobileDrawerOpen">
+        <Button variant="ghost" size="icon" class="shrink-0 md:hidden" type="button" data-testid="mobile-drawer-toggle" aria-controls="mobile-drawer" :aria-label="t('c.nav.toggleSidebar')" :aria-expanded="mobileDrawerOpen" @click="toggleMobileDrawer()">
           <Icon name="menu" :size="20" />
         </Button>
         <Button variant="ghost" class="gap-2 px-1 text-lg font-semibold tracking-tight md:hidden" type="button" :aria-label="t('c.brand.home')" @click="setViewAndTop('inicio')">
@@ -3765,8 +3858,11 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
                   class="pl-9"
                   :placeholder="t('c.search')"
                   :aria-label="t('c.search')"
+                  role="combobox"
                   aria-haspopup="listbox"
                   :aria-expanded="searchOpen"
+                  :aria-controls="searchOpen ? 'palette-desktop-scroll' : undefined"
+                  :aria-activedescendant="searchOpen && highlightValue ? `palette-desktop-${highlightValue}` : undefined"
                   @focus="searchOpen = true"
                   @input="searchOpen = true"
                   @keydown="onSearchKeydown"
@@ -3774,10 +3870,10 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
               </PopoverAnchor>
               <PopoverContent align="start" :side-offset="6" class="w-[min(92vw,380px)] p-0">
                 <Command :search="query" :model-value="highlightValue" @update:model-value="(v: string) => (highlightValue = v)">
-                  <CommandList>
+                  <CommandList id="palette-desktop-scroll">
                     <CommandEmpty>{{ t("c.searchEmpty") }}</CommandEmpty>
                     <CommandGroup v-if="palettePeople.length" :heading="t('c.searchPeople')">
-                      <CommandItem v-for="g in palettePeople" :key="g.slug" :value="`persona-${g.slug}`" @select="goToGuest(g)">
+                      <CommandItem v-for="g in palettePeople" :key="g.slug" :item-id="`palette-desktop-persona-${g.slug}`" :value="`persona-${g.slug}`" @select="goToGuest(g)">
                         <span class="avatar soft size-7 shrink-0 text-xs">{{ initialsOf(g.name) }}</span>
                         <span class="min-w-0 flex-1 truncate">{{ g.name }}</span>
                         <small class="shrink-0 text-xs text-muted-foreground">{{ relationLabel(g.relation) }}</small>
@@ -3785,7 +3881,7 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
                     </CommandGroup>
                     <CommandSeparator v-if="palettePeople.length && paletteDevices.length" />
                     <CommandGroup v-if="paletteDevices.length" :heading="t('c.searchDevices')">
-                      <CommandItem v-for="d in paletteDevices" :key="d.id" :value="`dispositivo-${d.id}`" @select="goToDevice()">
+                      <CommandItem v-for="d in paletteDevices" :key="d.id" :item-id="`palette-desktop-dispositivo-${d.id}`" :value="`dispositivo-${d.id}`" @select="goToDevice()">
                         <Icon name="lock-keyhole" :size="16" />
                         <span class="min-w-0 flex-1 truncate">{{ d.name }}</span>
                         <small class="shrink-0 text-xs text-muted-foreground">{{ d.domain }}</small>
@@ -3793,7 +3889,7 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
                     </CommandGroup>
                     <CommandSeparator v-if="palettePeople.length || paletteDevices.length" />
                     <CommandGroup v-if="paletteLinks.length" :heading="t('c.searchGo')">
-                      <CommandItem v-for="l in paletteLinks" :key="l.id" :value="l.id" @select="l.run">
+                      <CommandItem v-for="l in paletteLinks" :key="l.id" :item-id="`palette-desktop-${l.id}`" :value="l.id" @select="l.run">
                         <Icon :name="l.icon" :size="16" />
                         <span>{{ l.label }}</span>
                       </CommandItem>
@@ -4163,8 +4259,8 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
               <span><strong>{{ status?.haConnected ? t("c.ha.connected") + "." : t("c.ha.offline") + "." }}</strong> {{ status?.haConnected ? t("c.dev.noteOn") : t("c.dev.noteOff") }}</span>
             </div>
           </div>
-          <div v-if="showDevicePicker" class="qr-overlay fixed inset-0 z-50 grid place-items-center overflow-y-auto bg-black/40 p-4" @click.self="showDevicePicker = false" @keydown.escape="showDevicePicker = false">
-          <section class="discovery-panel grid max-h-[90dvh] w-full max-w-lg gap-4 overflow-y-auto rounded-2xl border bg-background p-6 shadow-lg outline-none" role="dialog" aria-modal="true" aria-labelledby="discovery-title">
+          <div v-if="showDevicePicker" class="qr-overlay fixed inset-0 z-50 grid place-items-center overflow-y-auto bg-black/40 p-4" @click.self="showDevicePicker = false">
+          <section ref="discoveryDialogRef" tabindex="-1" class="discovery-panel grid max-h-[90dvh] w-full max-w-lg gap-4 overflow-y-auto rounded-2xl border bg-background p-6 shadow-lg outline-none" role="dialog" aria-modal="true" aria-labelledby="discovery-title">
             <div class="discovery-heading flex items-center gap-3">
               <span class="lock-icon soft grid size-11 shrink-0 place-items-center rounded-full"><Icon name="search" :size="17" /></span>
               <div class="min-w-0 flex-1">
@@ -4187,6 +4283,7 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
             </div>
             <label class="device-search relative block"
               ><span class="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-muted-foreground"><Icon name="search" :size="16" /></span><Input
+                id="discovery-search-input"
                 v-model="deviceSearch"
                 autofocus
                 type="search"
@@ -5105,7 +5202,7 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
                   <h2 class="m-0 text-sm font-medium">{{ t("c.link.title") }}</h2>
                   <div class="flex items-center gap-1 rounded-lg border bg-secondary/40 px-3">
                     <span class="shrink-0 font-mono text-xs text-muted-foreground">{{ linkPrefix }}</span>
-                    <Input id="guest-custom-slug" v-model="customSlugInput" class="min-w-0 flex-1 border-0 bg-transparent px-0 font-mono text-xs shadow-none focus-visible:border-transparent focus-visible:ring-0 sm:text-xs" placeholder="familia-visita-2026" maxlength="50" autocomplete="off" spellcheck="false" :aria-label="t('c.link.customLabel')" @keyup.enter="applyCustomSlug" />
+                    <Input id="guest-custom-slug" v-model="customSlugInput" class="min-w-0 flex-1 border-0 bg-transparent px-0 font-mono text-xs shadow-none sm:text-xs" placeholder="familia-visita-2026" maxlength="50" autocomplete="off" spellcheck="false" :aria-label="t('c.link.customLabel')" @keyup.enter="applyCustomSlug" />
                     <span v-if="isEditing" class="flex shrink-0 items-center gap-1">
                       <Button variant="ghost" size="icon" type="button" class="size-7" :aria-label="t('c.qr.copy')" :title="t('c.qr.copy')" @click="copyLink(editingSlug ?? '')"><Icon name="link-2" :size="14" /></Button>
                       <Button variant="ghost" size="icon" type="button" class="size-7" :aria-label="t('c.qr.title')" :title="t('c.qr.title')" @click="openQr(editingSlug ?? '')"><Icon name="qr-code" :size="14" /></Button>
@@ -5478,11 +5575,11 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
       </div>
     </div>
     <div v-if="confirmDialog" class="qr-overlay confirm-overlay fixed inset-0 z-50 grid place-items-center overflow-auto bg-black/40 p-4" @click.self="closeConfirm">
-      <div ref="confirmDialogRef" tabindex="-1" class="qr-dialog confirm-dialog grid w-full max-w-sm gap-4 rounded-2xl border bg-background p-6 shadow-lg outline-none" role="alertdialog" aria-modal="true" :aria-label="confirmDialog.title">
+      <div ref="confirmDialogRef" tabindex="-1" class="qr-dialog confirm-dialog grid w-full max-w-sm gap-4 rounded-2xl border bg-background p-6 shadow-lg outline-none" role="alertdialog" aria-modal="true" aria-describedby="confirm-dialog-body" :aria-label="confirmDialog.title">
         <div class="qr-heading flex items-start justify-between gap-4">
           <div>
             <strong class="text-lg font-semibold">{{ confirmDialog.title }}</strong>
-            <p class="m-0 mt-0.5 text-sm text-muted-foreground">{{ confirmDialog.body }}</p>
+            <p id="confirm-dialog-body" class="m-0 mt-0.5 text-sm text-muted-foreground">{{ confirmDialog.body }}</p>
           </div>
           <Button variant="ghost" size="icon" class="close-button shrink-0" type="button" :aria-label="t('c.qr.close')" :disabled="confirmBusy" @click="closeConfirm"><Icon name="x" :size="18" /></Button>
         </div>

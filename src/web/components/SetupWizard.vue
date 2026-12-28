@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { computed, ref } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, ref } from "vue";
 import { apiUrl } from "../lib/api";
 import { useI18n } from "../lib/i18n";
 import Icon from "./Icon.vue";
 import { Button } from "./ui/button";
 import { Input } from "./ui/input";
+import { activateModalTrap, type ModalTrapHandle } from "../lib/focus-trap";
 import { isValidTrustedProxies } from "@/shared/trusted-proxies";
 import { isValidLocalPassword, isValidLocalUsername } from "@/shared/local-account";
 import type { SetupValues } from "@/shared/setup";
@@ -323,6 +324,29 @@ async function skip(): Promise<void> {
   await save();
 }
 
+/* Modal focus trap (T24): the overlay is declared role=dialog aria-modal,
+ * so it gets the shared trap — initial focus inside, Tab cycling, Escape
+ * closes only when the wizard is dismissible (a forced first setup has no
+ * close affordance and Escape must not dismiss it either). Focus returns
+ * to the invoking element on unmount via release(). */
+const overlayRef = ref<HTMLElement | null>(null);
+let trap: ModalTrapHandle | null = null;
+onMounted(async () => {
+  await nextTick();
+  const el = overlayRef.value;
+  if (el) {
+    trap = activateModalTrap(el, {
+      onEscape: () => {
+        if (props.dismissible) emit("close");
+      },
+    });
+  }
+});
+onBeforeUnmount(() => {
+  trap?.release();
+  trap = null;
+});
+
 /** Which input fields belong to each step (to jump to server-reported errors). */
 function stepFields(s: Step): string[] {
   if (s === "account") return ["localUsername", "localPassword", "localPasswordConfirm"];
@@ -332,7 +356,7 @@ function stepFields(s: Step): string[] {
 </script>
 
 <template>
-  <div class="setup-overlay fixed inset-0 z-50 grid place-items-center overflow-auto bg-muted p-4" role="dialog" aria-modal="true" :aria-label="t('c.setup.title')">
+  <div ref="overlayRef" tabindex="-1" class="setup-overlay fixed inset-0 z-50 grid place-items-center overflow-auto bg-muted p-4" role="dialog" aria-modal="true" :aria-label="t('c.setup.title')">
     <div class="setup-card relative grid w-full max-w-lg gap-5 rounded-2xl border bg-card p-6 shadow-sm">
       <Button v-if="dismissible" variant="ghost" size="icon" type="button" class="close-button setup-close absolute top-4 right-4" :aria-label="t('c.setup.close')" @click="emit('close')">
         <Icon name="x" :size="18" />
@@ -374,48 +398,59 @@ function stepFields(s: Step): string[] {
           </p>
           <label class="setup-field grid gap-1.5 text-sm font-medium">{{ t("c.auth.username") }}
             <Input
+              id="setup-local-username"
               v-model="localUsername"
+              :aria-invalid="fieldErrors.localUsername ? 'true' : undefined"
+              :aria-describedby="fieldErrors.localUsername ? 'setup-local-username-error' : undefined"
               type="text"
               autocomplete="username"
               spellcheck="false"
               @input="clearFieldError('localUsername')"
             />
           </label>
-          <p v-if="fieldErrors.localUsername" class="setup-error m-0 flex items-center gap-1.5 text-xs text-destructive" role="alert">
+          <p v-if="fieldErrors.localUsername" id="setup-local-username-error" class="setup-error m-0 flex items-center gap-1.5 text-xs text-destructive" role="alert">
             <Icon name="x" :size="14" /> {{ fieldErrors.localUsername }}
           </p>
           <label class="setup-field grid gap-1.5 text-sm font-medium">{{ t("c.auth.password") }}
             <Input
+              id="setup-local-password"
               v-model="localPassword"
+              :aria-invalid="fieldErrors.localPassword ? 'true' : undefined"
+              :aria-describedby="fieldErrors.localPassword ? 'setup-local-password-error' : undefined"
               type="password"
               autocomplete="new-password"
               @input="clearFieldError('localPassword')"
             />
           </label>
-          <p v-if="fieldErrors.localPassword" class="setup-error m-0 flex items-center gap-1.5 text-xs text-destructive" role="alert">
+          <p v-if="fieldErrors.localPassword" id="setup-local-password-error" class="setup-error m-0 flex items-center gap-1.5 text-xs text-destructive" role="alert">
             <Icon name="x" :size="14" /> {{ fieldErrors.localPassword }}
           </p>
           <label class="setup-field grid gap-1.5 text-sm font-medium">{{ t("c.auth.confirmPassword") }}
             <Input
+              id="setup-local-password-confirm"
               v-model="localPasswordConfirm"
+              :aria-invalid="fieldErrors.localPasswordConfirm ? 'true' : undefined"
+              :aria-describedby="fieldErrors.localPasswordConfirm ? 'setup-local-password-confirm-error' : undefined"
               type="password"
               autocomplete="new-password"
               @input="clearFieldError('localPasswordConfirm')"
               @keyup.enter="next"
             />
           </label>
-          <p v-if="fieldErrors.localPasswordConfirm" class="setup-error m-0 flex items-center gap-1.5 text-xs text-destructive" role="alert">
+          <p v-if="fieldErrors.localPasswordConfirm" id="setup-local-password-confirm-error" class="setup-error m-0 flex items-center gap-1.5 text-xs text-destructive" role="alert">
             <Icon name="x" :size="14" /> {{ fieldErrors.localPasswordConfirm }}
           </p>
           <label class="setup-field grid gap-1.5 text-sm font-medium">{{ t("c.setup.setupToken") }}
             <Input
+              id="setup-token"
+              aria-describedby="setup-token-hint"
               v-model="setupToken"
               type="password"
               autocomplete="off"
               spellcheck="false"
             />
           </label>
-          <p class="setup-hint m-0 text-xs text-muted-foreground">{{ t("c.setup.setupTokenHint") }}</p>
+          <p id="setup-token-hint" class="setup-hint m-0 text-xs text-muted-foreground">{{ t("c.setup.setupTokenHint") }}</p>
         </section>
 
         <section v-if="step === 'ha'" class="setup-pane grid gap-4">
@@ -428,28 +463,33 @@ function stepFields(s: Step): string[] {
           </div>
           <label class="setup-field grid gap-1.5 text-sm font-medium">{{ t("c.setup.haUrlLabel") }}
             <Input
+              id="setup-ha-url"
               v-model="haUrl"
+              :aria-describedby="fieldErrors.haUrl ? 'setup-ha-url-error' : undefined"
               type="url"
               autocomplete="off"
               spellcheck="false"
               :placeholder="t('c.setup.haUrlPh')"
-              :aria-invalid="haUrl.trim() !== '' && !haUrlOk ? 'true' : undefined"
+              :aria-invalid="fieldErrors.haUrl || (haUrl.trim() !== '' && !haUrlOk) ? 'true' : undefined"
               @input="clearFieldError('haUrl')"
             />
           </label>
-          <p v-if="fieldErrors.haUrl" class="setup-error m-0 flex items-center gap-1.5 text-xs text-destructive" role="alert">
+          <p v-if="fieldErrors.haUrl" id="setup-ha-url-error" class="setup-error m-0 flex items-center gap-1.5 text-xs text-destructive" role="alert">
             <Icon name="x" :size="14" /> {{ fieldErrors.haUrl }}
           </p>
           <label class="setup-field grid gap-1.5 text-sm font-medium">{{ t("c.setup.haTokenLabel") }}
             <Input
+              id="setup-ha-token"
               v-model="haToken"
+              :aria-invalid="fieldErrors.haToken ? 'true' : undefined"
+              :aria-describedby="fieldErrors.haToken ? 'setup-ha-token-error' : undefined"
               type="password"
               autocomplete="off"
               :placeholder="t('c.setup.haTokenPh')"
               @input="clearFieldError('haToken')"
             />
           </label>
-          <p v-if="fieldErrors.haToken" class="setup-error m-0 flex items-center gap-1.5 text-xs text-destructive" role="alert">
+          <p v-if="fieldErrors.haToken" id="setup-ha-token-error" class="setup-error m-0 flex items-center gap-1.5 text-xs text-destructive" role="alert">
             <Icon name="x" :size="14" /> {{ fieldErrors.haToken }}
           </p>
           <div class="setup-row flex flex-wrap items-center gap-3">
@@ -483,30 +523,34 @@ function stepFields(s: Step): string[] {
           </div>
           <label class="setup-field grid gap-1.5 text-sm font-medium">{{ t("c.setup.extLabel") }}
             <Input
+              id="setup-external-url"
               v-model="externalUrl"
+              :aria-describedby="fieldErrors.externalUrl ? 'setup-external-url-error' : undefined"
               type="url"
               autocomplete="off"
               spellcheck="false"
               :placeholder="t('c.setup.extPh')"
-              :aria-invalid="externalUrl.trim() !== '' && !extOk ? 'true' : undefined"
+              :aria-invalid="fieldErrors.externalUrl || (externalUrl.trim() !== '' && !extOk) ? 'true' : undefined"
               @input="clearFieldError('externalUrl')"
             />
           </label>
-          <p v-if="fieldErrors.externalUrl" class="setup-error m-0 flex items-center gap-1.5 text-xs text-destructive" role="alert">
+          <p v-if="fieldErrors.externalUrl" id="setup-external-url-error" class="setup-error m-0 flex items-center gap-1.5 text-xs text-destructive" role="alert">
             <Icon name="x" :size="14" /> {{ fieldErrors.externalUrl }}
           </p>
           <label class="setup-field grid gap-1.5 text-sm font-medium">{{ t("c.setup.trustLabel") }}
             <Input
+              id="setup-trusted-proxies"
               v-model="trustedProxies"
+              :aria-describedby="fieldErrors.trustedProxies ? 'setup-trusted-proxies-error' : undefined"
               type="text"
               autocomplete="off"
               spellcheck="false"
               :placeholder="t('c.setup.trustPh')"
-              :aria-invalid="trustedProxies.trim() !== '' && !trustOk ? 'true' : undefined"
+              :aria-invalid="fieldErrors.trustedProxies || (trustedProxies.trim() !== '' && !trustOk) ? 'true' : undefined"
               @input="clearFieldError('trustedProxies')"
             />
           </label>
-          <p v-if="fieldErrors.trustedProxies" class="setup-error m-0 flex items-center gap-1.5 text-xs text-destructive" role="alert">
+          <p v-if="fieldErrors.trustedProxies" id="setup-trusted-proxies-error" class="setup-error m-0 flex items-center gap-1.5 text-xs text-destructive" role="alert">
             <Icon name="x" :size="14" /> {{ fieldErrors.trustedProxies }}
           </p>
           <div v-if="trustSuggestion" class="setup-suggest flex flex-wrap items-center gap-2">

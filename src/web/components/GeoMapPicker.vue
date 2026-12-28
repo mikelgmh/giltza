@@ -377,6 +377,7 @@ function onLocate(coords: { longitude: number; latitude: number }): void {
         aria-autocomplete="list"
         :aria-expanded="showResults ? 'true' : 'false'"
         aria-controls="geo-search-listbox"
+        :aria-activedescendant="showResults && activeIndex >= 0 && results[activeIndex] ? `geo-search-option-${activeIndex}` : undefined"
         @input="onSearchInput"
         @focus="query.trim().length >= 3 && (results.length > 0 || searchError) ? (showResults = true) : undefined"
         @keydown="onSearchKeydown"
@@ -411,8 +412,10 @@ function onLocate(coords: { longitude: number; latitude: number }): void {
       </li>
       <li v-for="(f, i) in results" :key="`${f.properties.osm_type ?? ''}-${f.properties.osm_id ?? ''}-${i}`">
         <button
+          :id="`geo-search-option-${i}`"
           type="button"
           role="option"
+          tabindex="-1"
           :aria-selected="i === activeIndex ? 'true' : 'false'"
           :class="i === activeIndex ? 'geo-search-option active' : 'geo-search-option'"
           @mousedown.prevent="selectResult(f)"

@@ -8,10 +8,14 @@ const props = defineProps({
   value: { type: String, required: true },
   disabled: { type: Boolean, default: false },
   class: { type: String, default: undefined },
+  /** Deterministic DOM id (must be unique within the palette). Lets the
+   *  combobox input reference this option via aria-activedescendant. */
+  itemId: { type: String, default: undefined },
 });
 const emits = defineEmits<{ select: [value: string] }>();
 
-const id = useId();
+const generatedId = useId();
+const id = props.itemId ?? generatedId;
 const { filterState, allItems, allGroups } = useCommand();
 const groupContext = useCommandGroup();
 
