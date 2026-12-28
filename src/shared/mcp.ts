@@ -116,6 +116,8 @@ function registerTools(server: McpServer, scope: ApiTokenScope): void {
         entityLimits: z.record(z.string(), z.number().int().min(1).nullable()).optional(),
         entityResets: z.record(z.string(), z.enum(["daily", "weekly"]).nullable()).optional(),
         allowMultiDevice: z.boolean().optional(),
+        requirePasskey: z.boolean().optional().describe("When true, passkeys gate enrollment/linking instead of device keys/passwords (needs an https public URL)"),
+        requirePasskeyToOpen: z.boolean().optional().describe("Only with requirePasskey: false = passkey only gates linking, openings use the bound device key (default true = every opening needs an assertion)"),
         password: z.string().optional().describe("Required (strong) when allowMultiDevice is true"),
         geoLat: z.number().optional(),
         geoLng: z.number().optional(),

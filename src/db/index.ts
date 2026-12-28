@@ -62,6 +62,12 @@ export {
   getGuestPasswordHash,
   setGuestPasswordHash,
   setGuestMultiDevice,
+  createGuestCredential,
+  getGuestCredentialByCredentialId,
+  listGuestCredentials,
+  countGuestCredentials,
+  touchGuestCredential,
+  deleteGuestCredential,
 } from "./guests";
-export type { Guest, GuestSchedule, GuestScheduleMode, GuestExpiryPreset, GuestEntityInfo, GuestEntityGrant, GuestDevice, CreateGuestParams, UpdateGuestPatch, RegisterDeviceOpts, ConsumeUseResult, ResetPolicy, GuestAccessStatus } from "./guests";
+export type { Guest, GuestSchedule, GuestScheduleMode, GuestExpiryPreset, GuestEntityInfo, GuestEntityGrant, GuestDevice, GuestCredential, CreateGuestCredentialParams, CreateGuestParams, UpdateGuestPatch, RegisterDeviceOpts, ConsumeUseResult, ResetPolicy, GuestAccessStatus } from "./guests";
 export { createApiToken, listApiTokens, revokeApiToken, findApiTokenByHash, touchApiToken, hashApiToken, type ApiTokenScope, type ApiTokenRecord, type CreatedApiToken } from "./api-tokens";

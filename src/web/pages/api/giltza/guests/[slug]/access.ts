@@ -4,6 +4,7 @@ import {
   getGuestEntities,
   isDeviceRegistered,
   countGuestDevices,
+  countGuestCredentials,
   isGuestAccessValid,
   deriveGuestAccessStatus,
   getGuestPasswordHash,
@@ -60,9 +61,16 @@ export const GET: APIRoute = async ({ params, request, clientAddress }) => {
 
   const grants = await getGuestEntities(slug);
   const boundDevices = await countGuestDevices(slug);
+  const credentialCount = await countGuestCredentials(slug);
+  const requirePasskey = Boolean((guest as any).requirePasskey);
   const allowMulti = Boolean((guest as any).allowMultiDevice);
   const passwordHash = await getGuestPasswordHash(slug);
-  const needsPassword = boundDevices > 0 && allowMulti && Boolean(passwordHash);
+  // In passkey mode an enrolled credential plays the role a bound device
+  // plays otherwise (e.g. additional credentials need the shared password).
+  const enrolledSurface = boundDevices > 0 || credentialCount > 0;
+  // Passkey mode never asks for the multi-device password — not to open and
+  // not to enroll another device's passkey.
+  const needsPassword = !requirePasskey && enrolledSurface && allowMulti && Boolean(passwordHash);
   const hasGeo = Boolean((guest as any).hasGeo);
   const geoRadiusM =
     typeof (guest as any).geoRadiusM === "number" ? (guest as any).geoRadiusM : null;
@@ -72,9 +80,12 @@ export const GET: APIRoute = async ({ params, request, clientAddress }) => {
   const bindDeadline = linkBindDeadline(guest);
 
   // Live lock state (graceful: 'unknown' when HA is unreachable). Masked for
-  // unbound browsers (see above) — states are only rendered post-link.
+  // unbound browsers (see above) — states are only rendered post-link. In
+  // passkey mode there is no per-browser device proof at read time, so the
+  // states are shown once any credential is enrolled for the access.
   const { url: haUrl, token } = await resolveHaConfig();
-  const states = deviceRegistered ? await fetchHaStates(haUrl, token) : null;
+  const showStates = deviceRegistered || (requirePasskey && credentialCount > 0);
+  const states = showStates ? await fetchHaStates(haUrl, token) : null;
   const stateMap = new Map((states ?? []).map((s) => [s.entity_id, s.state]));
 
   return json({
@@ -105,10 +116,21 @@ export const GET: APIRoute = async ({ params, request, clientAddress }) => {
     active: Boolean(guest.active),
     // First bind wins salvo multi-device con contraseña: linkable si no hay
     // bindings o si el acceso permite multi (el POST verificará la password).
+    // En modo passkey la superficie de enrolado son las credenciales.
     allowMultiDevice: allowMulti,
     hasPassword: Boolean(passwordHash),
     needsPassword,
-    linkable: boundDevices === 0 ? !bindExpired : allowMulti,
+    requirePasskey,
+    requirePasskeyToOpen: requirePasskey && Boolean((guest as any).requirePasskeyToOpen),
+    passkeyEnrolled: credentialCount > 0,
+    passkeyCount: credentialCount,
+    linkable: requirePasskey
+      ? credentialCount === 0
+        ? !bindExpired
+        : true
+      : boundDevices === 0
+        ? !bindExpired
+        : allowMulti,
     bindExpired,
     bindDeadlineAt: bindDeadline ? formatDbDatetime(bindDeadline) : null,
     // Geofencing: el invitado solo sabe si hay restricción + radio aproximado,

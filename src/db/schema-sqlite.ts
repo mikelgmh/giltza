@@ -46,6 +46,11 @@ export const guests = sqliteTable("guests", {
   schedule: text("schedule"),
   active: integer("active").notNull().default(1),
   allowMultiDevice: integer("allow_multi_device").notNull().default(0),
+  requirePasskey: integer("require_passkey").notNull().default(0),
+  // Only meaningful when requirePasskey is on: 1 = every opening needs a
+  // WebAuthn assertion; 0 = passkey only proves enrollment/linking and
+  // openings authorize with the deviceKey bound at link time.
+  requirePasskeyToOpen: integer("require_passkey_to_open").notNull().default(0),
   passwordHash: text("password_hash"),
   geoLat: real("geo_lat"),
   geoLng: real("geo_lng"),
@@ -91,6 +96,23 @@ export const apiTokens = sqliteTable("api_tokens", {
   createdAt: text("created_at").notNull().default(sql`(datetime('now'))`),
   lastUsedAt: text("last_used_at"),
   revokedAt: text("revoked_at"),
+});
+
+// WebAuthn credentials for passkey-protected accesses: only the public key
+// (base64url COSE) is stored — the private key never leaves the authenticator.
+// In passkey mode the credential IS the device binding (no deviceKey needed).
+export const guestCredentials = sqliteTable("guest_credentials", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  guestSlug: text("guest_slug").notNull(),
+  credentialId: text("credential_id").notNull().unique(),
+  publicKey: text("public_key").notNull(),
+  counter: integer("counter").notNull().default(0),
+  transports: text("transports"),
+  deviceType: text("device_type"),
+  backedUp: integer("backed_up").notNull().default(0),
+  label: text("label"),
+  createdAt: text("created_at").notNull().default(sql`(datetime('now'))`),
+  lastUsedAt: text("last_used_at"),
 });
 
 export const guestDevices = sqliteTable("guest_devices", {

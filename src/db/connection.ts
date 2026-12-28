@@ -14,6 +14,7 @@ export let accessLogTable: any;
 export let guestsTable: any;
 export let guestEntitiesTable: any;
 export let guestDevicesTable: any;
+export let guestCredentialsTable: any;
 export let localAccountsTable: any;
 export let apiTokensTable: any;
 export let nowSql: NowSql;
@@ -75,10 +76,10 @@ function assertPgPassword(url: string): void {
 async function loadSchema(prov: Dialect) {
   if (prov === "postgres") {
     const mod = await import("./schema-pg");
-    return { entities: mod.entities, config: mod.config, accessLog: mod.accessLog, guests: mod.guests, guestEntities: mod.guestEntities, guestDevices: mod.guestDevices, localAccounts: mod.localAccounts, apiTokens: mod.apiTokens };
+    return { entities: mod.entities, config: mod.config, accessLog: mod.accessLog, guests: mod.guests, guestEntities: mod.guestEntities, guestDevices: mod.guestDevices, guestCredentials: mod.guestCredentials, localAccounts: mod.localAccounts, apiTokens: mod.apiTokens };
   }
   const mod = await import("./schema-sqlite");
-  return { entities: mod.entities, config: mod.config, accessLog: mod.accessLog, guests: mod.guests, guestEntities: mod.guestEntities, guestDevices: mod.guestDevices, localAccounts: mod.localAccounts, apiTokens: mod.apiTokens };
+  return { entities: mod.entities, config: mod.config, accessLog: mod.accessLog, guests: mod.guests, guestEntities: mod.guestEntities, guestDevices: mod.guestDevices, guestCredentials: mod.guestCredentials, localAccounts: mod.localAccounts, apiTokens: mod.apiTokens };
 }
 
 /** Tables dropped on boot (guest-links-only rewrite keeps no per-user tables). */
@@ -220,6 +221,7 @@ async function init() {
   guestsTable = schema.guests;
   guestEntitiesTable = schema.guestEntities;
   guestDevicesTable = schema.guestDevices;
+  guestCredentialsTable = schema.guestCredentials;
   localAccountsTable = schema.localAccounts;
   apiTokensTable = schema.apiTokens;
 
@@ -265,6 +267,8 @@ async function init() {
       schedule TEXT NULL,
       active INTEGER NOT NULL DEFAULT 1,
       allow_multi_device INTEGER NOT NULL DEFAULT 0,
+      require_passkey INTEGER NOT NULL DEFAULT 0,
+      require_passkey_to_open INTEGER NOT NULL DEFAULT 1,
       password_hash TEXT NULL,
       geo_lat REAL NULL,
       geo_lng REAL NULL,
@@ -291,6 +295,19 @@ async function init() {
       user_agent TEXT NULL,
       created_at TEXT NOT NULL DEFAULT (datetime('now')),
       UNIQUE(guest_slug, device_hash)
+    )`);
+    _db.run(sql`CREATE TABLE IF NOT EXISTS guest_credentials (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      guest_slug TEXT NOT NULL,
+      credential_id TEXT NOT NULL UNIQUE,
+      public_key TEXT NOT NULL,
+      counter INTEGER NOT NULL DEFAULT 0,
+      transports TEXT NULL,
+      device_type TEXT NULL,
+      backed_up INTEGER NOT NULL DEFAULT 0,
+      label TEXT NULL,
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      last_used_at TEXT NULL
     )`);
     _db.run(sql`CREATE TABLE IF NOT EXISTS local_accounts (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -325,6 +342,9 @@ async function init() {
     addColumnStrict("access_log.device_label", () => _db.run(sql`ALTER TABLE access_log ADD COLUMN device_label TEXT NULL`));
     addColumn("guests.expiry_preset", () => _db.run(sql`ALTER TABLE guests ADD COLUMN expiry_preset TEXT NULL`));
     addColumn("guests.allow_multi_device", () => _db.run(sql`ALTER TABLE guests ADD COLUMN allow_multi_device INTEGER NOT NULL DEFAULT 0`));
+    addColumn("guests.require_passkey", () => _db.run(sql`ALTER TABLE guests ADD COLUMN require_passkey INTEGER NOT NULL DEFAULT 0`));
+    // DEFAULT 1: pre-existing passkey accesses keep per-open verification.
+    addColumn("guests.require_passkey_to_open", () => _db.run(sql`ALTER TABLE guests ADD COLUMN require_passkey_to_open INTEGER NOT NULL DEFAULT 1`));
     addColumn("guests.password_hash", () => _db.run(sql`ALTER TABLE guests ADD COLUMN password_hash TEXT NULL`));
     addColumn("guests.geo_lat", () => _db.run(sql`ALTER TABLE guests ADD COLUMN geo_lat REAL NULL`));
     addColumn("guests.geo_lng", () => _db.run(sql`ALTER TABLE guests ADD COLUMN geo_lng REAL NULL`));
@@ -375,6 +395,8 @@ async function init() {
       schedule TEXT NULL,
       active INTEGER NOT NULL DEFAULT 1,
       allow_multi_device INTEGER NOT NULL DEFAULT 0,
+      require_passkey INTEGER NOT NULL DEFAULT 0,
+      require_passkey_to_open INTEGER NOT NULL DEFAULT 1,
       password_hash TEXT NULL,
       geo_lat REAL NULL,
       geo_lng REAL NULL,
@@ -401,6 +423,19 @@ async function init() {
       user_agent TEXT NULL,
       created_at TEXT NOT NULL DEFAULT TO_CHAR(NOW(), 'YYYY-MM-DD HH24:MI:SS'),
       UNIQUE(guest_slug, device_hash)
+    )`);
+    await _db.execute(sql`CREATE TABLE IF NOT EXISTS guest_credentials (
+      id SERIAL PRIMARY KEY,
+      guest_slug TEXT NOT NULL,
+      credential_id TEXT NOT NULL UNIQUE,
+      public_key TEXT NOT NULL,
+      counter INTEGER NOT NULL DEFAULT 0,
+      transports TEXT NULL,
+      device_type TEXT NULL,
+      backed_up INTEGER NOT NULL DEFAULT 0,
+      label TEXT NULL,
+      created_at TEXT NOT NULL DEFAULT TO_CHAR(NOW(), 'YYYY-MM-DD HH24:MI:SS'),
+      last_used_at TEXT NULL
     )`);
     await _db.execute(sql`CREATE TABLE IF NOT EXISTS local_accounts (
       id SERIAL PRIMARY KEY,
@@ -433,6 +468,8 @@ async function init() {
     await addColumnStrictAsync("access_log.device_label", () => _db.execute(sql`ALTER TABLE access_log ADD COLUMN IF NOT EXISTS device_label TEXT NULL`));
     await addColumnAsync("guests.expiry_preset", () => _db.execute(sql`ALTER TABLE guests ADD COLUMN IF NOT EXISTS expiry_preset TEXT NULL`));
     await addColumnAsync("guests.allow_multi_device", () => _db.execute(sql`ALTER TABLE guests ADD COLUMN IF NOT EXISTS allow_multi_device INTEGER NOT NULL DEFAULT 0`));
+    await addColumnAsync("guests.require_passkey", () => _db.execute(sql`ALTER TABLE guests ADD COLUMN IF NOT EXISTS require_passkey INTEGER NOT NULL DEFAULT 0`));
+    await addColumnAsync("guests.require_passkey_to_open", () => _db.execute(sql`ALTER TABLE guests ADD COLUMN IF NOT EXISTS require_passkey_to_open INTEGER NOT NULL DEFAULT 1`));
     await addColumnAsync("guests.password_hash", () => _db.execute(sql`ALTER TABLE guests ADD COLUMN IF NOT EXISTS password_hash TEXT NULL`));
     await addColumnAsync("guests.geo_lat", () => _db.execute(sql`ALTER TABLE guests ADD COLUMN IF NOT EXISTS geo_lat REAL NULL`));
     await addColumnAsync("guests.geo_lng", () => _db.execute(sql`ALTER TABLE guests ADD COLUMN IF NOT EXISTS geo_lng REAL NULL`));

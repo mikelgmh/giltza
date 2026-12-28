@@ -42,6 +42,8 @@ export const guests = pgTable("guests", {
   schedule: text("schedule"),
   active: integer("active").notNull().default(1),
   allowMultiDevice: integer("allow_multi_device").notNull().default(0),
+  requirePasskey: integer("require_passkey").notNull().default(0),
+  requirePasskeyToOpen: integer("require_passkey_to_open").notNull().default(0),
   passwordHash: text("password_hash"),
   geoLat: real("geo_lat"),
   geoLng: real("geo_lng"),
@@ -87,6 +89,21 @@ export const apiTokens = pgTable("api_tokens", {
   createdAt: text("created_at").notNull().default(sql`TO_CHAR(NOW(), 'YYYY-MM-DD HH24:MI:SS')`),
   lastUsedAt: text("last_used_at"),
   revokedAt: text("revoked_at"),
+});
+
+// WebAuthn credentials for passkey-protected accesses (see schema-sqlite).
+export const guestCredentials = pgTable("guest_credentials", {
+  id: serial("id").primaryKey(),
+  guestSlug: text("guest_slug").notNull(),
+  credentialId: text("credential_id").notNull().unique(),
+  publicKey: text("public_key").notNull(),
+  counter: integer("counter").notNull().default(0),
+  transports: text("transports"),
+  deviceType: text("device_type"),
+  backedUp: integer("backed_up").notNull().default(0),
+  label: text("label"),
+  createdAt: text("created_at").notNull().default(sql`TO_CHAR(NOW(), 'YYYY-MM-DD HH24:MI:SS')`),
+  lastUsedAt: text("last_used_at"),
 });
 
 export const guestDevices = pgTable("guest_devices", {

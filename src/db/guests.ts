@@ -1,6 +1,6 @@
 import { and, asc, eq, sql } from "drizzle-orm";
 import { createHash, randomBytes, scryptSync, timingSafeEqual } from "node:crypto";
-import { getDb, entitiesTable, guestsTable, guestDevicesTable, guestEntitiesTable, nowSql } from "./connection";
+import { getDb, entitiesTable, guestsTable, guestDevicesTable, guestCredentialsTable, guestEntitiesTable, nowSql } from "./connection";
 import { logAccess } from "./access-log";
 import { isStrongGuestPassword } from "@/shared/guest-password";
 
@@ -28,6 +28,9 @@ export interface Guest {
   schedule: GuestSchedule | null;
   active: number;
   allowMultiDevice: number;
+  requirePasskey: boolean;
+  /** Effective only with requirePasskey: every opening needs an assertion. */
+  requirePasskeyToOpen: boolean;
   hasPassword: boolean;
   geoLat: number | null;
   geoLng: number | null;
@@ -200,6 +203,8 @@ export interface CreateGuestParams {
   schedule?: GuestSchedule | null;
   active?: boolean | number;
   allowMultiDevice?: boolean | number;
+  requirePasskey?: boolean | number;
+  requirePasskeyToOpen?: boolean | number;
   passwordHash?: string | null;
   geoLat?: number | null;
   geoLng?: number | null;
@@ -222,6 +227,8 @@ function parseSchedule(raw: unknown): GuestSchedule | null {
 
 function rowToGuest(row: any): Guest {
   const allowRaw = row.allowMultiDevice ?? row.allow_multi_device ?? 0;
+  const passkeyRaw = row.requirePasskey ?? row.require_passkey ?? 0;
+  const passkeyToOpenRaw = row.requirePasskeyToOpen ?? row.require_passkey_to_open ?? 0;
   const hashRaw = row.passwordHash ?? row.password_hash ?? null;
   const geoLatRaw = row.geoLat ?? row.geo_lat ?? null;
   const geoLngRaw = row.geoLng ?? row.geo_lng ?? null;
@@ -243,6 +250,8 @@ function rowToGuest(row: any): Guest {
     schedule: parseSchedule(row.schedule),
     active: row.active,
     allowMultiDevice: allowRaw ? 1 : 0,
+    requirePasskey: Boolean(passkeyRaw),
+    requirePasskeyToOpen: Boolean(passkeyRaw) && Boolean(passkeyToOpenRaw),
     hasPassword: typeof hashRaw === "string" && hashRaw.length > 0,
     geoLat: geoOk ? geoLat : null,
     geoLng: geoOk ? geoLng : null,
@@ -346,6 +355,10 @@ export async function createGuest(params: CreateGuestParams): Promise<Guest> {
   const schedule = params.schedule ? JSON.stringify(params.schedule) : null;
   const active = params.active === undefined ? 1 : params.active ? 1 : 0;
   const allowMultiDevice = params.allowMultiDevice ? 1 : 0;
+  const requirePasskey = params.requirePasskey ? 1 : 0;
+  // Default: per-open verification follows the master switch unless the
+  // caller explicitly turned it off (linking-only passkey mode).
+  const requirePasskeyToOpen = requirePasskey && params.requirePasskeyToOpen !== false && params.requirePasskeyToOpen !== 0 ? 1 : 0;
   const passwordHash = params.passwordHash ?? null;
   const geoLat = params.geoLat ?? null;
   const geoLng = params.geoLng ?? null;
@@ -360,6 +373,8 @@ export async function createGuest(params: CreateGuestParams): Promise<Guest> {
     schedule,
     active,
     allowMultiDevice,
+    requirePasskey,
+    requirePasskeyToOpen,
     passwordHash,
     geoLat,
     geoLng,
@@ -402,6 +417,8 @@ export interface UpdateGuestPatch {
   schedule?: GuestSchedule | null;
   active?: boolean | number;
   allowMultiDevice?: boolean | number;
+  requirePasskey?: boolean | number;
+  requirePasskeyToOpen?: boolean | number;
   passwordHash?: string | null;
   geoLat?: number | null;
   geoLng?: number | null;
@@ -419,6 +436,8 @@ export async function updateGuest(slug: string, patch: UpdateGuestPatch): Promis
   if (patch.schedule !== undefined) set.schedule = patch.schedule ? JSON.stringify(patch.schedule) : null;
   if (patch.active !== undefined) set.active = patch.active ? 1 : 0;
   if (patch.allowMultiDevice !== undefined) set.allowMultiDevice = patch.allowMultiDevice ? 1 : 0;
+  if (patch.requirePasskey !== undefined) set.requirePasskey = patch.requirePasskey ? 1 : 0;
+  if (patch.requirePasskeyToOpen !== undefined) set.requirePasskeyToOpen = patch.requirePasskeyToOpen ? 1 : 0;
   if (patch.passwordHash !== undefined) set.passwordHash = patch.passwordHash;
   if (patch.geoLat !== undefined) set.geoLat = patch.geoLat;
   if (patch.geoLng !== undefined) set.geoLng = patch.geoLng;
@@ -531,6 +550,7 @@ export async function setGuestEntityLimits(
 
 export async function deleteGuest(slug: string): Promise<void> {
   const db = await getDb();
+  await db.delete(guestCredentialsTable).where(eq(guestCredentialsTable.guestSlug, slug));
   await db.delete(guestDevicesTable).where(eq(guestDevicesTable.guestSlug, slug));
   await db.delete(guestEntitiesTable).where(eq(guestEntitiesTable.guestSlug, slug));
   await db.delete(guestsTable).where(eq(guestsTable.slug, slug));
@@ -568,6 +588,7 @@ export async function regenerateGuestSlug(oldSlug: string): Promise<Guest | null
   // again and the new link would look "already linked" forever. The new link
   // binds once on its first visit instead.
   await db.delete(guestDevicesTable).where(eq(guestDevicesTable.guestSlug, oldSlug));
+  await db.delete(guestCredentialsTable).where(eq(guestCredentialsTable.guestSlug, oldSlug));
   return getGuestBySlug(newSlug);
 }
 
@@ -594,6 +615,7 @@ export async function setGuestCustomSlug(oldSlug: string, newSlug: string): Prom
     .set({ guestSlug: newSlug })
     .where(eq(guestEntitiesTable.guestSlug, oldSlug));
   await db.delete(guestDevicesTable).where(eq(guestDevicesTable.guestSlug, oldSlug));
+  await db.delete(guestCredentialsTable).where(eq(guestCredentialsTable.guestSlug, oldSlug));
   return getGuestBySlug(newSlug);
 }
 
@@ -843,6 +865,122 @@ export async function countGuestDevices(guestSlug: string): Promise<number> {
   return rows.length;
 }
 
+// ── WebAuthn credentials (passkey-protected accesses) ──
+// Only public keys are stored (base64url COSE). In passkey mode a credential
+// replaces the deviceKey binding entirely: possession of the private key +
+// user verification per open is the authorization.
+
+export interface GuestCredential {
+  id: number;
+  guestSlug: string;
+  credentialId: string;
+  publicKey: string;
+  counter: number;
+  transports: string[] | null;
+  /** "singleDevice" | "multiDevice" (synced passkey) per registration flags. */
+  deviceType: string | null;
+  backedUp: boolean;
+  label: string | null;
+  createdAt: string;
+  lastUsedAt: string | null;
+}
+
+function rowToCredential(row: any): GuestCredential {
+  let transports: string[] | null = null;
+  try {
+    const parsed = row.transports ? JSON.parse(String(row.transports)) : null;
+    if (Array.isArray(parsed)) transports = parsed.filter((t: unknown) => typeof t === "string");
+  } catch {
+    transports = null;
+  }
+  return {
+    id: Number(row.id),
+    guestSlug: row.guestSlug ?? row.guest_slug,
+    credentialId: row.credentialId ?? row.credential_id,
+    publicKey: row.publicKey ?? row.public_key,
+    counter: Number(row.counter ?? 0),
+    transports,
+    deviceType: row.deviceType ?? row.device_type ?? null,
+    backedUp: Boolean(row.backedUp ?? row.backed_up ?? 0),
+    label: row.label ?? null,
+    createdAt: row.createdAt ?? row.created_at,
+    lastUsedAt: row.lastUsedAt ?? row.last_used_at ?? null,
+  };
+}
+
+export interface CreateGuestCredentialParams {
+  guestSlug: string;
+  credentialId: string;
+  publicKey: string;
+  counter?: number;
+  transports?: string[] | null;
+  deviceType?: string | null;
+  backedUp?: boolean;
+  label?: string | null;
+}
+
+export async function createGuestCredential(params: CreateGuestCredentialParams): Promise<GuestCredential> {
+  const db = await getDb();
+  await db.insert(guestCredentialsTable).values({
+    guestSlug: params.guestSlug,
+    credentialId: params.credentialId,
+    publicKey: params.publicKey,
+    counter: params.counter ?? 0,
+    transports: params.transports ? JSON.stringify(params.transports) : null,
+    deviceType: params.deviceType ?? null,
+    backedUp: params.backedUp ? 1 : 0,
+    label: params.label ?? null,
+  });
+  const created = await getGuestCredentialByCredentialId(params.credentialId);
+  if (!created) throw new Error("Failed to create guest credential");
+  return created;
+}
+
+export async function getGuestCredentialByCredentialId(credentialId: string): Promise<GuestCredential | null> {
+  if (!credentialId) return null;
+  const db = await getDb();
+  const rows = await db.select().from(guestCredentialsTable).where(eq(guestCredentialsTable.credentialId, credentialId)).limit(1);
+  return rows.length ? rowToCredential(rows[0]) : null;
+}
+
+export async function listGuestCredentials(guestSlug: string): Promise<GuestCredential[]> {
+  const db = await getDb();
+  const rows = await db
+    .select()
+    .from(guestCredentialsTable)
+    .where(eq(guestCredentialsTable.guestSlug, guestSlug))
+    .orderBy(asc(guestCredentialsTable.createdAt));
+  return rows.map(rowToCredential);
+}
+
+export async function countGuestCredentials(guestSlug: string): Promise<number> {
+  const db = await getDb();
+  const rows = await db
+    .select({ id: guestCredentialsTable.id })
+    .from(guestCredentialsTable)
+    .where(eq(guestCredentialsTable.guestSlug, guestSlug));
+  return rows.length;
+}
+
+/** Advance the signature counter after a verified assertion + stamp last use. */
+export async function touchGuestCredential(credentialId: string, counter: number): Promise<void> {
+  const db = await getDb();
+  await db
+    .update(guestCredentialsTable)
+    .set({ counter, lastUsedAt: nowSql })
+    .where(eq(guestCredentialsTable.credentialId, credentialId));
+}
+
+/** Revoke one credential (admin: lost authenticator). True when a row went. */
+export async function deleteGuestCredential(guestSlug: string, credentialId: string): Promise<boolean> {
+  const db = await getDb();
+  const rows = await db
+    .delete(guestCredentialsTable)
+    .where(and(eq(guestCredentialsTable.guestSlug, guestSlug), eq(guestCredentialsTable.credentialId, credentialId)))
+    .returning({ id: guestCredentialsTable.id });
+  return rows.length > 0;
+}
+
 /** Removes ALL device bindings for a guest (admin recovery: allows a fresh first bind). */
 export async function unlinkGuestDevices(guestSlug: string): Promise<number> {
   const db = await getDb();
@@ -850,6 +988,10 @@ export async function unlinkGuestDevices(guestSlug: string): Promise<number> {
     .select({ id: guestDevicesTable.id })
     .from(guestDevicesTable)
     .where(eq(guestDevicesTable.guestSlug, guestSlug));
+  // Passkey credentials go with the bindings: unlinking is the recovery path
+  // for a lost authenticator, so the fresh first bind must be able to enrol
+  // a new passkey too.
+  await db.delete(guestCredentialsTable).where(eq(guestCredentialsTable.guestSlug, guestSlug));
   if (existing.length === 0) return 0;
   await db.delete(guestDevicesTable).where(eq(guestDevicesTable.guestSlug, guestSlug));
   // Admin-initiated unlink reopens the first-bind window for the next device.

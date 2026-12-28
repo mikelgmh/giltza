@@ -27,6 +27,7 @@ Giltza is a web console for managing home access through Home Assistant. An admi
   - [First-bind window](#first-bind-window)
   - [Device binding enforcement](#device-binding-enforcement)
   - [Multi-device passwords](#multi-device-passwords)
+  - [Passkeys (WebAuthn)](#passkeys-webauthn)
   - [Server-side enforcement on open](#server-side-enforcement-on-open)
   - [Geofencing enforcement](#geofencing-enforcement)
   - [Administrator authentication](#administrator-authentication)
@@ -70,6 +71,7 @@ Giltza is a web console for managing home access through Home Assistant. An admi
 
 - By default a link binds to the first browser that opens it. Re-posting the same device key is idempotent, and a different device is rejected with HTTP 409.
 - Multi-device access is optional and password-protected. When it is enabled, a strong password is mandatory and unlimited additional devices can bind after entering it. New browsers are shown a password prompt instead of the taken page.
+- Passkeys are an optional per-access alternative to device binding and passwords. The first visitor enrolls a WebAuthn passkey; linking another device afterwards requires confirming with that same already-linked passkey, never the link alone. A sub-option can require the passkey on every opening, or use it only for linking (openings then authorize with the device key bound at link time). Requires an `https` public URL with a domain. See [Passkeys (WebAuthn)](#passkeys-webauthn).
 - Administrators can list the devices bound to an access (browser, operating system, IP address, and bind date) and unlink all of them to allow a fresh first bind.
 
 ### Usage limits
@@ -344,9 +346,18 @@ Storage and verification:
 - Flow: if a link already has a bound device and multi-device access with a password is enabled, a new browser is shown a password prompt (the taken page becomes a password prompt). Entering the correct password binds that additional device; unlimited devices can bind this way, each after presenting the password. A missing password returns `password_required`; a wrong password returns `invalid_password`.
 - Brute-force throttling: password attempts are rate-limited both per IP plus slug and globally per slug (see [Rate limiting](#rate-limiting)), so rotating source IPs does not multiply the guessing budget for a given link.
 
+### Passkeys (WebAuthn)
+
+Passkey protection is opt-in per guest access and mutually exclusive with the multi-device password model above: enabling it automatically disables the password option in the admin console, and the server likewise forces it off when a pass is created or updated with `requirePasskey: true`. Requires an `https` public URL whose host is a registrable domain (the WebAuthn RP ID; loopback is allowed for development), because browsers will not create or sign credentials for plain-HTTP origins or IP literals. Enabling the option is rejected when a configured public URL cannot serve WebAuthn.
+
+- Enrollment replaces device binding: the first visitor creates a passkey instead of binding a device key, inside the same first-bind window (see [First-bind window](#first-bind-window)). Only the credential public key is stored (base64url COSE, in `guest_credentials`), never any private key material, which never leaves the authenticator.
+- Additional devices: enrolling on a new device requires a fresh authentication assertion from an already-enrolled credential — the same passkey originally linked — verified server-side before anything is stored (`passkey_existing_required` when absent, `passkey_invalid` when verification fails). The passkey therefore replaces the multi-device password as the enrollment proof; holding the link alone can never enroll a new passkey. A synced passkey (iCloud/Google/Microsoft account) needs no separate enrollment per device: the same credential simply asserts on every device signed into that account. Device-bound authenticators (for example Windows Hello on one machine) each keep their own credential, created only under authorization of an already-enrolled one.
+- Per-open verification (`requirePasskeyToOpen`, default on when passkeys are enabled): every opening additionally requires a fresh, single-use assertion with user verification (Face ID, fingerprint, or PIN), checked in the server-side open flow before Home Assistant is called; signature counters are tracked for clone detection, and synced authenticators reporting a constant zero counter are accepted only in the zero-to-zero case. With the sub-option off, the passkey gates linking only: at link time the browser's device key is bound under the same passkey authorization, and openings then authorize with that device key without any prompt. In this tier the legacy device-bind endpoint remains closed; linking always goes through the passkey endpoints.
+- Administration: the console lists the enrolled credentials for an access (label, device type, synced versus device-bound, last used) and can revoke them individually; unlinking all devices, regenerating the link, setting a custom slug, or deleting the access also drops the credentials of the old link.
+
 ### Server-side enforcement on open
 
-Every open attempt is re-checked on the server before Home Assistant is called. The public open endpoint applies, in order: the open rate limit; guest exists, is active, and is currently valid (expiry and schedule); the requested entity is granted to this guest; the entity is not exhausted; the presenting device key is registered for this guest; geofence checks where configured; and a re-check of the grant and exhaustion immediately before actuation. Only then is exactly one Home Assistant service call made, after which the resulting state is verified where the domain supports it and the use counter is consumed on success. Failures are recorded in the activity log with a motive code.
+Every open attempt is re-checked on the server before Home Assistant is called. The public open endpoint applies, in order: the open rate limit; guest exists, is active, and is currently valid (expiry and schedule); the requested entity is granted to this guest; the entity is not exhausted; the presenting device key is registered for this guest (or, on passkey accesses with per-open verification enabled, a valid assertion from an enrolled credential is presented instead); geofence checks where configured; and a re-check of the grant and exhaustion immediately before actuation. Only then is exactly one Home Assistant service call made, after which the resulting state is verified where the domain supports it and the use counter is consumed on success. Failures are recorded in the activity log with a motive code.
 
 Expiry and schedules:
 
@@ -482,7 +493,7 @@ Limitation: limiters live in process memory only. A restart clears all buckets, 
 Read these as accepted risks, not as problems the mechanisms above claim to solve:
 
 - Anyone holding a guest link plus its bound device (browser or copied device key) can open the granted doors. Treat links like keys: share only with the intended guest, revoke when done, and rotate if leaked. Forwarding a link forwards access until it expires, is revoked, hits its use limit, or is rotated.
-- There is no per-open PIN or re-authentication on the guest phone by design. An unlocked, unattended bound phone is sufficient for whoever holds it to open the granted doors. (The multi-device password gates adding devices; it is not a per-open prompt.)
+- There is no per-open PIN or re-authentication on the guest phone by design for device-key accesses. An unlocked, unattended bound phone is sufficient for whoever holds it to open the granted doors. (The multi-device password gates adding devices; it is not a per-open prompt.) Passkey-protected accesses with per-open verification enabled are the exception: every opening requires the enrolled authenticator with user verification.
 - GPS geofencing is spoofable. The server verifies the coordinates the phone reports; mock-location apps, rooted phones, and emulators can report arbitrary coordinates, with or without plausible accuracy values. Fresh fixes at open time and the accuracy filter raise the bar for casual misuse and garbage fixes only. Geofencing is not a boundary against a determined attacker holding a link and device key.
 - Slug-validity oracle remains, at throttled rates: the guest-status endpoint distinguishes HTTP 404 (unknown slug) from HTTP 200 (known slug) at up to 30 requests per minute per IP. This is accepted because the guest page needs a "not found" state and 128-bit generated slugs make even a slow oracle impractical. Predictable custom slugs weaken this protection (see [Guest link credentials](#guest-link-credentials)).
 - The legacy `?deviceKey=` query fallback on the guest-status endpoint still exposes device keys to URL logging (server logs, proxy logs, browser history) for stale cached clients that use it, until they refresh to the header-based client.

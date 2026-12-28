@@ -1,4 +1,5 @@
 import {
+  countGuestCredentials,
   countGuestDevices,
   createGuest,
   deriveGuestAccessStatus,
@@ -19,6 +20,8 @@ import {
 import { computeGuestExpiry, type ExpiryPreset } from "@/shared/giltza";
 import { isStrongGuestPassword } from "@/shared/guest-password";
 import { isValidGeo } from "@/shared/geo";
+import { getEffectiveConfig } from "@/shared/setup";
+import { isWebAuthnExternalUrlUsable } from "@/shared/webauthn";
 
 /**
  * Shared guest operations behind both API surfaces:
@@ -40,7 +43,9 @@ export async function guestWithMeta(g: Awaited<ReturnType<typeof getGuestBySlug>
     ...g,
     valid: isGuestAccessValid(g, now),
     accessStatus: deriveGuestAccessStatus(g, now),
-    deviceCount: await countGuestDevices(g.slug),
+    // Bound surfaces: legacy device rows + enrolled passkey credentials
+    // (the console's bind-state chips read this as "linked or not").
+    deviceCount: (await countGuestDevices(g.slug)) + (await countGuestCredentials(g.slug)),
     entities: await getGuestEntities(g.slug),
   };
 }
@@ -110,7 +115,31 @@ export async function createGuestFromBody(body: any): Promise<CoreResult<any>> {
     }
   }
 
-  const allowMultiDevice = body?.allowMultiDevice === true;
+  const requirePasskey = body?.requirePasskey === true;
+  // Per-open verification defaults ON with the master switch; an explicit
+  // `requirePasskeyToOpen: false` demotes the passkey to linking-only proof
+  // (openings then authorize with the deviceKey bound at link time).
+  const requirePasskeyToOpen = requirePasskey && body?.requirePasskeyToOpen !== false;
+  // Passkey mode replaces the whole device-binding model (deviceKey AND the
+  // multi-device password): force both off so no password is ever asked.
+  const allowMultiDevice = body?.allowMultiDevice === true && !requirePasskey;
+  if (requirePasskey) {
+    // Fail at creation time, not at the front door: a configured public URL
+    // that cannot serve WebAuthn (plain http / IP) can never enroll a passkey.
+    let externalUrl = "";
+    try {
+      externalUrl = (await getEffectiveConfig()).externalUrl;
+    } catch {
+      externalUrl = "";
+    }
+    if (!isWebAuthnExternalUrlUsable(externalUrl)) {
+      return fail(
+        "Passkeys require an https public URL with a domain (not an IP or plain http)",
+        "passkey_not_configured",
+        400,
+      );
+    }
+  }
   let passwordHash: string | null = null;
   if (allowMultiDevice) {
     const password = typeof body?.password === "string" ? body.password : "";
@@ -168,6 +197,8 @@ export async function createGuestFromBody(body: any): Promise<CoreResult<any>> {
     expiryPreset: preset,
     schedule,
     allowMultiDevice,
+    requirePasskey,
+    requirePasskeyToOpen,
     passwordHash,
     geoLat,
     geoLng,
@@ -224,13 +255,13 @@ export function isLinkBindExpired(
   return deadline !== null && now.getTime() > deadline.getTime();
 }
 
-/** True when the link never bound a device and its window has passed.
- *  Already-bound guests are unaffected (they keep opening doors). */
+/** True when the link never bound a device (or enrolled a passkey) and its
+ *  window has passed. Already-bound/enrolled guests are unaffected. */
 export async function isFirstBindExpired(
   guest: Awaited<ReturnType<typeof getGuestBySlug>>,
 ): Promise<boolean> {
   if (!guest || !isLinkBindExpired(guest)) return false;
-  return (await countGuestDevices(guest.slug)) === 0;
+  return (await countGuestDevices(guest.slug)) === 0 && (await countGuestCredentials(guest.slug)) === 0;
 }
 
 const RESERVED_SLUGS = new Set([

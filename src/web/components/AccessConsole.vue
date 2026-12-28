@@ -93,6 +93,8 @@ interface Guest {
   linkIssuedAt?: string | null;
   deviceCount?: number;
   allowMultiDevice?: number | boolean;
+  requirePasskey?: number | boolean;
+  requirePasskeyToOpen?: number | boolean;
   hasPassword?: boolean;
   geoLat?: number | null;
   geoLng?: number | null;
@@ -190,7 +192,16 @@ interface BoundDevice {
   ip: string | null;
   createdAt: string | null;
 }
-const bindInfo = ref<{ count: number; firstBoundAt: string | null; devices: BoundDevice[] } | null>(null);
+interface BoundCredential {
+  id: number;
+  credentialId: string;
+  label: string | null;
+  deviceType: string | null;
+  backedUp: boolean;
+  createdAt: string | null;
+  lastUsedAt: string | null;
+}
+const bindInfo = ref<{ count: number; firstBoundAt: string | null; devices: BoundDevice[]; credentials?: BoundCredential[] } | null>(null);
 /** Minutes a fresh link stays bindable by its first device (server-side mirror). */
 const BIND_WINDOW_MS = 5 * 60_000;
 const customSlugInput = ref("");
@@ -230,6 +241,8 @@ const entityLimits = ref<Record<number, string>>({});
 const entityResets = ref<Record<number, string>>({});
 const schedule = ref<Schedule>(initialSchedule());
 const allowMulti = ref(false);
+const requirePasskey = ref(false);
+const requirePasskeyToOpen = ref(true);
 const multiPassword = ref("");
 const multiPasswordConfirm = ref("");
 const showMultiPw = ref(false);
@@ -353,6 +366,8 @@ function formStateSnapshot(): string {
     entityLimits: limits,
     entityResets: resets,
     allowMulti: allowMulti.value,
+    requirePasskey: requirePasskey.value,
+    requirePasskeyToOpen: requirePasskeyToOpen.value,
     multiPassword: multiPassword.value,
     multiPasswordConfirm: multiPasswordConfirm.value,
     geoEnabled: geoEnabled.value,
@@ -382,7 +397,22 @@ const limitsSummary = computed(() => {
     ? t("c.form.advLimitsSummary", { n: withLimit, total: selectedDevices.value.length })
     : t("c.form.advLimitsNone");
 });
+/** Passkey toggle: enabling it kills the multi-device switch + password
+ *  (passkey mode never asks for a password). Named handler (not inline) so
+ *  refs are mutated via `.value` in script scope — inside template inline
+ *  handlers refs arrive unwrapped and `.value =` would silently no-op. */
+function onPasskeyToggle(v: boolean): void {
+  formErrs.value = {};
+  if (v) {
+    allowMulti.value = false;
+    multiPassword.value = "";
+    multiPasswordConfirm.value = "";
+    // Per-open verification defaults back ON with the master switch.
+    requirePasskeyToOpen.value = true;
+  }
+}
 const multiPasswordNeedsValue = computed(() => {
+  if (requirePasskey.value) return false;
   if (!allowMulti.value) return false;
   if (!isEditing.value) return true;
   const person = guests.value.find((g) => g.slug === editingSlug.value);
@@ -420,6 +450,7 @@ const bindWaitSlug = ref<string | null>(null);
 const bindWaitDeadline = ref<number | null>(null);
 const bindWaitRemaining = ref(0);
 const bindWaitState = ref<"waiting" | "success" | "timeout">("waiting");
+const bindWaitIsPasskey = ref(false);
 const bindWaitDevice = ref("");
 const bindWaitVisible = computed(() => bindWaitSlug.value !== null);
 const bindWaitDialogRef = ref<HTMLElement | null>(null);
@@ -1675,6 +1706,8 @@ function resetForm(): void {
   entityResets.value = {};
   editingSlug.value = null;
   allowMulti.value = false;
+  requirePasskey.value = false;
+  requirePasskeyToOpen.value = true;
   multiPassword.value = "";
   multiPasswordConfirm.value = "";
   showMultiPw.value = false;
@@ -1716,6 +1749,9 @@ function openEdit(person: Guest): void {
   }
   bindInfo.value = null;
   allowMulti.value = Boolean(person.allowMultiDevice);
+  requirePasskey.value = Boolean(person.requirePasskey);
+  if (requirePasskey.value) allowMulti.value = false;
+  requirePasskeyToOpen.value = person.requirePasskeyToOpen === undefined ? Boolean(person.requirePasskey) : Boolean(person.requirePasskeyToOpen);
   multiPassword.value = "";
   multiPasswordConfirm.value = "";
   showMultiPw.value = false;
@@ -1765,6 +1801,9 @@ function openDuplicate(person: Guest): void {
   }
   bindInfo.value = null;
   allowMulti.value = Boolean(person.allowMultiDevice);
+  requirePasskey.value = Boolean(person.requirePasskey);
+  if (requirePasskey.value) allowMulti.value = false;
+  requirePasskeyToOpen.value = person.requirePasskeyToOpen === undefined ? Boolean(person.requirePasskey) : Boolean(person.requirePasskeyToOpen);
   multiPassword.value = "";
   multiPasswordConfirm.value = "";
   showMultiPw.value = false;
@@ -1790,10 +1829,14 @@ function openDuplicate(person: Guest): void {
 
 async function refreshBindInfo(slug: string): Promise<void> {
   try {
-    const data = await api<{ count: number; firstBoundAt: string | null; devices: BoundDevice[] }>(
+    const data = await api<{ count: number; firstBoundAt: string | null; devices: BoundDevice[]; credentials?: BoundCredential[] }>(
       `/api/giltza/guests/${encodeURIComponent(slug)}/devices`,
     );
-    bindInfo.value = { ...data, devices: Array.isArray(data.devices) ? data.devices : [] };
+    bindInfo.value = {
+      ...data,
+      devices: Array.isArray(data.devices) ? data.devices : [],
+      credentials: Array.isArray(data.credentials) ? data.credentials : [],
+    };
   } catch {
     bindInfo.value = null;
   }
@@ -1857,6 +1900,31 @@ async function unlinkDevice(): Promise<void> {
   };
 }
 
+/** Revoke ONE passkey credential (lost authenticator) without unlinking the rest. */
+async function revokeCredential(credentialId: string): Promise<void> {
+  const slug = editingSlug.value;
+  if (!slug || confirmDialog.value) return;
+  confirmReturnTo = currentInvoker();
+  confirmDialog.value = {
+    title: t("c.confirm.revokePasskeyTitle"),
+    body: t("c.form.revokePasskeyConfirm"),
+    confirmLabel: t("c.confirm.revokePasskeyAction"),
+    danger: true,
+    run: async () => {
+      try {
+        await api(`/api/giltza/guests/${encodeURIComponent(slug)}/credentials`, {
+          method: "DELETE",
+          body: JSON.stringify({ credentialId }),
+        });
+        await refreshBindInfo(slug);
+        showNotice(t("c.n.passkeyRevoked"), "success");
+      } catch (e) {
+        showNotice(t("c.n.revokePasskeyError", { error: errorText(e, t) }), "error");
+      }
+    },
+  };
+}
+
 /**
  * Close path for Escape / outside click / Cancelar / toggle (A04): a dirty
  * form asks for confirmation (reusing the alertdialog) before losing
@@ -1889,6 +1957,8 @@ function cancelForm(): void {
   editingSlug.value = null;
   bindInfo.value = null;
   allowMulti.value = false;
+  requirePasskey.value = false;
+  requirePasskeyToOpen.value = true;
   multiPassword.value = "";
   multiPasswordConfirm.value = "";
   showMultiPw.value = false;
@@ -1904,6 +1974,8 @@ function formHasUnsavedChanges(): boolean {
     relation.value !== "Visita" ||
     expires.value !== "24h" ||
     allowMulti.value ||
+    requirePasskey.value ||
+    (requirePasskey.value && !requirePasskeyToOpen.value) ||
     geoEnabled.value ||
     multiPassword.value !== "" ||
     multiPasswordConfirm.value !== "" ||
@@ -2038,7 +2110,7 @@ function validateForm(): boolean {
     // Error asociado al campo vacío (lat primero; 0 explícito no es vacío).
     markFirst(firstEmptyGeoField(geoLat.value, geoLng.value) === "lng" ? "guest-geo-lng" : "guest-geo-lat");
   }
-  if (allowMulti.value) {
+  if (allowMulti.value && !requirePasskey.value) {
     if (multiPasswordNeedsValue.value || multiPassword.value !== "" || multiPasswordConfirm.value !== "") {
       if (!isStrongGuestPassword(multiPassword.value)) {
         errs.password = t("c.n.weakPassword");
@@ -2092,8 +2164,10 @@ async function createPerson() {
         entityIds: [...selectedDevices.value],
         entityLimits: entityLimitsPayload(),
         entityResets: entityResetsPayload(),
-        allowMultiDevice: allowMulti.value,
-        ...(allowMulti.value ? { password: multiPassword.value } : {}),
+        allowMultiDevice: allowMulti.value && !requirePasskey.value,
+        requirePasskey: requirePasskey.value,
+        requirePasskeyToOpen: requirePasskey.value && requirePasskeyToOpen.value,
+        ...(allowMulti.value && !requirePasskey.value ? { password: multiPassword.value } : {}),
         ...(geo
           ? { geoLat: geo.lat, geoLng: geo.lng, geoRadiusM: geo.r }
           : {}),
@@ -2140,9 +2214,11 @@ async function updatePerson() {
       entityIds: [...selectedDevices.value],
       entityLimits: entityLimitsPayload(),
       entityResets: entityResetsPayload(),
-      allowMultiDevice: allowMulti.value,
+      allowMultiDevice: allowMulti.value && !requirePasskey.value,
+      requirePasskey: requirePasskey.value,
+      requirePasskeyToOpen: requirePasskey.value && requirePasskeyToOpen.value,
     };
-    if (allowMulti.value && multiPassword.value !== "") {
+    if (allowMulti.value && !requirePasskey.value && multiPassword.value !== "") {
       body.password = multiPassword.value;
     }
     const geo = geoEnabled.value ? geoValues() : null;
@@ -2261,6 +2337,7 @@ const qrWarnings = computed<string[]>(() => {
   const out: string[] = [];
   if (!(status.value?.externalUrl ?? "").trim()) out.push(t("c.qr.noPublicUrl"));
   if (Boolean(g.allowMultiDevice)) out.push(t("c.qr.multiWarn"));
+  if (Boolean(g.requirePasskey)) out.push(t("c.qr.passkeyWarn"));
   if (Boolean(g.hasGeo) || (typeof g.geoLat === "number" && typeof g.geoLng === "number")) {
     out.push(t("c.qr.geoWarn"));
   }
@@ -2410,7 +2487,9 @@ async function pollBindWait(): Promise<void> {
   await refreshBindInfo(slug);
   if (bindInfo.value && bindInfo.value.count > 0) {
     const d = bindInfo.value.devices[0];
-    bindWaitDevice.value = d?.label || [d?.browser, d?.os].filter(Boolean).join(" · ") || "—";
+    const c = bindInfo.value.credentials?.[0];
+    bindWaitDevice.value =
+      d?.label || [d?.browser, d?.os].filter(Boolean).join(" · ") || c?.label || "—";
     bindWaitState.value = "success";
     stopBindWaitTimers();
     await loadGuests();
@@ -2426,6 +2505,7 @@ function startBindWait(guest: Guest): void {
   stopBindWaitTimers();
   bindWaitReturnTo = currentInvoker();
   bindWaitSlug.value = guest.slug;
+  bindWaitIsPasskey.value = Boolean(guest.requirePasskey);
   bindWaitState.value = "waiting";
   bindWaitDevice.value = "";
   const issued = parseDbUtc(guest.linkIssuedAt ?? guest.createdAt ?? "") ?? new Date();
@@ -4649,10 +4729,14 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
 
                 <section class="adv-section form-schedule grid gap-4 border-b py-5 last:border-0">
                   <div class="flex flex-wrap items-baseline justify-between gap-2"><h2 class="m-0 text-sm font-medium">{{ t("c.form.sectionSecurity") }}</h2></div>
+                  <div class="grid gap-0.5">
+                    <h3 class="m-0 text-xs font-semibold uppercase tracking-wide text-muted-foreground">{{ t("c.form.sectionLinking") }}</h3>
+                    <p class="m-0 text-xs font-normal text-muted-foreground">{{ t("c.form.sectionLinkingHint") }}</p>
+                  </div>
                   <div class="flex items-center justify-between gap-4 text-sm font-medium">
                     <span class="grid gap-0.5">{{ t("c.form.multiLabel") }}<span class="text-xs font-normal text-muted-foreground">{{ t("c.form.multiHint") }}</span></span>
                     <span class="flex shrink-0 flex-col items-end gap-1">
-                      <Switch v-model="allowMulti" :aria-label="t('c.form.multiLabel')" @update:model-value="formErrs = {}" />
+                      <Switch v-model="allowMulti" :disabled="requirePasskey" :title="requirePasskey ? t('c.form.passkeyNoPasswordWarn') : undefined" :aria-label="t('c.form.multiLabel')" @update:model-value="formErrs = {}" />
                     </span>
                   </div>
                   <div v-if="allowMulti" class="multi-pw-grid grid gap-3">
@@ -4700,6 +4784,22 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
                     <small id="guest-multi-pw-hint" class="sr-only">{{ t("c.form.pwHint") }}</small>
                   </div>
                   <div class="flex items-center justify-between gap-4 text-sm font-medium">
+                    <span class="grid gap-0.5">{{ t("c.form.passkeyLabel") }}<span class="text-xs font-normal text-muted-foreground">{{ t("c.form.passkeyHint") }}</span></span>
+                    <span class="flex shrink-0 flex-col items-end gap-1">
+                      <Switch v-model="requirePasskey" :aria-label="t('c.form.passkeyLabel')" @update:model-value="onPasskeyToggle" />
+                    </span>
+                  </div>
+                  <p v-if="requirePasskey" class="geo-warn" role="status"><Icon name="key-round" :size="14" /> {{ t("c.form.passkeyNoPasswordWarn") }}</p>
+                  <div class="grid gap-0.5 mt-2">
+                    <h3 class="m-0 text-xs font-semibold uppercase tracking-wide text-muted-foreground">{{ t("c.form.sectionOpening") }}</h3>
+                  </div>
+                  <div v-if="requirePasskey" class="flex items-center justify-between gap-4 text-sm font-medium">
+                    <span class="grid gap-0.5">{{ t("c.form.passkeyToOpenLabel") }}<span class="text-xs font-normal text-muted-foreground">{{ t("c.form.passkeyToOpenHint") }}</span></span>
+                    <span class="flex shrink-0 flex-col items-end gap-1">
+                      <Switch v-model="requirePasskeyToOpen" :aria-label="t('c.form.passkeyToOpenLabel')" @update:model-value="formErrs = {}" />
+                    </span>
+                  </div>
+                  <div class="flex items-center justify-between gap-4 text-sm font-medium">
                     <span class="grid gap-0.5">{{ t("c.form.geoLabel") }}<span class="text-xs font-normal text-muted-foreground">{{ t("c.form.geoHint") }}</span></span>
                     <span class="flex shrink-0 flex-col items-end gap-1">
                       <Switch v-model="geoEnabled" :aria-label="t('c.form.geoLabel')" @update:model-value="clearFormErr('geo')" />
@@ -4744,6 +4844,16 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
                     }} · {{ t("c.form.boundSince", { date: bindInfo.firstBoundAt ? formatEventDate(bindInfo.firstBoundAt) : "—" }) }}</span>
                     <span v-else class="text-xs text-muted-foreground">{{ t("c.form.notBound") }}</span>
                   </div>
+                  <div v-if="bindInfo?.credentials?.length" class="bound-list divide-y rounded-lg border">
+                    <div v-for="c in bindInfo.credentials" :key="c.credentialId" class="bound-row flex items-center gap-3 px-3 py-2 text-sm">
+                      <Icon name="key-round" :size="16" class="shrink-0 text-muted-foreground" />
+                      <span class="grid min-w-0 flex-1">
+                        <strong class="truncate font-medium">{{ c.label || t("c.form.boundPasskeyName") }}</strong>
+                        <small class="truncate text-xs text-muted-foreground">{{ [c.deviceType === "multiDevice" ? t("c.form.passkeySynced") : t("c.form.passkeyDeviceBound"), c.lastUsedAt ? t("c.form.passkeyLastUsed", { date: formatEventDate(c.lastUsedAt) }) : ""].filter(Boolean).join(" · ") }}</small>
+                      </span>
+                      <Button variant="ghost" size="sm" type="button" class="subtle-button shrink-0" @click="revokeCredential(c.credentialId)">{{ t("c.form.revokePasskey") }}</Button>
+                    </div>
+                  </div>
                   <div v-if="bindInfo && bindInfo.devices.length > 0" class="bound-list divide-y rounded-lg border">
                     <div v-for="(d, i) in pagedBoundDevices" :key="d.id" class="bound-row flex items-center gap-3 px-3 py-2 text-sm">
                       <Icon name="smartphone" :size="16" class="shrink-0 text-muted-foreground" />
@@ -4760,7 +4870,7 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
                     <Button variant="outline" size="icon" type="button" :aria-label="t('c.act.nextPage')" :disabled="currentBoundPage === boundPages" @click="boundPage = currentBoundPage + 1"><Icon name="chevron-right" :size="16" /></Button>
                   </nav>
                   <Button
-                    v-if="bindInfo && bindInfo.count > 0"
+                    v-if="bindInfo && (bindInfo.count > 0 || (bindInfo.credentials?.length ?? 0) > 0)"
                     variant="outline"
                     size="sm"
                     class="subtle-button justify-self-start"
@@ -4804,15 +4914,15 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
       </div>
     </div>
     <div v-if="bindWaitVisible" class="qr-overlay fixed inset-0 z-[70] grid place-items-center overflow-auto bg-black/40 p-4">
-      <div ref="bindWaitDialogRef" tabindex="-1" class="grid w-full max-w-sm gap-4 rounded-2xl border bg-background p-6 shadow-lg outline-none" role="dialog" aria-modal="true" :aria-label="t('c.bind.waitTitle')">
+      <div ref="bindWaitDialogRef" tabindex="-1" class="grid w-full max-w-sm gap-4 rounded-2xl border bg-background p-6 shadow-lg outline-none" role="dialog" aria-modal="true" :aria-label="bindWaitIsPasskey ? t('c.bind.passkeyWaitTitle') : t('c.bind.waitTitle')">
         <div class="flex items-center justify-between gap-4">
           <Button variant="ghost" size="sm" type="button" class="-ml-2" @click="closeBindWaitBack"><Icon name="arrow-left" :size="16" /> {{ t("c.bind.back") }}</Button>
         </div>
         <template v-if="bindWaitState === 'waiting'">
           <div class="grid justify-items-center gap-3 text-center">
             <span class="size-10 animate-spin rounded-full border-2 border-primary border-t-transparent" aria-hidden="true"></span>
-            <strong class="text-lg font-semibold">{{ t("c.bind.waitTitle") }}</strong>
-            <p class="m-0 text-sm text-muted-foreground">{{ t("c.bind.waitBody") }}</p>
+            <strong class="text-lg font-semibold">{{ bindWaitIsPasskey ? t("c.bind.passkeyWaitTitle") : t("c.bind.waitTitle") }}</strong>
+            <p class="m-0 text-sm text-muted-foreground">{{ bindWaitIsPasskey ? t("c.bind.passkeyWaitBody") : t("c.bind.waitBody") }}</p>
           </div>
           <div class="qr-code justify-self-center [&_svg]:h-auto [&_svg]:w-full" v-html="bindWaitQr"></div>
           <code class="block break-all rounded-lg bg-secondary px-3 py-2 text-center font-mono text-xs">{{ bindWaitUrl }}</code>
