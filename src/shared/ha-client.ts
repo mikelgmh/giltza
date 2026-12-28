@@ -69,6 +69,25 @@ export const VERIFY_TIMEOUTS = {
 } as const;
 
 /**
+ * T18: documented worst-case server budget for one `POST /api/giltza/open`
+ * (ms): HA actuation 30 s + prior-state fetch 2 s + post-action
+ * verification 2.5 s + admin notification 3 s = 37.5 s. The guest client's
+ * open timeout MUST stay above this (see `OPEN_CLIENT_TIMEOUT_MS` and
+ * GuestView's matching constant) so a slow-but-successful opening is never
+ * reported as a failure the user blindly retries. Retries of the same tap
+ * attempt reuse the same Idempotency-Key, so even a client timeout that
+ * fires late replays the stored result instead of re-actuating.
+ */
+export const OPEN_SERVER_BUDGET_MS =
+  HA_TIMEOUTS.actionMs +
+  VERIFY_TIMEOUTS.priorFetchMs +
+  VERIFY_TIMEOUTS.deadlineMs +
+  NOTIFY_TIMEOUT_MS;
+
+/** Guest-client open timeout budget (ms): safely above the server budget. */
+export const OPEN_CLIENT_TIMEOUT_MS = 50_000;
+
+/**
  * B05: expected HA `state` after a successful service call, by domain/service
  * as observable in HA. `null` = no reliable state change exists (momentary
  * domains, toggles, stop) — those degrade to accepted-unverified, never to a

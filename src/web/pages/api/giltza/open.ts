@@ -12,6 +12,12 @@ import {
   logGuestAccess,
   getGuestCredentialByCredentialId,
   touchGuestCredential,
+  hashDeviceKey,
+  normalizeIdempotencyKey,
+  openPayloadFingerprint,
+  getOpenIdempotencyRecord,
+  putOpenIdempotencyRecord,
+  type OpenIdempotencyRecord,
 } from "@/db";
 import { verifyAuthentication, WebAuthnError } from "@/shared/webauthn";
 import {
@@ -94,6 +100,32 @@ export const POST: APIRoute = async ({ request, clientAddress }) => {
   }
   const { slug, deviceKey, entity_id, lat, lng, accuracy, webauthn } = parsed.value;
 
+  // T18: optional Idempotency-Key (one per guest tap attempt; the guest UI
+  // generates a fresh UUID per attempt and reuses it only for the automatic
+  // retry of that same attempt). Absent/empty = legacy behaviour, no
+  // storage. Present but over-long = malformed request (400 invalid_body,
+  // same convention as the body validation above).
+  const rawIdempotencyKey = request.headers.get("idempotency-key");
+  let idempotencyKey: string | null = null;
+  if (rawIdempotencyKey !== null && rawIdempotencyKey.trim() !== "") {
+    idempotencyKey = normalizeIdempotencyKey(rawIdempotencyKey);
+    if (!idempotencyKey) {
+      return json({ error: "Idempotency-Key too long", code: "invalid_body" }, 400);
+    }
+  }
+  const idempotencyFingerprint = idempotencyKey
+    ? openPayloadFingerprint({
+        slug,
+        entityId: entity_id,
+        deviceKeyHash: deviceKey ? hashDeviceKey(deviceKey) : "",
+        lat: lat ?? null,
+        lng: lng ?? null,
+        accuracy: accuracy ?? null,
+        webauthnId:
+          webauthn && typeof webauthn.id === "string" ? webauthn.id : null,
+      })
+    : null;
+
   // B01: device label snapshot for the audit row (best effort — the audit
   // motive code below is what distinguishes the failure; the label is null
   // for unregistered/unlabelled devices and must never block the flow).
@@ -112,9 +144,11 @@ export const POST: APIRoute = async ({ request, clientAddress }) => {
     return json({ error, code }, status);
   };
 
-  // B11: everything below (re-checks, actuation, B05 verification, atomic
-  // consume, audit, notify) runs serialized per guest+entity in-process.
-  return await withGuestEntityLock(`${slug}:${entity_id}`, async () => {
+  // The locked section (B11): everything below (re-checks, actuation, B05
+  // verification, atomic consume, audit, notify) runs serialized per
+  // guest+entity in-process. Extracted as executeOpen so the T18
+  // idempotency wrapper can capture its response around the lock.
+  const executeOpen = async (): Promise<Response> => {
     const guest = await getGuestBySlug(slug);
     if (!guest) {
       return fail(404, "Guest not found", "guest_not_found");
@@ -319,5 +353,75 @@ export const POST: APIRoute = async ({ request, clientAddress }) => {
     // ("verified" | "accepted_unverified"). Accepted-but-unverified is still
     // a 200 — HA took the action; we just could not observe the new state.
     return json({ ...result, verified, verification: verified ? "verified" : "accepted_unverified" }, 200);
+  };
+
+  // T18: idempotency wrapper INSIDE the per guest+entity lock, so concurrent
+  // duplicates (double-tap, automatic retry racing the first attempt)
+  // collapse onto ONE execution: the twin waits, then replays the stored
+  // result. Lookup happens before every guest/grant check — a replay makes
+  // no new authorization decision and no new actuation; it returns the
+  // result the first attempt already earned. Same key + different payload
+  // fingerprint = 409 idempotency_conflict (existing {error, code}
+  // convention). ALL locked-section outcomes are stored (successes and
+  // failures alike) for the 5-minute TTL; a new tap uses a new key.
+  // Store failures degrade to plain execution with a warning — the
+  // idempotency store must never block a legitimate opening.
+  const replayResponse = (record: OpenIdempotencyRecord): Response =>
+    new Response(record.body, {
+      status: record.status,
+      headers: { "Content-Type": "application/json", "Idempotent-Replay": "true" },
+    });
+
+  return await withGuestEntityLock(`${slug}:${entity_id}`, async () => {
+    if (idempotencyKey && idempotencyFingerprint) {
+      let existing: OpenIdempotencyRecord | null = null;
+      try {
+        existing = await getOpenIdempotencyRecord(idempotencyKey);
+      } catch (e) {
+        console.warn(
+          `llave open: idempotency lookup failed (${(e as Error).message || e}); proceeding without replay for this attempt`,
+        );
+      }
+      if (existing) {
+        if (existing.fingerprint !== idempotencyFingerprint) {
+          return json(
+            { error: "Idempotency-Key already used with a different payload", code: "idempotency_conflict" },
+            409,
+          );
+        }
+        return replayResponse(existing);
+      }
+    }
+
+    const response = await executeOpen();
+
+    if (idempotencyKey && idempotencyFingerprint) {
+      try {
+        await putOpenIdempotencyRecord({
+          key: idempotencyKey,
+          fingerprint: idempotencyFingerprint,
+          guestSlug: slug,
+          entityId: entity_id,
+          status: response.status,
+          body: await response.clone().text(),
+        });
+      } catch (e) {
+        // Cross-process race (the PK winner stored first) or store failure:
+        // replay the winner when it matches this payload, else keep the
+        // freshly executed response. In-process twins cannot reach here —
+        // the lock above serializes them onto the lookup path.
+        let winner: OpenIdempotencyRecord | null = null;
+        try {
+          winner = await getOpenIdempotencyRecord(idempotencyKey);
+        } catch {}
+        if (winner && winner.fingerprint === idempotencyFingerprint) {
+          return replayResponse(winner);
+        }
+        console.warn(
+          `llave open: idempotency store failed (${(e as Error).message || e}); response returned without replay protection`,
+        );
+      }
+    }
+    return response;
   });
 };

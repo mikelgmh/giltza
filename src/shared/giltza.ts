@@ -206,6 +206,8 @@ export {
   fetchHaVersion,
   checkHaConnection,
   HA_TIMEOUTS,
+  OPEN_SERVER_BUDGET_MS,
+  OPEN_CLIENT_TIMEOUT_MS,
   DOMAIN_SERVICE_MAP,
   expectedStateAfter,
   verifyHaAction,
