@@ -282,12 +282,14 @@ test("Actividad 1024: filters separated from the divider, Desde/Hasta share one 
   expect(search.y - bottom(intro)).toBeGreaterThanOrEqual(8);
 
   // Pre-fix Hasta wrapped alone to a second row; now both dates align.
+  // Tolerance 4px (not 2): CI Chromium reports a ~2.03px subpixel Y delta
+  // between the pair, while a wrapped row would be ~36px off.
   const dates = page.locator(".act-filters .act-date input");
   const from = await dates.nth(0).boundingBox();
   const to = await dates.nth(1).boundingBox();
   expect(from).not.toBeNull();
   expect(to).not.toBeNull();
-  expect(Math.abs((from as Box).y - (to as Box).y)).toBeLessThanOrEqual(2);
+  expect(Math.abs((from as Box).y - (to as Box).y)).toBeLessThanOrEqual(4);
 
   const buttons = page.locator(".activity-panel .view-panel-intro .subtle-button");
   for (let i = 0; i < (await buttons.count()); i++) {
