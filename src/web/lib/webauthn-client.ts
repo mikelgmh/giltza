@@ -79,8 +79,12 @@ async function postJson(path: string, payload: Record<string, unknown>): Promise
   return res.json().catch(() => ({}));
 }
 
-/** Register a new administrator passkey (label optional). Resolves on success. */
-export async function registerAdminPasskey(label?: string): Promise<void> {
+/**
+ * Register a new administrator passkey (label optional). The current
+ * password rides along to the register call: the server requires it as
+ * step-up, so a session alone cannot enroll a new credential.
+ */
+export async function registerAdminPasskey(label?: string, currentPassword?: string): Promise<void> {
   if (!webauthnSupported()) throw passkeyCodedError("passkey_unsupported");
   const rawOptions = await postJson("/api/giltza/auth/passkeys/register-options", {});
   const publicKey = {
@@ -102,6 +106,7 @@ export async function registerAdminPasskey(label?: string): Promise<void> {
   }
   await postJson("/api/giltza/auth/passkeys/register", {
     response: attestation,
+    ...(currentPassword ? { currentPassword } : {}),
     ...(label?.trim() ? { label: label.trim() } : {}),
   });
 }

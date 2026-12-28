@@ -3,16 +3,22 @@ import { IS_ADDON } from "@/env";
 import { requireLocalAdminSession } from "@/shared/admin-auth";
 import { getSoleLocalAccountRow } from "@/db/local-account";
 import { createAdminCredential, getAdminCredentialByCredentialId } from "@/db/admin-passkeys";
+import { verifyGuestPassword } from "@/db/guests";
 import { parseUserAgent } from "@/shared/user-agent";
-import { json } from "@/shared/giltza";
+import { ensureTrustedProxies, getClientIp, json } from "@/shared/giltza";
+import { loginGlobalRateLimiter, loginRateLimiter } from "@/shared/rate-limit";
 import { verifyAdminRegistration, WebAuthnError } from "@/shared/webauthn";
 
 /**
  * POST /api/giltza/auth/passkeys/register — verify a passkey attestation
  * and store its public key for the local administrator. Requires a valid
- * local admin session (standalone only). Only the public key is stored.
+ * local admin session (standalone only) PLUS the current password
+ * (step-up, shared login rate-limit bucket `local:<username>`):
+ * enrolling a passkey creates a permanent credential, so a hijacked or
+ * merely unlocked session must not be enough — same rule as Pocket ID
+ * linking and change-password. Only the public key is stored.
  */
-export const POST: APIRoute = async ({ request, cookies }) => {
+export const POST: APIRoute = async ({ request, cookies, clientAddress }) => {
   if (IS_ADDON) {
     return json({ error: "Passkeys are not needed in add-on mode (open via Ingress)", code: "not_needed" }, 400);
   }
@@ -34,6 +40,34 @@ export const POST: APIRoute = async ({ request, cookies }) => {
   if (!response || typeof response !== "object") {
     return json({ error: "Passkey registration required", code: "passkey_required" }, 403);
   }
+
+  // Step-up: the current password, checked BEFORE the attestation (a
+  // wrong password neither stores anything nor burns the challenge).
+  const currentPassword = typeof body?.currentPassword === "string" ? body.currentPassword : "";
+  if (!currentPassword) {
+    return json({ error: "currentPassword is required", code: "invalid_body", field: "currentPassword" }, 400);
+  }
+  await ensureTrustedProxies().catch(() => {});
+  const ip = getClientIp(request, clientAddress);
+  const key = `${ip}:local:${row.username}`;
+  const globalKey = `global:local:${row.username}`;
+  const gate = loginRateLimiter.check(key);
+  const globalGate = loginGlobalRateLimiter.check(globalKey);
+  const blocked = !gate.allowed ? gate : !globalGate.allowed ? globalGate : null;
+  if (blocked) {
+    return json(
+      { error: "Too many attempts. Try again later.", code: "rate_limited", retryAfter: blocked.retryAfter },
+      429,
+    );
+  }
+  if (!verifyGuestPassword(currentPassword, row.passwordHash)) {
+    return json(
+      { error: "Current password is incorrect", code: "invalid_current_password", field: "currentPassword" },
+      401,
+    );
+  }
+  loginRateLimiter.reset(key); // password proven: successes never count toward the limit
+  loginGlobalRateLimiter.reset(globalKey);
 
   let verified;
   try {

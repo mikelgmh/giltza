@@ -109,19 +109,36 @@ describe("admin passkeys (routes + DB)", () => {
       rawId: "bogus-admin-cred",
       response: { clientDataJSON: "e30", attestationObject: "e30" },
     };
-    const first = await jsonOf(
+    // Step-up: a session alone is not enough to enroll a passkey.
+    const noPassword = await jsonOf(
       (await register({ request: mkReq("/api/giltza/auth/passkeys/register", { response: bogus }), cookies: adminCookies, clientAddress: IP } as any)) as Response,
+    );
+    expect(noPassword.status).toBe(400);
+    expect(noPassword.body.code).toBe("invalid_body");
+    expect(noPassword.body.field).toBe("currentPassword");
+
+    const wrongPassword = await jsonOf(
+      (await register({ request: mkReq("/api/giltza/auth/passkeys/register", { response: bogus, currentPassword: "WrongPass1!" }), cookies: adminCookies, clientAddress: IP } as any)) as Response,
+    );
+    expect(wrongPassword.status).toBe(401);
+    expect(wrongPassword.body.code).toBe("invalid_current_password");
+    expect(await db.countAdminCredentials()).toBe(0);
+
+    // The wrong-password attempt did not burn the challenge: with the
+    // correct password the bogus attestation still reaches verification.
+    const first = await jsonOf(
+      (await register({ request: mkReq("/api/giltza/auth/passkeys/register", { response: bogus, currentPassword: STRONG }), cookies: adminCookies, clientAddress: IP } as any)) as Response,
     );
     expect(first.status).toBe(403);
     expect(first.body.code).toBe("passkey_invalid");
-    // Challenge was consumed by the failed attempt.
+    // Challenge was consumed by the failed attestation attempt.
     const replay = await jsonOf(
-      (await register({ request: mkReq("/api/giltza/auth/passkeys/register", { response: bogus }), cookies: adminCookies, clientAddress: IP } as any)) as Response,
+      (await register({ request: mkReq("/api/giltza/auth/passkeys/register", { response: bogus, currentPassword: STRONG }), cookies: adminCookies, clientAddress: IP } as any)) as Response,
     );
     expect(replay.status).toBe(403);
 
     const missing = await jsonOf(
-      (await register({ request: mkReq("/api/giltza/auth/passkeys/register", {}), cookies: adminCookies, clientAddress: IP } as any)) as Response,
+      (await register({ request: mkReq("/api/giltza/auth/passkeys/register", { currentPassword: STRONG }), cookies: adminCookies, clientAddress: IP } as any)) as Response,
     );
     expect(missing.status).toBe(403);
     expect(missing.body.code).toBe("passkey_required");

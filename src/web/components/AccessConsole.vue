@@ -1409,6 +1409,7 @@ interface AdminPasskeyInfo {
 
 const adminPasskeys = ref<AdminPasskeyInfo[]>([]);
 const pkLabel = ref("");
+const pkPassword = ref("");
 const pkBusy = ref(false);
 const pkDeletingId = ref<number | null>(null);
 const browserSupportsPasskey = computed(() => webauthnSupported());
@@ -1426,13 +1427,14 @@ async function doAddPasskey(): Promise<void> {
   dismissNotice();
   pkBusy.value = true;
   try {
-    await registerAdminPasskey(pkLabel.value);
+    await registerAdminPasskey(pkLabel.value, pkPassword.value);
     pkLabel.value = "";
     await loadAdminPasskeys();
     showNotice(t("c.set.passkeyAdded"));
   } catch (e) {
     showErrorNotice(errorText(e, t));
   } finally {
+    pkPassword.value = "";
     pkBusy.value = false;
   }
 }
@@ -4813,19 +4815,29 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
                       </Button>
                     </li>
                   </ul>
-                  <form class="flex gap-2 border-t p-4" @submit.prevent="doAddPasskey">
-                    <Input
-                      id="settings-passkey-label"
-                      v-model="pkLabel"
-                      type="text"
-                      maxlength="120"
-                      autocomplete="off"
-                      :placeholder="t('c.set.passkeyLabelPh')"
-                      :aria-label="t('c.set.passkeyLabel')"
-                    />
-                    <Button type="submit" variant="outline" :disabled="pkBusy || !browserSupportsPasskey">
-                      {{ pkBusy ? t("c.set.passkeyAdding") : t("c.set.passkeyAdd") }}
-                    </Button>
+                  <form class="grid gap-2 border-t p-4" @submit.prevent="doAddPasskey">
+                    <div class="flex gap-2">
+                      <Input
+                        id="settings-passkey-label"
+                        v-model="pkLabel"
+                        type="text"
+                        maxlength="120"
+                        autocomplete="off"
+                        :placeholder="t('c.set.passkeyLabelPh')"
+                        :aria-label="t('c.set.passkeyLabel')"
+                      />
+                      <Input
+                        id="settings-passkey-password"
+                        v-model="pkPassword"
+                        type="password"
+                        autocomplete="current-password"
+                        :placeholder="t('c.set.currentPassword')"
+                        :aria-label="t('c.set.currentPassword')"
+                      />
+                      <Button type="submit" variant="outline" class="shrink-0" :disabled="pkBusy || !browserSupportsPasskey || !pkPassword">
+                        {{ pkBusy ? t("c.set.passkeyAdding") : t("c.set.passkeyAdd") }}
+                      </Button>
+                    </div>
                   </form>
                 </div>
 
