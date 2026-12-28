@@ -4,6 +4,9 @@ import { DATABASE_PROVIDER, DATABASE_URL } from "@/env";
 
 type DrizzleDb = Awaited<ReturnType<typeof createDb>>;
 
+/** T5: how long a SQLite connection waits on a locked database (ms). */
+export const SQLITE_BUSY_TIMEOUT_MS = 5000;
+
 let _db: DrizzleDb | undefined;
 let _sqliteHandle: { close(): void } | null = null;
 let _pgPool: { end(): Promise<unknown> } | null = null;
@@ -34,6 +37,11 @@ async function createDb(prov: Dialect, url: string) {
   const { Database } = await import("bun:sqlite");
   const sqlite = new Database(url);
   _sqliteHandle = sqlite;
+  // T5: web and cron are separate processes that both migrate on boot.
+  // Without a busy timeout the second process fails instantly with
+  // SQLITE_BUSY instead of waiting for the first to finish; set it before
+  // WAL so even the journal-mode pragma waits.
+  sqlite.run(`PRAGMA busy_timeout = ${SQLITE_BUSY_TIMEOUT_MS};`);
   sqlite.run("PRAGMA journal_mode = WAL;");
   // M8: the sqlite file holds the all-powerful HA token (config table).
   // Restrict it to the app user; best-effort (no-ops on :memory: / Windows).
@@ -189,23 +197,28 @@ async function addColumnStrictAsync(label: string, run: () => Promise<void>): Pr
 }
 
 /**
- * Fail LOUD (not silent) when the database file is not writable: every
+ * Fail LOUD — and FATAL (T5) — when the database file is not writable: every
  * ALTER above then fails, columns go missing, and all writes 500 with
  * "attempt to write a readonly database". Classic trigger is a root-owned
  * `/data/bot.sqlite` from installs predating the unprivileged `app` user
  * (run.sh repairs ownership while still root — this message covers the
- * cases it cannot, e.g. custom DATABASE_URL paths).
+ * cases it cannot, e.g. custom DATABASE_URL paths). Logging alone once let
+ * the process keep serving against a half-migrated schema, so a failed
+ * probe now aborts init (surfaced by getDb via _initError).
  */
 function probeWritable(db: { run(stmt: unknown): void }, url: string): void {
   try {
     // `user_version` is otherwise unused: a pure write round-trip probe.
     db.run(sql`PRAGMA user_version = 0`);
   } catch (e) {
+    const msg = e instanceof Error ? e.message : String(e);
     console.error(
-      `[db] FATAL: database "${url}" is not writable (${e instanceof Error ? e.message : String(e)}). ` +
+      `[db] FATAL: database "${url}" is not writable (${msg}). ` +
         `Migrations were skipped (expect "no such column" errors) and every write will fail. ` +
-        `Fix the file ownership/permissions so the app user can write it, then restart.`,
+        `Fix the file ownership/permissions so the app user can write it, then restart. ` +
+        `Refusing to start with a partially migrated schema.`,
     );
+    throw e instanceof Error ? e : new Error(msg);
   }
 }
 
@@ -569,10 +582,16 @@ startInit();
 
 export async function getDb(): Promise<DrizzleDb> {
   await _ready;
+  // T5: a failed init must never hand out the handle assigned before the
+  // failure (that is exactly a partially migrated schema). Surface the
+  // captured error first; only a clean init may return _db. closeDb()
+  // clears _initError so tests can re-open from a clean state.
+  if (_initError) throw _initError;
   if (!_db) {
     // Re-open (e.g. after closeDb() in tests)
     startInit();
     await _ready;
+    if (_initError) throw _initError;
   }
   if (!_db) throw _initError || new Error("Database failed to initialize");
   return _db;
@@ -593,6 +612,7 @@ export async function closeDb(): Promise<void> {
   _sqliteHandle = null;
   _pgPool = null;
   _db = undefined;
+  _initError = undefined;
   _ready = Promise.resolve();
 }
 
