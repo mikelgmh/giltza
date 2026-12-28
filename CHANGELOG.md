@@ -1,3 +1,10 @@
+# [2.26.0](https://github.com/mikelgmh/giltza/compare/v2.25.0...v2.26.0) (2026-12-28)
+
+
+### Features
+
+* **api:** programmatic API v1 with tokens, Scalar docs, MCP server and dev seed ([ac8fef1](https://github.com/mikelgmh/giltza/commit/ac8fef1c2c5d6070b225ba60496f71c25fcfd5c1))
+
 # [2.25.0](https://github.com/mikelgmh/giltza/compare/v2.24.1...v2.25.0) (2026-12-28)
 
 
