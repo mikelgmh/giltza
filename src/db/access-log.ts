@@ -41,7 +41,9 @@ export async function logAccess(params: {
 
 export async function getRecentLogs(limit: number = 50): Promise<AccessLogRow[]> {
   const db = await getDb();
-  return await db.select().from(accessLogTable).orderBy(desc(accessLogTable.createdAt)).limit(limit);
+  // created_at has one-second resolution in both schemas, so `id` must break
+  // same-second ties — otherwise LIMIT can drop the newest rows arbitrarily.
+  return await db.select().from(accessLogTable).orderBy(desc(accessLogTable.createdAt), desc(accessLogTable.id)).limit(limit);
 }
 
 /**
