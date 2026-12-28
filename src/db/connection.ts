@@ -639,8 +639,15 @@ export async function pingDb(timeoutMs: number = DB_PING_TIMEOUT_MS): Promise<bo
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     const db = await getDb();
+    const probe =
+      provider === "postgres"
+        ? db.execute(sql`SELECT 1`)
+        : // bun-sqlite is synchronous (the same `.run` used for boot DDL):
+          // a hung local file cannot be interrupted, but it also cannot
+          // hang past the SQLite busy_timeout set at connect time.
+          Promise.resolve(db.run(sql`SELECT 1`));
     await Promise.race([
-      db.execute(sql`SELECT 1`),
+      probe,
       new Promise<never>((_resolve, reject) => {
         timer = setTimeout(() => reject(new Error("db ping timeout")), timeoutMs);
       }),

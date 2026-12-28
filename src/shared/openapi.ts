@@ -247,7 +247,7 @@ export const openapiSpec = {
       get: {
         tags: ["Status"],
         summary: "Instance status",
-        description: "Home Assistant connectivity/version, app version, public URL and counters. Suitable for health polls.",
+        description: "Home Assistant connectivity/version, app version, public URL, counters and authenticated readiness (DB probe, cron heartbeat, HA reachability). Suitable for health polls.",
         operationId: "getStatus",
         responses: {
           "200": {
@@ -417,6 +417,25 @@ export const openapiSpec = {
               activeGuests: { type: "integer" },
               devices: { type: "integer" },
               todayAccesses: { type: "integer" },
+            },
+          },
+          ready: { type: "boolean", description: "True only when DB, cron heartbeat and Home Assistant all check out (authenticated readiness; the public /api/giltza/health stays liveness-only)" },
+          readiness: {
+            type: "object",
+            properties: {
+              ready: { type: "boolean" },
+              db: { type: "boolean", description: "Database answered the SELECT 1 probe in time" },
+              ha: { type: "boolean", description: "Home Assistant reachable" },
+              cron: {
+                type: "object",
+                description: "Expiry-cron heartbeat (last successful tick persisted by the cron process)",
+                properties: {
+                  lastRunAt: { type: ["string", "null"], description: "ISO timestamp of the last successful cron tick" },
+                  ageMs: { type: ["integer", "null"] },
+                  staleAfterMs: { type: "integer" },
+                  ok: { type: "boolean" },
+                },
+              },
             },
           },
         },
