@@ -1,3 +1,10 @@
+## [2.32.1](https://github.com/mikelgmh/giltza/compare/v2.32.0...v2.32.1) (2026-12-28)
+
+
+### Bug Fixes
+
+* **pwa:** root-absolute app icon for iOS home screen and geo notice inside the invitation card ([d32bd68](https://github.com/mikelgmh/giltza/commit/d32bd682ec09cfe0b996c8a0a783fce4bccafa66))
+
 # [2.32.0](https://github.com/mikelgmh/giltza/compare/v2.31.2...v2.32.0) (2026-12-28)
 
 
