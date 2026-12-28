@@ -5,7 +5,10 @@ import { APP_VERSION } from "@/env";
  * `GET /api/v1/openapi.json` and rendered by Scalar at `/docs`.
  * Paths are relative to the `/api/v1` server below; every operation
  * requires a Bearer API token (error codes: `token_missing`,
- * `token_invalid`, `token_revoked` -> 401; `forbidden_scope` -> 403).
+ * `token_invalid`, `token_revoked`, `token_expired`,
+ * `token_epoch_mismatch` -> 401; `forbidden_scope` -> 403;
+ * `rate_limited` -> 429). Read-scope tokens receive the read projection
+ * of guest payloads: no guest `slug` and no exact `geoLat`/`geoLng`.
  */
 
 const errorResponse = (description: string) => ({
@@ -264,7 +267,7 @@ export const openapiSpec = {
         type: "http",
         scheme: "bearer",
         description:
-          "API token created under API in the admin console. Format: `gz_` followed by 43 base64url characters. `write` scope is required for POST/PATCH; `read` tokens get `403 forbidden_scope`.",
+          "API token created under API in the admin console. Format: `gz_` followed by 43 base64url characters. Tokens expire (90 days by default when minted in the console). `write` scope is required for POST/PATCH; `read` tokens get `403 forbidden_scope` and read-projected guest payloads (no slug, no exact geofence coordinates). Changing the administrator password invalidates previously minted tokens.",
       },
     },
     parameters: {
@@ -316,7 +319,7 @@ export const openapiSpec = {
       Guest: {
         type: "object",
         description:
-          "Note: `active` and `allowMultiDevice` are returned as 0/1 integers (SQLite storage). The guest password hash is never exposed; `hasPassword` reports whether one is set.",
+          "Note: `active` and `allowMultiDevice` are returned as 0/1 integers (SQLite storage). The guest password hash is never exposed; `hasPassword` reports whether one is set. Read-scope tokens receive a projected guest: `slug`, `geoLat` and `geoLng` are omitted (the links and exact coordinates stay reserved to write tokens and the console).",
         properties: {
           slug: { type: "string" },
           name: { type: "string" },

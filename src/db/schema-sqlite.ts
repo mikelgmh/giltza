@@ -112,6 +112,11 @@ export const apiTokens = sqliteTable("api_tokens", {
   tokenHash: text("token_hash").notNull().unique(),
   prefix: text("prefix").notNull(),
   scope: text("scope").notNull().default("read"),
+  // T16: expiry (NULL = legacy pre-T16 row, keeps working until revoked)
+  // and the token epoch stamped at mint time (config `api_token_epoch`;
+  // bumped on admin password change to invalidate older tokens).
+  expiresAt: text("expires_at"),
+  tokenEpoch: integer("token_epoch").notNull().default(0),
   createdAt: text("created_at").notNull().default(sql`(datetime('now'))`),
   lastUsedAt: text("last_used_at"),
   revokedAt: text("revoked_at"),

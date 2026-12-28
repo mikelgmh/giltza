@@ -320,6 +320,8 @@ async function init() {
       token_hash TEXT NOT NULL UNIQUE,
       prefix TEXT NOT NULL,
       scope TEXT NOT NULL DEFAULT 'read',
+      expires_at TEXT NULL,
+      token_epoch INTEGER NOT NULL DEFAULT 0,
       created_at TEXT NOT NULL DEFAULT (datetime('now')),
       last_used_at TEXT NULL,
       revoked_at TEXT NULL
@@ -367,6 +369,11 @@ async function init() {
     addColumn("guest_entities.uses", () => _db.run(sql`ALTER TABLE guest_entities ADD COLUMN uses INTEGER NOT NULL DEFAULT 0`));
     addColumn("guest_entities.reset_policy", () => _db.run(sql`ALTER TABLE guest_entities ADD COLUMN reset_policy TEXT NULL`));
     addColumn("guest_entities.uses_reset_at", () => _db.run(sql`ALTER TABLE guest_entities ADD COLUMN uses_reset_at TEXT NULL`));
+    // T16: pre-existing tokens keep expires_at NULL (legacy, no expiry);
+    // token_epoch 0 matches the default config epoch until the first
+    // admin password change bumps it.
+    addColumn("api_tokens.expires_at", () => _db.run(sql`ALTER TABLE api_tokens ADD COLUMN expires_at TEXT NULL`));
+    addColumn("api_tokens.token_epoch", () => _db.run(sql`ALTER TABLE api_tokens ADD COLUMN token_epoch INTEGER NOT NULL DEFAULT 0`));
     probeWritable(_db, url);
     // Legacy cleanup: dropped tables and orphan config keys.
     try { await runLegacyCleanup(_db); } catch {}
@@ -461,6 +468,8 @@ async function init() {
       token_hash TEXT NOT NULL UNIQUE,
       prefix TEXT NOT NULL,
       scope TEXT NOT NULL DEFAULT 'read',
+      expires_at TEXT NULL,
+      token_epoch INTEGER NOT NULL DEFAULT 0,
       created_at TEXT NOT NULL DEFAULT TO_CHAR(NOW(), 'YYYY-MM-DD HH24:MI:SS'),
       last_used_at TEXT NULL,
       revoked_at TEXT NULL
@@ -505,6 +514,8 @@ async function init() {
     await addColumnAsync("guest_entities.uses", () => _db.execute(sql`ALTER TABLE guest_entities ADD COLUMN IF NOT EXISTS uses INTEGER NOT NULL DEFAULT 0`));
     await addColumnAsync("guest_entities.reset_policy", () => _db.execute(sql`ALTER TABLE guest_entities ADD COLUMN IF NOT EXISTS reset_policy TEXT NULL`));
     await addColumnAsync("guest_entities.uses_reset_at", () => _db.execute(sql`ALTER TABLE guest_entities ADD COLUMN IF NOT EXISTS uses_reset_at TEXT NULL`));
+    await addColumnAsync("api_tokens.expires_at", () => _db.execute(sql`ALTER TABLE api_tokens ADD COLUMN IF NOT EXISTS expires_at TEXT NULL`));
+    await addColumnAsync("api_tokens.token_epoch", () => _db.execute(sql`ALTER TABLE api_tokens ADD COLUMN IF NOT EXISTS token_epoch INTEGER NOT NULL DEFAULT 0`));
     try { await runLegacyCleanup(_db); } catch {}
   }
 

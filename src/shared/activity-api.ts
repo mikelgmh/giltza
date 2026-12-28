@@ -50,7 +50,13 @@ function csvCell(v: unknown): string {
   return `"${s.replace(/"/g, '""')}"`;
 }
 
-export async function activityResponse(requestUrl: string): Promise<Response> {
+/**
+ * T16: read-scope Bearer tokens get the same activity payload minus
+ * `guestSlug` (the slug is a bearer credential — see `GuestView` in
+ * guest-api). The console (full view) is unchanged; the CSV `guest_slug`
+ * column is left blank for read tokens.
+ */
+export async function activityResponse(requestUrl: string, opts: { omitGuestSlug?: boolean } = {}): Promise<Response> {
   const url = new URL(requestUrl);
   const format = url.searchParams.get("format") ?? "json";
   if (format !== "json" && format !== "csv") {
@@ -99,7 +105,12 @@ export async function activityResponse(requestUrl: string): Promise<Response> {
     let label = `${l.success ? words.ok : words.fail} · ${doorName} · ${who}`;
     if (l.errorCode) label += ` · ${l.errorCode}`;
     if (l.deviceLabel) label += ` · ${l.deviceLabel}`;
-    return { ...l, guestName, errorCode: l.errorCode ?? null, deviceLabel: l.deviceLabel ?? null, doorName, label };
+    const row = { ...l, guestName, errorCode: l.errorCode ?? null, deviceLabel: l.deviceLabel ?? null, doorName, label };
+    if (opts.omitGuestSlug) {
+      const { guestSlug: _omit, ...rest } = row;
+      return rest;
+    }
+    return row;
   });
 
   if (!isExport) {
@@ -116,7 +127,7 @@ export async function activityResponse(requestUrl: string): Promise<Response> {
         r.id,
         r.createdAt,
         r.guestName ?? "",
-        r.guestSlug ?? "",
+        opts.omitGuestSlug ? "" : ((r as { guestSlug?: string | null }).guestSlug ?? ""),
         r.entityId,
         r.doorName,
         r.success ? 1 : 0,

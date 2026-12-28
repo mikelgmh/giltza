@@ -1,11 +1,27 @@
-import { findApiTokenByHash, formatDbTimestamp, hashApiToken, touchApiToken, type ApiTokenScope } from "@/db/api-tokens";
-import { json } from "@/shared/giltza";
+import {
+  findApiTokenByHash,
+  formatDbTimestamp,
+  getApiTokenEpoch,
+  hashApiToken,
+  isApiTokenExpired,
+  touchApiToken,
+  type ApiTokenScope,
+} from "@/db/api-tokens";
+import { ensureTrustedProxies, getClientIp, json } from "@/shared/giltza";
+import { apiTokenAuthIpRateLimiter, apiTokenRequestRateLimiter } from "@/shared/rate-limit";
 
 /**
- * Bearer-token authentication for the programmatic `/api/v1/*` surface.
- * Tokens are created/revoked from the admin console (session-authenticated
- * `/api/giltza/tokens`); this guard is the only door for external callers
- * such as the Home Assistant integration. `write` implies `read`.
+ * Bearer-token authentication for the programmatic `/api/v1/*` surface and
+ * the MCP endpoint. Tokens are created/revoked from the admin console
+ * (session-authenticated `/api/giltza/tokens`); this guard is the only door
+ * for external callers such as the Home Assistant integration. `write`
+ * implies `read`.
+ *
+ * T16: expired tokens are rejected (`token_expired`; legacy rows without
+ * expiry keep working), tokens minted before the last admin password
+ * change are rejected (`token_epoch_mismatch`), and both surfaces are
+ * rate limited (per-IP auth failures + per-token requests -> 429
+ * `rate_limited`, the shape the login routes already use).
  */
 
 export interface ApiAuthOk {
@@ -17,11 +33,28 @@ export interface ApiAuthOk {
 
 export type ApiAuthResult = ApiAuthOk | { ok: false; response: Response };
 
-function fail(error: string, code: string, status: number): ApiAuthResult {
-  return { ok: false, response: json({ error, code }, status) };
+function fail(error: string, code: string, status: number, retryAfter?: number): ApiAuthResult {
+  const body: Record<string, unknown> = { error, code };
+  if (retryAfter !== undefined) body.retryAfter = retryAfter;
+  return { ok: false, response: json(body, status) };
 }
 
-export async function authenticateApiToken(request: Request, required: ApiTokenScope): Promise<ApiAuthResult> {
+export async function authenticateApiToken(
+  request: Request,
+  required: ApiTokenScope,
+  clientAddress?: string,
+): Promise<ApiAuthResult> {
+  // Per-IP auth-failure brake (same pattern as login: check first, reset on
+  // success). `clientAddress` is the socket peer when the caller provides
+  // it; otherwise getClientIp falls back to trusted forwarded headers.
+  await ensureTrustedProxies().catch(() => {});
+  const ip = getClientIp(request, clientAddress);
+  const authKey = `api-token-auth:${ip}`;
+  const gate = apiTokenAuthIpRateLimiter.check(authKey);
+  if (!gate.allowed) {
+    return fail("Too many attempts. Try again later.", "rate_limited", 429, gate.retryAfter);
+  }
+
   const header = request.headers.get("authorization") ?? "";
   const match = /^Bearer\s+(.+)$/i.exec(header.trim());
   if (!match) {
@@ -34,9 +67,24 @@ export async function authenticateApiToken(request: Request, required: ApiTokenS
   if (record.revokedAt) {
     return fail("API token revoked", "token_revoked", 401);
   }
+  if (isApiTokenExpired(record)) {
+    return fail("API token expired", "token_expired", 401);
+  }
+  if (record.tokenEpoch !== (await getApiTokenEpoch())) {
+    return fail("API token no longer valid (administrator password changed)", "token_epoch_mismatch", 401);
+  }
   if (required === "write" && record.scope !== "write") {
     return fail("API token scope is read-only", "forbidden_scope", 403);
   }
+
+  // The token authenticated: failures on this IP stop counting, and the
+  // request now counts against the per-token budget.
+  apiTokenAuthIpRateLimiter.reset(authKey);
+  const tokenGate = apiTokenRequestRateLimiter.check(`token:${record.id}`);
+  if (!tokenGate.allowed) {
+    return fail("Too many attempts. Try again later.", "rate_limited", 429, tokenGate.retryAfter);
+  }
+
   // Stamp last use at most once a minute (best-effort, never blocks the call).
   try {
     const last = record.lastUsedAt ? Date.parse(`${record.lastUsedAt.replace(" ", "T")}Z`) : NaN;
@@ -50,7 +98,11 @@ export async function authenticateApiToken(request: Request, required: ApiTokenS
 }
 
 /** Route guard: returns a JSON error Response to throw/return, or null when allowed. */
-export async function requireApiToken(request: Request, required: ApiTokenScope): Promise<Response | null> {
-  const auth = await authenticateApiToken(request, required);
+export async function requireApiToken(
+  request: Request,
+  required: ApiTokenScope,
+  clientAddress?: string,
+): Promise<Response | null> {
+  const auth = await authenticateApiToken(request, required, clientAddress);
   return auth.ok ? null : auth.response;
 }

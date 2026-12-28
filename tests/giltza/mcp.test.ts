@@ -69,7 +69,7 @@ describe("MCP endpoint (/api/mcp)", () => {
     db = await import("@/db");
     readToken = (await db.createApiToken("MCP read", "read")).token;
     writeToken = (await db.createApiToken("MCP write", "write")).token;
-    const guest = await db.createGuest({ name: "MCP Guest", relation: "Visita" });
+    const guest = await db.createGuest({ name: "MCP Guest", relation: "Visita", geoLat: 40.4168, geoLng: -3.7038, geoRadiusM: 200 });
     slug = guest.slug;
   });
 
@@ -116,7 +116,36 @@ describe("MCP endpoint (/api/mcp)", () => {
     expect(list.status).toBe(200);
     const guests = toolText(list.body);
     expect(Array.isArray(guests)).toBe(true);
-    expect(guests.some((g: any) => g.slug === slug)).toBe(true);
+    // T16: read-scope MCP payloads are projected (no slug / exact geo).
+    expect(guests.some((g: any) => g.slug === slug)).toBe(false);
+    expect(guests.every((g: any) => g.slug === undefined && g.geoLat === undefined && g.geoLng === undefined)).toBe(true);
+
+    const writeList = await rpc(
+      { jsonrpc: "2.0", id: 44, method: "tools/call", params: { name: "list_guests", arguments: {} } },
+      writeToken,
+    );
+    const writeGuests = toolText(writeList.body);
+    const writeRow = writeGuests.find((g: any) => g.name === "MCP Guest");
+    expect(writeRow.slug).toBe(slug);
+    expect(writeRow.geoLat).toBeCloseTo(40.4168);
+    expect(writeRow.geoLng).toBeCloseTo(-3.7038);
+
+    const readGet = await rpc(
+      { jsonrpc: "2.0", id: 45, method: "tools/call", params: { name: "get_guest", arguments: { slug } } },
+      readToken,
+    );
+    const readGuest = toolText(readGet.body);
+    expect(readGuest.slug).toBeUndefined();
+    expect(readGuest.geoLat).toBeUndefined();
+    expect(readGuest.geoLng).toBeUndefined();
+
+    const writeGet = await rpc(
+      { jsonrpc: "2.0", id: 46, method: "tools/call", params: { name: "get_guest", arguments: { slug } } },
+      writeToken,
+    );
+    const writeGuest = toolText(writeGet.body);
+    expect(writeGuest.slug).toBe(slug);
+    expect(writeGuest.geoLat).toBeCloseTo(40.4168);
 
     const status = await rpc(
       { jsonrpc: "2.0", id: 5, method: "tools/call", params: { name: "get_status", arguments: {} } },

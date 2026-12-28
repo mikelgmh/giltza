@@ -11,6 +11,7 @@ import {
 } from "@/shared/auth";
 import { sessionCookieHeader } from "@/shared/session-cookie";
 import { getSoleLocalAccountRow, updateSoleLocalAccountPassword } from "@/db/local-account";
+import { bumpApiTokenEpoch } from "@/db/api-tokens";
 import { verifyGuestPassword } from "@/db/guests";
 import { isValidLocalPassword } from "@/shared/local-account";
 import { loginGlobalRateLimiter, loginRateLimiter } from "@/shared/rate-limit";
@@ -40,6 +41,13 @@ import { json, getClientIp, ensureTrustedProxies } from "@/shared/giltza";
  * braked together with login guessing; a successful change resets
  * the bucket like a successful login. Passwords are never logged or
  * returned.
+ *
+ * T16: on success the API-token epoch is bumped (config
+ * `api_token_epoch`), so every API/MCP token minted before this change
+ * stops authenticating (`token_epoch_mismatch`); tokens minted after it
+ * are stamped with the new epoch and work. The bump runs BEFORE the new
+ * password is stored: if it fails, the change aborts and the old
+ * password (and the tokens valid under it) remain in effect.
  *
  * Session rotation (PM decision): on success the PRESENTED session
  * token is revoked through the durable denylist (`revokeSession`) and
@@ -136,6 +144,9 @@ export const POST: APIRoute = async ({ request, cookies, clientAddress }) => {
       400,
     );
   }
+
+  // T16: invalidate previously minted API tokens first (see header).
+  await bumpApiTokenEpoch();
 
   let updated = false;
   try {

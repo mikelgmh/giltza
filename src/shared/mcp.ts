@@ -85,15 +85,18 @@ const guestScheduleSchema = z
   );
 
 function registerTools(server: McpServer, scope: ApiTokenScope): void {
+  // T16: read-scope tokens receive the read projection (no guest slug, no
+  // exact geofence coordinates); write tokens keep the full payload.
+  const guestView = scope === "write" ? "full" : "read";
   server.registerTool("list_guests", { description: "List every guest pass with derived validity, expiry, active flag and granted doors." }, async () =>
-    textResult(await listGuestsWithMeta()),
+    textResult(await listGuestsWithMeta(guestView)),
   );
 
   server.registerTool(
     "get_guest",
     { description: "Get one guest pass by slug, with validity and granted doors.", inputSchema: { slug: slugSchema } },
     async ({ slug }) => {
-      const guest = await guestWithMeta(await getGuestBySlug(slug));
+      const guest = await guestWithMeta(await getGuestBySlug(slug), guestView);
       return guest ? textResult(guest) : errorResult("Guest not found", "guest_not_found");
     },
   );
@@ -127,7 +130,7 @@ function registerTools(server: McpServer, scope: ApiTokenScope): void {
       if (limit !== undefined) qs.set("limit", String(limit));
       if (offset !== undefined) qs.set("offset", String(offset));
       if (lang) qs.set("lang", lang);
-      const res = await activityResponse(`http://localhost/api/v1/activity?${qs.toString()}`);
+      const res = await activityResponse(`http://localhost/api/v1/activity?${qs.toString()}`, { omitGuestSlug: scope !== "write" });
       if (!res.ok) {
         const body = (await res.json().catch(() => ({}))) as { error?: string; code?: string };
         return errorResult(body.error ?? "Invalid activity query", body.code ?? "invalid_body");
@@ -200,7 +203,7 @@ function registerTools(server: McpServer, scope: ApiTokenScope): void {
  * picks the required scope from the called tool, so a read token gets a
  * clean 403 `forbidden_scope` — and never sees write tools in tools/list.
  */
-export async function handleMcpRequest(request: Request): Promise<Response> {
+export async function handleMcpRequest(request: Request, clientAddress?: string): Promise<Response> {
   let required: ApiTokenScope = "read";
   try {
     const body = await request.clone().json();
@@ -210,7 +213,7 @@ export async function handleMcpRequest(request: Request): Promise<Response> {
     /* malformed body: auth still runs, the transport reports the parse error */
   }
 
-  const auth = await authenticateApiToken(request, required);
+  const auth = await authenticateApiToken(request, required, clientAddress);
   if (!auth.ok) return auth.response;
 
   const server = new McpServer({ name: "giltza", version: APP_VERSION });

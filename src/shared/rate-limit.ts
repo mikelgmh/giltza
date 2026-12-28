@@ -133,3 +133,17 @@ export const deviceBindRateLimiter: RateLimiter = registerRateLimiter("device-bi
 export const guestPasswordRateLimiter: RateLimiter = registerRateLimiter("guest-password-ip", createRateLimiter(10, 10 * 60_000));
 export const guestPasswordGlobalRateLimiter: RateLimiter = registerRateLimiter("guest-password-global", createRateLimiter(10, 10 * 60_000));
 export const openRateLimiter: RateLimiter = registerRateLimiter("open", createRateLimiter(5, 60_000));
+
+/**
+ * T16: Bearer-token auth brake for `/api/v1/*` and `/mcp` (both go through
+ * `authenticateApiToken`). Two buckets, same fixed-window mechanics as the
+ * login limiters above (and the same in-memory caveat):
+ * - per-IP auth failures: 30 failed/invalid attempts per 10 min. The check
+ *   runs before the token lookup (like login, it increments first); a fully
+ *   successful authentication resets the bucket, so only failures accumulate.
+ * - per-token requests: 300 authorized requests per minute per token id,
+ *   counted only once the token has authenticated — a leaked token can be
+ *   throttled without affecting other tokens or IPs.
+ */
+export const apiTokenAuthIpRateLimiter: RateLimiter = registerRateLimiter("api-token-auth-ip", createRateLimiter(30, 10 * 60_000));
+export const apiTokenRequestRateLimiter: RateLimiter = registerRateLimiter("api-token-requests", createRateLimiter(300, 60_000));

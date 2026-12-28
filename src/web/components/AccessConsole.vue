@@ -130,6 +130,8 @@ interface ApiToken {
   name: string;
   prefix: string;
   scope: "read" | "write";
+  expiresAt: string | null;
+  tokenEpoch?: number;
   createdAt: string;
   lastUsedAt: string | null;
   revokedAt: string | null;
@@ -3044,6 +3046,11 @@ const apiTokensLoaded = ref(false);
 const apiTokensLoading = ref(false);
 const tokenName = ref("");
 const tokenScope = ref<"read" | "write">("read");
+/** Token lifetime selection (days); the server default is 90. */
+const tokenTtlDays = ref<"7" | "30" | "90" | "365">("90");
+/** Step-up password for write keys (standalone local sessions only; the
+ *  ingress/add-on surface has no local password and needs none). */
+const tokenStepUpPassword = ref("");
 const tokenCreating = ref(false);
 /** Plaintext of the just-created key: shown once, never persisted client-side. */
 const createdToken = ref<string | null>(null);
@@ -3067,10 +3074,20 @@ async function createApiKey(): Promise<void> {
   try {
     const created = await api<ApiToken & { token: string }>("/api/giltza/tokens", {
       method: "POST",
-      body: JSON.stringify({ name, scope: tokenScope.value }),
+      body: JSON.stringify({
+        name,
+        scope: tokenScope.value,
+        expiresInDays: Number(tokenTtlDays.value),
+        // Step-up is only demanded for write keys from a local session;
+        // sending it in ingress mode is unnecessary (and never sent here).
+        ...(tokenScope.value === "write" && showLocalSessionControls.value && tokenStepUpPassword.value
+          ? { currentPassword: tokenStepUpPassword.value }
+          : {}),
+      }),
     });
     createdToken.value = created.token;
     tokenName.value = "";
+    tokenStepUpPassword.value = "";
     await loadApiTokens();
     showNotice(t("c.api.n.tokenCreated"), "success");
   } catch (e) {
@@ -3110,6 +3127,16 @@ function tokenDate(value: string | null): string {
   const d = parseDbDate(value);
   if (!d) return value;
   return d.toLocaleString(lang.value === "es" ? "es-ES" : "en-US", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+}
+
+/** Expiry caption for a token row: its date, or the legacy no-expiry note. */
+function tokenExpiryLabel(token: ApiToken): string {
+  if (!token.expiresAt) return t("c.api.noExpiry");
+  const d = parseDbDate(token.expiresAt);
+  const text = d
+    ? d.toLocaleDateString(lang.value === "es" ? "es-ES" : "en-US", { day: "numeric", month: "short", year: "numeric" })
+    : token.expiresAt;
+  return t("c.api.expiresAt", { date: text });
 }
 
 /** Public base of the v1 API (external URL when configured, else this origin). */
@@ -4452,7 +4479,7 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
               </div>
             </div>
 
-            <form class="grid gap-3 p-4 sm:grid-cols-[1fr_220px_auto] sm:items-end" @submit.prevent="createApiKey">
+            <form class="grid gap-3 p-4 sm:grid-cols-[1fr_200px_180px_auto] sm:items-end" @submit.prevent="createApiKey">
               <label class="grid gap-1.5 text-sm font-medium">{{ t("c.api.nameLabel") }}
                 <Input id="api-token-name" v-model="tokenName" type="text" autocomplete="off" maxlength="120" :placeholder="t('c.api.namePh')" />
               </label>
@@ -4465,8 +4492,22 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
                   </SelectContent>
                 </Select>
               </label>
-              <Button type="submit" :disabled="!tokenName.trim() || tokenCreating"><Icon name="plus" :size="16" /> {{ t("c.api.create") }}</Button>
-              <p class="m-0 text-xs text-muted-foreground sm:col-span-3">{{ tokenScope === 'write' ? t("c.api.scopeWriteHint") : t("c.api.scopeReadHint") }}</p>
+              <label class="grid gap-1.5 text-sm font-medium">{{ t("c.api.expiryLabel") }}
+                <Select :model-value="tokenTtlDays" @update:model-value="(v: string | number) => { tokenTtlDays = v === '7' || v === '30' || v === '365' ? v : '90'; }">
+                  <SelectTrigger :aria-label="t('c.api.expiryLabel')"><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="7">{{ t("c.api.expiryDays", { days: 7 }) }}</SelectItem>
+                    <SelectItem value="30">{{ t("c.api.expiryDays", { days: 30 }) }}</SelectItem>
+                    <SelectItem value="90">{{ t("c.api.expiryDays", { days: 90 }) }}</SelectItem>
+                    <SelectItem value="365">{{ t("c.api.expiryDays", { days: 365 }) }}</SelectItem>
+                  </SelectContent>
+                </Select>
+              </label>
+              <Button type="submit" :disabled="!tokenName.trim() || tokenCreating || (tokenScope === 'write' && showLocalSessionControls && !tokenStepUpPassword)"><Icon name="plus" :size="16" /> {{ t("c.api.create") }}</Button>
+              <label v-if="tokenScope === 'write' && showLocalSessionControls" class="grid gap-1.5 text-sm font-medium sm:col-span-4 sm:max-w-sm">{{ t("c.api.stepUpLabel") }}
+                <Input id="api-token-stepup" v-model="tokenStepUpPassword" type="password" autocomplete="current-password" />
+              </label>
+              <p class="m-0 text-xs text-muted-foreground sm:col-span-4">{{ tokenScope === 'write' ? t("c.api.scopeWriteHint") : t("c.api.scopeReadHint") }}<span v-if="tokenScope === 'write' && showLocalSessionControls"> {{ t("c.api.stepUpHint") }}</span></p>
             </form>
 
             <div class="border-t">
@@ -4480,6 +4521,7 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
                   <div class="min-w-0">
                     <div class="truncate font-medium">{{ token.name }}</div>
                     <code class="font-mono text-xs text-muted-foreground">{{ token.prefix }}…</code>
+                    <div class="text-xs text-muted-foreground">{{ tokenExpiryLabel(token) }}</div>
                   </div>
                   <div><Badge :variant="token.scope === 'write' ? 'default' : 'secondary'">{{ token.scope === 'write' ? t("c.api.scopeWrite") : t("c.api.scopeRead") }}</Badge></div>
                   <div class="text-muted-foreground"><span class="mr-1 text-xs sm:hidden">{{ t("c.api.colCreated") }}:</span>{{ tokenDate(token.createdAt) }}</div>

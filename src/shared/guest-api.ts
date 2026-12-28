@@ -37,10 +37,29 @@ export type CoreResult<T> =
 
 const PRESETS: ExpiryPreset[] = ["24h", "today22", "7d", "permanent", "custom"];
 
-export async function guestWithMeta(g: Awaited<ReturnType<typeof getGuestBySlug>>) {
+/**
+ * Payload view for a guest record (T16):
+ * - `full`: the historical internal/console shape — includes `slug` and the
+ *   exact geofence coordinates. Used by the session/ingress console and by
+ *   write-scope API tokens.
+ * - `read`: dedicated read projection for read-scope Bearer tokens. The
+ *   guest slug IS a public bearer credential (`/guest/<slug>` opens the
+ *   pass), and `geoLat`/`geoLng` are the exact geofence coordinates, so a
+ *   read-only integration must not receive either — not even in single
+ *   detail responses where the caller supplied the slug. The radius and
+ *   `hasGeo` stay (a radius without a centre is not a location).
+ */
+export type GuestView = "full" | "read";
+
+export function toReadGuestView<T extends Record<string, unknown>>(guest: T): Omit<T, "slug" | "geoLat" | "geoLng"> {
+  const { slug: _slug, geoLat: _geoLat, geoLng: _geoLng, ...rest } = guest;
+  return rest;
+}
+
+export async function guestWithMeta(g: Awaited<ReturnType<typeof getGuestBySlug>>, view: GuestView = "full") {
   if (!g) return null;
   const now = new Date();
-  return {
+  const full = {
     ...g,
     valid: isGuestAccessValid(g, now),
     accessStatus: deriveGuestAccessStatus(g, now),
@@ -49,11 +68,12 @@ export async function guestWithMeta(g: Awaited<ReturnType<typeof getGuestBySlug>
     deviceCount: (await countGuestDevices(g.slug)) + (await countGuestCredentials(g.slug)),
     entities: await getGuestEntities(g.slug),
   };
+  return view === "read" ? toReadGuestView(full) : full;
 }
 
-export async function listGuestsWithMeta() {
+export async function listGuestsWithMeta(view: GuestView = "full") {
   const guests = await listGuests();
-  return Promise.all(guests.map((g) => guestWithMeta(g)));
+  return Promise.all(guests.map((g) => guestWithMeta(g, view)));
 }
 
 export async function createGuestFromBody(body: any): Promise<CoreResult<any>> {

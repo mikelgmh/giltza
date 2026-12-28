@@ -102,6 +102,10 @@ export const apiTokens = pgTable("api_tokens", {
   tokenHash: text("token_hash").notNull().unique(),
   prefix: text("prefix").notNull(),
   scope: text("scope").notNull().default("read"),
+  // T16: expiry (NULL = legacy pre-T16 row) + mint-time token epoch
+  // (see schema-sqlite).
+  expiresAt: text("expires_at"),
+  tokenEpoch: integer("token_epoch").notNull().default(0),
   createdAt: text("created_at").notNull().default(sql`TO_CHAR(NOW(), 'YYYY-MM-DD HH24:MI:SS')`),
   lastUsedAt: text("last_used_at"),
   revokedAt: text("revoked_at"),

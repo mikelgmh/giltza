@@ -4,8 +4,8 @@ import { json } from "@/shared/giltza";
 import { regenerateGuest } from "@/shared/guest-api";
 
 /** Rotate a guest link (scope `write`). Same payload as the admin route. */
-export const POST: APIRoute = async ({ request, params }) => {
-  const denied = await requireApiToken(request, "write");
+export const POST: APIRoute = async ({ request, params, clientAddress }) => {
+  const denied = await requireApiToken(request, "write", clientAddress);
   if (denied) return denied;
 
   const slug = params.slug;

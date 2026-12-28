@@ -4,8 +4,8 @@ import { json } from "@/shared/giltza";
 import { setCustomGuestSlug } from "@/shared/guest-api";
 
 /** Set a personalised link slug (scope `write`). Body: { slug } — also accepts `customSlug`. */
-export const POST: APIRoute = async ({ request, params }) => {
-  const denied = await requireApiToken(request, "write");
+export const POST: APIRoute = async ({ request, params, clientAddress }) => {
+  const denied = await requireApiToken(request, "write", clientAddress);
   if (denied) return denied;
 
   const slug = params.slug;

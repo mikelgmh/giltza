@@ -71,7 +71,7 @@ export {
   deleteGuestCredential,
 } from "./guests";
 export type { Guest, GuestSchedule, GuestScheduleMode, GuestExpiryPreset, GuestEntityInfo, GuestEntityGrant, GuestDevice, GuestCredential, CreateGuestCredentialParams, CreateGuestParams, UpdateGuestPatch, RegisterDeviceOpts, ConsumeUseResult, ResetPolicy, GuestAccessStatus } from "./guests";
-export { createApiToken, listApiTokens, revokeApiToken, findApiTokenByHash, touchApiToken, hashApiToken, type ApiTokenScope, type ApiTokenRecord, type CreatedApiToken } from "./api-tokens";
+export { createApiToken, listApiTokens, revokeApiToken, findApiTokenByHash, touchApiToken, hashApiToken, getApiTokenEpoch, bumpApiTokenEpoch, isApiTokenExpired, parseApiTokenTimestamp, DEFAULT_API_TOKEN_TTL_DAYS, MAX_API_TOKEN_TTL_DAYS, API_TOKEN_EPOCH_CONFIG_KEY, type ApiTokenScope, type ApiTokenRecord, type CreatedApiToken, type CreateApiTokenOptions } from "./api-tokens";
 export {
   createAdminCredential,
   getAdminCredentialByCredentialId,

@@ -1,5 +1,5 @@
 import type { APIRoute } from "astro";
-import { requireApiToken } from "@/shared/api-auth";
+import { authenticateApiToken, requireApiToken } from "@/shared/api-auth";
 import { json } from "@/shared/giltza";
 import { createGuestFromBody, listGuestsWithMeta } from "@/shared/guest-api";
 
@@ -7,16 +7,20 @@ import { createGuestFromBody, listGuestsWithMeta } from "@/shared/guest-api";
  * Programmatic guest API (Bearer token, scope `read` / `write`).
  * Identical payloads and error codes to the admin console endpoints —
  * the shared cores in `@/shared/guest-api` back both surfaces.
+ *
+ * T16: read-scope tokens receive the read projection (`GuestView` "read":
+ * no guest slug, no exact geofence coordinates); write tokens keep the
+ * full payload. The console surface is untouched either way.
  */
-export const GET: APIRoute = async ({ request }) => {
-  const denied = await requireApiToken(request, "read");
-  if (denied) return denied;
+export const GET: APIRoute = async ({ request, clientAddress }) => {
+  const auth = await authenticateApiToken(request, "read", clientAddress);
+  if (!auth.ok) return auth.response;
 
-  return json(await listGuestsWithMeta());
+  return json(await listGuestsWithMeta(auth.scope === "write" ? "full" : "read"));
 };
 
-export const POST: APIRoute = async ({ request }) => {
-  const denied = await requireApiToken(request, "write");
+export const POST: APIRoute = async ({ request, clientAddress }) => {
+  const denied = await requireApiToken(request, "write", clientAddress);
   if (denied) return denied;
 
   let body: any;
