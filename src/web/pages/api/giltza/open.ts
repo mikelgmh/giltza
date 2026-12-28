@@ -29,6 +29,11 @@ import {
   json,
 } from "@/shared/giltza";
 import { notifyOpenResult } from "@/shared/admin-notify";
+import {
+  PayloadTooLargeError,
+  payloadTooLargeResponse,
+  readJsonBodyLimited,
+} from "@/shared/body-limit";
 
 // ── B11: per guest+entity serialization (single-process scope) ─────────────
 // The add-on runs ONE Bun process, so an in-process async mutex keyed by
@@ -74,8 +79,12 @@ export const POST: APIRoute = async ({ request, clientAddress }) => {
 
   let body: unknown;
   try {
-    body = await request.json();
-  } catch {
+    // T6: bounded read (Content-Length fast path + streaming byte count),
+    // so even a chunked oversize body is rejected before JSON parsing.
+    // The /api/* middleware gate applies the same cap to every endpoint.
+    body = await readJsonBodyLimited(request);
+  } catch (e) {
+    if (e instanceof PayloadTooLargeError) return payloadTooLargeResponse();
     return json({ error: "Invalid JSON body", code: "invalid_body" }, 400);
   }
 

@@ -70,6 +70,16 @@ export function computeGuestExpiry(
 
 // ── POST /api/giltza/open body validation ──
 
+// T6: field maxima for the public open body. slug must still cover the
+// longest legitimate slug (custom slugs are <= 50 chars; generated ones are
+// a <=120-char name prefix + "-" + 32 hex chars, i.e. <= 153) and entity_id
+// the longest Home Assistant ids, hence 256 for both — short next to the
+// 64 KiB body cap, but not a break for real links. deviceKey's 512 matches
+// the devices binding endpoint exactly.
+export const OPEN_SLUG_MAX_LENGTH = 256;
+export const OPEN_ENTITY_ID_MAX_LENGTH = 256;
+export const OPEN_DEVICE_KEY_MAX_LENGTH = 512;
+
 export interface OpenBody {
   slug: string;
   deviceKey: string;
@@ -102,10 +112,17 @@ export function validateOpenBody(
       ? (b.webauthn as Record<string, unknown>)
       : null;
   if (!slug) return { ok: false, error: "slug required" };
+  if (slug.length > OPEN_SLUG_MAX_LENGTH) return { ok: false, error: "slug too long" };
   // Passkey-protected accesses authorize with the WebAuthn assertion alone;
   // every other access still requires the bound deviceKey.
   if (!deviceKey && !webauthn) return { ok: false, error: "deviceKey required" };
+  if (deviceKey.length > OPEN_DEVICE_KEY_MAX_LENGTH) {
+    return { ok: false, error: "deviceKey too long" };
+  }
   if (!entity_id) return { ok: false, error: "entity_id required" };
+  if (entity_id.length > OPEN_ENTITY_ID_MAX_LENGTH) {
+    return { ok: false, error: "entity_id too long" };
+  }
   let lat: number | null | undefined;
   let lng: number | null | undefined;
   if (b.lat !== undefined && b.lat !== null) {

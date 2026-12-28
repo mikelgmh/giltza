@@ -1,6 +1,7 @@
 import { defineMiddleware } from "astro:middleware";
 import { EXTERNAL_URL } from "@/env";
 import { isFromHa, isSameOriginRequest } from "@/shared/admin-auth";
+import { isPayloadTooLarge, payloadTooLargeResponse } from "@/shared/body-limit";
 
 const STATE_CHANGING = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 
@@ -11,6 +12,14 @@ function hasSessionCookie(request: Request): boolean {
 
 export const onRequest = defineMiddleware(async (context, next) => {
   const ingressPath = context.request.headers.get("X-Ingress-Path") || "";
+
+  // T6: reject oversize API bodies by declared Content-Length before any
+  // route parses JSON (normal fetch/browser clients always send the
+  // header). The public open endpoint additionally streams its body
+  // through readJsonBodyLimited, which also bounds chunked bodies.
+  if (context.url.pathname.startsWith("/api/") && isPayloadTooLarge(context.request)) {
+    return payloadTooLargeResponse();
+  }
 
   // CSRF second layer (M4): session-cookie-authenticated state changes must
   // be same-origin. Ingress-authenticated requests skip it (the Supervisor
