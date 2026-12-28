@@ -55,6 +55,16 @@ The add-on Configuration tab only covers networking (`port`, under
 SQLite database, which lives in `/data` and survives add-on updates
 and backups.
 
+## Single instance only (no replicas)
+
+Run exactly **one** Giltza instance (one web process, with its embedded cron
+in the same container). Replicas and load balancing across Giltza processes
+are unsupported: rate-limit counters, door-open locks, and WebAuthn/OIDC
+challenges live in that process's memory, so replicas would silently multiply
+brute-force budgets, weaken per-guest+entity usage limits and break sign-in
+ceremonies. Instead, run a single instance — on Home Assistant, use the
+add-on as-is. See `docs/adr/0001-single-instance.md` for the full reasoning.
+
 ## First-run setup wizard (no Configuration tab needed)
 
 On a fresh install, opening the web UI shows a setup wizard until setup
