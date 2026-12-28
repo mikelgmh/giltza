@@ -21,6 +21,28 @@ No **Critical** findings were verified (no unauthenticated RCE, no SQL injection
 all DB access goes through Drizzle parameterized queries, no plaintext secrets
 are sent to clients).
 
+## Update — fix batch 1 (2026-12-28)
+
+Batch 1 (branch `docs-batch1-sync`) supersedes these earlier statements;
+the findings below are unchanged as the historical audit record:
+
+- **First-account creation:** a virgin standalone install no longer accepts
+  first-account creation from any reachable caller. Only a trusted local
+  peer (loopback effective client or peer-verified HA ingress) or a valid
+  `SETUP_TOKEN` (presented as the `X-Setup-Token` header or the
+  `setupToken` body field) is accepted; other peers fail closed with
+  HTTP 403 `setup_token_required`.
+- **Session-secret acceptance:** rejection is no longer limited to the
+  historic `change-me-in-production` placeholder. Values shorter than
+  32 characters and known placeholder values (in the environment or the
+  database) are treated as unset and fall back to the DB random secret;
+  with no usable secret, session creation still refuses and verification
+  still denies everything (fail closed, as before).
+- **Custom-slug length policy:** newly set custom slugs now require
+  16-50 characters mixing at least one letter and one digit, superseding
+  the former 3-50 documentation. Already-issued custom and generated
+  slugs keep working; H1 (128-bit generated slugs) is unchanged.
+
 ---
 
 ## HIGH

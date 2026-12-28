@@ -36,8 +36,12 @@ guest links (`/guest/<slug>`).
   production.
 
 `SESSION_SECRET`: set it in the environment to keep sessions valid across
-database resets. When empty, a safe random secret is generated on first
-boot and stored in the database (`session_secret` config row).
+database resets. When set, it must be at least 32 characters and not a
+known placeholder (for example `change-me-in-production` or
+`cambia-esto-en-produccion`); shorter or placeholder values are treated
+as unset. When empty (or treated as unset), a safe random secret is
+generated on first boot and stored in the database (`session_secret`
+config row). Generate a usable value with `openssl rand -hex 32`.
 
 ## Configuration
 
@@ -58,7 +62,11 @@ is complete:
 
 1. **Local administrator account** (standalone only; the add-on is
    Supervisor-managed) — username + password for `/login`. From then on
-   this account is the admin credential.
+   this account is the admin credential. On a fresh standalone install
+    this step runs without a session: it is accepted from a loopback/
+    ingress peer without a token, and from other addresses only with
+    `SETUP_TOKEN` (wizard field `setupToken`, or the `X-Setup-Token`
+    header); otherwise HTTP 403 `setup_token_required`.
 2. **Home Assistant** (standalone only) — URL plus token, tested live
    against `<haUrl>/api/config`.
 3. **Public URL (optional)** — base URL for shareable guest links.
@@ -163,7 +171,9 @@ Details and curl examples: README → "Programmatic API (v1)". An MCP
 server for AI clients lives at `/api/mcp` (console **MCP** page: endpoint,
 tool catalogue and connection snippets; same tokens/scopes). Guest
 links can also be personalised (`POST /api/v1/guests/{slug}/custom-link`,
-or from the access editor), and a fresh link only binds its first device
+or from the access editor; new custom slugs must be 16-50 characters
+mixing at least one letter and one digit, while already-issued shorter
+slugs keep working), and a fresh link only binds its first device
 within 5 minutes of issuance (see README → Security).
 
 ## Notes
