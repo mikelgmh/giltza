@@ -1,3 +1,10 @@
+# [2.34.0](https://github.com/mikelgmh/giltza/compare/v2.33.1...v2.34.0) (2026-12-28)
+
+
+### Features
+
+* **web:** add admin passkey and Pocket ID sign-in ([b292691](https://github.com/mikelgmh/giltza/commit/b29269151301b7bf9967252bb8c5bb8f83bd6538))
+
 ## [2.33.1](https://github.com/mikelgmh/giltza/compare/v2.33.0...v2.33.1) (2026-12-28)
 
 
