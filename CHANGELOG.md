@@ -1,3 +1,10 @@
+## [2.32.3](https://github.com/mikelgmh/giltza/compare/v2.32.2...v2.32.3) (2026-12-28)
+
+
+### Bug Fixes
+
+* **pwa:** per-guest manifest so home-screen installs open the invitation URL ([e0d9005](https://github.com/mikelgmh/giltza/commit/e0d9005254829f56a2b126863ca9ec3aef7e3dda))
+
 ## [2.32.2](https://github.com/mikelgmh/giltza/compare/v2.32.1...v2.32.2) (2026-12-28)
 
 
