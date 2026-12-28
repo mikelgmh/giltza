@@ -138,9 +138,18 @@ export async function putOpenIdempotencyRecord(
     body: params.body,
     expiresAt: expiresAtMs,
   });
-  const created = await getOpenIdempotencyRecord(params.key);
-  if (!created) throw new Error("Failed to store idempotency record");
-  return created;
+  // Return the record as inserted (no re-read: getOpenIdempotencyRecord
+  // would lazily delete an already-expired row, e.g. test-seeded ones).
+  return {
+    key: params.key,
+    fingerprint: params.fingerprint,
+    guestSlug: params.guestSlug,
+    entityId: params.entityId,
+    status: params.status,
+    body: params.body,
+    expiresAtMs,
+    createdAt: null,
+  };
 }
 
 export async function deleteOpenIdempotencyRecord(key: string): Promise<void> {
