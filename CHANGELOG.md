@@ -1,3 +1,10 @@
+# [2.33.0](https://github.com/mikelgmh/giltza/compare/v2.32.4...v2.33.0) (2026-12-28)
+
+
+### Features
+
+* **security:** add opt-in WebAuthn passkeys for guest accesses ([60c30ea](https://github.com/mikelgmh/giltza/commit/60c30ea4e8aa69e79ab6e4106954f6ed39c54369))
+
 ## [2.32.4](https://github.com/mikelgmh/giltza/compare/v2.32.3...v2.32.4) (2026-12-28)
 
 
