@@ -1,3 +1,10 @@
+## [2.33.1](https://github.com/mikelgmh/giltza/compare/v2.33.0...v2.33.1) (2026-12-28)
+
+
+### Bug Fixes
+
+* **security:** link additional devices by assertion only, no new passkey saved ([aa5a787](https://github.com/mikelgmh/giltza/commit/aa5a787f84d36b7f5451b273357288aac5c23f4c))
+
 # [2.33.0](https://github.com/mikelgmh/giltza/compare/v2.32.4...v2.33.0) (2026-12-28)
 
 
