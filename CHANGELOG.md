@@ -1,3 +1,10 @@
+# [2.30.0](https://github.com/mikelgmh/giltza/compare/v2.29.0...v2.30.0) (2026-12-28)
+
+
+### Features
+
+* **security:** single-card grouped buckets table with sticky limiter headers ([7b28dd2](https://github.com/mikelgmh/giltza/commit/7b28dd239cc2363c8de441e63fa7bb22e3125e9e))
+
 # [2.29.0](https://github.com/mikelgmh/giltza/compare/v2.28.0...v2.29.0) (2026-12-28)
 
 
