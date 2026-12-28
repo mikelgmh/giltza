@@ -1,9 +1,27 @@
 node_modules/
+# Env files: ignore every variant, keep the committed example trackable.
 .env
+.env.*
+.env.local
+.env.production
+!.env.example
+# Secrets that must never be committed (any depth).
+secrets.yaml
 *.sqlite
 *.sqlite-shm
 *.sqlite-wal
+# Logs, dumps and archives produced locally.
+*.log*
+*.sql.gz
+*.tgz
+.DS_Store
+*.tsbuildinfo
 dist/
+build/
+out/
+.vite/
+.cache/
+.turbo/
 .vscode/
 coverage/
 test-results/
