@@ -743,4 +743,4 @@ scripts/dev-seed.ts        # Optional: seed the dev DB (skip wizard, sample data
 
 ## License
 
-Open source. Contributions welcome.
+Licensed under the MIT License. See [LICENSE](LICENSE) for details. Contributions welcome.
