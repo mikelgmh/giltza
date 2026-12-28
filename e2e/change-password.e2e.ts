@@ -129,23 +129,30 @@ test("standalone: Ajustes account section, wrong current errors in its field, co
   expect(box!.y + box!.height).toBeLessThanOrEqual(720);
 
   await page.locator(".sidebar .nav-item", { hasText: "Settings" }).click();
-  await expect(page.getByText("Administrator account")).toBeVisible();
-  await expect(page.getByLabel("Current password", { exact: true })).toBeVisible();
-  await expect(page.getByLabel("New password", { exact: true })).toBeVisible();
-  await expect(page.getByLabel("Confirm new password", { exact: true })).toBeVisible();
+  // Ajustes is tabbed (b292691): the password card lives under
+  // "Access and security", collapsed until "Change" expands it.
+  await page.getByRole("tab", { name: "Access and security" }).click();
+  await expect(page.getByText("Password", { exact: true })).toBeVisible();
+  // Collapsed until expanded. Scoped by id: the passkey enrolment
+  // input below shares the exact "Current password" aria-label.
+  await expect(page.locator("#settings-current-password")).toHaveCount(0);
+  await page.getByRole("button", { name: "Change", exact: true }).click();
+  await expect(page.locator("#settings-current-password")).toBeVisible();
+  await expect(page.locator("#settings-new-password")).toBeVisible();
+  await expect(page.locator("#settings-confirm-password")).toBeVisible();
   const changeButton = page.getByRole("button", { name: "Change password" });
   await expect(changeButton).toBeDisabled();
 
   // Wrong current password: error lands on its own field, console stays open.
-  await page.getByLabel("Current password", { exact: true }).fill("WrongPass1!");
-  await page.getByLabel("New password", { exact: true }).fill(NEW_STRONG);
-  await page.getByLabel("Confirm new password", { exact: true }).fill(NEW_STRONG);
+  await page.locator("#settings-current-password").fill("WrongPass1!");
+  await page.locator("#settings-new-password").fill(NEW_STRONG);
+  await page.locator("#settings-confirm-password").fill(NEW_STRONG);
   await expect(changeButton).toBeEnabled();
   await changeButton.click();
   await expect(page.locator("#settings-current-password-error")).toBeVisible();
   await expect(page.locator("#settings-current-password-error")).toHaveText(/current password is incorrect/i);
-  await expect(page.getByLabel("Current password", { exact: true })).toHaveAttribute("aria-invalid", "true");
-  await expect(page.getByLabel("Current password", { exact: true })).toHaveAttribute(
+  await expect(page.locator("#settings-current-password")).toHaveAttribute("aria-invalid", "true");
+  await expect(page.locator("#settings-current-password")).toHaveAttribute(
     "aria-describedby",
     "settings-current-password-error",
   );
@@ -154,10 +161,12 @@ test("standalone: Ajustes account section, wrong current errors in its field, co
   expect(state.password).toBe(STRONG);
 
   // Correct current password: success toast, form clears, session keeps working.
-  await page.getByLabel("Current password", { exact: true }).fill(STRONG);
+  await page.locator("#settings-current-password").fill(STRONG);
   await changeButton.click();
   await expect(page.getByText("Password updated.")).toBeVisible();
-  await expect(changeButton).toBeDisabled();
+  // Success clears and collapses the form (cpOpen=false in the handler).
+  await expect(page.locator("#settings-current-password")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Change", exact: true })).toBeVisible();
   expect(state.password).toBe(NEW_STRONG);
   await expect(page.locator(".sidebar")).toBeVisible();
 
@@ -198,7 +207,10 @@ test("add-on: no account section in Ajustes and no sign-out button anywhere", as
   await expect(page.locator(".logout-button")).toHaveCount(0);
 
   await page.locator(".sidebar .nav-item", { hasText: "Settings" }).click();
-  await expect(page.getByText("Administrator account")).toHaveCount(0);
+  await page.getByRole("tab", { name: "Access and security" }).click();
+  // The tab renders its add-on fallback card instead of the local controls.
+  await expect(page.getByText("Administrator sign-in")).toBeVisible();
+  await expect(page.getByText("Password", { exact: true })).toHaveCount(0);
   await expect(page.getByLabel("Current password", { exact: true })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Change password" })).toHaveCount(0);
   expect(state.changeBodies).toHaveLength(0);

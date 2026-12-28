@@ -23,6 +23,13 @@ export default defineConfig({
   projects: [{ name: "chromium", use: { browserName: "chromium" } }],
   webServer: {
     command: "bun run dev:web",
+    // Astro 7 auto-backgrounds `astro dev` when it detects an AI-agent
+    // environment (am-i-vibing): the launcher exits, Playwright aborts
+    // with "Process from config.webServer exited early", and the
+    // detached daemon is orphaned on the port. ASTRO_DEV_BACKGROUND=0
+    // is Astro's documented foreground opt-out: the dev server stays
+    // the tracked child process and dies with the Playwright run.
+    env: { ASTRO_DEV_BACKGROUND: "0" },
     url: "http://127.0.0.1:8099/",
     reuseExistingServer: !process.env.CI,
     timeout: 180_000,
