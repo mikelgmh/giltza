@@ -338,11 +338,12 @@ describe("passkey guest flows (routes + DB)", () => {
       expect(access.body.deviceRegistered).toBe(true);
 
       // Bound deviceKey, NO assertion: passes every auth gate and reaches
-      // the HA-token check (empty in tests -> ha_token_missing, a 500
-      // distinct from any 403 auth code).
+      // Home Assistant (a 500 from the HA layer — ha_token_missing locally
+      // with an empty token, ha_error under CI's env token — either way
+      // distinct from any 403 auth code, which is the point of this tier).
       const opened = await callOpen({ slug: tier3.slug, deviceKey: key, entity_id: entity.entity_id }, ip);
       expect(opened.status).toBe(500);
-      expect(opened.body.code).toBe("ha_token_missing");
+      expect(["ha_error", "ha_token_missing"]).toContain(opened.body.code);
 
       // Unbound deviceKey still rejected in this tier.
       const unbound = await callOpen({ slug: tier3.slug, deviceKey: "tier3-unbound-key", entity_id: entity.entity_id }, ip);
