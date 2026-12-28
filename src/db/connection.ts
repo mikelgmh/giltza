@@ -21,6 +21,7 @@ export let guestCredentialsTable: any;
 export let localAccountsTable: any;
 export let adminCredentialsTable: any;
 export let apiTokensTable: any;
+export let openIdempotencyTable: any;
 export let nowSql: NowSql;
 
 async function createDb(prov: Dialect, url: string) {
@@ -85,10 +86,10 @@ function assertPgPassword(url: string): void {
 async function loadSchema(prov: Dialect) {
   if (prov === "postgres") {
     const mod = await import("./schema-pg");
-    return { entities: mod.entities, config: mod.config, accessLog: mod.accessLog, guests: mod.guests, guestEntities: mod.guestEntities, guestDevices: mod.guestDevices, guestCredentials: mod.guestCredentials, localAccounts: mod.localAccounts, adminCredentials: mod.adminCredentials, apiTokens: mod.apiTokens };
+    return { entities: mod.entities, config: mod.config, accessLog: mod.accessLog, guests: mod.guests, guestEntities: mod.guestEntities, guestDevices: mod.guestDevices, guestCredentials: mod.guestCredentials, localAccounts: mod.localAccounts, adminCredentials: mod.adminCredentials, apiTokens: mod.apiTokens, openIdempotency: mod.openIdempotency };
   }
   const mod = await import("./schema-sqlite");
-  return { entities: mod.entities, config: mod.config, accessLog: mod.accessLog, guests: mod.guests, guestEntities: mod.guestEntities, guestDevices: mod.guestDevices, guestCredentials: mod.guestCredentials, localAccounts: mod.localAccounts, adminCredentials: mod.adminCredentials, apiTokens: mod.apiTokens };
+  return { entities: mod.entities, config: mod.config, accessLog: mod.accessLog, guests: mod.guests, guestEntities: mod.guestEntities, guestDevices: mod.guestDevices, guestCredentials: mod.guestCredentials, localAccounts: mod.localAccounts, adminCredentials: mod.adminCredentials, apiTokens: mod.apiTokens, openIdempotency: mod.openIdempotency };
 }
 
 /** Tables dropped on boot (guest-links-only rewrite keeps no per-user tables). */
@@ -222,6 +223,7 @@ async function init() {
   localAccountsTable = schema.localAccounts;
   adminCredentialsTable = schema.adminCredentials;
   apiTokensTable = schema.apiTokens;
+  openIdempotencyTable = schema.openIdempotency;
 
   if (prov === "postgres") {
     nowSql = sql`TO_CHAR(NOW(), 'YYYY-MM-DD HH24:MI:SS')`;
@@ -338,6 +340,18 @@ async function init() {
       label TEXT NULL,
       created_at TEXT NOT NULL DEFAULT (datetime('now')),
       last_used_at TEXT NULL
+    )`);
+    // T18: Idempotency-Key records for POST /api/giltza/open (short TTL,
+    // enforced in JS on lookup; expires_at is epoch milliseconds).
+    _db.run(sql`CREATE TABLE IF NOT EXISTS open_idempotency (
+      idempotency_key TEXT PRIMARY KEY,
+      fingerprint TEXT NOT NULL,
+      guest_slug TEXT NOT NULL,
+      entity_id TEXT NOT NULL,
+      status INTEGER NOT NULL,
+      body TEXT NOT NULL,
+      expires_at INTEGER NOT NULL,
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
     )`);
     // Existing tables (pre-singleton) gain the column + unique index on
     // boot without losing rows. If a racing install already holds more
@@ -487,6 +501,17 @@ async function init() {
       created_at TEXT NOT NULL DEFAULT TO_CHAR(NOW(), 'YYYY-MM-DD HH24:MI:SS'),
       last_used_at TEXT NULL
     )`);
+    // T18: Idempotency-Key records for POST /api/giltza/open (see SQLite).
+    await _db.execute(sql`CREATE TABLE IF NOT EXISTS open_idempotency (
+      idempotency_key TEXT PRIMARY KEY,
+      fingerprint TEXT NOT NULL,
+      guest_slug TEXT NOT NULL,
+      entity_id TEXT NOT NULL,
+      status INTEGER NOT NULL,
+      body TEXT NOT NULL,
+      expires_at BIGINT NOT NULL,
+      created_at TEXT NOT NULL DEFAULT TO_CHAR(NOW(), 'YYYY-MM-DD HH24:MI:SS')
+    )`);
     // Existing tables (pre-singleton) gain the column + unique index on
     // boot without losing rows (see the SQLite branch for the rationale).
     await addColumnAsync("local_accounts.singleton_key", () => _db.execute(sql`ALTER TABLE local_accounts ADD COLUMN IF NOT EXISTS singleton_key TEXT NOT NULL DEFAULT 'admin'`));
@@ -599,6 +624,33 @@ export async function getDb(): Promise<DrizzleDb> {
   }
   if (!_db) throw _initError || new Error("Database failed to initialize");
   return _db;
+}
+
+/** T17: short budget for the readiness DB probe. */
+export const DB_PING_TIMEOUT_MS = 1000;
+
+/**
+ * Readiness probe: true when the database answers `SELECT 1` within the
+ * timeout. Never throws — an init failure (T5 `_initError`), a hung pool
+ * or a timeout all read as "not ok" so the status surface can still
+ * answer with `ready: false` instead of 500ing.
+ */
+export async function pingDb(timeoutMs: number = DB_PING_TIMEOUT_MS): Promise<boolean> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const db = await getDb();
+    await Promise.race([
+      db.execute(sql`SELECT 1`),
+      new Promise<never>((_resolve, reject) => {
+        timer = setTimeout(() => reject(new Error("db ping timeout")), timeoutMs);
+      }),
+    ]);
+    return true;
+  } catch {
+    return false;
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
 }
 
 /** Release the underlying connection. Test-only: lets the next test file

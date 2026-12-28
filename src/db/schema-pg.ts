@@ -126,6 +126,19 @@ export const guestCredentials = pgTable("guest_credentials", {
   lastUsedAt: text("last_used_at"),
 });
 
+// T18: persisted Idempotency-Key records for POST /api/giltza/open (see
+// schema-sqlite). `expiresAt` is epoch milliseconds (TTL enforced in JS).
+export const openIdempotency = pgTable("open_idempotency", {
+  idempotencyKey: text("idempotency_key").primaryKey(),
+  fingerprint: text("fingerprint").notNull(),
+  guestSlug: text("guest_slug").notNull(),
+  entityId: text("entity_id").notNull(),
+  status: integer("status").notNull(),
+  body: text("body").notNull(),
+  expiresAt: integer("expires_at").notNull(),
+  createdAt: text("created_at").notNull().default(sql`TO_CHAR(NOW(), 'YYYY-MM-DD HH24:MI:SS')`),
+});
+
 export const guestDevices = pgTable("guest_devices", {
   id: serial("id").primaryKey(),
   guestSlug: text("guest_slug").notNull(),

@@ -1,6 +1,6 @@
 import { and, asc, eq, sql } from "drizzle-orm";
 import { createHash, randomBytes, scryptSync, timingSafeEqual } from "node:crypto";
-import { getDb, entitiesTable, guestsTable, guestDevicesTable, guestCredentialsTable, guestEntitiesTable, nowSql } from "./connection";
+import { getDb, entitiesTable, guestsTable, guestDevicesTable, guestCredentialsTable, guestEntitiesTable, openIdempotencyTable, nowSql } from "./connection";
 import { logAccess } from "./access-log";
 import { isStrongGuestPassword } from "@/shared/guest-password";
 
@@ -680,6 +680,9 @@ export async function setGuestEntityLimits(
 
 export async function deleteGuest(slug: string): Promise<void> {
   const db = await getDb();
+  // T18: drop any live idempotency records for this guest so a deleted
+  // access can never replay a stored open result within the TTL window.
+  await db.delete(openIdempotencyTable).where(eq(openIdempotencyTable.guestSlug, slug));
   await db.delete(guestCredentialsTable).where(eq(guestCredentialsTable.guestSlug, slug));
   await db.delete(guestDevicesTable).where(eq(guestDevicesTable.guestSlug, slug));
   await db.delete(guestEntitiesTable).where(eq(guestEntitiesTable.guestSlug, slug));

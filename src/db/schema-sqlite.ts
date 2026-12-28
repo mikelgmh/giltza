@@ -139,6 +139,21 @@ export const guestCredentials = sqliteTable("guest_credentials", {
   lastUsedAt: text("last_used_at"),
 });
 
+// T18: persisted Idempotency-Key records for POST /api/giltza/open. One row
+// per key: payload fingerprint + stored response (status + JSON body), so a
+// retry of the same attempt replays the result instead of re-actuating HA.
+// `expiresAt` is epoch milliseconds (TTL is enforced in JS on lookup).
+export const openIdempotency = sqliteTable("open_idempotency", {
+  idempotencyKey: text("idempotency_key").primaryKey(),
+  fingerprint: text("fingerprint").notNull(),
+  guestSlug: text("guest_slug").notNull(),
+  entityId: text("entity_id").notNull(),
+  status: integer("status").notNull(),
+  body: text("body").notNull(),
+  expiresAt: integer("expires_at").notNull(),
+  createdAt: text("created_at").notNull().default(sql`(datetime('now'))`),
+});
+
 export const guestDevices = sqliteTable("guest_devices", {
   id: integer("id").primaryKey({ autoIncrement: true }),
   guestSlug: text("guest_slug").notNull(),

@@ -10,6 +10,19 @@ export {
   type PayloadValidation,
 } from "./entities";
 export { getConfig, setConfig, getReceiveRequests, setReceiveRequests } from "./config";
+export { pingDb, DB_PING_TIMEOUT_MS } from "./connection";
+export {
+  OPEN_IDEMPOTENCY_TTL_MS,
+  OPEN_IDEMPOTENCY_KEY_MAX_LENGTH,
+  normalizeIdempotencyKey,
+  openPayloadFingerprint,
+  getOpenIdempotencyRecord,
+  putOpenIdempotencyRecord,
+  deleteOpenIdempotencyRecord,
+  type OpenIdempotencyRecord,
+  type OpenPayloadFingerprintInput,
+  type PutOpenIdempotencyRecordParams,
+} from "./open-idempotency";
 export {
   hasLocalAccount,
   countLocalAccounts,
