@@ -42,6 +42,48 @@ const fromCore = (result: CoreResult<any>) =>
 
 const slugSchema = z.string().min(1).describe("Guest slug (personal-link identifier, e.g. from list_guests)");
 
+// T10: structured schedule (was a free-form record). Field formats mirror
+// the shared validator in db/guests.ts, which create_guest also runs for
+// the cross-field rules (once end-after-start, required times/days).
+const guestScheduleSchema = z
+  .object({
+    mode: z.enum(["once", "daily", "weekdays", "custom"]).describe("Schedule mode"),
+    startDate: z
+      .string()
+      .regex(/^\d{4}-\d{2}-\d{2}$/)
+      .nullable()
+      .optional()
+      .describe("YYYY-MM-DD (required for mode once; optional valid-from for recurring modes)"),
+    startTime: z
+      .string()
+      .regex(/^([0-9]|[01][0-9]|2[0-3]):[0-5]\d(:[0-5]\d)?$/)
+      .nullable()
+      .optional()
+      .describe("HH:MM 24h (required for daily/weekdays/custom)"),
+    endDate: z
+      .string()
+      .regex(/^\d{4}-\d{2}-\d{2}$/)
+      .nullable()
+      .optional()
+      .describe("YYYY-MM-DD (mode once: defaults to startDate)"),
+    endTime: z
+      .string()
+      .regex(/^([0-9]|[01][0-9]|2[0-3]):[0-5]\d(:[0-5]\d)?$/)
+      .nullable()
+      .optional()
+      .describe("HH:MM 24h (required for daily/weekdays/custom)"),
+    days: z
+      .array(z.number().int().min(0).max(6))
+      .nullable()
+      .optional()
+      .describe("Weekdays 0=Monday..6=Sunday (required, non-empty, for mode custom)"),
+  })
+  .nullable()
+  .optional()
+  .describe(
+    "Optional access schedule. Mode once needs a valid startDate with end after start; daily/weekdays/custom need startTime+endTime (overnight allowed); custom also needs non-empty days. Invalid schedules are rejected (invalid_schedule), never stored as permanent access",
+  );
+
 function registerTools(server: McpServer, scope: ApiTokenScope): void {
   server.registerTool("list_guests", { description: "List every guest pass with derived validity, expiry, active flag and granted doors." }, async () =>
     textResult(await listGuestsWithMeta()),
@@ -111,7 +153,7 @@ function registerTools(server: McpServer, scope: ApiTokenScope): void {
         relation: z.string().optional(),
         expiryPreset: z.enum(["24h", "today22", "7d", "permanent", "custom"]).optional(),
         expiresAt: z.string().optional().describe("Required for custom preset: YYYY-MM-DD HH:MM:SS"),
-        schedule: z.record(z.string(), z.unknown()).optional(),
+        schedule: guestScheduleSchema,
         entityIds: z.array(z.number().int()).optional(),
         entityLimits: z.record(z.string(), z.number().int().min(1).nullable()).optional(),
         entityResets: z.record(z.string(), z.enum(["daily", "weekly"]).nullable()).optional(),

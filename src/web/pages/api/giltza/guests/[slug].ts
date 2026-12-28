@@ -13,6 +13,7 @@ import {
   normalizeEntityGrants,
   validateEntityLimits,
   validateEntityResets,
+  validateGuestSchedule,
 } from "@/db";
 import { isFromHa, getAdminUserId } from "@/shared/admin-auth";
 import { computeGuestExpiry, json, type ExpiryPreset } from "@/shared/giltza";
@@ -126,8 +127,9 @@ export const PUT: APIRoute = async ({ request, cookies, params, clientAddress })
   if (hasSchedule) {
     const effectivePreset = preset ?? existing.expiryPreset;
     if (body.schedule !== null) {
-      if (typeof body.schedule !== "object" || typeof body.schedule.mode !== "string") {
-        return json({ error: "Invalid schedule", code: "invalid_body" }, 400);
+      const checked = validateGuestSchedule(body.schedule);
+      if (!checked.ok) {
+        return json({ error: checked.error, code: "invalid_schedule" }, 400);
       }
     }
     (patch as any).schedule = effectivePreset === "custom" ? (body.schedule ?? null) : null;

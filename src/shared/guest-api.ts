@@ -16,6 +16,7 @@ import {
   setGuestEntities,
   validateEntityLimits,
   validateEntityResets,
+  validateGuestSchedule,
 } from "@/db";
 import { computeGuestExpiry, type ExpiryPreset } from "@/shared/giltza";
 import { isStrongGuestPassword } from "@/shared/guest-password";
@@ -75,8 +76,11 @@ export async function createGuestFromBody(body: any): Promise<CoreResult<any>> {
   }
 
   const schedule = body?.schedule ?? null;
-  if (schedule !== null && (typeof schedule !== "object" || typeof schedule.mode !== "string")) {
-    return fail("Invalid schedule", "invalid_body");
+  if (schedule !== null) {
+    const checked = validateGuestSchedule(schedule);
+    if (!checked.ok) {
+      return fail(checked.error, "invalid_schedule");
+    }
   }
 
   const entityIds: number[] = Array.isArray(body?.entityIds) ? body.entityIds : [];

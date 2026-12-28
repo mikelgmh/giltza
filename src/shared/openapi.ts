@@ -71,7 +71,7 @@ export const openapiSpec = {
               "application/json": { schema: { $ref: "#/components/schemas/Guest" } },
             },
           },
-          "400": errorResponse("Invalid body (`invalid_body`, `weak_password`, `not_found`)"),
+          "400": errorResponse("Invalid body (`invalid_body`, `invalid_schedule`, `weak_password`, `not_found`)"),
           "401": errorResponse("Missing, invalid or revoked token"),
           "403": errorResponse("Token scope is read-only (`forbidden_scope`)"),
         },
@@ -301,13 +301,16 @@ export const openapiSpec = {
       },
       GuestSchedule: {
         type: "object",
+        required: ["mode"],
+        description:
+          "Mode `once` requires a valid `startDate` (end after start; endDate defaults to startDate, missing times default to the day bounds). Modes `daily`/`weekdays`/`custom` require `startTime`+`endTime` (overnight allowed); `custom` also requires non-empty `days`. Invalid schedules are rejected with 400 `invalid_schedule`.",
         properties: {
           mode: { type: "string", enum: ["once", "daily", "weekdays", "custom"] },
           startDate: { type: "string", description: "YYYY-MM-DD" },
           startTime: { type: "string", description: "HH:MM" },
           endDate: { type: "string", description: "YYYY-MM-DD" },
           endTime: { type: "string", description: "HH:MM" },
-          days: { type: "array", items: { type: "integer" }, description: "Weekdays (0 = Monday) for mode `custom`" },
+          days: { type: "array", items: { type: "integer", minimum: 0, maximum: 6 }, description: "Weekdays (0 = Monday .. 6 = Sunday) for mode `custom`" },
         },
       },
       Guest: {

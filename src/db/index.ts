@@ -36,6 +36,7 @@ export {
   normalizeEntityGrants,
   validateEntityLimits,
   validateEntityResets,
+  validateGuestSchedule,
   getGuestEntityGrantRaw,
   isResetStale,
   effectiveUses,

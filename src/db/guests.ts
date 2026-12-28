@@ -165,6 +165,124 @@ export function validateEntityResets(
   return { ok: true, resets };
 }
 
+/**
+ * T10: the one shared guest-schedule validator, used at save time by the
+ * create core (`guest-api.ts`, behind console/v1 POST and MCP
+ * `create_guest`), by the console PUT route, and at evaluation time by
+ * `isGuestAccessValid`/`deriveGuestAccessStatus` (fail-closed: a stored
+ * schedule that does not validate denies access instead of granting it).
+ *
+ * Rules mirror the evaluation model exactly, so every schedule this
+ * accepts behaves exactly as it always did:
+ * - `mode` must be one of once|daily|weekdays|custom (the closed enum
+ *   OpenAPI already promises).
+ * - A field that is present (non-null, non-empty) must be well-formed,
+ *   even one the mode ignores (e.g. recurring start/end dates sent by the
+ *   console form): dates are real `YYYY-MM-DD` calendar dates, times are
+ *   24h `H:MM`/`HH:MM` (optional `:SS`, as the legacy parser accepted),
+ *   days are integers 0-6 (0 = Monday).
+ * - once: `startDate` is required; `endDate` defaults to `startDate` and
+ *   missing times default to the day bounds (00:00:00 / 23:59:59), as
+ *   evaluation has always done. The resulting end must be strictly
+ *   after the start.
+ * - daily/weekdays/custom: both times are required. No ordering rule:
+ *   overnight windows (e.g. 22:00-06:00) are part of the model.
+ * - custom: `days` is required and non-empty. (weekdays never required
+ *   days server-side; the legacy shape without them stays valid.)
+ * - null/absent schedule stays valid (permanent guest); unknown extra
+ *   fields are tolerated for backwards compatibility.
+ */
+function scheduleFieldPresent(v: unknown): boolean {
+  return v !== undefined && v !== null && !(typeof v === "string" && v.trim() === "");
+}
+
+function parseScheduleDateParts(value: unknown): { y: number; mo: number; d: number } | null {
+  if (typeof value !== "string") return null;
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+  if (!m) return null;
+  const y = Number(m[1]);
+  const mo = Number(m[2]);
+  const d = Number(m[3]);
+  const dt = new Date(Date.UTC(y, mo - 1, d));
+  return dt.getUTCFullYear() === y && dt.getUTCMonth() === mo - 1 && dt.getUTCDate() === d ? { y, mo, d } : null;
+}
+
+function parseScheduleTimeParts(value: unknown): { h: number; mi: number; s: number } | null {
+  if (typeof value !== "string") return null;
+  const m = /^(\d{1,2}):(\d{2})(?::(\d{2}))?$/.exec(value);
+  if (!m) return null;
+  const h = Number(m[1]);
+  const mi = Number(m[2]);
+  const s = m[3] === undefined ? 0 : Number(m[3]);
+  return h <= 23 && mi <= 59 && s <= 59 ? { h, mi, s } : null;
+}
+
+function scheduleDateTimeValue(date: string, time: string): number {
+  const d = parseScheduleDateParts(date)!;
+  const t = parseScheduleTimeParts(time)!;
+  return Date.UTC(d.y, d.mo - 1, d.d, t.h, t.mi, t.s);
+}
+
+export function validateGuestSchedule(
+  value: unknown,
+): { ok: true; schedule: GuestSchedule | null } | { ok: false; error: string } {
+  if (value === undefined || value === null) return { ok: true, schedule: null };
+  const fail = (error: string) => ({ ok: false as const, error });
+  if (typeof value !== "object" || Array.isArray(value)) {
+    return fail("Invalid schedule: expected an object with a mode, or null");
+  }
+  const s = value as Record<string, unknown>;
+  const mode = s.mode;
+  if (mode !== "once" && mode !== "daily" && mode !== "weekdays" && mode !== "custom") {
+    return fail("Invalid schedule: mode must be one of once, daily, weekdays, custom");
+  }
+  if (scheduleFieldPresent(s.startDate) && !parseScheduleDateParts(s.startDate)) {
+    return fail("Invalid schedule: startDate must be a valid YYYY-MM-DD date");
+  }
+  if (scheduleFieldPresent(s.endDate) && !parseScheduleDateParts(s.endDate)) {
+    return fail("Invalid schedule: endDate must be a valid YYYY-MM-DD date");
+  }
+  if (scheduleFieldPresent(s.startTime) && !parseScheduleTimeParts(s.startTime)) {
+    return fail("Invalid schedule: startTime must be a valid HH:MM time (00:00-23:59)");
+  }
+  if (scheduleFieldPresent(s.endTime) && !parseScheduleTimeParts(s.endTime)) {
+    return fail("Invalid schedule: endTime must be a valid HH:MM time (00:00-23:59)");
+  }
+  if (scheduleFieldPresent(s.days) && (!Array.isArray(s.days) || s.days.some((d) => !Number.isInteger(d) || (d as number) < 0 || (d as number) > 6))) {
+    return fail("Invalid schedule: days must be integers 0-6 (0 = Monday)");
+  }
+  if (mode === "once") {
+    if (!scheduleFieldPresent(s.startDate)) {
+      return fail("Invalid schedule: startDate is required for mode once");
+    }
+    const startDate = s.startDate as string;
+    const start = scheduleDateTimeValue(startDate, scheduleFieldPresent(s.startTime) ? (s.startTime as string) : "00:00:00");
+    const end = scheduleDateTimeValue(
+      scheduleFieldPresent(s.endDate) ? (s.endDate as string) : startDate,
+      scheduleFieldPresent(s.endTime) ? (s.endTime as string) : "23:59:59",
+    );
+    if (!(end > start)) {
+      return fail("Invalid schedule: end must be after start for mode once");
+    }
+  } else {
+    if (!scheduleFieldPresent(s.startTime)) {
+      return fail(`Invalid schedule: startTime is required for mode ${mode}`);
+    }
+    if (!scheduleFieldPresent(s.endTime)) {
+      return fail(`Invalid schedule: endTime is required for mode ${mode}`);
+    }
+    if (mode === "custom") {
+      if (!scheduleFieldPresent(s.days)) {
+        return fail("Invalid schedule: days is required for mode custom");
+      }
+      if ((s.days as unknown[]).length === 0) {
+        return fail("Invalid schedule: days must not be empty for mode custom");
+      }
+    }
+  }
+  return { ok: true, schedule: value as GuestSchedule };
+}
+
 function toMaxUsesOrNull(v: unknown): number | null {
   if (v === null || v === undefined) return null;
   const n = Number(v);
@@ -211,18 +329,30 @@ export interface CreateGuestParams {
   geoRadiusM?: number | null;
 }
 
+/**
+ * T10 fail-closed: a present-but-unparseable schedule (corrupt JSON text,
+ * a JSON primitive, a non-object raw value) must not collapse to "no
+ * schedule" (which would grant permanent access). It becomes a sentinel
+ * invalid schedule instead, so evaluation denies it and the stored value
+ * stays visible — and fixable — through the guest object. Falsy raw
+ * (null/undefined/"") still means "no schedule", as before.
+ */
+function invalidStoredSchedule(): GuestSchedule {
+  return { mode: "__invalid__" as GuestScheduleMode };
+}
+
 function parseSchedule(raw: unknown): GuestSchedule | null {
   if (!raw) return null;
   if (typeof raw === "object") return raw as GuestSchedule;
   if (typeof raw === "string") {
     try {
       const parsed = JSON.parse(raw);
-      return parsed && typeof parsed === "object" ? (parsed as GuestSchedule) : null;
+      return parsed && typeof parsed === "object" ? (parsed as GuestSchedule) : invalidStoredSchedule();
     } catch {
-      return null;
+      return invalidStoredSchedule();
     }
   }
-  return null;
+  return invalidStoredSchedule();
 }
 
 function rowToGuest(row: any): Guest {
@@ -1058,12 +1188,17 @@ function parseDbDatetime(value: string): Date | null {
 
 function parseTimeToMinutes(value: string | null | undefined): number | null {
   if (!value) return null;
-  const m = /^(\d{1,2}):(\d{2})(?::\d{2})?/.exec(value.trim());
+  const m = /^(\d{1,2}):(\d{2})(?::\d{2})?$/.exec(value.trim());
   if (!m) return null;
   const h = Number(m[1]);
   const min = Number(m[2]);
   if (h > 23 || min > 59) return null;
   return h * 60 + min;
+}
+
+/** Non-empty schedule string field ("" from a cleared form input = absent). */
+function scheduleStringField(v: string | null | undefined): string | undefined {
+  return typeof v === "string" && v.trim() !== "" ? v : undefined;
 }
 
 /** True if `minutes` falls in [start, end]; supports overnight ranges (e.g. 22:00–06:00) */
@@ -1075,7 +1210,10 @@ function inTimeWindow(start: number | null, end: number | null, minutes: number)
 
 function buildDateTime(date: string | null | undefined, time: string | null | undefined, fallbackTime: string): Date | null {
   if (!date) return null;
-  const d = new Date(`${date}T${time ?? fallbackTime}`);
+  const t = scheduleStringField(time) ?? fallbackTime;
+  // Pad a legacy 1-digit hour: strict ISO parsers reject "2026-12-07T9:00".
+  const padded = t.replace(/^(\d):/, "0$1:");
+  const d = new Date(`${date}T${padded}`);
   return Number.isNaN(d.getTime()) ? null : d;
 }
 
@@ -1095,6 +1233,10 @@ type GuestLike = {
  * - mode 'weekdays' → Mon–Fri + time window
  * - mode 'custom' → day in days (0 = Monday .. 6 = Sunday) + time window
  * - no expires_at and no schedule (permanent) → true
+ * - T10 fail-closed: a present schedule that does not validate (unknown
+ *   mode, malformed time/date, missing required field, unparseable stored
+ *   JSON) denies access. Already-stored malformed schedules are denied
+ *   until an admin fixes them; valid schedules evaluate exactly as before.
  */
 export function isGuestAccessValid(guest: GuestLike, now: Date = new Date()): boolean {
   const g = guest as any;
@@ -1107,8 +1249,10 @@ export function isGuestAccessValid(guest: GuestLike, now: Date = new Date()): bo
     if (!exp || now > exp) return false;
   }
 
-  const schedule = parseSchedule(g.schedule);
-  if (!schedule) return true;
+  const rawSchedule: unknown = g.schedule;
+  if (rawSchedule === undefined || rawSchedule === null || rawSchedule === "") return true;
+  const schedule = parseSchedule(rawSchedule);
+  if (!schedule || !validateGuestSchedule(schedule).ok) return false;
 
   const startMin = parseTimeToMinutes(schedule.startTime);
   const endMin = parseTimeToMinutes(schedule.endTime);
@@ -1117,9 +1261,10 @@ export function isGuestAccessValid(guest: GuestLike, now: Date = new Date()): bo
   switch (schedule.mode) {
     case "once": {
       const start = buildDateTime(schedule.startDate, schedule.startTime, "00:00:00");
-      const end = buildDateTime(schedule.endDate ?? schedule.startDate, schedule.endTime, "23:59:59");
-      if (start && now < start) return false;
-      if (end && now > end) return false;
+      const end = buildDateTime(scheduleStringField(schedule.endDate) ?? schedule.startDate, schedule.endTime, "23:59:59");
+      if (!start || !end) return false;
+      if (now < start) return false;
+      if (now > end) return false;
       return true;
     }
     case "daily":
@@ -1136,7 +1281,7 @@ export function isGuestAccessValid(guest: GuestLike, now: Date = new Date()): bo
       return inTimeWindow(startMin, endMin, nowMinutes);
     }
     default:
-      return true;
+      return false;
   }
 }
 
@@ -1171,8 +1316,12 @@ export function deriveGuestAccessStatus(guest: GuestLike, now: Date = new Date()
 
   if (!g.active) return "revocado";
 
-  const schedule = parseSchedule(g.schedule);
-  if (!schedule) return "vigente";
+  const rawSchedule: unknown = g.schedule;
+  if (rawSchedule === undefined || rawSchedule === null || rawSchedule === "") return "vigente";
+  const schedule = parseSchedule(rawSchedule);
+  // T10: an invalid stored schedule is never "vigente" (mirrors the
+  // fail-closed validity check above, keeping vigente <=> valid).
+  if (!schedule || !validateGuestSchedule(schedule).ok) return "fuera_de_horario";
 
   const startMin = parseTimeToMinutes(schedule.startTime);
   const endMin = parseTimeToMinutes(schedule.endTime);
@@ -1181,9 +1330,10 @@ export function deriveGuestAccessStatus(guest: GuestLike, now: Date = new Date()
   switch (schedule.mode) {
     case "once": {
       const start = buildDateTime(schedule.startDate, schedule.startTime, "00:00:00");
-      if (start && now < start) return "programado";
-      const end = buildDateTime(schedule.endDate ?? schedule.startDate, schedule.endTime, "23:59:59");
-      if (end && now > end) return "fuera_de_horario";
+      if (!start) return "fuera_de_horario";
+      if (now < start) return "programado";
+      const end = buildDateTime(scheduleStringField(schedule.endDate) ?? schedule.startDate, schedule.endTime, "23:59:59");
+      if (!end || now > end) return "fuera_de_horario";
       return "vigente";
     }
     case "daily":
@@ -1200,6 +1350,6 @@ export function deriveGuestAccessStatus(guest: GuestLike, now: Date = new Date()
       return inTimeWindow(startMin, endMin, nowMinutes) ? "vigente" : "fuera_de_horario";
     }
     default:
-      return "vigente";
+      return "fuera_de_horario";
   }
 }
