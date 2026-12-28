@@ -1,3 +1,10 @@
+# [2.27.0](https://github.com/mikelgmh/giltza/compare/v2.26.0...v2.27.0) (2026-12-28)
+
+
+### Features
+
+* **web:** mobile drawer navigation, integrated search and condensed responsive tables ([e2eb35a](https://github.com/mikelgmh/giltza/commit/e2eb35a528cd5facba6e0e2500b64016b911623d))
+
 # [2.26.0](https://github.com/mikelgmh/giltza/compare/v2.25.0...v2.26.0) (2026-12-28)
 
 
