@@ -1,3 +1,10 @@
+## [2.32.2](https://github.com/mikelgmh/giltza/compare/v2.32.1...v2.32.2) (2026-12-28)
+
+
+### Bug Fixes
+
+* **guest:** restore guest-card hook and rise entrance for door cards ([11f35be](https://github.com/mikelgmh/giltza/commit/11f35bedf0d81552d5f556a3b5057dc337bc068d))
+
 ## [2.32.1](https://github.com/mikelgmh/giltza/compare/v2.32.0...v2.32.1) (2026-12-28)
 
 
