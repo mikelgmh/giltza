@@ -5,6 +5,6 @@ import GuestView from "../../components/GuestView.vue";
 const { slug } = Astro.params;
 ---
 
-<GiltzaLayout>
+<GiltzaLayout manifestHref={`/guest/${slug ?? ""}/manifest.webmanifest`}>
   <GuestView client:load slug={slug ?? ""} />
 </GiltzaLayout>

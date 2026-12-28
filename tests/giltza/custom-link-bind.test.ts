@@ -194,6 +194,19 @@ describe("custom link + first-bind window", () => {
     expect(list.find((x) => x?.slug === g.slug)?.deviceCount).toBe(1);
   });
 
+  it("per-guest manifest pins start_url/scope to the invitation URL", async () => {
+    const { GET } = await import("@/web/pages/guest/[slug]/manifest.webmanifest");
+    const guest = await db.createGuest({ name: "Manifest Guest" });
+    const res = (await GET({ params: { slug: guest.slug } } as any)) as Response;
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.name).toBe("Giltza");
+    expect(body.start_url).toBe(`/guest/${guest.slug}`);
+    expect(body.scope).toBe(`/guest/${guest.slug}`);
+    const missing = (await GET({ params: { slug: "no-existe-0000" } } as any)) as Response;
+    expect(missing.status).toBe(404);
+  });
+
   it("regenerating or admin-unlinking reopens the bind window", async () => {
     const stale = await db.createGuest({ name: "Window Regen" });
     await backdate(stale.slug);
