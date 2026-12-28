@@ -787,7 +787,7 @@
   "c.qr.passkeyWarn": "The first person who opens the link will create their passkey on that device: share the link only with them.",
   "c.form.passkeyNoPasswordWarn": "With the passkey on, the password is disabled: a new device links by confirming with the same already-linked passkey; the link alone cannot enroll any new passkey.",
   "g.passkey.addDeviceTitle": "Link this device with your passkey",
-  "g.passkey.addDeviceBody": "Confirm with the same passkey you linked on your other device to enroll this one. Without that passkey, anyone holding the link could link their device.",
+  "g.passkey.addDeviceBody": "Confirm with the same passkey already linked on your other device to enroll this one. Without that passkey, this device cannot be linked — holding the link alone is not enough.",
   "g.passkey.addDeviceButton": "Link with my passkey",
   "c.bind.passkeyWaitTitle": "Waiting for the first passkey…",
   "c.bind.passkeyWaitBody": "Open the link below on the guest's device (or hand it to them now) so they create their passkey. This link can only enroll the first passkey during the first 5 minutes.",

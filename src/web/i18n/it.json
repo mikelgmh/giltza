@@ -787,7 +787,7 @@
   "c.qr.passkeyWarn": "La prima persona che apre il link creerà la sua passkey su quel dispositivo: condividi il link solo con quella persona.",
   "c.form.passkeyNoPasswordWarn": "Con la passkey attiva, la password è disattivata: un nuovo dispositivo si collega confermando con la stessa passkey già collegata; con il solo link non si può registrare nessuna nuova passkey.",
   "g.passkey.addDeviceTitle": "Collega questo dispositivo con la tua passkey",
-  "g.passkey.addDeviceBody": "Conferma con la stessa passkey che hai collegato sull'altro dispositivo per registrare questo. Senza quella passkey, chiunque abbia il link potrebbe collegare il proprio dispositivo.",
+  "g.passkey.addDeviceBody": "Conferma con la stessa passkey già collegata sull'altro dispositivo per registrare questo. Senza quella passkey, questo dispositivo non può essere collegato: avere solo il link non basta.",
   "g.passkey.addDeviceButton": "Collega con la mia passkey",
   "c.bind.passkeyWaitTitle": "In attesa della prima passkey…",
   "c.bind.passkeyWaitBody": "Apri il link qui sotto sul dispositivo dell'ospite (o passaglielo ora) perché crei la sua passkey. Questo link può registrare la prima passkey soltanto nei primi 5 minuti.",

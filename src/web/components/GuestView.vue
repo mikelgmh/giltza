@@ -269,29 +269,21 @@ async function registerPasskey(): Promise<void> {
 }
 
 /**
- * Additional-device enrollment: the already-linked passkey replaces the old
- * multi-device password as the enrollment proof. First an assertion from
- * an existing credential, then creation of the new credential on this
- * device — the server verifies BOTH before storing anything, so holding
- * the link alone can never enroll a new passkey here.
+ * Additional-device linking: the already-linked passkey replaces the old
+ * multi-device password as the linking proof. ONE assertion from the
+ * existing passkey is the whole ceremony — no new passkey is created or
+ * saved on this device (a synced passkey is already here; a device-bound
+ * one simply isn't, and the assertion fails honestly). Per-open tier:
+ * nothing to store server-side, the credential already exists. Linking-
+ * only tier: the same assertion also binds this browser's deviceKey
+ * server-side (assertion-only registration) so openings need no prompt.
  */
 async function enrollAdditionalPasskey(): Promise<void> {
   const entityId = info.value?.entities?.[0]?.entity_id ?? "";
   if (!entityId) throw passkeyCodedError("passkey_invalid");
   const assertion = await authenticatePasskey(entityId);
-  try {
-    const attestation = await createPasskeyAttestation();
-    await postPasskeyRegistration({ response: attestation, assertion, entity_id: entityId, ...passkeyLinkDeviceKeyPayload() });
-  } catch (e) {
-    // Same authenticator already holds the enrolled credential (synced
-    // passkey / same device): creation is refused as duplicate, but the
-    // assertion alone already proved this browser can use that passkey —
-    // linking here needs no new credential row. In the linking-only tier
-    // the deviceKey still has to be bound server-side under that assertion.
-    if ((e as { name?: string })?.name !== "InvalidStateError") throw e;
-    if (info.value?.requirePasskeyToOpen === false) {
-      await postPasskeyRegistration({ assertion, entity_id: entityId, deviceKey: deviceKey.value });
-    }
+  if (info.value?.requirePasskeyToOpen === false) {
+    await postPasskeyRegistration({ assertion, entity_id: entityId, deviceKey: deviceKey.value });
   }
   markPasskeyLinkedHere();
 }
