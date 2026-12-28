@@ -822,6 +822,93 @@ describe("POST /api/giltza/auth/create-local-account (wizard step 1)", () => {
     expect(r.status).toBe(200);
     expect(await hasLocalAccount()).toBe(true);
   });
+
+  // ── Owner re-verification (follow-up): exact legitimate-peer cases ──
+
+  it("re-verify (1): loopback step 1 (no token) creates the account and emits a session usable as admin", async () => {
+    const { hasLocalAccount } = await import("@/db/local-account");
+    const r = await postCreate({ username: "owner", password: STRONG }, noCookies, { clientAddress: "127.0.0.1" });
+    expect(r.status).toBe(200);
+    expect(await hasLocalAccount()).toBe(true);
+    const session = sessionFromSetCookie(r.setCookie);
+    const { verifyAdminSession } = await import("@/shared/auth");
+    expect(await verifyAdminSession(session)).toBe(true);
+    // The issued cookie opens a protected endpoint (what wizard step 2 /
+    // the dashboard need next) — not merely a well-formed token.
+    const { GET: statusGet } = await import("@/web/pages/api/giltza/status");
+    const res = (await statusGet({
+      request: new Request("http://localhost/api/giltza/status"),
+      cookies: cookiesWith(session),
+      clientAddress: "127.0.0.1",
+    } as any)) as Response;
+    expect(res.status).toBe(200);
+  });
+
+  it("re-verify (2): ingress header from a loopback peer creates the account without a token", async () => {
+    const { hasLocalAccount } = await import("@/db/local-account");
+    const r = await postCreate(
+      { username: "owner", password: STRONG },
+      noCookies,
+      { clientAddress: "127.0.0.1", headers: { "x-ingress-path": "/api/hassio_ingress/abc" } },
+    );
+    expect(r.status).toBe(200);
+    expect(await hasLocalAccount()).toBe(true);
+  });
+
+  it("re-verify (2b): ingress header alone from a public peer does NOT authenticate in standalone", async () => {
+    const { hasLocalAccount } = await import("@/db/local-account");
+    const r = await postCreate(
+      { username: "owner", password: STRONG },
+      noCookies,
+      { clientAddress: "203.0.113.10", headers: { "x-ingress-path": "/api/hassio_ingress/abc" } },
+    );
+    expect(r.status).toBe(403);
+    expect(r.body.code).toBe("setup_token_required");
+    expect(await hasLocalAccount()).toBe(false);
+  });
+
+  it("re-verify (3): LAN peer without token gets 403, with SETUP_TOKEN (body) succeeds", async () => {
+    const { hasLocalAccount } = await import("@/db/local-account");
+    const denied = await postCreate({ username: "owner", password: STRONG }, noCookies, { clientAddress: "192.168.1.50" });
+    expect(denied.status).toBe(403);
+    expect(denied.body.code).toBe("setup_token_required");
+    expect(await hasLocalAccount()).toBe(false);
+    process.env.SETUP_TOKEN = "correct-enrollment-token-0123456789";
+    try {
+      const ok = await postCreate(
+        { username: "owner", password: STRONG, setupToken: "correct-enrollment-token-0123456789" },
+        noCookies,
+        { clientAddress: "192.168.1.50" },
+      );
+      expect(ok.status).toBe(200);
+      expect(await hasLocalAccount()).toBe(true);
+    } finally {
+      delete process.env.SETUP_TOKEN;
+    }
+  });
+
+  it("re-verify (4): same-host proxy forwarding a loopback client still succeeds without token", async () => {
+    const { hasLocalAccount } = await import("@/db/local-account");
+    const r = await postCreate(
+      { username: "owner", password: STRONG },
+      noCookies,
+      { clientAddress: "127.0.0.1", headers: { "x-forwarded-for": "127.0.0.1" } },
+    );
+    expect(r.status).toBe(200);
+    expect(await hasLocalAccount()).toBe(true);
+  });
+
+  it("re-verify (5): legacy install + valid admin session from a public IP creates the account (no token)", async () => {
+    const { setConfig } = await import("@/db");
+    const { hasLocalAccount } = await import("@/db/local-account");
+    await setConfig("ha_url", "https://ha.stored");
+    await setConfig("ha_token", "stored-tok");
+    const { createAdminSession } = await import("@/shared/auth");
+    const session = await createAdminSession();
+    const r = await postCreate({ username: "owner", password: STRONG }, cookiesWith(session), { clientAddress: "203.0.113.10" });
+    expect(r.status).toBe(200);
+    expect(await hasLocalAccount()).toBe(true);
+  });
 });
 
 describe("session-gated admin APIs", () => {
