@@ -787,7 +787,7 @@
   "c.qr.passkeyWarn": "La primera persona que abra el enlace creará su passkey en ese dispositivo: comparte el enlace solo con esa persona.",
   "c.form.passkeyNoPasswordWarn": "Con passkey activa, la contraseña queda desactivada: un dispositivo nuevo se vincula confirmando con la misma passkey ya vinculada; con solo el enlace no se puede enrolar ninguna passkey nueva.",
   "g.passkey.addDeviceTitle": "Vincular este dispositivo con tu passkey",
-  "g.passkey.addDeviceBody": "Confirma con la misma passkey que ya vinculaste en tu otro dispositivo para enrolar este. Sin esa passkey, cualquiera con el enlace podría vincular su dispositivo.",
+  "g.passkey.addDeviceBody": "Confirma con la misma passkey ya vinculada en tu otro dispositivo para enrolar este. Sin esa passkey no se puede vincular este dispositivo, aunque tengas el enlace.",
   "g.passkey.addDeviceButton": "Vincular con mi passkey",
   "c.bind.passkeyWaitTitle": "Esperando la primera passkey…",
   "c.bind.passkeyWaitBody": "Abre el enlace de abajo en el dispositivo de la persona invitada (o pásaselo ahora) para que cree su passkey. Este enlace solo puede enrolar la primera passkey durante los primeros 5 minutos.",

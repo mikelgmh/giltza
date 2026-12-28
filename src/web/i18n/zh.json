@@ -787,7 +787,7 @@
   "c.qr.passkeyWarn": "第一个打开链接的人将在其设备上创建通行密钥：仅与该人分享链接。",
   "c.form.passkeyNoPasswordWarn": "通行密钥启用后，密码将被禁用：新设备需用已绑定的同一通行密钥确认才能绑定；仅持有链接无法登记新通行密钥。",
   "g.passkey.addDeviceTitle": "用你的通行密钥绑定此设备",
-  "g.passkey.addDeviceBody": "用你在另一台设备上绑定的同一通行密钥确认，即可在此设备上登记。没有该通行密钥，任何持有链接的人都能绑定自己的设备。",
+  "g.passkey.addDeviceBody": "用另一台设备上已绑定的同一通行密钥确认，即可在此设备上登记。没有该通行密钥，此设备无法绑定——仅持有链接是不够的。",
   "g.passkey.addDeviceButton": "用我的通行密钥绑定",
   "c.bind.passkeyWaitTitle": "正在等待第一个通行密钥…",
   "c.bind.passkeyWaitBody": "在访客的设备上打开下方链接（或现在发给对方），让其创建通行密钥。此链接仅可在前 5 分钟内登记第一个通行密钥。",

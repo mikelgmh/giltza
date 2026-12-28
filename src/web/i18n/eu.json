@@ -787,7 +787,7 @@
   "c.qr.passkeyWarn": "Esteka irekitzen duen lehen pertsonak bere passkey-a sortuko du gailu horretan: partekatu esteka pertsona horrekin bakarrik.",
   "c.form.passkeyNoPasswordWarn": "Passkey aktibatuta, pasahitza desgaituta dago: gailu berri bat dagoeneko lotutako passkey berarekin berretsita lotzen da; estekarekin bakarrik ezin da passkey berririk erregistratu.",
   "g.passkey.addDeviceTitle": "Lot ezazu gailu hau zure passkey-arekin",
-  "g.passkey.addDeviceBody": "Berretsi beste gailuan lotu zenuen passkey berarekin hau erregistratzeko. Passkey hori gabe, esteka duen edonork bere gailua lotu dezake.",
+  "g.passkey.addDeviceBody": "Berretsi beste gailuan dagoeneko lotutako passkey berarekin hau erregistratzeko. Passkey hori gabe gailu hau ezin da lotu — esteka edukitzea bakarrik ez da nahikoa.",
   "g.passkey.addDeviceButton": "Lot ezazu nire passkey-arekin",
   "c.bind.passkeyWaitTitle": "Lehen passkey-aren zain…",
   "c.bind.passkeyWaitBody": "Ireki beheko esteka gonbidatuaren gailuan (edo eman orain) bere passkey-a sor dezan. Esteka honek lehen passkey-a soilik lehen 5 minutuetan erregistra dezake.",

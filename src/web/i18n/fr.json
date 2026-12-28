@@ -787,7 +787,7 @@
   "c.qr.passkeyWarn": "La première personne qui ouvre le lien créera sa passkey sur cet appareil : partagez le lien uniquement avec elle.",
   "c.form.passkeyNoPasswordWarn": "Passkey activée : le mot de passe est désactivé — un nouvel appareil se lie en confirmant avec la même passkey déjà liée ; le lien seul ne peut enregistrer aucune nouvelle passkey.",
   "g.passkey.addDeviceTitle": "Lier cet appareil avec votre passkey",
-  "g.passkey.addDeviceBody": "Confirmez avec la même passkey que celle liée sur votre autre appareil pour enregistrer celui-ci. Sans cette passkey, toute personne détenant le lien pourrait lier son appareil.",
+  "g.passkey.addDeviceBody": "Confirmez avec la même passkey déjà liée sur votre autre appareil pour enregistrer celui-ci. Sans cette passkey, cet appareil ne peut pas être lié — détenir uniquement le lien ne suffit pas.",
   "g.passkey.addDeviceButton": "Lier avec ma passkey",
   "c.bind.passkeyWaitTitle": "En attente de la première passkey…",
   "c.bind.passkeyWaitBody": "Ouvrez le lien ci-dessous sur l'appareil de l'invité (ou donnez-le-lui maintenant) pour qu'il crée sa passkey. Ce lien ne peut enregistrer la première passkey que pendant les 5 premières minutes.",

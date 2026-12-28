@@ -787,7 +787,7 @@
   "c.qr.passkeyWarn": "Die erste Person, die den Link öffnet, erstellt ihren Passkey auf diesem Gerät: Teile den Link nur mit dieser Person.",
   "c.form.passkeyNoPasswordWarn": "Mit aktivem Passkey ist das Passwort deaktiviert: Ein neues Gerät wird durch Bestätigen mit demselben bereits verbundenen Passkey verbunden; nur mit dem Link kann kein neuer Passkey registriert werden.",
   "g.passkey.addDeviceTitle": "Dieses Gerät mit deinem Passkey verbinden",
-  "g.passkey.addDeviceBody": "Bestätige mit demselben Passkey, den du auf deinem anderen Gerät verbunden hast, um dieses zu registrieren. Ohne diesen Passkey könnte jeder mit dem Link sein Gerät verbinden.",
+  "g.passkey.addDeviceBody": "Bestätige mit demselben Passkey, der bereits auf deinem anderen Gerät verbunden ist, um dieses zu registrieren. Ohne diesen Passkey kann dieses Gerät nicht verbunden werden — der Link allein genügt nicht.",
   "g.passkey.addDeviceButton": "Mit meinem Passkey verbinden",
   "c.bind.passkeyWaitTitle": "Warten auf den ersten Passkey…",
   "c.bind.passkeyWaitBody": "Öffne den Link unten auf dem Gerät der eingeladenen Person (oder gib ihn ihr jetzt), damit sie ihren Passkey erstellt. Dieser Link kann den ersten Passkey nur in den ersten 5 Minuten registrieren.",

@@ -787,7 +787,7 @@
   "c.qr.passkeyWarn": "A primeira pessoa que abrir a ligação criará a sua passkey nesse dispositivo: partilhe a ligação apenas com essa pessoa.",
   "c.form.passkeyNoPasswordWarn": "Com a passkey ativa, a senha fica desativada: um dispositivo novo vincula-se confirmando com a mesma passkey já vinculada; só com a ligação não se pode registar nenhuma passkey nova.",
   "g.passkey.addDeviceTitle": "Vincular este dispositivo com a sua passkey",
-  "g.passkey.addDeviceBody": "Confirme com a mesma passkey que vinculou no outro dispositivo para registar este. Sem essa passkey, qualquer pessoa com a ligação poderia vincular o seu dispositivo.",
+  "g.passkey.addDeviceBody": "Confirme com a mesma passkey já vinculada no outro dispositivo para registar este. Sem essa passkey, este dispositivo não pode ser vinculado — ter apenas a ligação não basta.",
   "g.passkey.addDeviceButton": "Vincular com a minha passkey",
   "c.bind.passkeyWaitTitle": "A aguardar a primeira passkey…",
   "c.bind.passkeyWaitBody": "Abra a ligação abaixo no dispositivo do convidado (ou passe-lha agora) para que crie a sua passkey. Esta ligação só pode registar a primeira passkey nos primeiros 5 minutos.",
