@@ -1,3 +1,10 @@
+## [2.34.2](https://github.com/mikelgmh/giltza/compare/v2.34.1...v2.34.2) (2026-12-28)
+
+
+### Bug Fixes
+
+* **web:** animate sent and error guest opens in green and red ([9ada7a4](https://github.com/mikelgmh/giltza/commit/9ada7a4dfa1af8e514cb15469e54d4c0fb0b541e))
+
 ## [2.34.1](https://github.com/mikelgmh/giltza/compare/v2.34.0...v2.34.1) (2026-12-28)
 
 
