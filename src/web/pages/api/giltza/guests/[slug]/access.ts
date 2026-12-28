@@ -10,7 +10,7 @@ import {
 } from "@/db";
 import { resolveHaConfig, fetchHaStates, ensureTrustedProxies, getClientIp, json, formatDbDatetime } from "@/shared/giltza";
 import { isFirstBindExpired, linkBindDeadline } from "@/shared/guest-api";
-import { createRateLimiter } from "@/shared/rate-limit";
+import { createRateLimiter, registerRateLimiter } from "@/shared/rate-limit";
 
 /**
  * PUBLIC endpoint (no admin auth): the guest link itself is the credential.
@@ -28,7 +28,7 @@ import { createRateLimiter } from "@/shared/rate-limit";
  */
 
 // Slug-enumeration oracle protection: same pattern as open.ts / devices.ts.
-const accessLimiter = createRateLimiter(30, 60_000);
+const accessLimiter = registerRateLimiter("guest-access", createRateLimiter(30, 60_000));
 
 export const GET: APIRoute = async ({ params, request, clientAddress }) => {
   await ensureTrustedProxies();

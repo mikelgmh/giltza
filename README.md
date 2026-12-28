@@ -63,7 +63,7 @@
 - **Slide to open**, live lock state, bound/not-bound/taken flows, link cooldown countdown after rate limits, QR-style dialogs instead of native alerts.
 
 ### Admin console
-- **Inicio / Accesos / Dispositivos / Actividad / Datos / API / Ajustes** — Home dashboard (chart + recent activity), people table with search + filters and an overflow menu (edit, copy link, QR, regenerate, revoke/restore, delete, linked devices, view activity), device discovery from HA, real activity log, data summary/exports, and the API view for API tokens + connection examples (with a drawer link to the embedded Scalar API reference at `/docs`).
+- **Inicio / Accesos / Dispositivos / Actividad / Datos / API / MCP / Seguridad / Ajustes** — Home dashboard (chart + recent activity), people table with search + filters and an overflow menu (edit, copy link, QR, regenerate, revoke/restore, delete, linked devices, view activity), device discovery from HA, real activity log, data summary/exports, the API view for API tokens + connection examples (with a drawer link to the embedded Scalar API reference at `/docs`), the MCP page (endpoint, tool catalogue, client snippets), and the Seguridad panel (live rate-limit buckets with per-bucket unblock).
 - **First-run setup wizard** — HA connection probe, public URL help, re-openable from settings.
 - **Standalone admin login** — Outside the HA add-on, sign in with a local Giltza administrator account (username + password created in the setup wizard); the HA URL + token are asked exactly once in the wizard.
 - **Multilingual** — Nine UI languages (es, en, pt, it, fr, de, eu, zh, ja), toggle in the header, dictionaries kept in key parity (`src/web/i18n/`, enforced by tests).

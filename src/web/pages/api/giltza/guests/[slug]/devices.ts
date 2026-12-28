@@ -13,14 +13,14 @@ import { notifyFirstDeviceBind } from "@/shared/admin-notify";
 import { parseUserAgent } from "@/shared/user-agent";
 import { isFromHa, getAdminUserId } from "@/shared/admin-auth";
 import { isFirstBindExpired } from "@/shared/guest-api";
-import { createRateLimiter } from "@/shared/rate-limit";
+import { createRateLimiter, registerRateLimiter } from "@/shared/rate-limit";
 
-const limiter = createRateLimiter(20, 60_000);
+const limiter = registerRateLimiter("device-bind", createRateLimiter(20, 60_000));
 // Anti fuerza bruta para la contraseña multi-device: 10 intentos / 10 min por IP+slug.
-const passwordLimiter = createRateLimiter(10, 10 * 60_000);
+const passwordLimiter = registerRateLimiter("guest-password-ip", createRateLimiter(10, 10 * 60_000));
 // Cross-IP twin: same 10/10 min budget per slug regardless of source IP,
 // so a botnet rotating addresses cannot multiply guest-password guesses.
-const passwordGlobalLimiter = createRateLimiter(10, 10 * 60_000);
+const passwordGlobalLimiter = registerRateLimiter("guest-password-global", createRateLimiter(10, 10 * 60_000));
 
 /** Admin: bound devices (sin hashes) + cuándo fue el primer bind. */
 export const GET: APIRoute = async ({ params, request, cookies, clientAddress }) => {

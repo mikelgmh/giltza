@@ -138,7 +138,7 @@ interface DiscoverCandidate {
 
 type ExpiryPreset = "24h" | "today22" | "7d" | "permanent" | "custom";
 type Filter = "all" | "active" | "expired" | "revoked";
-type View = "inicio" | "accesos" | "dispositivos" | "actividad" | "datos" | "integracion" | "mcp" | "apidocs" | "ajustes";
+type View = "inicio" | "accesos" | "dispositivos" | "actividad" | "datos" | "integracion" | "mcp" | "seguridad" | "apidocs" | "ajustes";
 
 const props = defineProps<{ entry?: "console" | "login" }>();
 /**
@@ -523,6 +523,7 @@ onBeforeUnmount(() => {
   confirmTrap?.release();
   stopBindWaitTimers();
   bindWaitTrap?.release();
+  window.clearInterval(secTimer);
 });
 const openMenuSlug = ref<string | null>(null);
 const view = ref<View>("inicio");
@@ -2607,6 +2608,7 @@ const navItems: Array<{ id: View; labelKey: string; icon: string }> = [
   { id: "datos", labelKey: "c.nav.data", icon: "database" },
   { id: "integracion", labelKey: "c.nav.integration", icon: "key-round" },
   { id: "mcp", labelKey: "c.nav.mcp", icon: "bot" },
+  { id: "seguridad", labelKey: "c.nav.security", icon: "shield-check" },
 ];
 
 const titles = computed<Record<View, string>>(() => ({
@@ -2617,6 +2619,7 @@ const titles = computed<Record<View, string>>(() => ({
   datos: t("c.title.data"),
   integracion: t("c.title.integration"),
   mcp: t("c.title.mcp"),
+  seguridad: t("c.title.security"),
   apidocs: t("c.nav.apiDocs"),
   ajustes: t("c.title.settings"),
 }));
@@ -2628,6 +2631,7 @@ const descriptions = computed<Record<View, string>>(() => ({
   datos: t("c.desc.data"),
   integracion: t("c.desc.integration"),
   mcp: t("c.desc.mcp"),
+  seguridad: t("c.desc.security"),
   apidocs: t("c.desc.apiDocs"),
   ajustes: t("c.desc.settings"),
 }));
@@ -2639,6 +2643,7 @@ const eyebrows = computed<Record<View, string>>(() => ({
   datos: t("c.nav.data").toUpperCase(),
   integracion: t("c.nav.integration").toUpperCase(),
   mcp: t("c.nav.mcp").toUpperCase(),
+  seguridad: t("c.nav.security").toUpperCase(),
   apidocs: t("c.nav.apiDocs").toUpperCase(),
   ajustes: t("c.nav.settings").toUpperCase(),
 }));
@@ -2758,6 +2763,71 @@ const haExample = computed(() =>
     "    payload: '{\"active\": false}'",
   ].join("\n"),
 );
+
+/* ── Seguridad page: live rate-limit buckets (admin endpoint) ── */
+interface RateBucketInfo {
+  key: string;
+  ip: string | null;
+  identity: string | null;
+  slug: string | null;
+  count: number;
+  blocked: boolean;
+  resetAt: string;
+  retryAfterSec: number;
+}
+interface RateLimiterInfo {
+  name: string;
+  maxAttempts: number;
+  windowMs: number;
+  stats: { checks: number; blocked: number };
+  buckets: RateBucketInfo[];
+}
+const secLimiters = ref<RateLimiterInfo[]>([]);
+const secLoading = ref(false);
+let secTimer: number | undefined;
+const secBucketCount = computed(() => secLimiters.value.reduce((n, l) => n + l.buckets.length, 0));
+const secBlockedCount = computed(() => secLimiters.value.reduce((n, l) => n + l.buckets.filter((b) => b.blocked).length, 0));
+const secUniqueIps = computed(() => new Set(secLimiters.value.flatMap((l) => l.buckets.map((b) => b.ip).filter(Boolean))).size);
+function secWindowLabel(ms: number): string {
+  return ms >= 60_000 ? `${ms / 60_000} min` : `${ms / 1000} s`;
+}
+function secLimiterTitle(name: string): string {
+  return t(`c.sec.l.${name}`);
+}
+function secResetTime(iso: string): string {
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? iso : d.toLocaleTimeString(lang.value === "es" ? "es-ES" : "en-US", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+}
+async function loadSecurity(silent = false): Promise<void> {
+  secLoading.value = true;
+  try {
+    const data = await api<{ limiters: RateLimiterInfo[] }>("/api/giltza/security/rate-limits");
+    secLimiters.value = data.limiters ?? [];
+  } catch (e) {
+    if (!silent) showNotice(t("c.sec.loadError", { error: errorText(e, t) }), "error");
+  } finally {
+    secLoading.value = false;
+  }
+}
+async function resetBucket(name: string, key: string): Promise<void> {
+  try {
+    await api("/api/giltza/security/rate-limits", { method: "POST", body: JSON.stringify({ limiter: name, key }) });
+    showNotice(t("c.sec.resetDone"), "success");
+    await loadSecurity(true);
+  } catch (e) {
+    showNotice(t("c.sec.resetError", { error: errorText(e, t) }), "error");
+  }
+}
+watch(view, (v) => {
+  window.clearInterval(secTimer);
+  secTimer = undefined;
+  if (v === "seguridad") {
+    void loadSecurity();
+    secTimer = window.setInterval(() => {
+      void loadSecurity(true);
+    }, 5000);
+  }
+});
 
 /* ── MCP page: endpoint URL, tool catalogue and client snippets ── */
 const mcpUrl = computed(() => {
@@ -4097,6 +4167,53 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
                 </div>
               </div>
               <p class="m-0 flex items-start gap-2 text-sm text-muted-foreground"><Icon name="scroll-text" :size="16" class="mt-0.5 shrink-0" /> <span>{{ t("c.mcp.note") }}</span></p>
+            </div>
+          </section>
+        </section>
+
+        <section v-if="view === 'seguridad'" class="view-panel grid gap-4">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <p class="m-0 max-w-xl text-sm text-muted-foreground">{{ t("c.sec.intro") }}</p>
+            <Button variant="outline" size="sm" type="button" :disabled="secLoading" @click="loadSecurity()"><Icon name="refresh-cw" :size="14" :class="secLoading ? 'animate-spin' : ''" /> {{ t("c.sec.refresh") }}</Button>
+          </div>
+          <div class="grid grid-cols-3 gap-3">
+            <section class="rounded-xl border bg-card p-3 shadow-xs">
+              <p class="m-0 text-xs font-medium tracking-wide text-muted-foreground uppercase">{{ t("c.sec.activeBuckets") }}</p>
+              <p class="m-0 mt-1 text-2xl font-semibold tabular-nums">{{ secBucketCount }}</p>
+            </section>
+            <section class="rounded-xl border bg-card p-3 shadow-xs">
+              <p class="m-0 text-xs font-medium tracking-wide text-muted-foreground uppercase">{{ t("c.sec.blockedNow") }}</p>
+              <p class="m-0 mt-1 text-2xl font-semibold tabular-nums" :class="secBlockedCount > 0 ? 'text-destructive' : ''">{{ secBlockedCount }}</p>
+            </section>
+            <section class="rounded-xl border bg-card p-3 shadow-xs">
+              <p class="m-0 text-xs font-medium tracking-wide text-muted-foreground uppercase">{{ t("c.sec.uniqueIps") }}</p>
+              <p class="m-0 mt-1 text-2xl font-semibold tabular-nums">{{ secUniqueIps }}</p>
+            </section>
+          </div>
+          <section v-for="limiter in secLimiters" :key="limiter.name" class="overflow-hidden rounded-2xl border bg-card shadow-xs">
+            <div class="flex flex-wrap items-center justify-between gap-2 border-b p-4">
+              <div class="min-w-0">
+                <h2 class="m-0 text-sm font-medium">{{ secLimiterTitle(limiter.name) }}</h2>
+                <p class="m-0 mt-0.5 text-xs text-muted-foreground">{{ limiter.stats.checks }} {{ t("c.sec.checks") }} · {{ limiter.stats.blocked }} {{ t("c.sec.blockedTotal") }} · {{ limiter.maxAttempts }} / {{ secWindowLabel(limiter.windowMs) }}</p>
+              </div>
+              <Badge v-if="limiter.buckets.some((b) => b.blocked)" variant="destructive">{{ t("c.sec.blockedBadge") }} · {{ limiter.buckets.filter((b) => b.blocked).length }}</Badge>
+            </div>
+            <p v-if="limiter.buckets.length === 0" class="m-0 px-4 py-4 text-sm text-muted-foreground">{{ t("c.sec.empty") }}</p>
+            <div v-else class="divide-y">
+              <div v-for="bucket in limiter.buckets" :key="bucket.key" class="grid items-center gap-2 px-4 py-2.5 text-sm sm:grid-cols-[1.3fr_1fr_auto_auto]">
+                <div class="min-w-0">
+                  <span class="font-mono text-xs break-all sm:text-sm">{{ [bucket.ip, bucket.identity, bucket.slug].filter(Boolean).join(" · ") || bucket.key }}</span>
+                </div>
+                <div class="flex items-center gap-2">
+                  <div class="h-1.5 w-24 overflow-hidden rounded-full bg-muted"><div class="h-full rounded-full" :class="bucket.blocked ? 'bg-destructive' : 'bg-primary'" :style="{ width: `${Math.min(100, (bucket.count / limiter.maxAttempts) * 100)}%` }"></div></div>
+                  <span class="text-xs text-muted-foreground tabular-nums">{{ bucket.count }}/{{ limiter.maxAttempts }}</span>
+                </div>
+                <div class="flex items-center gap-2">
+                  <Badge :variant="bucket.blocked ? 'destructive' : 'secondary'">{{ bucket.blocked ? t("c.sec.blockedBadge") : t("c.sec.activeBadge") }}</Badge>
+                  <span class="text-xs text-muted-foreground tabular-nums" :title="bucket.resetAt">{{ secResetTime(bucket.resetAt) }}</span>
+                </div>
+                <Button variant="ghost" size="icon" type="button" class="text-destructive hover:text-destructive" :aria-label="`${t('c.sec.reset')}: ${bucket.key}`" :title="`${t('c.sec.reset')}: ${bucket.key}`" @click="resetBucket(limiter.name, bucket.key)"><Icon name="trash-2" :size="15" /></Button>
+              </div>
             </div>
           </section>
         </section>

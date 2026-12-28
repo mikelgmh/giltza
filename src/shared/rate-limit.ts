@@ -7,10 +7,24 @@
  * single-process standalone/add-on deployment this app targets; it is a
  * brute-force brake, not a distributed quota.
  */
+export interface RateBucketSnapshot {
+  key: string;
+  count: number;
+  firstAttempt: number;
+  /** Epoch ms when this bucket's window ends (firstAttempt + windowMs). */
+  resetAt: number;
+}
+
 export interface RateLimiter {
+  readonly maxAttempts: number;
+  readonly windowMs: number;
   check(key: string): { allowed: boolean; retryAfter?: number };
   /** Forget a key entirely (e.g. after a successful login). */
   reset(key: string): void;
+  /** Live buckets (including expired ones not yet swept) for the admin security panel. */
+  snapshot(): RateBucketSnapshot[];
+  /** Cumulative counters since process start (never reset by bucket resets). */
+  stats(): { checks: number; blocked: number };
 }
 
 interface Entry {
@@ -28,11 +42,27 @@ export function createRateLimiter(maxAttempts: number, windowMs: number): RateLi
   }, windowMs);
   if (typeof cleanup !== "number") cleanup.unref?.();
 
+  let checks = 0;
+  let blocked = 0;
   return {
+    maxAttempts,
+    windowMs,
     reset(key: string) {
       store.delete(key);
     },
+    snapshot() {
+      return [...store.entries()].map(([key, entry]) => ({
+        key,
+        count: entry.count,
+        firstAttempt: entry.firstAttempt,
+        resetAt: entry.firstAttempt + windowMs,
+      }));
+    },
+    stats() {
+      return { checks, blocked };
+    },
     check(key: string) {
+      checks++;
       const now = Date.now();
       const entry = store.get(key);
       if (!entry || now - entry.firstAttempt > windowMs) {
@@ -41,6 +71,7 @@ export function createRateLimiter(maxAttempts: number, windowMs: number): RateLi
       }
       entry.count++;
       if (entry.count > maxAttempts) {
+        blocked++;
         const retryAfter = Math.ceil((entry.firstAttempt + windowMs - now) / 1000);
         return { allowed: false, retryAfter };
       }
@@ -58,7 +89,30 @@ export function createRateLimiter(maxAttempts: number, windowMs: number): RateLi
  * and a success on either endpoint resets the bucket. One module-level
  * instance keeps that true in-process (see the in-memory caveat above).
  */
-export const loginRateLimiter: RateLimiter = createRateLimiter(10, 10 * 60_000);
+/* ── Registry (admin security panel): every limiter created through
+   createRateLimiter below registers here at module load; lazy modules
+   (route files) register theirs when the server loads them. ── */
+export interface RegisteredRateLimiter {
+  name: string;
+  limiter: RateLimiter;
+}
+
+const registeredRateLimiters = new Map<string, RateLimiter>();
+
+export function registerRateLimiter(name: string, limiter: RateLimiter): RateLimiter {
+  registeredRateLimiters.set(name, limiter);
+  return limiter;
+}
+
+export function getRegisteredRateLimiter(name: string): RateLimiter | undefined {
+  return registeredRateLimiters.get(name);
+}
+
+export function listRegisteredRateLimiters(): RegisteredRateLimiter[] {
+  return [...registeredRateLimiters.entries()].map(([name, limiter]) => ({ name, limiter }));
+}
+
+export const loginRateLimiter: RateLimiter = registerRateLimiter("login-ip", createRateLimiter(10, 10 * 60_000));
 
 /**
  * Cross-IP twin of the login bucket: same 10/10 min budget per identity
@@ -69,4 +123,4 @@ export const loginRateLimiter: RateLimiter = createRateLimiter(10, 10 * 60_000);
  * by login and change-password exactly like the per-IP one. Trade-off: an
  * attacker can lock the account for at most one window at a time.
  */
-export const loginGlobalRateLimiter: RateLimiter = createRateLimiter(10, 10 * 60_000);
+export const loginGlobalRateLimiter: RateLimiter = registerRateLimiter("login-global", createRateLimiter(10, 10 * 60_000));
