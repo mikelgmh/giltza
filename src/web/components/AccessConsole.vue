@@ -561,6 +561,7 @@ onBeforeUnmount(() => {
   formTrap?.release();
   qrTrap?.release();
   confirmTrap?.release();
+  window.clearTimeout(actSearchTimer);
   stopBindWaitTimers();
   bindWaitTrap?.release();
   window.clearInterval(secTimer);
@@ -696,7 +697,8 @@ function viewGuestActivity(g: Guest): void {
   actFrom.value = "";
   actTo.value = "";
   setViewAndTop("actividad");
-  void refreshActivity();
+  // No explicit refresh: the activity-controls watcher above applies the
+  // new filter values automatically (batched into a single load).
 }
 
 function goToAddDevice(): void {
@@ -782,6 +784,8 @@ const actPrevPageBtn = ref<HTMLButtonElement | null>(null);
 const actNextPageBtn = ref<HTMLButtonElement | null>(null);
 /** Filters of the last applied load (numbered paging reuses them verbatim). */
 let actApplied: Omit<ActivityQueryParams, "limit" | "offset" | "format"> | null = null;
+/** Pending debounced search refresh (cleared on unmount / Enter flush). */
+let actSearchTimer: number | undefined;
 
 const actPersonSlug = ref("");
 const actFilteredActive = computed(
@@ -878,13 +882,21 @@ async function loadActivity(): Promise<void> {
   await applyActivityPage(actApplied, 1);
 }
 
+/** A filter change that arrives while a load is in flight is queued and
+ *  re-applied when it finishes, instead of being silently dropped. */
+let actRefreshQueued = false;
+
 /** Refresh with the current controls (always back to page 1). On failure the
  *  previous list stays (error shown above it, page/total untouched); an
  *  unmatched search text never hits the server. */
 async function refreshActivity(): Promise<void> {
-  if (actLoading.value) return;
+  if (actLoading.value) {
+    actRefreshQueued = true;
+    return;
+  }
   const { params, unmatched } = actParamsFromControls();
   if (unmatched) {
+    actRefreshQueued = false;
     actUnmatched.value = true;
     actApplied = null;
     activity.value = [];
@@ -904,8 +916,31 @@ async function refreshActivity(): Promise<void> {
     actError.value = t("c.act.loadError", { error: errorText(e, t) });
   } finally {
     actLoading.value = false;
+    if (actRefreshQueued) {
+      actRefreshQueued = false;
+      void refreshActivity();
+    }
   }
 }
+
+/* ── Activity filters apply automatically (no «Actualizar» needed) ──
+ * Search text is debounced (350 ms, same as the geo search) so typing does
+ * not fire a request per keystroke; person/result/dates apply immediately.
+ * The explicit template handlers (Enter, person select, viewGuestActivity)
+ * only set the controls now — this watcher is the single apply point. */
+function refreshActivityNow(): void {
+  window.clearTimeout(actSearchTimer);
+  void refreshActivity();
+}
+watch(actQuery, () => {
+  window.clearTimeout(actSearchTimer);
+  actSearchTimer = window.setTimeout(() => {
+    void refreshActivity();
+  }, 350);
+});
+watch([actSuccess, actFrom, actTo, actPersonSlug], () => {
+  void refreshActivity();
+});
 
 /** Numbered paging over the applied-filter snapshot (actApplied), never the
  *  live controls. Focus stays on a pagination control: when the clicked
@@ -4187,9 +4222,9 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
                 class="pl-9"
                 :placeholder="t('c.act.searchPh')"
                 :aria-label="t('c.act.searchPh')"
-                @keyup.enter="refreshActivity"
+                @keyup.enter="refreshActivityNow"
             /></label>
-            <Select :model-value="actPersonSlug || '__all'" :aria-label="t('c.act.person')" @update:model-value="(v: string | number) => { actPersonSlug = String(v) === '__all' ? '' : String(v); void refreshActivity(); }">
+            <Select :model-value="actPersonSlug || '__all'" :aria-label="t('c.act.person')" @update:model-value="(v: string | number) => { actPersonSlug = String(v) === '__all' ? '' : String(v); }">
               <SelectTrigger class="h-9 w-[190px]">
                 <SelectValue />
               </SelectTrigger>
@@ -4213,10 +4248,10 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
               </Button>
             </span>
             <label class="act-date flex h-9 items-center gap-2 text-sm"
-              >{{ t("c.act.from") }}<Input v-model="actFrom" type="date" class="w-40" :aria-label="t('c.act.from')" @keyup.enter="refreshActivity"
+              >{{ t("c.act.from") }}<Input v-model="actFrom" type="date" class="w-40" :aria-label="t('c.act.from')" @keyup.enter="refreshActivityNow"
             /></label>
             <label class="act-date flex h-9 items-center gap-2 text-sm"
-              >{{ t("c.act.to") }}<Input v-model="actTo" type="date" class="w-40" :aria-label="t('c.act.to')" @keyup.enter="refreshActivity"
+              >{{ t("c.act.to") }}<Input v-model="actTo" type="date" class="w-40" :aria-label="t('c.act.to')" @keyup.enter="refreshActivityNow"
             /></label>
           </div>
           
