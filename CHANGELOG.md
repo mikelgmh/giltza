@@ -1,3 +1,10 @@
+## [2.31.2](https://github.com/mikelgmh/giltza/compare/v2.31.1...v2.31.2) (2026-12-28)
+
+
+### Bug Fixes
+
+* **test:** tolerate subpixel Y delta between activity date inputs in CI ([baef405](https://github.com/mikelgmh/giltza/commit/baef405c466f353e35a06dc615a2f24a491c9463))
+
 ## [2.31.1](https://github.com/mikelgmh/giltza/compare/v2.31.0...v2.31.1) (2026-12-28)
 
 
