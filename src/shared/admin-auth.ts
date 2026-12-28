@@ -5,15 +5,20 @@ import type { APIRoute } from "astro";
 
 /**
  * DEV ONLY backdoor (never set this in production): when the add-on is NOT
- * running AND `ALLOW_DEV_ADMIN=1` is exported, every request counts as admin.
- * Lets you browse the real console locally (`ALLOW_DEV_ADMIN=1 bun run dev:web`)
- * without logging in. Ignored entirely in add-on mode, and FORCIBLY DISABLED
+ * running AND `ALLOW_DEV_ADMIN=1` is exported, a request counts as admin
+ * ONLY when its effective client peer is real loopback (T14). Lets you
+ * browse the real console locally (`ALLOW_DEV_ADMIN=1 bun run dev:web`)
+ * without logging in. Ignored entirely in add-on mode, FORCIBLY DISABLED
  * when `NODE_ENV=production` (a loud fatal is logged once and access is
- * denied — fail closed rather than fail open).
+ * denied — fail closed rather than fail open), and denied for any
+ * non-loopback peer even with `NODE_ENV` unset: a LAN/public peer with
+ * `ALLOW_DEV_ADMIN=1` no longer gets in. Deployment note: operators who
+ * relied on reaching the dev console from another LAN machine must now
+ * browse from the host itself (or tunnel to loopback) or use a real login.
  */
 let _devBypassWarned = false;
 
-function devBypass(): boolean {
+async function devBypass(request?: Request, clientAddress?: string): Promise<boolean> {
   if (IS_ADDON || process.env.ALLOW_DEV_ADMIN !== "1") return false;
   if (process.env.NODE_ENV === "production") {
     if (!_devBypassWarned) {
@@ -25,7 +30,7 @@ function devBypass(): boolean {
     }
     return false;
   }
-  return true;
+  return isEffectiveLoopback(request, clientAddress);
 }
 
 /**
@@ -37,14 +42,20 @@ function devBypass(): boolean {
  *
  * The header alone is NOT enough: once the add-on port is published
  * (reverse proxy / tunnel for public guest links), anyone who can reach the
- * port could forge it. Therefore, in add-on mode, the header is only
- * trusted when the TCP peer is the Supervisor container itself
- * (resolved via the `supervisor`/`hassio` hostnames on the hassio network).
+ * port could forge it. Therefore, in add-on mode (T15), the header is
+ * trusted ONLY when the TCP peer is the Supervisor container itself
+ * (resolved via the `supervisor`/`hassio` hostnames on the hassio network)
+ * — the loopback shortcut no longer applies in add-on mode, so a loopback
+ * peer (e.g. a same-host proxy forwarding a forged header) is denied
+ * unless it actually is the Supervisor, and unresolvable Supervisor IPs
+ * fail closed.
  *
- * Fallbacks (dev/standalone only): loopback peers and missing client IPs
- * (tests, direct `bun run`) keep the old header-trust behaviour, because
- * there is no Supervisor to check against. In production the bun adapter
- * always provides a container IP.
+ * Standalone/dev fallback (no Supervisor to check against): the header is
+ * trusted only from an effective loopback peer (see
+ * `isEffectiveLoopback`) and never when `NODE_ENV=production`. This keeps
+ * the tests/wizard local flow working (the wizard's own T1 gate in
+ * create-local-account.ts judges loopback the same way) without opening
+ * the production standalone path.
  */
 let _supervisorIps: Set<string> | null = null;
 
@@ -72,9 +83,68 @@ function isLoopback(ip: string): boolean {
   return n === "127.0.0.1" || n === "::1" || n === "localhost";
 }
 
-/** Pure peer check, exported for tests: loopback is always trusted (dev). */
+/** Pure peer check, exported for tests: true for raw loopback addresses. */
 export function isLoopbackPeer(ip: string | undefined): boolean {
   return !!ip && isLoopback(ip);
+}
+
+/**
+ * Effective-loopback check (T14/T15), reusing the client-IP semantics of
+ * `getClientIp` in `@/shared/giltza` via a dynamic import (the same trick
+ * giltza.ts itself uses for `@/db/*`/`./setup`, avoiding import cycles
+ * through the auth-adjacent modules):
+ *
+ * - No socket peer (or `"unknown"`): fail closed — headers alone prove
+ *   nothing, because a direct caller can forge `X-Forwarded-For`.
+ * - Loopback socket: loopback effective client, unless forwarding headers
+ *   claim a non-loopback client (same-host reverse proxy forwarding a
+ *   public client), in which case the forwarded address decides.
+ * - Non-loopback socket: the socket itself is the client unless it is a
+ *   trusted proxy (`TRUSTED_PROXIES`); `getClientIp` only honours
+ *   `X-Forwarded-For`/`X-Real-Ip` from loopback/trusted sockets and
+ *   returns the (non-loopback) socket for untrusted direct peers, so a
+ *   forged `X-Forwarded-For: 127.0.0.1` from a LAN peer stays denied.
+ */
+async function isEffectiveLoopback(request?: Request, clientAddress?: string): Promise<boolean> {
+  if (!clientAddress || clientAddress === "unknown") return false;
+  if (!request) return isLoopbackPeer(clientAddress);
+  const { getClientIp } = await import("@/shared/giltza");
+  if (isLoopbackPeer(clientAddress)) {
+    const forwardedPresent =
+      !!(request.headers.get("x-forwarded-for") ?? "").trim() || !!(request.headers.get("x-real-ip") ?? "").trim();
+    // Bare loopback socket (direct local dev hit; `getClientIp` answers
+    // "unknown" there) counts on its own; with forwarding headers present
+    // the forwarded address decides.
+    if (!forwardedPresent) return true;
+  }
+  return isLoopbackPeer(getClientIp(request, clientAddress));
+}
+
+export interface IngressTrustInput {
+  isAddon: boolean;
+  hasIngressHeader: boolean;
+  clientAddress?: string | null;
+  /** Resolved Supervisor IPs (add-on mode). Null/empty = unresolved: fail closed. */
+  supervisorIps?: ReadonlySet<string> | null;
+  /** Effective-loopback verdict (standalone mode; see `isEffectiveLoopback`). */
+  effectiveLoopback?: boolean;
+}
+
+/**
+ * Pure ingress-peer verdict, exported for tests (add-on mode cannot be
+ * entered in unit tests, where `IS_ADDON` is frozen at import):
+ * - header absent: never trusted;
+ * - standalone: trusted only when the effective client is loopback;
+ * - add-on: trusted only when the socket peer is a resolved Supervisor IP
+ *   (fail closed when the set is missing/empty — DNS failure denies).
+ */
+export function isTrustedIngressPeer(input: IngressTrustInput): boolean {
+  if (!input.hasIngressHeader) return false;
+  if (!input.isAddon) return input.effectiveLoopback === true;
+  const peer = input.clientAddress;
+  if (!peer || peer === "unknown") return false;
+  if (!input.supervisorIps || input.supervisorIps.size === 0) return false;
+  return input.supervisorIps.has(normalizeIp(peer));
 }
 
 /**
@@ -122,28 +192,53 @@ export function isSameOriginRequest(request: Request): boolean {
 }
 
 export async function isFromHa(request: Request, clientAddress?: string): Promise<boolean> {
-  if (devBypass()) return true;
-  if (!IS_ADDON) return false;
+  if (await devBypass(request, clientAddress)) return true;
   if (!request.headers.has("X-Ingress-Path")) return false;
-  if (isLoopbackPeer(clientAddress)) return true;
+  if (!IS_ADDON) {
+    // Standalone/dev only (T15): header + effective loopback, and never in
+    // production — the artifacts now set NODE_ENV=production, so a deployed
+    // standalone must not mint admin from a forgeable header.
+    if (process.env.NODE_ENV === "production") return false;
+    return isTrustedIngressPeer({
+      isAddon: false,
+      hasIngressHeader: true,
+      clientAddress,
+      effectiveLoopback: await isEffectiveLoopback(request, clientAddress),
+    });
+  }
+  // Add-on mode (T15): NO loopback shortcut — the resolved Supervisor peer
+  // is always required.
   if (!clientAddress) return false;
   const trusted = await supervisorIps();
   if (trusted.size === 0) {
     // Fail CLOSED in add-on mode: if the Supervisor IPs cannot be resolved,
     // the ingress header proves nothing (anyone reaching the published port
-    // could forge it). Deny instead of trusting. The header-trust fallback
-    // only ever applies to non-add-on/dev, which returns earlier above.
+    // could forge it). Deny instead of trusting.
     console.warn("admin-auth: cannot resolve Supervisor IP; denying ingress auth (fail-closed)");
     return false;
   }
-  return trusted.has(normalizeIp(clientAddress));
+  return isTrustedIngressPeer({
+    isAddon: true,
+    hasIngressHeader: true,
+    clientAddress,
+    supervisorIps: trusted,
+  });
 }
 
-/** Standalone session check: valid `session` cookie from the local login. */
-export async function hasAdminSession(cookies: {
-  get: (name: string) => { value: string } | undefined;
-}): Promise<boolean> {
-  if (devBypass()) return true;
+/**
+ * Standalone session check: valid `session` cookie from the local login.
+ * `request`/`clientAddress` are optional so existing cookie-only callers
+ * keep working with real sessions; the dev bypass, however, now needs a
+ * proven effective-loopback peer, so callers that can supply them should.
+ */
+export async function hasAdminSession(
+  cookies: {
+    get: (name: string) => { value: string } | undefined;
+  },
+  request?: Request,
+  clientAddress?: string,
+): Promise<boolean> {
+  if (await devBypass(request, clientAddress)) return true;
   try {
     return await verifyAdminSession(cookies.get(SESSION_COOKIE)?.value);
   } catch {
@@ -161,7 +256,7 @@ export async function getAdminUserId(
   clientAddress?: string,
 ): Promise<string | null> {
   if (await isFromHa(request, clientAddress)) return "ingress";
-  if (!IS_ADDON && (await hasAdminSession(cookies))) return "session";
+  if (!IS_ADDON && (await hasAdminSession(cookies, request, clientAddress))) return "session";
   return null;
 }
 
@@ -173,9 +268,13 @@ export async function getAdminUserId(
  * only create the first account); no/invalid session is 401. Callers
  * answer add-on mode (400 `not_needed`) before calling this.
  */
-export async function requireLocalAdminSession(cookies: {
-  get: (name: string) => { value: string } | undefined;
-}): Promise<Response | null> {
+export async function requireLocalAdminSession(
+  cookies: {
+    get: (name: string) => { value: string } | undefined;
+  },
+  request?: Request,
+  clientAddress?: string,
+): Promise<Response | null> {
   const token = cookies.get(SESSION_COOKIE)?.value;
   const secret = token ? await getSessionSecret().catch(() => "") : "";
   const parsed = token && secret ? verifySession(token, secret) : null;
@@ -185,7 +284,7 @@ export async function requireLocalAdminSession(cookies: {
       headers: { "Content-Type": "application/json" },
     });
   }
-  if (!(await hasAdminSession(cookies).catch(() => false))) {
+  if (!(await hasAdminSession(cookies, request, clientAddress).catch(() => false))) {
     return new Response(JSON.stringify({ error: "Your session has expired. Sign in again.", code: "unauthorized" }), {
       status: 401,
       headers: { "Content-Type": "application/json" },

@@ -8,11 +8,11 @@ import { json } from "@/shared/giltza";
  * GET /api/giltza/auth/passkeys — list the administrator's passkeys
  * (metadata only, never public keys). Requires a local admin session.
  */
-export const GET: APIRoute = async ({ cookies }) => {
+export const GET: APIRoute = async ({ request, cookies, clientAddress }) => {
   if (IS_ADDON) {
     return json({ error: "Passkeys are not needed in add-on mode (open via Ingress)", code: "not_needed" }, 400);
   }
-  const guard = await requireLocalAdminSession(cookies);
+  const guard = await requireLocalAdminSession(cookies, request, clientAddress);
   if (guard) return guard;
 
   const credentials = await listAdminCredentials();

@@ -13,6 +13,14 @@ RUN bun install --frozen-lockfile
 RUN bun x astro build
 
 FROM base
+# T14: production runtime by default (final stage only — the deps/web-build
+# stages above stay unset so builds are unaffected). This activates the
+# NODE_ENV=production guards (dev-admin bypass refusal in admin-auth.ts,
+# run.sh and cron) instead of relying on the operator setting it manually.
+# The Home Assistant add-on uses this same image, so it inherits this too
+# (config.yaml has no environment-defaults mechanism; add-on options arrive
+# via /data/options.json, not env vars).
+ENV NODE_ENV=production
 RUN apt-get update \
   && apt-get install -y --no-install-recommends gosu \
   && rm -rf /var/lib/apt/lists/* \

@@ -9,11 +9,11 @@ import { json } from "@/shared/giltza";
  * passkey (lost authenticator). Requires a local admin session.
  * Password login is unaffected, so revoking the last passkey is safe.
  */
-export const DELETE: APIRoute = async ({ params, cookies }) => {
+export const DELETE: APIRoute = async ({ params, request, cookies, clientAddress }) => {
   if (IS_ADDON) {
     return json({ error: "Passkeys are not needed in add-on mode (open via Ingress)", code: "not_needed" }, 400);
   }
-  const guard = await requireLocalAdminSession(cookies);
+  const guard = await requireLocalAdminSession(cookies, request, clientAddress);
   if (guard) return guard;
 
   const id = Number(params.id);

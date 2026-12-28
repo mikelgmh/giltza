@@ -9,11 +9,11 @@ import { json } from "@/shared/giltza";
  * identity (Ajustes). Requires a local admin session. Password login
  * is unaffected; Pocket ID sign-in simply stops being available.
  */
-export const POST: APIRoute = async ({ cookies }) => {
+export const POST: APIRoute = async ({ request, cookies, clientAddress }) => {
   if (IS_ADDON) {
     return json({ error: "Pocket ID linking is not needed in add-on mode (open via Ingress)", code: "not_needed" }, 400);
   }
-  const guard = await requireLocalAdminSession(cookies);
+  const guard = await requireLocalAdminSession(cookies, request, clientAddress);
   if (guard) return guard;
 
   await setConfig("oidc_linked_sub", "");

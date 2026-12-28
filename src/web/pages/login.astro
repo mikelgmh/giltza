@@ -17,7 +17,7 @@ if (IS_ADDON) {
 // Already signed in (standalone): skip the form entirely. A scoped
 // migration session is not an admin session, so the create-account step
 // below still gets its chance in AccessConsole.
-if (await hasAdminSession(Astro.cookies)) {
+if (await hasAdminSession(Astro.cookies, Astro.request, Astro.clientAddress)) {
   return Astro.redirect("/");
 }
 ---

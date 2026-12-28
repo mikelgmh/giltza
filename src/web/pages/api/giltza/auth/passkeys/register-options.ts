@@ -12,11 +12,11 @@ import { createAdminRegistrationOptions, resolveWebAuthnConfig } from "@/shared/
  * (standalone only): only someone already signed in as the administrator
  * may enroll another way in. Password login always remains available.
  */
-export const POST: APIRoute = async ({ request, cookies }) => {
+export const POST: APIRoute = async ({ request, cookies, clientAddress }) => {
   if (IS_ADDON) {
     return json({ error: "Passkeys are not needed in add-on mode (open via Ingress)", code: "not_needed" }, 400);
   }
-  const guard = await requireLocalAdminSession(cookies);
+  const guard = await requireLocalAdminSession(cookies, request, clientAddress);
   if (guard) return guard;
 
   const row = await getSoleLocalAccountRow().catch(() => null);
