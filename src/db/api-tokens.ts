@@ -82,6 +82,8 @@ export async function touchApiToken(id: number, when: string): Promise<void> {
 
 /** Format a Date the way the DB text timestamps look (local, second precision). */
 export function formatDbTimestamp(d: Date): string {
+  // UTC getters: token timestamps are DB-generated like nowSql defaults
+  // (created_at is UTC), so last_used_at must store a UTC wall too.
   const p = (n: number) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
+  return `${d.getUTCFullYear()}-${p(d.getUTCMonth() + 1)}-${p(d.getUTCDate())} ${p(d.getUTCHours())}:${p(d.getUTCMinutes())}:${p(d.getUTCSeconds())}`;
 }

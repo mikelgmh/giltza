@@ -743,5 +743,21 @@
   "c.sec.l.guest-password-globalDesc": "10 Versuche / 10 Min pro Link von jeder IP.",
   "c.sec.l.openDesc": "5 Öffnungen/Min pro IP. Kein globales Limit pro Gast: Öffnen erfordert den bereits verknüpften deviceKey.",
   "c.bind.countdownShort": "Nicht verknüpft · {time}",
-  "c.bind.expiredShort": "Nicht verknüpft · abgelaufen"
+  "c.bind.expiredShort": "Nicht verknüpft · abgelaufen",
+  "g.invitation.ends": "Deine Einladung endet",
+  "g.invitation.daysLeft": "Noch {n} Tage",
+  "g.invitation.daysLeftOne": "Noch 1 Tag",
+  "g.invitation.hoursLeft": "Noch {n} Std.",
+  "g.invitation.noEnd": "Kein Enddatum",
+  "g.invitation.expired": "Abgelaufen",
+  "g.invitation.daily": "Täglich",
+  "g.door.openPass": "Du kannst durchgehen",
+  "g.door.unlimited": "Unbegrenzte Nutzungen",
+  "g.door.leftOne": "Noch 1 Öffnung",
+  "g.door.leftMany": "Noch {n} Öffnungen",
+  "g.door.none": "Keine Öffnungen verfügbar",
+  "g.door.usedOf": "{used} von {max} genutzt",
+  "g.door.renews": "Wird am {date} erneuert",
+  "g.door.opened": "Tür geöffnet",
+  "g.door.couldNotOpen": "Konnte nicht öffnen"
 }

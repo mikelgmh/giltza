@@ -308,123 +308,24 @@ button {
  * --primary (oscuro sobre pista clara) y en dark invitado --foreground
  * claro; la etiqueta recortada conserva --primary-foreground para legibilidad
  * sobre ambas superficies. */
-.slide-track {
-  position: relative;
-  height: 60px;
-  margin: 19px 0 12px;
-  background: var(--secondary);
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  overflow: hidden;
-  user-select: none;
-  -webkit-user-select: none;
-}
-.slide-fill {
-  position: absolute;
-  z-index: 1;
-  left: 0;
-  top: 0;
-  bottom: 0;
-  width: 56px;
-  background: var(--primary);
-  border-radius: 8px 0 0 8px;
-}
-.slide-label {
-  position: absolute;
-  z-index: 2;
-  inset: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  font-size: 12px;
-  font-weight: 650;
-  color: var(--primary-foreground);
-  mix-blend-mode: difference;
-  pointer-events: none;
-}
-.slide-label-fill {
-  color: var(--primary-foreground);
-  mix-blend-mode: normal;
-  clip-path: inset(0 calc(100% - var(--slide-fill, 0px)) 0 0);
-}
-.slide-track::after {
-  content: "";
-  position: absolute;
-  z-index: 3;
-  top: 0; bottom: 0; left: 0;
-  width: 55%;
-  pointer-events: none;
-  background: linear-gradient(90deg, transparent, var(--slide-glare), transparent);
-  transform: translateX(-130%) skewX(-12deg);
-  animation: slide-glare 6s ease-in-out infinite;
-}
-@keyframes slide-glare {
-  0% { transform: translateX(-130%) skewX(-12deg); }
-  25% { transform: translateX(270%) skewX(-12deg); }
-  100% { transform: translateX(270%) skewX(-12deg); }
-}
-.slide-track:focus-within::after, .slide-track.sliding::after {
-  animation-play-state: paused;
-}
-.slide-knob {
-  position: absolute;
-  z-index: 4;
-  left: 4px;
-  top: 6px;
-  width: 48px;
-  height: 48px;
-  display: grid;
-  place-items: center;
-  background: var(--card);
-  color: var(--primary);
-  border: 2px solid var(--primary);
-  border-radius: 14px;
-  cursor: grab;
-  touch-action: none;
-  box-shadow: 0 1px 4px var(--shadow-toast);
-}
-.slide-knob:active { cursor: grabbing; }
-.slide-knob.busy, .slide-knob.busy:active { cursor: wait; }
-.slide-spinner {
-  width: 18px;
-  height: 18px;
-  border: 2px solid color-mix(in srgb, var(--primary) 30%, transparent);
-  border-top-color: var(--primary);
-  border-radius: 50%;
-  animation: device-scan .8s linear infinite;
-}
-.slide-track.sliding .slide-knob { transition: none; }
-.slide-track:not(.sliding) .slide-knob, .slide-track:not(.sliding) .slide-fill {
-  transition: transform .25s var(--ease-in-out), width .25s var(--ease-in-out);
-}
-.slide-knob:focus-visible {
-  outline: none;
-  box-shadow: 0 0 0 2px var(--primary), 0 0 0 4px var(--card), 0 1px 4px var(--shadow-toast);
-}
-.arm-timer {
-  position: absolute;
-  z-index: 5;
-  top: 0;
-  left: 0;
-  right: 0;
-  height: 3px;
-  overflow: hidden;
-  border-radius: 8px 8px 0 0;
-  pointer-events: none;
-}
-.arm-timer span {
-  display: block;
-  height: 100%;
-  width: 100%;
-  background: var(--primary);
-  transform-origin: left center;
-  animation: arm-drain 20s linear forwards;
-}
-@keyframes arm-drain {
-  from { transform: scaleX(1); }
-  to { transform: scaleX(0); }
-}
+/* Guest page motion (reference design): entrance, pops, rings, drain. */
+@keyframes rise { from { opacity: 0; transform: translateY(16px); } }
+@keyframes pop { from { opacity: 0; transform: scale(.4); } }
+@keyframes ring { to { opacity: 0; transform: scale(2.4); } }
+@keyframes swing { 30% { transform: rotate(-18deg); } 60% { transform: rotate(10deg); } }
+@keyframes shake { 20%, 60% { transform: translateX(-8px); } 40%, 80% { transform: translateX(8px); } }
+@keyframes nudge { 50% { transform: translateX(6px); } }
+@keyframes drain { from { width: 100%; } to { width: 0; } }
+@keyframes float { 50% { transform: translateY(-6px); } }
+.rise { animation: rise .5s cubic-bezier(.2,.8,.2,1) both; }
+.pop { animation: pop .4s cubic-bezier(.3,1.6,.5,1) both; }
+.ring-out { position: absolute; inset: 0; border-radius: 1rem; border: 2px solid #15803d; animation: ring 1s ease-out both; }
+.swing { animation: swing .6s; }
+.shake { animation: shake .5s; }
+.nudge { animation: nudge 1.6s ease-in-out infinite; }
+.drain { animation: drain 5s linear both; }
+.float { animation: float 3s ease-in-out infinite; }
+
 /* Transición entre estados del deslizador (botón ↔ pista ↔ abierta):
  * el estado entrante se funde con un leve desplazamiento/escala. Solo
  * entrada (sin salida): el montaje y el foco no se retrasan nunca. */
@@ -537,13 +438,6 @@ button {
   .unlock-button:active, .icon-button:active, .close-button:active {
     transform: none !important;
   }
-  .slide-track::after {
-    animation: none !important;
-    transform: translateX(-130%) skewX(-12deg);
-  }
-  .arm-timer span {
-    animation-duration: 20s !important;
-  }
 }
 
 /* Dark SOLO en la página de invitado (declarado por media query del SO;
@@ -581,15 +475,8 @@ button {
     --warning-bg: #38301F;
     --danger: #FDA99B;
     --danger-bg: #3D2726;
-    --slide-glare: rgb(255 255 255 / 0.10);
     --dot-live: #7FB3C8;
     --shadow-toast: rgb(0 0 0 / 40%);
-  }
-  .guest-page .slide-fill {
-    background: var(--foreground);
-  }
-  .guest-page .slide-label:not(.slide-label-fill) {
-    color: var(--foreground);
   }
   .guest-page .brand-logo-light { display: none; }
   .guest-page .brand-logo-dark { display: block; }

@@ -105,19 +105,15 @@ function diffColour(src: RGB, bg: RGB): RGB {
 
 interface SliderStyles {
   knobBg: string;
-  knobBorder: string;
-  knobBorderWidth: string;
   knobColor: string;
   knobShadow: string;
   knobOutlineStyle: string;
   knobWidth: number;
   knobHeight: number;
   fillBg: string;
+  fillAlpha: number;
   trackBg: string;
-  baseLabelColor: string;
-  fillLabelColor: string;
-  glareToken: string;
-  glareAfter: { content: string; animationName: string; animationDuration: string; animationPlayState: string; backgroundImage: string; pointerEvents: string };
+  labelColor: string;
 }
 
 async function sliderStyles(page: Page): Promise<SliderStyles> {
@@ -129,267 +125,22 @@ async function sliderStyles(page: Page): Promise<SliderStyles> {
     };
     const knob = grab(".slide-knob");
     const track = grab(".slide-track");
-    const guest = grab(".guest-page");
     const kc = getComputedStyle(knob);
-    const after = getComputedStyle(track, "::after");
     const rect = knob.getBoundingClientRect();
+    const fillNums = getComputedStyle(grab(".slide-fill")).backgroundColor.match(/[\d.]+/g)?.map(Number) ?? [];
     return {
       knobBg: kc.backgroundColor,
-      knobBorder: kc.borderTopColor,
-      knobBorderWidth: kc.borderTopWidth,
       knobColor: kc.color,
       knobShadow: kc.boxShadow,
       knobOutlineStyle: kc.outlineStyle,
       knobWidth: rect.width,
       knobHeight: rect.height,
       fillBg: getComputedStyle(grab(".slide-fill")).backgroundColor,
+      fillAlpha: fillNums.length === 4 ? fillNums[3] : 1,
       trackBg: getComputedStyle(track).backgroundColor,
-      baseLabelColor: getComputedStyle(grab(".slide-label")).color,
-      fillLabelColor: getComputedStyle(grab(".slide-label-fill")).color,
-      glareToken: getComputedStyle(guest).getPropertyValue("--slide-glare").trim(),
-      glareAfter: {
-        content: after.content,
-        animationName: after.animationName,
-        animationDuration: after.animationDuration,
-        animationPlayState: after.animationPlayState,
-        backgroundImage: after.backgroundImage,
-        pointerEvents: after.pointerEvents,
-      },
+      labelColor: getComputedStyle(grab(".slide-label")).color,
     };
   });
-}
-
-interface BoxRect {
-  x: number;
-  y: number;
-  width: number;
-  height: number;
-}
-
-interface SliderGeometry {
-  track: BoxRect;
-  knob: BoxRect;
-  fill: BoxRect;
-  trackBorderTopWidth: number;
-}
-
-/** Viewport-relative boxes of track and knob, for ring-clipping geometry:
- *  the track clips with overflow:hidden, so the knob's gaps against the
- *  track padding box (border-box inset by the 1px border) must be >= the
- *  4px total focus-ring spread on every side. */
-async function sliderGeometry(page: Page): Promise<SliderGeometry> {
-  return page.evaluate(() => {
-    const box = (el: Element) => {
-      const r = el.getBoundingClientRect();
-      return { x: r.x, y: r.y, width: r.width, height: r.height };
-    };
-    const track = document.querySelector(".slide-track") as HTMLElement;
-    const knob = document.querySelector(".slide-knob") as HTMLElement;
-    return {
-      track: box(track),
-      knob: box(knob),
-      fill: box(document.querySelector(".slide-fill") as HTMLElement),
-      trackBorderTopWidth: parseFloat(getComputedStyle(track).borderTopWidth),
-    };
-  });
-}
-
-/**
- * Real side gaps around the knob, measured from layout boxes: track inner
- * border (padding box) to knob on left/top/bottom, knob right edge to the
- * track inner right edge, knob right edge to the fill end (the right-hand
- * breathing room against the fill, 0 by construction when the fill width
- * is exactly slideX + left + knobWidth), and fill end to the inner right.
- */
-function sideGaps(g: SliderGeometry) {
-  const b = g.trackBorderTopWidth;
-  const innerRight = g.track.x + g.track.width - b;
-  const innerBottom = g.track.y + g.track.height - b;
-  return {
-    left: g.knob.x - (g.track.x + b),
-    top: g.knob.y - (g.track.y + b),
-    bottom: innerBottom - (g.knob.y + g.knob.height),
-    rightToTrack: innerRight - (g.knob.x + g.knob.width),
-    rightKnobToFill: g.fill.x + g.fill.width - (g.knob.x + g.knob.width),
-    fillEndToInnerRight: innerRight - (g.fill.x + g.fill.width),
-  };
-}
-
-/** Assert the unfocused knob breathing room: top 6px, bottom 4px, 4px of
- *  fill visible right of the knob at every position (mirroring the 4px
- *  fill strip left of the knob at rest), and the fill never spilling past
- *  the track padding box. */
-async function expectSideGaps(page: Page, where: string, expectedLeft?: number) {
-  const gaps = sideGaps(await sliderGeometry(page));
-  expect(gaps.top, `${where} top gap`).toBeCloseTo(6, 0);
-  expect(gaps.bottom, `${where} bottom gap`).toBeCloseTo(4, 0);
-  expect(gaps.rightKnobToFill, `${where} knob-to-fill-end gap`).toBeCloseTo(4, 0);
-  expect(gaps.fillEndToInnerRight, `${where} fill inside padding box`).toBeGreaterThanOrEqual(-0.01);
-  if (expectedLeft !== undefined) {
-    expect(gaps.left, `${where} left gap`).toBeCloseTo(expectedLeft, 0);
-  }
-  return gaps;
-}
-
-type RingSide = "top" | "bottom" | "left" | "right";
-
-interface RingSample {
-  side: RingSide;
-  layer: "interior" | "exterior";
-  /** CSS px relative to the track border-box origin. */
-  x: number;
-  y: number;
-}
-
-/** Sample PNG screenshot pixels at CSS-relative points by decoding the
- *  screenshot in the page itself (no extra dependency): the PNG is loaded
- *  as an Image, drawn to a canvas and read back pixel by pixel. */
-async function sampleScreenshotPixels(
-  page: Page,
-  png: Buffer,
-  trackWidth: number,
-  trackHeight: number,
-  points: RingSample[],
-): Promise<RGB[]> {
-  return page.evaluate(
-    async ({ b64, trackW, trackH, pts }) => {
-      const img = new Image();
-      img.src = `data:image/png;base64,${b64}`;
-      await img.decode();
-      const canvas = document.createElement("canvas");
-      canvas.width = img.naturalWidth;
-      canvas.height = img.naturalHeight;
-      const ctx = canvas.getContext("2d");
-      if (!ctx) throw new Error("2d canvas context unavailable");
-      ctx.drawImage(img, 0, 0);
-      const scaleX = img.naturalWidth / trackW;
-      const scaleY = img.naturalHeight / trackH;
-      return pts.map((p) => {
-        const px = Math.min(img.naturalWidth - 1, Math.max(0, Math.floor(p.x * scaleX)));
-        const py = Math.min(img.naturalHeight - 1, Math.max(0, Math.floor(p.y * scaleY)));
-        const d = ctx.getImageData(px, py, 1, 1).data;
-        return [d[0], d[1], d[2]] as [number, number, number];
-      });
-    },
-    { b64: png.toString("base64"), trackW: trackWidth, trackH: trackHeight, pts: points },
-  );
-}
-
-function colourDistance(a: RGB, b: RGB): number {
-  return Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
-}
-
-/**
- * Assert the focused knob ring is complete and unclipped on all four sides
- * in a track screenshot (not just computed styles): the track is 60px tall
- * in every viewport, the knob gaps against the padding box are top 6px /
- * bottom 4px / left and right >= 4px (never below the 4px spread), and a
- * sampled pixel 1px outside the knob reads the interior --primary layer
- * while a pixel 3px outside reads the exterior --card layer on each side,
- * all strictly inside the track border box.
- */
-async function expectCompleteRing(
-  page: Page,
-  styles: SliderStyles,
-  png: Buffer,
-  where: string,
-  atEnd = false,
-): Promise<void> {
-  const g = await sliderGeometry(page);
-  const border = g.trackBorderTopWidth;
-  expect(g.track.height, `${where} track height`).toBe(60);
-  expect(g.knob.width, `${where} knob width`).toBe(48);
-  expect(g.knob.height, `${where} knob height`).toBe(48);
-
-  const gaps = sideGaps(g);
-  // Exact design gaps (top 6, bottom 4) and every side >= the 4px spread:
-  // nothing the ring paints can fall outside the clipping padding box.
-  expect(gaps.top, `${where} top gap`).toBeCloseTo(6, 0);
-  expect(gaps.bottom, `${where} bottom gap`).toBeCloseTo(4, 0);
-  for (const [side, gap] of [["top", gaps.top], ["bottom", gaps.bottom], ["left", gaps.left], ["right", gaps.rightToTrack]] as const) {
-    expect(gap, `${where} ${side} gap >= spread`).toBeGreaterThanOrEqual(3.99);
-  }
-  // Right-hand symmetry against the fill: the fill ends 4px past the knob
-  // right edge at every position (never flush, never past the padding
-  // box), and at 100% it lands exactly flush with the inner right edge.
-  expect(gaps.rightKnobToFill, `${where} knob-to-fill-end gap`).toBeCloseTo(4, 0);
-  expect(gaps.fillEndToInnerRight, `${where} fill inside padding box`).toBeGreaterThanOrEqual(-0.01);
-  if (atEnd) {
-    expect(gaps.fillEndToInnerRight, `${where} fill flush at 100%`).toBeCloseTo(0, 0);
-  }
-
-  const kx = g.knob.x - g.track.x;
-  const ky = g.knob.y - g.track.y;
-  const cx = kx + g.knob.width / 2;
-  const cy = ky + g.knob.height / 2;
-  const points: RingSample[] = [
-    { side: "top", layer: "interior", x: cx, y: ky - 1 },
-    { side: "top", layer: "exterior", x: cx, y: ky - 3 },
-    { side: "bottom", layer: "interior", x: cx, y: ky + g.knob.height + 1 },
-    { side: "bottom", layer: "exterior", x: cx, y: ky + g.knob.height + 3 },
-    { side: "left", layer: "interior", x: kx - 1, y: cy },
-    { side: "left", layer: "exterior", x: kx - 3, y: cy },
-    { side: "right", layer: "interior", x: kx + g.knob.width + 1, y: cy },
-    { side: "right", layer: "exterior", x: kx + g.knob.width + 3, y: cy },
-  ];
-  for (const p of points) {
-    expect(p.x, `${where} ${p.side} ${p.layer} sample inside track`).toBeGreaterThanOrEqual(border);
-    expect(p.x, `${where} ${p.side} ${p.layer} sample inside track`).toBeLessThan(g.track.width - border);
-    expect(p.y, `${where} ${p.side} ${p.layer} sample inside track`).toBeGreaterThanOrEqual(border);
-    expect(p.y, `${where} ${p.side} ${p.layer} sample inside track`).toBeLessThan(g.track.height - border);
-  }
-
-  const primary = parseRgb(styles.knobBorder);
-  const card = parseRgb(styles.knobBg);
-  const pixels = await sampleScreenshotPixels(page, png, g.track.width, g.track.height, points);
-  points.forEach((p, i) => {
-    const expected = p.layer === "interior" ? primary : card;
-    const other = p.layer === "interior" ? card : primary;
-    const dExpected = colourDistance(pixels[i], expected);
-    const dOther = colourDistance(pixels[i], other);
-    // Nearest ring layer wins and stays close to it (generous bound for
-    // anti-aliasing at the band edges): a clipped side would read the
-    // track/fill background here instead of the ring colour.
-    expect(dExpected, `${where} ${p.side} ${p.layer} pixel near ring colour`).toBeLessThanOrEqual(64);
-    expect(dExpected, `${where} ${p.side} ${p.layer} pixel is the ${p.layer} layer`).toBeLessThan(dOther);
-  });
-}
-
-/** Every colour token of a computed box-shadow value, in layer order. */
-function shadowColours(shadow: string): RGB[] {
-  const matches = [...shadow.matchAll(/rgba?\([^)]+\)/g)];
-  if (matches.length === 0) throw new Error(`cannot parse shadow colours: ${shadow}`);
-  return matches.map((m) => parseRgb(m[0]));
-}
-
-/** Parse a computed colour that may be rgb() or color(srgb r g b / a) with
- *  0-1 float components (what Chromium returns for color-mix results). */
-function parseColorValue(value: string): { rgb: RGB; alpha: number } {
-  const nums = value.match(/[\d.]+/g)?.map(Number) ?? [];
-  if (value.trimStart().startsWith("color(srgb")) {
-    return {
-      rgb: [Math.round((nums[0] ?? 0) * 255), Math.round((nums[1] ?? 0) * 255), Math.round((nums[2] ?? 0) * 255)] as RGB,
-      alpha: nums.length === 4 ? nums[3] : 1,
-    };
-  }
-  return { rgb: parseRgb(value), alpha: nums.length === 4 ? nums[3] : 1 };
-}
-
-function glarePeakAlpha(token: string): number {
-  const nums = token.match(/[\d.]+/g)?.map(Number) ?? [];
-  return nums[nums.length - 1] ?? 0;
-}
-
-/** Worst label contrast while the glare peak crosses the glyphs: the
- *  translucent white band sits above both label layers, washing glyph and
- *  background toward white at the token alpha (see giltza.css). */
-function worstLabelContrastWithGlare(s: SliderStyles): number {
-  const a = glarePeakAlpha(s.glareToken);
-  const track = parseRgb(s.trackBg);
-  const fill = parseRgb(s.fillBg);
-  const overTrack = contrast(wash(diffColour(parseRgb(s.baseLabelColor), track), a), wash(track, a));
-  const overFill = contrast(wash(parseRgb(s.fillLabelColor), a), wash(fill, a));
-  return Math.min(overTrack, overFill);
 }
 
 async function holdKnobAt(page: Page, fractionOfTrack: number): Promise<void> {
@@ -546,129 +297,47 @@ test("refetch on focus shows the revocation without reloading", async ({ page })
   await expect(page.getByText("This access is no longer available")).toBeVisible();
 });
 
-test("knob distinguible del relleno al 50% en claro: borde contra el relleno, superficie contra la pista, sin halo", async ({ page }) => {
-  let attempts = 0;
-  await page.setViewportSize({ width: 390, height: 900 });
-  await page.emulateMedia({ colorScheme: "light", reducedMotion: "no-preference" });
-  await mockAccess(page, async (route) => {
-    await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(accessPayload()) });
-  });
-  await mockOpen(page, () => {
-    attempts++;
-  });
-
-  await page.goto(`/guest/${SLUG}`);
-  await armSlider(page);
-  await holdKnobAt(page, 0.5);
-
-  const s = await sliderStyles(page);
-  // Square rounded knob redesign: --card surface with a 2px --primary
-  // border and a right-arrow icon. The surface stands out from the blue
-  // fill behind it (5,75:1) and the border traces the knob against the
-  // light track ahead (5,23:1). No exterior halo ring: the only shadow
-  // is the soft diffuse elevation (no spread ring).
-  expect(parseRgb(s.knobBg)).not.toEqual(parseRgb(s.fillBg));
-  expect(contrast(parseRgb(s.knobBg), parseRgb(s.fillBg))).toBeGreaterThanOrEqual(3);
-  expect(contrast(parseRgb(s.knobBorder), parseRgb(s.trackBg))).toBeGreaterThanOrEqual(3);
-  expect(contrast(parseRgb(s.knobColor), parseRgb(s.knobBg))).toBeGreaterThanOrEqual(3);
-  expect(parseFloat(s.knobBorderWidth)).toBe(2);
-  expect(s.knobShadow).not.toContain("0px 0px 0px");
-  expect(s.knobShadow).toContain("0px 1px 4px 0px");
-  expect(s.knobWidth).toBe(48);
-  expect(s.knobHeight).toBe(48);
-
-  await page.mouse.up();
-  expect(attempts).toBe(0);
-});
-
-test("knob distinguible del relleno al 50% en oscuro: borde contra el relleno, superficie contra la pista, y etiqueta base legible sobre la pista", async ({ page }) => {
-  let attempts = 0;
-  await page.setViewportSize({ width: 390, height: 900 });
-  await page.emulateMedia({ colorScheme: "dark", reducedMotion: "no-preference" });
-  await mockAccess(page, async (route) => {
-    await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(accessPayload()) });
-  });
-  await mockOpen(page, () => {
-    attempts++;
-  });
-
-  await page.goto(`/guest/${SLUG}`);
-  await armSlider(page);
-  await holdKnobAt(page, 0.5);
-
-  const s = await sliderStyles(page);
-  // Same square-knob logic in dark: the dark --card surface stands out
-  // from the light fill (17,18:1) and the light --primary border traces
-  // the knob against the dark track ahead (12,01:1); arrow icon in
-  // --primary on the surface. No exterior halo ring (soft diffuse only).
-  expect(parseRgb(s.knobBorder)).not.toEqual(parseRgb(s.knobBg));
-  expect(contrast(parseRgb(s.knobBg), parseRgb(s.fillBg))).toBeGreaterThanOrEqual(3);
-  expect(contrast(parseRgb(s.knobBorder), parseRgb(s.trackBg))).toBeGreaterThanOrEqual(3);
-  expect(contrast(parseRgb(s.knobColor), parseRgb(s.knobBg))).toBeGreaterThanOrEqual(3);
-  expect(parseFloat(s.knobBorderWidth)).toBe(2);
-  expect(s.knobShadow).not.toContain("0px 0px 0px");
-  expect(s.knobShadow).toContain("0px 1px 4px 0px");
-  expect(s.knobWidth).toBe(48);
-  expect(s.knobHeight).toBe(48);
-
-  // Dark base layer in difference mode: the light source (--foreground)
-  // over the dark track must stay >=4.5:1 (was 1.29:1 with a dark source).
-  const track = parseRgb(s.trackBg);
-  const baseGlyph = diffColour(parseRgb(s.baseLabelColor), track);
-  expect(contrast(baseGlyph, track)).toBeGreaterThanOrEqual(4.5);
-
-  await page.mouse.up();
-  expect(attempts).toBe(0);
-});
-
-test("glare presente con movimiento normal y peor caso de etiqueta >=4,5:1 en claro y oscuro", async ({ page }) => {
+test("knob distinguible del relleno al 50% en claro y oscuro (diseño de referencia)", async ({ page }) => {
   for (const scheme of ["light", "dark"] as const) {
+    let attempts = 0;
     await page.setViewportSize({ width: 390, height: 900 });
     await page.emulateMedia({ colorScheme: scheme, reducedMotion: "no-preference" });
     await mockAccess(page, async (route) => {
       await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(accessPayload()) });
     });
-    await mockOpen(page, () => {});
+    await mockOpen(page, () => {
+      attempts++;
+    });
 
     await page.goto(`/guest/${SLUG}`);
     await armSlider(page);
 
-    const s = await sliderStyles(page);
-    expect(s.glareAfter.content).not.toBe("none");
-    expect(s.glareAfter.animationName).toBe("slide-glare");
-    expect(s.glareAfter.animationDuration).toBe("6s");
-    expect(s.glareAfter.backgroundImage).toContain("linear-gradient");
-    expect(s.glareAfter.pointerEvents).toBe("none");
-    expect(glarePeakAlpha(s.glareToken)).toBeGreaterThan(0);
-    // Worst case = band peak over the glyphs, at rest and mid-drag alike.
-    expect(worstLabelContrastWithGlare(s)).toBeGreaterThanOrEqual(4.5);
+    // Resting label legible over the track in both schemes.
+    const rest = await sliderStyles(page);
+    expect(contrast(parseRgb(rest.labelColor), parseRgb(rest.trackBg)), `${scheme} label en reposo`).toBeGreaterThanOrEqual(4.5);
 
     await holdKnobAt(page, 0.5);
-    const midDrag = await sliderStyles(page);
-    expect(midDrag.glareAfter.animationName).toBe("slide-glare");
-    expect(worstLabelContrastWithGlare(midDrag)).toBeGreaterThanOrEqual(4.5);
-    await page.mouse.up();
+    const st = await sliderStyles(page);
+    // Solid primary knob over the translucent primary/15 fill composited
+    // on the track: the knob surface must stand out from both.
+    const track = parseRgb(st.trackBg);
+    const fillComposite = parseRgb(st.fillBg).map((v, i) => Math.round(v * st.fillAlpha + track[i] * (1 - st.fillAlpha))) as RGB;
+    expect(contrast(parseRgb(st.knobBg), fillComposite), `${scheme} knob vs relleno`).toBeGreaterThanOrEqual(3);
+    expect(contrast(parseRgb(st.knobBg), track), `${scheme} knob vs pista`).toBeGreaterThanOrEqual(3);
+    expect(contrast(parseRgb(st.knobColor), parseRgb(st.knobBg)), `${scheme} icono vs knob`).toBeGreaterThanOrEqual(3);
+    // 56px knob (size-14), measured mid-drag under the scale-105 grip effect.
+    expect(st.knobWidth).toBeGreaterThanOrEqual(54);
+    expect(st.knobWidth).toBeLessThanOrEqual(60);
+    expect(st.knobHeight).toBeGreaterThanOrEqual(54);
+    expect(st.knobHeight).toBeLessThanOrEqual(60);
 
+    await page.mouse.up();
+    expect(attempts).toBe(0);
     await page.unrouteAll({ behavior: "wait" });
   }
 });
 
-test("glare ausente con prefers-reduced-motion emulado", async ({ page }) => {
-  await page.setViewportSize({ width: 390, height: 900 });
-  await page.emulateMedia({ colorScheme: "light", reducedMotion: "reduce" });
-  await mockAccess(page, async (route) => {
-    await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(accessPayload()) });
-  });
-  await mockOpen(page, () => {});
-
-  await page.goto(`/guest/${SLUG}`);
-  await armSlider(page);
-
-  const s = await sliderStyles(page);
-  expect(s.glareAfter.animationName).toBe("none");
-});
-
-test("dark guest header: giltza-dark.svg carga (200) y marca/secure/home-label/lead >=4,5:1 sobre el fondo real", async ({ page }) => {
+test("dark guest header: giltza-dark.svg carga (200) y marca/home-label/lead >=4,5:1 sobre el fondo real", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 900 });
   await page.emulateMedia({ colorScheme: "dark", reducedMotion: "no-preference" });
   const logoResponses: number[] = [];
@@ -732,11 +401,10 @@ test("dark guest header: giltza-dark.svg carga (200) y marca/secure/home-label/l
     probe.remove();
     return [
       pair(".brand"),
-      pair(".secure-label"),
       pair(".guest-lead"),
       homeLabel,
       pair(".guest-content h1"),
-      pair(".guest-card-head strong"),
+      pair(".guest-card-head h2"),
     ];
   });
   for (const m of measured) {
@@ -793,39 +461,7 @@ test("dark guest: h2 de instalacion y parrafo del dialogo geo >=4,5:1 sobre card
   expect(contrast(parseRgb(geoP.color), parseRgb(geoP.bg)), `${geoP.name} ${geoP.color} on ${geoP.bg}`).toBeGreaterThanOrEqual(4.5);
 });
 
-test("glare pausado con el knob enfocado y en none con reduced-motion", async ({ page }) => {
-  await page.setViewportSize({ width: 390, height: 900 });
-  await page.emulateMedia({ colorScheme: "light", reducedMotion: "no-preference" });
-  await mockAccess(page, async (route) => {
-    await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(accessPayload()) });
-  });
-  await mockOpen(page, () => {});
-
-  await page.goto(`/guest/${SLUG}`);
-  await armSlider(page);
-  // Arming moves focus to the knob: focus-within on the track pauses glare.
-  await expect(page.getByRole("slider")).toBeFocused();
-  let s = await sliderStyles(page);
-  expect(s.glareAfter.animationName).toBe("slide-glare");
-  expect(s.glareAfter.animationPlayState).toBe("paused");
-
-  // Blurring the knob resumes the animation.
-  await page.getByRole("slider").blur();
-  s = await sliderStyles(page);
-  expect(s.glareAfter.animationPlayState).toBe("running");
-
-  // Refocusing pauses again.
-  await page.getByRole("slider").focus();
-  s = await sliderStyles(page);
-  expect(s.glareAfter.animationPlayState).toBe("paused");
-
-  // Reduced motion still disables it outright (not just paused).
-  await page.emulateMedia({ colorScheme: "light", reducedMotion: "reduce" });
-  s = await sliderStyles(page);
-  expect(s.glareAfter.animationName).toBe("none");
-});
-
-test("spinner busy: aria-busy mas arco solido >=3:1; el atenuado al 30% no llega a 3:1 (T-3)", async ({ page }) => {
+test("spinner busy: aria-busy mas icono loader >=3:1 sobre el knob (T-3)", async ({ page }) => {
   for (const scheme of ["light", "dark"] as const) {
     await page.setViewportSize({ width: 390, height: 900 });
     await page.emulateMedia({ colorScheme: scheme, reducedMotion: "no-preference" });
@@ -850,27 +486,16 @@ test("spinner busy: aria-busy mas arco solido >=3:1; el atenuado al 30% no llega
     await expect(page.locator(".slide-spinner")).toBeVisible();
 
     const m = await page.evaluate(() => {
-      const spinner = document.querySelector(".slide-spinner") as HTMLElement;
       const knob = document.querySelector(".slide-knob") as HTMLElement;
-      const sc = getComputedStyle(spinner);
+      const svg = knob.querySelector("svg") as SVGElement | null;
       return {
         knobBg: getComputedStyle(knob).backgroundColor,
-        solid: sc.borderTopColor,
-        faded: sc.borderLeftColor,
+        iconColor: svg ? getComputedStyle(svg).color : "",
       };
     });
-    // Solid arc (--primary, the semantic part with aria-busy)
-    // vs the knob surface (--card): 5,75:1 light / 12,01:1 dark.
-    expect(contrast(parseColorValue(m.solid).rgb, parseRgb(m.knobBg))).toBeGreaterThanOrEqual(3);
-    // Faded 30% arc composited over the knob surface stays under 3:1 in
-    // both schemes: decorative trail only, as documented in giltza.css
-    // (T-3). Chromium reports the colour-mix faded colour as
-    // color(srgb 0-1 floats / alpha), scaled back to 0-255 here.
-    const faded = parseColorValue(m.faded);
-    const bg = parseRgb(m.knobBg);
-    const composited = faded.rgb.map((v, i) => Math.round(v * faded.alpha + bg[i] * (1 - faded.alpha))) as RGB;
-    expect(contrast(composited, bg)).toBeLessThan(3);
-    expect(contrast(composited, bg)).toBeGreaterThan(1);
+    // Loader icon (currentColor on the primary knob) must read at >=3:1.
+    expect(m.iconColor).toBeTruthy();
+    expect(contrast(parseRgb(m.iconColor), parseRgb(m.knobBg))).toBeGreaterThanOrEqual(3);
 
     await page.unrouteAll({ behavior: "wait" });
   }
@@ -878,11 +503,10 @@ test("spinner busy: aria-busy mas arco solido >=3:1; el atenuado al 30% no llega
 
 // One generated test per viewport so each stays well inside the 60s test
 // timeout while covering desktop (1024) and mobile (390) in both schemes.
-// Desktop is the regression case: the 56px desktop track left only a 2px
-// bottom gap, so the exterior --card layer was clipped by overflow:hidden
-// (mobile's 60px track hid it); the track is now 60px everywhere.
+// Reference design: the knob shows a single focus-visible ring while
+// focused (Tailwind ring-4) and none at rest.
 for (const viewportWidth of [1024, 390] as const) {
-  test(`foco visible de dos capas con Tab real: interior --primary y exterior --card, sin anillo en reposo (viewport ${viewportWidth})`, async ({ page }, testInfo) => {
+  test(`foco visible del knob con Tab real: anillo único al enfocar, sin anillo en reposo (viewport ${viewportWidth})`, async ({ page }) => {
     for (const scheme of ["light", "dark"] as const) {
       let attempts = 0;
       await page.setViewportSize({ width: viewportWidth, height: 900 });
@@ -891,8 +515,7 @@ for (const viewportWidth of [1024, 390] as const) {
         await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(accessPayload()) });
       });
       // Delayed /open (1.2s): after End jumps to 100% the knob stays
-      // focused and busy long enough to measure the ring at 100% before
-      // the confirmed-open state moves focus away.
+      // focused and busy long enough to measure the focused ring.
       await mockOpen(page, async () => {
         attempts++;
         await new Promise((r) => setTimeout(r, 1200));
@@ -901,102 +524,37 @@ for (const viewportWidth of [1024, 390] as const) {
       await page.goto(`/guest/${SLUG}`);
       await armSlider(page);
 
-      // Resting (blurred): single surface + single 2px border, no spread
-      // ring at all, only the soft diffuse shadow.
+      // Resting (blurred): no spread ring, no outline.
       await page.getByRole("slider").blur();
-      let s = await sliderStyles(page);
-      expect(s.knobShadow).not.toContain("0px 0px 0px");
-      expect(s.knobShadow).toContain("0px 1px 4px 0px");
-      expect(s.knobOutlineStyle).toBe("none");
-      expect(s.knobBorderWidth).toBe("2px");
-      // Unfocused side gaps at rest: left 4px (border to knob), top 6px,
-      // bottom 4px, and 4px of fill past the knob right edge (mirroring
-      // the left strip) instead of the fill ending flush with the knob.
-      await expectSideGaps(page, `${scheme} rest 0% blurred`, 4);
+      let st = await sliderStyles(page);
+      expect(st.knobShadow).not.toContain("0px 0px 0px 4px");
+      expect(st.knobOutlineStyle).toBe("none");
 
       expect(await tabToKnob(page)).toBe(true);
       await expect(page.getByRole("slider")).toBeFocused();
-
-      // Two-layer ring mirroring the composed perimeter: first listed (top
-      // paint) is the 2px interior spread resolving --primary (the knob
-      // background), second is the 4px total exterior spread resolving
-      // --card (the knob border); the diffuse elevation shadow follows
-      // beneath both with no spread. No outline duplicating the ring.
-      // Witness ratios, recomputed from the computed styles, must stay
-      // exactly: exterior --card vs fill 5,75:1 light / 17,18:1 dark and
-      // interior --primary vs track 5,23:1 light / 12,01:1 dark.
-      // (Tema del prototipo shadcn: primario azul #1565c0 en claro; dark
-      // neutro #e5e5e5/#262626. Todos los pares ≥5:1, sobre el mínimo 3:1.)
-      const witness = scheme === "light" ? { exterior: 5.75, interior: 5.23 } : { exterior: 17.18, interior: 12.01 };
-      const expectRingStyles = (styles: SliderStyles, where: string) => {
-        expect(styles.knobOutlineStyle).toBe("none");
-        expect(styles.knobShadow.match(/0px 0px 0px 2px/g)).toHaveLength(1);
-        expect(styles.knobShadow.match(/0px 0px 0px 4px/g)).toHaveLength(1);
-        expect(styles.knobShadow).toContain("0px 1px 4px 0px");
-        const colours = shadowColours(styles.knobShadow);
-        expect(colours).toHaveLength(3);
-        expect(colours[0]).toEqual(parseRgb(styles.knobBorder));
-        expect(colours[1]).toEqual(parseRgb(styles.knobBg));
-        const exteriorRatio = contrast(colours[1], parseRgb(styles.fillBg));
-        const interiorRatio = contrast(colours[0], parseRgb(styles.trackBg));
-        expect(Number(exteriorRatio.toFixed(2)), `${scheme} ${where} exterior --card vs fill`).toBe(witness.exterior);
-        expect(Number(interiorRatio.toFixed(2)), `${scheme} ${where} interior --primary vs track`).toBe(witness.interior);
-        expect(styles.knobWidth).toBe(48);
-        expect(styles.knobHeight).toBe(48);
-        // Glare stays intact and paused while the knob holds keyboard focus.
-        expect(styles.glareAfter.animationName).toBe("slide-glare");
-        expect(styles.glareAfter.animationPlayState).toBe("paused");
-      };
-
-      const captureAndCheckRing = async (where: string, shotName: string, atEnd = false) => {
-        // Let the state-swap entrance animation (giltza-swap-in, 180ms) settle:
-        // mid-animation the track is scaled and ring pixels/boxes are transient.
-        await page.locator(".slide-track").evaluate(async (el) => {
-          await Promise.all(el.getAnimations().map((a) => a.finished.catch(() => undefined)));
-        });
-        const styles = await sliderStyles(page);
-        expectRingStyles(styles, where);
-        const shot = await page.locator(".slide-track").screenshot({ path: testInfo.outputPath(shotName) });
-        await expectCompleteRing(page, styles, shot, `${scheme} ${where}`, atEnd);
-      };
-
-      // At rest (0%) the knob sits over the fill: capture + measure the
-      // complete ring there, including the bottom side that desktop used
-      // to clip.
-      await captureAndCheckRing("rest 0%", `knob-focus-${scheme}-${viewportWidth}-rest.png`);
+      await page.waitForTimeout(600); // ring transition (500ms) settles
+      st = await sliderStyles(page);
+      expect(st.knobShadow).toContain("0px 0px 0px 4px");
 
       // Mid-track (~50%) by real keyboard (PageUp twice = +25% each) while
-      // :focus-visible still holds: capture + measure the ring straddling
-      // fill behind and track ahead. 350ms lets the transform settle.
+      // :focus-visible still holds.
       await page.keyboard.press("PageUp");
       await page.keyboard.press("PageUp");
       await expect(page.getByRole("slider")).toHaveAttribute("aria-valuenow", "50");
       await page.waitForTimeout(350);
       await expect(page.getByRole("slider")).toBeFocused();
-      await captureAndCheckRing("mid-track 50%", `knob-focus-${scheme}-${viewportWidth}-mid.png`);
+      st = await sliderStyles(page);
+      expect(st.knobShadow).toContain("0px 0px 0px 4px");
       expect(attempts).toBe(0);
 
-      // Same 50% position without the ring: blur, re-measure the side gaps
-      // (travel is symmetric: left border-to-knob equals knob-to-right
-      // inner edge) with no spread shadow, then Tab back to the knob so
-      // :focus-visible holds again for the End jump below.
-      await page.getByRole("slider").blur();
-      s = await sliderStyles(page);
-      expect(s.knobShadow).not.toContain("0px 0px 0px");
-      const gapsAt50 = await expectSideGaps(page, `${scheme} mid-track 50% blurred`);
-      expect(gapsAt50.left, `${scheme} mid-track 50% travel symmetry`).toBeCloseTo(gapsAt50.rightToTrack, 0);
-      expect(await tabToKnob(page)).toBe(true);
-      await expect(page.getByRole("slider")).toBeFocused();
-
       // End (100%) by real keyboard: the delayed /open keeps the busy knob
-      // focused while the transform settles, so the right-hand gap (4px at
-      // max travel) is measured with real ring pixels too. The confirmed
-      // open then lands within the expect timeout below.
+      // focused long enough to measure the ring at 100%.
       await page.keyboard.press("End");
       await expect(page.getByRole("slider")).toHaveAttribute("aria-valuenow", "100");
-      await page.waitForTimeout(350);
+      await page.waitForTimeout(600);
       await expect(page.getByRole("slider")).toBeFocused();
-      await captureAndCheckRing("end 100%", `knob-focus-${scheme}-${viewportWidth}-end.png`, true);
+      st = await sliderStyles(page);
+      expect(st.knobShadow).toContain("0px 0px 0px 4px");
       await expect(page.getByText("Front door is open.")).toBeVisible();
       expect(attempts).toBe(1);
 

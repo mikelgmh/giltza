@@ -2921,7 +2921,12 @@ function exportAllJson(): void {
 }
 
 function parseDbDate(value: string): Date | null {
-  const d = new Date(value.includes("T") ? value : value.replace(" ", "T"));
+  // DB-generated timestamps (nowSql defaults) are UTC walls — parse as UTC,
+  // otherwise every displayed time shifts by the local TZ offset (the
+  // "always 1 hour ago" bug). Expiry/schedule strings are app-generated
+  // local walls and keep the local parser in lib/expiry-label.
+  const iso = value.includes("T") ? value : value.replace(" ", "T");
+  const d = new Date(/[zZ]$|[+-]\d{2}:?\d{2}$/.test(iso) ? iso : `${iso}Z`);
   return Number.isNaN(d.getTime()) ? null : d;
 }
 
@@ -4736,7 +4741,7 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
                       bindInfo.count === 1
                         ? t("c.form.boundCount.one")
                         : t("c.form.boundCount.many", { n: bindInfo.count })
-                    }} · {{ t("c.form.boundSince", { date: bindInfo.firstBoundAt ?? "—" }) }}</span>
+                    }} · {{ t("c.form.boundSince", { date: bindInfo.firstBoundAt ? formatEventDate(bindInfo.firstBoundAt) : "—" }) }}</span>
                     <span v-else class="text-xs text-muted-foreground">{{ t("c.form.notBound") }}</span>
                   </div>
                   <div v-if="bindInfo && bindInfo.devices.length > 0" class="bound-list divide-y rounded-lg border">

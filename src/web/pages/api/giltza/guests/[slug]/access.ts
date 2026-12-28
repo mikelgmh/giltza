@@ -79,6 +79,7 @@ export const GET: APIRoute = async ({ params, request, clientAddress }) => {
 
   return json({
     guestName: guest.name,
+    createdAt: guest.createdAt,
     entities: grants.map((g) => ({
       name: g.name,
       entity_id: g.entityId,

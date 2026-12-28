@@ -31,6 +31,10 @@ import gauge from "lucide-static/icons/gauge.svg?raw";
 import keyRound from "lucide-static/icons/key-round.svg?raw";
 import link2 from "lucide-static/icons/link-2.svg?raw";
 import lockKeyhole from "lucide-static/icons/lock-keyhole.svg?raw";
+import lockOpen from "lucide-static/icons/lock-open.svg?raw";
+import ban from "lucide-static/icons/ban.svg?raw";
+import calendarClock from "lucide-static/icons/calendar-clock.svg?raw";
+import loaderCircle from "lucide-static/icons/loader-circle.svg?raw";
 import logOut from "lucide-static/icons/log-out.svg?raw";
 import mapPin from "lucide-static/icons/map-pin.svg?raw";
 import menu from "lucide-static/icons/menu.svg?raw";
@@ -93,6 +97,10 @@ const sources: Record<string, string> = {
   "key-round": keyRound,
   "link-2": link2,
   "lock-keyhole": lockKeyhole,
+  "lock-open": lockOpen,
+  ban,
+  "calendar-clock": calendarClock,
+  "loader-circle": loaderCircle,
   "log-out": logOut,
   "map-pin": mapPin,
   "mouse-pointer-click": mousePointerClick,

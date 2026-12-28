@@ -743,5 +743,21 @@
   "c.sec.l.guest-password-globalDesc": "10 saiakera / 10 min esteka bakoitzeko edozein IPtatik.",
   "c.sec.l.openDesc": "5 irekiera/min IP bakoitzeko. Muga globalik gabe gonbidatu bakoitzeko: irekitzeak lotutako deviceKey-a eskatzen du.",
   "c.bind.countdownShort": "Loturarik gabe · {time}",
-  "c.bind.expiredShort": "Loturarik gabe · iraungita"
+  "c.bind.expiredShort": "Loturarik gabe · iraungita",
+  "g.invitation.ends": "Zure gonbidapena amaitzen da",
+  "g.invitation.daysLeft": "{n} egun geratzen dira",
+  "g.invitation.daysLeftOne": "Egun 1 geratzen da",
+  "g.invitation.hoursLeft": "{n} o geratzen dira",
+  "g.invitation.noEnd": "Amaiera-datarik gabe",
+  "g.invitation.expired": "Iraungita",
+  "g.invitation.daily": "Egunero",
+  "g.door.openPass": "Sar zaitezke",
+  "g.door.unlimited": "Erabilera mugagabeak",
+  "g.door.leftOne": "Irekiera 1 geratzen da",
+  "g.door.leftMany": "{n} irekiera geratzen dira",
+  "g.door.none": "Irekierarik ez dago erabilgarri",
+  "g.door.usedOf": "{used}/{max} erabiliak",
+  "g.door.renews": "{date}-an berritzen da",
+  "g.door.opened": "Atea irekita",
+  "g.door.couldNotOpen": "Ezin izan da ireki"
 }

@@ -39,7 +39,7 @@ export async function authenticateApiToken(request: Request, required: ApiTokenS
   }
   // Stamp last use at most once a minute (best-effort, never blocks the call).
   try {
-    const last = record.lastUsedAt ? Date.parse(record.lastUsedAt.replace(" ", "T")) : NaN;
+    const last = record.lastUsedAt ? Date.parse(`${record.lastUsedAt.replace(" ", "T")}Z`) : NaN;
     if (Number.isNaN(last) || Date.now() - last > 60_000) {
       void touchApiToken(record.id, formatDbTimestamp(new Date())).catch(() => undefined);
     }

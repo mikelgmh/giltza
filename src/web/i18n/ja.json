@@ -743,5 +743,21 @@
   "c.sec.l.guest-password-globalDesc": "リンクごとに全 IP 合わせて 10 回 / 10 分。",
   "c.sec.l.openDesc": "IP ごと毎分 5 回の開錠。ゲストごとの全体上限なし：開錠には紐付け済みの deviceKey が必要です。",
   "c.bind.countdownShort": "未連携 · {time}",
-  "c.bind.expiredShort": "未連携 · 期限切れ"
+  "c.bind.expiredShort": "未連携 · 期限切れ",
+  "g.invitation.ends": "招待の終了",
+  "g.invitation.daysLeft": "あと {n} 日",
+  "g.invitation.daysLeftOne": "あと 1 日",
+  "g.invitation.hoursLeft": "あと {n} 時間",
+  "g.invitation.noEnd": "終了日なし",
+  "g.invitation.expired": "期限切れ",
+  "g.invitation.daily": "毎日",
+  "g.door.openPass": "通行できます",
+  "g.door.unlimited": "回数無制限",
+  "g.door.leftOne": "開閉があと 1 回",
+  "g.door.leftMany": "開閉があと {n} 回",
+  "g.door.none": "開閉回数がありません",
+  "g.door.usedOf": "{max} 回中 {used} 回使用",
+  "g.door.renews": "{date} に更新されます",
+  "g.door.opened": "ドアが開きました",
+  "g.door.couldNotOpen": "開けませんでした"
 }

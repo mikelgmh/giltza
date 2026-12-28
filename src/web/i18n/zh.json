@@ -743,5 +743,21 @@
   "c.sec.l.guest-password-globalDesc": "每个链接：任意 IP 10 次 / 10 分钟。",
   "c.sec.l.openDesc": "每个 IP 每分钟 5 次开门。无按访客的全局上限：开门需要已绑定的 deviceKey。",
   "c.bind.countdownShort": "未绑定 · {time}",
-  "c.bind.expiredShort": "未绑定 · 已过期"
+  "c.bind.expiredShort": "未绑定 · 已过期",
+  "g.invitation.ends": "邀请到期时间",
+  "g.invitation.daysLeft": "还剩 {n} 天",
+  "g.invitation.daysLeftOne": "还剩 1 天",
+  "g.invitation.hoursLeft": "还剩 {n} 小时",
+  "g.invitation.noEnd": "无截止日期",
+  "g.invitation.expired": "已过期",
+  "g.invitation.daily": "每天",
+  "g.door.openPass": "您可以通行",
+  "g.door.unlimited": "次数不限",
+  "g.door.leftOne": "还剩 1 次开门",
+  "g.door.leftMany": "还剩 {n} 次开门",
+  "g.door.none": "无可用开门次数",
+  "g.door.usedOf": "已使用 {used}/{max} 次",
+  "g.door.renews": "将于 {date} 续期",
+  "g.door.opened": "门已打开",
+  "g.door.couldNotOpen": "无法打开"
 }

@@ -45,6 +45,7 @@ interface GuestSchedule {
 
 interface AccessInfo {
   guestName: string;
+  createdAt?: string;
   entities: GuestEntity[];
   expiresAt: string | null;
   expiresLabel: string;
@@ -178,20 +179,90 @@ const localizedExpiryLabel = computed(() =>
     : "",
 );
 
-/** Per-entity unlock widget state: idle button → armed slider → opened pause. */
-const sliderState = ref<Record<string, "idle" | "armed" | "opened">>({});
-const slideX = ref<Record<string, number>>({});
+/** expiresAt is app-generated in LOCAL wall time; createdAt is a DB timestamp in UTC. */
+function parseLocalDb(value: string | null | undefined): Date | null {
+  if (!value) return null;
+  const d = new Date(value.includes("T") ? value : value.replace(" ", "T"));
+  return Number.isNaN(d.getTime()) ? null : d;
+}
+function parseUtcDb(value: string | null | undefined): Date | null {
+  if (!value) return null;
+  const iso = value.includes("T") ? value : value.replace(" ", "T");
+  const d = new Date(/[zZ]$|[+-]\d{2}:?\d{2}$/.test(iso) ? iso : `${iso}Z`);
+  return Number.isNaN(d.getTime()) ? null : d;
+}
+function guestLocale(): string {
+  const map: Record<string, string> = { es: "es-ES", en: "en-US", pt: "pt-PT", it: "it-IT", fr: "fr-FR", de: "de-DE", eu: "eu-ES", zh: "zh-CN", ja: "ja-JP" };
+  return map[lang.value] ?? "en-US";
+}
+const invitationEndsText = computed(() => {
+  const exp = info.value?.expiresAt ? parseLocalDb(info.value.expiresAt) : null;
+  if (!exp) return localizedExpiryLabel.value;
+  const date = exp.toLocaleDateString(guestLocale(), { weekday: "long", day: "numeric", month: "long" });
+  return /[T ]\d{2}:\d{2}/.test(info.value!.expiresAt ?? "")
+    ? `${date}, ${exp.toLocaleTimeString(guestLocale(), { hour: "2-digit", minute: "2-digit" })}`
+    : date;
+});
+const invitationProgress = computed(() => {
+  const end = info.value?.expiresAt ? parseLocalDb(info.value.expiresAt) : null;
+  const start = parseUtcDb(info.value?.createdAt ?? "");
+  if (!end || !start || end.getTime() <= start.getTime()) return null;
+  return Math.max(0, Math.min(100, ((end.getTime() - Date.now()) / (end.getTime() - start.getTime())) * 100));
+});
+const invitationDaysText = computed(() => {
+  const end = info.value?.expiresAt ? parseLocalDb(info.value.expiresAt) : null;
+  if (!end) return t("g.invitation.noEnd");
+  const ms = end.getTime() - Date.now();
+  if (ms <= 0) return t("g.invitation.expired");
+  const days = Math.ceil(ms / 86_400_000);
+  if (days >= 2) return t("g.invitation.daysLeft", { n: days });
+  if (days === 1) return t("g.invitation.daysLeftOne");
+  return t("g.invitation.hoursLeft", { n: Math.max(1, Math.ceil(ms / 3_600_000)) });
+});
+const scheduleSummaryText = computed(() => {
+  const s = info.value?.schedule;
+  if (!s) return null;
+  const time = s.startTime && s.endTime ? `${s.startTime.slice(0, 5)}–${s.endTime.slice(0, 5)}` : "";
+  if (s.mode === "once") {
+    const f = (v?: string | null) => {
+      const d = v ? parseLocalDb(v.length === 10 ? `${v}T12:00` : v) : null;
+      return d ? d.toLocaleDateString(guestLocale(), { day: "numeric", month: "short" }) : (v ?? "");
+    };
+    return `${f(s.startDate)} ${s.startTime?.slice(0, 5) ?? ""} – ${f(s.endDate)} ${s.endTime?.slice(0, 5) ?? ""}`.trim();
+  }
+  if (s.mode === "daily") return `${t("g.invitation.daily")} ${time}`.trim();
+  const days = (s.days ?? []).map((_, i) => new Date(2024, 0, 1 + i).toLocaleDateString(guestLocale(), { weekday: "short" })).join(", ");
+  return [days, time].filter(Boolean).join(" ");
+});
+function nextResetLabel(entity: GuestEntity): string {
+  const d = new Date();
+  d.setHours(0, 0, 0, 0);
+  if (entity.resetPolicy === "daily") {
+    d.setDate(d.getDate() + 1);
+  } else {
+    d.setDate(d.getDate() + (((8 - d.getDay()) % 7) || 7));
+  }
+  return d.toLocaleDateString(guestLocale(), { weekday: "long", day: "numeric", month: "long" });
+}
+function doorStatusText(entity: GuestEntity): string {
+  if (sliderMode(entity.entity_id) === "opened") return t("g.door.openPass");
+  if (isExhausted(entity)) return t("g.door.none");
+  if (typeof entity.maxUses !== "number" || entity.remaining == null) return t("g.door.unlimited");
+  return entity.remaining === 1 ? t("g.door.leftOne") : t("g.door.leftMany", { n: entity.remaining });
+}
+
+/** Per-entity unlock widget state: idle button → armed slider → opened/error pause. */
+const sliderState = ref<Record<string, "idle" | "armed" | "opened" | "error">>({});
+const slideP = ref<Record<string, number>>({});
 const sliding = ref<Record<string, boolean>>({});
 const sliderTrack = ref<Record<string, HTMLElement | null>>({});
 const openedTimer = ref<Record<string, number | undefined>>({});
 const armTimers = ref<Record<string, number | undefined>>({});
-const armEpoch = ref<Record<string, number>>({});
 const armButtonRefs = ref<Record<string, HTMLButtonElement | null>>({});
 const sliderKnobRefs = ref<Record<string, HTMLElement | null>>({});
-const openedButtonRefs = ref<Record<string, HTMLButtonElement | null>>({});
 
-/** How long an armed slider stays armed before auto-disarming (announced). */
-const ARM_TIMEOUT_MS = 20_000;
+/** Armed sliders silently disarm after 8s idle (no countdown bar, no message). */
+const ARM_TIMEOUT_MS = 8_000;
 
 function focusRef(el: HTMLElement | null | undefined): void {
   try {
@@ -220,27 +291,24 @@ function clearArmTimer(entityId: string): void {
 
 function startArmTimer(entityId: string): void {
   clearArmTimer(entityId);
-  armEpoch.value[entityId] = (armEpoch.value[entityId] ?? 0) + 1;
   armTimers.value[entityId] = window.setTimeout(() => {
-    if (sliderMode(entityId) === "armed" && !opening.value[entityId]) {
-      cancelSlider(entityId, "timeout");
+    if (sliderMode(entityId) === "armed" && !opening.value[entityId] && !sliding.value[entityId]) {
+      cancelSlider(entityId);
     }
   }, ARM_TIMEOUT_MS);
 }
 
-/** Disarm a slider without actuating: back to idle, announced in the
- *  entity's live message, focus returned to the arm button. */
-function cancelSlider(entityId: string, reason: "cancel" | "timeout" = "cancel"): void {
+/** Disarm a slider without actuating: back to idle, focus to the arm button. */
+function cancelSlider(entityId: string): void {
   if (opening.value[entityId]) return;
   clearArmTimer(entityId);
   sliding.value = { ...sliding.value, [entityId]: false };
   sliderState.value = { ...sliderState.value, [entityId]: "idle" };
-  slideX.value = { ...slideX.value, [entityId]: 0 };
-  setEntityMessage(entityId, t(reason === "timeout" ? "g.slideTimeout" : "g.slideCancelled"), "neutral");
+  slideP.value = { ...slideP.value, [entityId]: 0 };
   nextTick(() => focusRef(armButtonRefs.value[entityId]));
 }
 
-function sliderMode(entityId: string): "idle" | "armed" | "opened" {
+function sliderMode(entityId: string): "idle" | "armed" | "opened" | "error" {
   return sliderState.value[entityId] ?? "idle";
 }
 
@@ -255,62 +323,45 @@ function armSlider(entityId: string): void {
   window.clearTimeout(openedTimer.value[entityId]);
   clearEntityMessage(entityId);
   sliderState.value = { ...sliderState.value, [entityId]: "armed" };
-  slideX.value = { ...slideX.value, [entityId]: 0 };
+  slideP.value = { ...slideP.value, [entityId]: 0 };
   startArmTimer(entityId);
   // Focus moves to the slider knob so keyboard/screen-reader users land on
-  // the control they just armed; it stays there across slideX updates.
+  // the control they just armed; it stays there across slideP updates.
   nextTick(() => focusRef(sliderKnobRefs.value[entityId]));
 }
 
-function maxSlide(entityId: string): number {
+function slideTravel(entityId: string): number {
   const track = sliderTrack.value[entityId];
-  if (!track) return 0;
-  const knob = track.querySelector<HTMLElement>(".slide-knob");
-  const knobW = knob ? knob.offsetWidth : 52;
-  return Math.max(0, track.clientWidth - knobW - 8);
+  return track ? Math.max(0, track.clientWidth - 68) : 0;
+}
+
+function slidePercent(entityId: string): number {
+  return Math.round((slideP.value[entityId] ?? 0) * 100);
 }
 
 function slideStart(entityId: string, e: PointerEvent): void {
   if (sliderMode(entityId) !== "armed" || !!opening.value[entityId]) return;
   startArmTimer(entityId);
   sliding.value = { ...sliding.value, [entityId]: true };
-  // Synthetic dispatches (tests) have no active pointer: never let capture
-  // break the gesture — sliding is already armed above.
   try {
     (e.target as HTMLElement).setPointerCapture?.(e.pointerId);
   } catch {
     /* no active pointer (synthetic event): continue without capture. */
   }
   const track = sliderTrack.value[entityId];
-  track?.setAttribute("data-start", String(e.clientX - (slideX.value[entityId] ?? 0)));
+  track?.setAttribute("data-start-x", String(e.clientX));
+  track?.setAttribute("data-start-p", String(slideP.value[entityId] ?? 0));
 }
 
 function slideMove(entityId: string, e: PointerEvent): void {
   if (!sliding.value[entityId] || !!opening.value[entityId]) return;
   const track = sliderTrack.value[entityId];
-  const start = Number(track?.getAttribute("data-start") ?? "0");
-  const max = maxSlide(entityId);
-  const x = Math.min(Math.max(e.clientX - start, 0), max);
-  slideX.value = { ...slideX.value, [entityId]: x };
-}
-
-/** Visible fill width in px: slideX + 56 = knob left offset (4) + knob
- *  width (48) + 4px of fill ending past the knob right edge. The +4px
- *  overhang is uniform at every position (mirrors the 4px fill strip
- *  left of the knob at rest) so the knob never sits flush with the fill
- *  end on its right; at 100% the fill lands exactly on the track inner
- *  right edge (maxSlide leaves a 4px knob-to-border gap for the focus
- *  ring). Semántica intacta: el porcentaje, el umbral del 90% y maxSlide
- *  se calculan desde slideX, no desde este ancho; --slide-fill usa el
- *  mismo valor para que la etiqueta recortada siga la frontera visual. */
-function slideFillWidth(entityId: string): number {
-  return (slideX.value[entityId] ?? 0) + 56;
-}
-
-function slidePercent(entityId: string): number {
-  const max = maxSlide(entityId);
-  if (max <= 0) return 0;
-  return Math.round(((slideX.value[entityId] ?? 0) / max) * 100);
+  const travel = slideTravel(entityId);
+  if (travel <= 0) return;
+  const startX = Number(track?.getAttribute("data-start-x") ?? "0");
+  const startP = Number(track?.getAttribute("data-start-p") ?? "0");
+  slideP.value = { ...slideP.value, [entityId]: Math.min(1, Math.max(0, startP + (e.clientX - startX) / travel)) };
+  startArmTimer(entityId);
 }
 
 /** APG slider keyboard support: arrows step 10 %, PageUp/PageDown 25 %,
@@ -318,73 +369,80 @@ function slidePercent(entityId: string): number {
  *  gesture confirms the slide. */
 function slideKeydown(entityId: string, e: KeyboardEvent): void {
   if (sliderMode(entityId) !== "armed" || !!opening.value[entityId]) return;
-  let pct = slidePercent(entityId);
+  let p = slideP.value[entityId] ?? 0;
   switch (e.key) {
     case "ArrowRight":
     case "ArrowUp":
-      pct = Math.min(100, pct + 10);
+      p = Math.min(1, p + 0.1);
       break;
     case "ArrowLeft":
     case "ArrowDown":
-      pct = Math.max(0, pct - 10);
+      p = Math.max(0, p - 0.1);
       break;
     case "PageUp":
-      pct = Math.min(100, pct + 25);
+      p = Math.min(1, p + 0.25);
       break;
     case "PageDown":
-      pct = Math.max(0, pct - 25);
+      p = Math.max(0, p - 0.25);
       break;
     case "Home":
-      pct = 0;
+      p = 0;
       break;
     case "End":
-      pct = 100;
+      p = 1;
       break;
     default:
       return;
   }
   e.preventDefault();
   startArmTimer(entityId);
-  slideX.value = { ...slideX.value, [entityId]: Math.round((pct / 100) * maxSlide(entityId)) };
-  if (pct >= 90) void slideConfirmed(entityId);
+  slideP.value = { ...slideP.value, [entityId]: p };
+  if (p >= 0.9) void slideConfirmed(entityId);
 }
 
 async function slideEnd(entityId: string): Promise<void> {
   if (!sliding.value[entityId]) return;
   sliding.value = { ...sliding.value, [entityId]: false };
   if (!!opening.value[entityId]) return;
-  const max = maxSlide(entityId);
-  const x = slideX.value[entityId] ?? 0;
-  if (max > 0 && x >= max * 0.9) {
+  if ((slideP.value[entityId] ?? 0) >= 0.9) {
     await slideConfirmed(entityId);
   } else {
-    slideX.value = { ...slideX.value, [entityId]: 0 };
+    slideP.value = { ...slideP.value, [entityId]: 0 };
   }
 }
 
 async function slideConfirmed(entityId: string): Promise<void> {
   clearArmTimer(entityId);
+  slideP.value = { ...slideP.value, [entityId]: 1 };
   const result = await unlock(entityId);
+  window.clearTimeout(openedTimer.value[entityId]);
   if (result === "confirmed") {
     vibrate(25);
     sliderState.value = { ...sliderState.value, [entityId]: "opened" };
-    window.clearTimeout(openedTimer.value[entityId]);
     openedTimer.value[entityId] = window.setTimeout(() => {
-      const openedEl = openedButtonRefs.value[entityId];
-      const hadFocus = !!openedEl && document.activeElement === openedEl;
+      const knobEl = sliderKnobRefs.value[entityId];
+      const hadFocus = !!knobEl && document.activeElement === knobEl;
       sliderState.value = { ...sliderState.value, [entityId]: "idle" };
-      slideX.value = { ...slideX.value, [entityId]: 0 };
+      slideP.value = { ...slideP.value, [entityId]: 0 };
       if (hadFocus) nextTick(() => focusRef(armButtonRefs.value[entityId]));
-    }, 3000);
-    nextTick(() => focusRef(openedButtonRefs.value[entityId]));
+    }, 5000);
+    nextTick(() => focusRef(sliderKnobRefs.value[entityId]));
+  } else if (result === false) {
+    vibrate([40, 80, 40]);
+    sliderState.value = { ...sliderState.value, [entityId]: "error" };
+    openedTimer.value[entityId] = window.setTimeout(() => {
+      const knobEl = sliderKnobRefs.value[entityId];
+      const hadFocus = !!knobEl && document.activeElement === knobEl;
+      sliderState.value = { ...sliderState.value, [entityId]: "idle" };
+      slideP.value = { ...slideP.value, [entityId]: 0 };
+      if (hadFocus) nextTick(() => focusRef(armButtonRefs.value[entityId]));
+    }, 2000);
+    nextTick(() => focusRef(sliderKnobRefs.value[entityId]));
   } else {
-    // "sent" (order accepted, state not confirmed open) and failure both go
-    // back to idle; the per-entity message explains what actually happened.
-    if (result === false) vibrate([40, 80, 40]);
+    // "sent" (order accepted, state not confirmed open): back to idle; the
+    // per-entity message explains what actually happened.
     sliderState.value = { ...sliderState.value, [entityId]: "idle" };
-    slideX.value = { ...slideX.value, [entityId]: 0 };
-    // With the geo alertdialog open, the focus trap owns focus (and its
-    // return-to-invoker on close); do not steal it back to the arm button.
+    slideP.value = { ...slideP.value, [entityId]: 0 };
     if (!geoAlert.value && !geoAccuracyAlert.value) nextTick(() => focusRef(armButtonRefs.value[entityId]));
   }
 }
@@ -640,7 +698,7 @@ function startOpenCooldown(seconds: number): void {
     Object.keys(sliderState.value).map((k) => [k, "idle" as const]),
   );
   Object.keys(armTimers.value).forEach((k) => clearArmTimer(k));
-  slideX.value = {};
+  slideP.value = {};
   openCooldownTimer = window.setInterval(() => {
     openCooldownLeft.value -= 1;
     if (openCooldownLeft.value <= 0) {
@@ -1052,56 +1110,55 @@ async function retryGeoReading(): Promise<void> {
 </script>
 
 <template>
-  <main class="guest-page flex min-h-dvh flex-col bg-background text-foreground">
-    <header class="mx-auto flex w-full max-w-md items-center justify-between px-4 pt-5 pb-2">
-      <a class="brand flex items-center gap-2 text-lg font-semibold tracking-tight text-foreground no-underline" :href="apiUrl('/')" :aria-label="t('g.brand.home')"><img class="brand-logo brand-logo-light size-8" :src="logoUrl" alt="giltza" width="32" height="32" /><img class="brand-logo brand-logo-dark size-8" :src="apiUrl('/giltza-dark.svg')" alt="" aria-hidden="true" width="32" height="32" /><span>giltza<span class="text-primary">.</span></span></a>
-      <span class="secure-label inline-flex items-center gap-1.5 text-xs text-muted-foreground"><Icon name="shield-check" :size="15" /> {{ t("g.demo") }}</span>
+  <main class="guest-page flex min-h-dvh flex-col bg-muted text-foreground">
+    <header class="rise mx-auto flex w-full max-w-md items-center gap-2 px-4 pt-5 pb-2 text-lg font-semibold">
+      <a class="brand flex items-center gap-2 text-foreground no-underline" :href="apiUrl('/')" :aria-label="t('g.brand.home')"><img class="brand-logo brand-logo-light size-8" :src="logoUrl" alt="giltza" width="32" height="32" /><img class="brand-logo brand-logo-dark size-8" :src="apiUrl('/giltza-dark.svg')" alt="" aria-hidden="true" width="32" height="32" /><span>giltza<span class="text-primary">.</span></span></a>
     </header>
     <section class="guest-content mx-auto grid w-full max-w-md flex-1 content-start gap-4 px-4 pt-6 pb-10">
       <div v-if="loading || retrying" class="guest-card rounded-2xl border bg-card p-6 shadow-xs">
-        <h1 class="m-0 text-xl font-semibold">{{ t("g.loading") }}</h1>
+        <h1 class="m-0 text-2xl font-semibold">{{ t("g.loading") }}</h1>
       </div>
-      <div v-else-if="notFound" class="guest-card grid justify-items-center gap-3 rounded-2xl border bg-card p-6 text-center shadow-xs">
-        <span class="guest-icon denied grid size-11 place-items-center rounded-full bg-muted text-muted-foreground"><Icon name="link-2" :size="22" /></span>
-        <h1 class="m-0 text-xl font-semibold">{{ t("g.notfound.title") }}</h1>
+      <div v-else-if="notFound" class="rise guest-card grid justify-items-center gap-3 rounded-3xl border bg-card p-8 text-center shadow-sm">
+        <span class="pop grid size-16 place-items-center rounded-full bg-muted text-muted-foreground"><Icon name="x" :size="22" /></span>
+        <h1 class="m-0 text-2xl font-semibold">{{ t("g.notfound.title") }}</h1>
         <p class="m-0 text-sm text-muted-foreground">{{ t("g.notfound.body") }}</p>
       </div>
-      <div v-else-if="loadError" class="guest-card grid justify-items-center gap-3 rounded-2xl border bg-card p-6 text-center shadow-xs">
-        <span class="guest-icon denied grid size-11 place-items-center rounded-full bg-muted text-muted-foreground"><Icon name="lock-keyhole" :size="22" /></span>
-        <h1 class="m-0 text-xl font-semibold">{{ t("g.loadError.title") }}</h1>
+      <div v-else-if="loadError" class="rise guest-card grid justify-items-center gap-3 rounded-3xl border bg-card p-8 text-center shadow-sm">
+        <span class="pop grid size-16 place-items-center rounded-full bg-muted text-muted-foreground"><Icon name="lock-keyhole" :size="22" /></span>
+        <h1 class="m-0 text-2xl font-semibold">{{ t("g.loadError.title") }}</h1>
         <p class="m-0 text-sm text-muted-foreground" role="alert">{{ loadError }}</p>
         <Button class="unlock-button w-full" type="button" :disabled="retrying || loadRetryLeft > 0" @click="retryLoad">
           {{ loadRetryLeft > 0 ? t("g.retry.wait", { n: loadRetryLeft }) : retrying ? t("g.loading") : t("g.retry") }}
         </Button>
       </div>
-      <div v-else-if="showRevoked" class="guest-card grid justify-items-center gap-3 rounded-2xl border bg-card p-6 text-center shadow-xs">
-        <span class="guest-icon denied grid size-11 place-items-center rounded-full bg-muted text-muted-foreground"><Icon name="shield-off" :size="22" /></span>
-        <h1 class="m-0 text-xl font-semibold">{{ t("g.revoked.title") }}</h1>
+      <div v-else-if="showRevoked" class="rise guest-card grid justify-items-center gap-3 rounded-3xl border bg-card p-8 text-center shadow-sm">
+        <span class="pop grid size-16 place-items-center rounded-full bg-muted text-muted-foreground"><Icon name="ban" :size="22" /></span>
+        <h1 class="m-0 text-2xl font-semibold">{{ t("g.revoked.title") }}</h1>
         <p class="m-0 text-sm text-muted-foreground">{{ t("g.revoked.body") }}</p>
       </div>
-      <div v-else-if="showExpired" class="guest-card grid justify-items-center gap-3 rounded-2xl border bg-card p-6 text-center shadow-xs">
-        <span class="guest-icon denied grid size-11 place-items-center rounded-full bg-muted text-muted-foreground"><Icon name="clock-3" :size="22" /></span>
-        <h1 class="m-0 text-xl font-semibold">{{ t("g.expired.title") }}</h1>
+      <div v-else-if="showExpired" class="rise guest-card grid justify-items-center gap-3 rounded-3xl border bg-card p-8 text-center shadow-sm">
+        <span class="pop grid size-16 place-items-center rounded-full bg-muted text-muted-foreground"><Icon name="clock-3" :size="22" /></span>
+        <h1 class="m-0 text-2xl font-semibold">{{ t("g.expired.title") }}</h1>
         <p class="m-0 text-sm text-muted-foreground">{{ t("g.expired.body") }}</p>
       </div>
-      <div v-else-if="showScheduled" class="guest-card grid justify-items-center gap-3 rounded-2xl border bg-card p-6 text-center shadow-xs">
-        <span class="guest-icon denied grid size-11 place-items-center rounded-full bg-muted text-muted-foreground"><Icon name="clock-3" :size="22" /></span>
-        <h1 class="m-0 text-xl font-semibold">{{ t("g.scheduled.title") }}</h1>
+      <div v-else-if="showScheduled" class="rise guest-card grid justify-items-center gap-3 rounded-3xl border bg-card p-8 text-center shadow-sm">
+        <span class="pop grid size-16 place-items-center rounded-full bg-muted text-muted-foreground"><Icon name="calendar-clock" :size="22" /></span>
+        <h1 class="m-0 text-2xl font-semibold">{{ t("g.scheduled.title") }}</h1>
         <p class="m-0 text-sm text-muted-foreground">{{ t("g.scheduled.body") }}</p>
       </div>
-      <div v-else-if="showOutsideSchedule" class="guest-card grid justify-items-center gap-3 rounded-2xl border bg-card p-6 text-center shadow-xs">
-        <span class="guest-icon denied grid size-11 place-items-center rounded-full bg-muted text-muted-foreground"><Icon name="lock-keyhole" :size="22" /></span>
-        <h1 class="m-0 text-xl font-semibold">{{ t("g.outsideSchedule.title") }}</h1>
+      <div v-else-if="showOutsideSchedule" class="rise guest-card grid justify-items-center gap-3 rounded-3xl border bg-card p-8 text-center shadow-sm">
+        <span class="pop grid size-16 place-items-center rounded-full bg-muted text-muted-foreground"><Icon name="lock-keyhole" :size="22" /></span>
+        <h1 class="m-0 text-2xl font-semibold">{{ t("g.outsideSchedule.title") }}</h1>
         <p class="m-0 text-sm text-muted-foreground">{{ t("g.outsideSchedule.body") }}</p>
       </div>
-      <div v-else-if="showBindExpired" class="guest-card grid justify-items-center gap-3 rounded-2xl border bg-card p-6 text-center shadow-xs">
-        <span class="guest-icon denied grid size-11 place-items-center rounded-full bg-muted text-muted-foreground"><Icon name="clock-3" :size="22" /></span>
-        <h1 class="m-0 text-xl font-semibold">{{ t("g.bindExpiredTitle") }}</h1>
+      <div v-else-if="showBindExpired" class="rise guest-card grid justify-items-center gap-3 rounded-3xl border bg-card p-8 text-center shadow-sm">
+        <span class="pop grid size-16 place-items-center rounded-full bg-muted text-muted-foreground"><Icon name="calendar-clock" :size="22" /></span>
+        <h1 class="m-0 text-2xl font-semibold">{{ t("g.bindExpiredTitle") }}</h1>
         <p class="m-0 text-sm text-muted-foreground">{{ t("g.bindExpiredBody") }}</p>
       </div>
-      <div v-else-if="showTaken" class="guest-card grid justify-items-center gap-3 rounded-2xl border bg-card p-6 text-center shadow-xs">
-        <span class="guest-icon denied grid size-11 place-items-center rounded-full bg-muted text-muted-foreground"><Icon name="smartphone" :size="22" /></span>
-        <h1 class="m-0 text-xl font-semibold">{{ t("g.taken.title") }}</h1>
+      <div v-else-if="showTaken" class="rise guest-card grid justify-items-center gap-3 rounded-3xl border bg-card p-8 text-center shadow-sm">
+        <span class="pop grid size-16 place-items-center rounded-full bg-muted text-muted-foreground"><Icon name="smartphone" :size="22" /></span>
+        <h1 class="m-0 text-2xl font-semibold">{{ t("g.taken.title") }}</h1>
         <p class="m-0 text-sm text-muted-foreground">{{ t("g.taken.body") }}</p>
         <Button class="unlock-button w-full" type="button" @click="copyTakenMessage">
           <Icon name="copy" :size="17" /> {{ t("g.taken.copyAdminMsg") }}
@@ -1117,10 +1174,21 @@ async function retryGeoReading(): Promise<void> {
         />
       </div>
       <template v-else-if="showContent && info">
-        <div>
-          <h1 class="m-0 text-2xl font-semibold tracking-tight">{{ t("g.hello", { name: info.guestName }) }}</h1>
-          <p class="guest-lead mt-1 mb-0 text-sm text-muted-foreground">{{ t("g.lead") }}</p>
+        <div class="rise py-2">
+          <h1 class="m-0 text-3xl font-semibold tracking-tight">{{ t("g.hello", { name: info.guestName }) }}</h1>
+          <p class="guest-lead m-0 text-muted-foreground">{{ t("g.lead") }}</p>
         </div>
+        <section :aria-label="t('g.invitation.ends')" class="rise grid gap-3 rounded-3xl border bg-card p-5 shadow-sm" style="animation-delay: 40ms">
+          <div class="flex items-center gap-3">
+            <span class="soft grid size-10 place-items-center rounded-xl"><Icon name="calendar-clock" :size="20" /></span>
+            <div><p class="m-0 text-xs text-muted-foreground">{{ t("g.invitation.ends") }}</p><p class="m-0 font-semibold">{{ invitationEndsText }}</p></div>
+          </div>
+          <div v-if="invitationProgress !== null" class="h-1.5 overflow-hidden rounded-full bg-muted" role="img" :aria-label="invitationDaysText"><div class="h-full rounded-full bg-primary" :style="{ width: `${invitationProgress}%` }" /></div>
+          <div class="flex flex-wrap justify-between gap-3 text-xs text-muted-foreground">
+            <span>{{ invitationDaysText }}</span>
+            <span v-if="scheduleSummaryText" class="flex items-center gap-1"><Icon name="clock-3" :size="14" /> {{ scheduleSummaryText }}</span>
+          </div>
+        </section>
         <div v-if="info.hasGeo" class="guest-geo flex items-center gap-2 rounded-lg px-3 py-2.5 text-xs font-medium" :class="`geo-${geoStatus} ${geoStatus === 'denied' ? 'bg-destructive/10 text-destructive' : 'bg-secondary text-secondary-foreground'}`">
           <span v-if="geoStatus === 'loading'" class="scan-indicator" aria-hidden="true" />
           <Icon v-else-if="geoStatus === 'granted'" name="check" :size="15" />
@@ -1129,125 +1197,121 @@ async function retryGeoReading(): Promise<void> {
           <span :role="geoStatus === 'denied' ? 'alert' : 'status'">{{ geoBannerText }}</span>
           <Button v-if="geoStatus === 'denied'" variant="ghost" size="sm" class="text-button ml-auto" type="button" @click="requestGeo()">{{ t("g.geo.retry") }}</Button>
         </div>
-        <div v-if="showLinkWarning" class="guest-card grid gap-3 rounded-2xl border bg-card p-5 shadow-xs">
-          <div class="guest-card-head flex items-center gap-3">
-            <span class="guest-icon denied grid size-11 shrink-0 place-items-center rounded-full bg-muted text-muted-foreground"><Icon name="shield-check" :size="21" /></span>
-            <span class="grid"><strong class="text-sm">{{ t("g.unlinked.title") }}</strong><small class="text-xs text-muted-foreground">{{ t("g.unlinked.body") }}</small></span>
-          </div>
+        <div v-if="showLinkWarning" class="rise grid justify-items-center gap-4 rounded-3xl border bg-card p-6 text-center shadow-sm">
+          <span class="soft float grid size-16 place-items-center rounded-full"><Icon name="smartphone" :size="26" /></span>
+          <div><h2 class="m-0 text-2xl font-semibold">{{ t("g.unlinked.title") }}</h2><p class="m-0 mt-1 text-sm text-muted-foreground">{{ t("g.unlinked.body") }}</p></div>
           <Button class="unlock-button w-full" type="button" :disabled="linking || linkCooldownLeft > 0" @click="linkDevice()">
             <Icon name="key-round" :size="17" /> {{ linkCooldownLeft > 0 ? t("g.unlinked.wait", { n: linkCooldownLeft }) : linking ? t("g.pairing") : t("g.unlinked.link") }}
           </Button>
           <div v-if="linkError" class="guest-expiry guest-entity-msg guest-msg-error flex items-center gap-1.5 text-xs" role="alert"><span>{{ linkError }}</span></div>
         </div>
-        <div v-if="showMultiLink" class="guest-card grid gap-3 rounded-2xl border bg-card p-5 shadow-xs">
-          <div class="guest-card-head flex items-center gap-3">
-            <span class="guest-icon soft grid size-11 shrink-0 place-items-center rounded-full"><Icon name="key-round" :size="21" /></span>
-            <span class="grid"><strong class="text-sm">{{ t("g.multi.title") }}</strong><small class="text-xs text-muted-foreground">{{ t("g.multi.body") }}</small></span>
+        <div v-if="showMultiLink" class="rise grid justify-items-center gap-4 rounded-3xl border bg-card p-6 text-center shadow-sm">
+          <span class="soft float grid size-16 place-items-center rounded-full"><Icon name="key-round" :size="26" /></span>
+          <div><h2 class="m-0 text-2xl font-semibold">{{ t("g.multi.title") }}</h2><p class="m-0 mt-1 text-sm text-muted-foreground">{{ t("g.multi.body") }}</p></div>
+          <div class="grid w-full gap-3 text-left">
+            <label class="guest-pw-field grid gap-1.5 text-sm font-medium">{{ t("g.multi.pwLabel") }}
+              <Input
+                v-model="multiPassword"
+                class="md:text-[13px]"
+                :type="showMultiPw ? 'text' : 'password'"
+                autocomplete="current-password"
+                :placeholder="t('g.multi.pwPh')"
+                :aria-invalid="passwordInvalid ? 'true' : undefined"
+                :aria-describedby="passwordInvalid && linkError ? 'guest-pw-error' : undefined"
+                @input="passwordInvalid = false"
+                @keyup.enter="linkDevice(multiPassword)"
+              />
+            </label>
+            <Button
+              variant="ghost"
+              size="sm"
+              type="button"
+              class="guest-pw-toggle text-button justify-self-start px-0"
+              :aria-pressed="showMultiPw"
+              @click="showMultiPw = !showMultiPw"
+            >
+              {{ showMultiPw ? t("g.multi.pwHide") : t("g.multi.pwShow") }}
+            </Button>
+            <Button class="unlock-button w-full" type="button" :disabled="linking || linkCooldownLeft > 0 || !multiPassword" @click="linkDevice(multiPassword)">
+              <Icon name="key-round" :size="17" /> {{ linkCooldownLeft > 0 ? t("g.multi.wait", { n: linkCooldownLeft }) : linking ? t("g.pairing") : t("g.multi.link") }}
+            </Button>
+            <div v-if="linkError" id="guest-pw-error" class="guest-expiry guest-entity-msg guest-msg-error flex items-center gap-1.5 text-xs" role="alert"><span>{{ linkError }}</span></div>
           </div>
-          <label class="guest-pw-field grid gap-1.5 text-sm font-medium">{{ t("g.multi.pwLabel") }}
-            <Input
-              v-model="multiPassword"
-              class="md:text-[13px]"
-              :type="showMultiPw ? 'text' : 'password'"
-              autocomplete="current-password"
-              :placeholder="t('g.multi.pwPh')"
-              :aria-invalid="passwordInvalid ? 'true' : undefined"
-              :aria-describedby="passwordInvalid && linkError ? 'guest-pw-error' : undefined"
-              @input="passwordInvalid = false"
-              @keyup.enter="linkDevice(multiPassword)"
-            />
-          </label>
-          <Button
-            variant="ghost"
-            size="sm"
-            type="button"
-            class="guest-pw-toggle text-button justify-self-start px-0"
-            :aria-pressed="showMultiPw"
-            @click="showMultiPw = !showMultiPw"
-          >
-            {{ showMultiPw ? t("g.multi.pwHide") : t("g.multi.pwShow") }}
-          </Button>
-          <Button class="unlock-button w-full" type="button" :disabled="linking || linkCooldownLeft > 0 || !multiPassword" @click="linkDevice(multiPassword)">
-            <Icon name="key-round" :size="17" /> {{ linkCooldownLeft > 0 ? t("g.multi.wait", { n: linkCooldownLeft }) : linking ? t("g.pairing") : t("g.multi.link") }}
-          </Button>
-          <div v-if="linkError" id="guest-pw-error" class="guest-expiry guest-entity-msg guest-msg-error flex items-center gap-1.5 text-xs" role="alert"><span>{{ linkError }}</span></div>
         </div>
         <template v-if="showEntities">
-        <div v-for="entity in info!.entities" :key="entity.entity_id" class="guest-card grid gap-1 rounded-2xl border bg-card p-5 shadow-xs">
+        <article v-for="(entity, entityIndex) in info!.entities" :key="entity.entity_id" class="rise relative grid gap-4 overflow-hidden rounded-3xl border bg-card p-5 shadow-sm" :style="{ animationDelay: `${entityIndex * 80}ms` }">
           <div class="guest-card-head flex items-center gap-3">
-            <span class="guest-icon soft grid size-11 shrink-0 place-items-center rounded-full"><Icon :name="entityPres(entity).icon" :size="21" /></span>
-            <span class="grid min-w-0"><strong class="truncate text-sm">{{ entity.name }}</strong><span :class="`guest-ready tone-${entityPres(entity).tone} inline-flex items-center gap-1.5 text-xs`"><span class="live-dot" :class="{ 'is-unknown': !entityPres(entity).knownState }" /> {{ t(entityPres(entity).labelKey) }}</span></span>
-          </div>
-          <div v-if="isExhausted(entity)" class="guest-expiry flex items-center gap-1.5 text-xs text-muted-foreground"><span>{{ exhaustedText(entity) }}</span></div>
-          <div v-else-if="typeof entity.maxUses === 'number' && (entity.remaining ?? 0) > 0" class="guest-expiry flex items-center gap-1.5 text-xs text-muted-foreground"><span>{{ remainingText(entity) }}</span></div>
-          <button
-            v-if="sliderMode(entity.entity_id) === 'idle'"
-            :ref="(el) => { armButtonRefs[entity.entity_id] = el as HTMLButtonElement | null }"
-            class="unlock-button swap-in mt-[19px] mb-3 inline-flex h-[60px] w-full items-center justify-center gap-2 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground shadow-xs transition-colors hover:bg-primary/90 disabled:pointer-events-none disabled:opacity-50"
-            type="button"
-            :disabled="!!opening[entity.entity_id] || (!info.deviceRegistered && !linkDone) || (info.hasGeo && geoStatus !== 'granted') || isExhausted(entity) || openCooldownLeft > 0"
-            @click="armSlider(entity.entity_id)"
-          >
-            <Icon :name="entityPres(entity).icon" :size="17" /> {{ openCooldownLeft > 0 ? t("g.open.wait", { n: openCooldownLeft }) : t(entityPres(entity).actionLabelKey) }}
-          </button>
-          <template v-else-if="sliderMode(entity.entity_id) === 'armed' && !isExhausted(entity)">
-          <div
-            :ref="(el) => { sliderTrack[entity.entity_id] = el as HTMLElement | null }"
-            class="slide-track swap-in"
-            :class="{ sliding: !!sliding[entity.entity_id] }"
-            :style="{ '--slide-fill': `${slideFillWidth(entity.entity_id)}px` }"
-            @keydown.esc.prevent="cancelSlider(entity.entity_id)"
-          >
-            <div class="arm-timer" aria-hidden="true" :key="armEpoch[entity.entity_id] ?? 0"><span /></div>
-            <div class="slide-fill" :style="{ width: `${slideFillWidth(entity.entity_id)}px` }"></div>
-            <span class="slide-label" aria-hidden="true">{{ t("g.slide") }}</span>
-            <span class="slide-label slide-label-fill" aria-hidden="true">{{ t("g.slide") }}</span>
-            <div
-              :ref="(el) => { sliderKnobRefs[entity.entity_id] = el as HTMLElement | null }"
-              class="slide-knob"
-              :class="{ busy: !!opening[entity.entity_id] }"
-              :style="{ transform: `translateX(${slideX[entity.entity_id] ?? 0}px)` }"
-              :tabindex="opening[entity.entity_id] ? -1 : 0"
-              role="slider"
-              :aria-label="t('g.slide')"
-              :aria-busy="!!opening[entity.entity_id]"
-              :aria-disabled="opening[entity.entity_id] ? 'true' : undefined"
-              :aria-valuemin="0"
-              :aria-valuemax="100"
-              :aria-valuenow="slidePercent(entity.entity_id)"
-              :aria-valuetext="`${slidePercent(entity.entity_id)}%`"
-              @keydown="(e) => slideKeydown(entity.entity_id, e)"
-              @pointerdown="(e) => slideStart(entity.entity_id, e)"
-              @pointermove="(e) => slideMove(entity.entity_id, e)"
-              @pointerup="() => slideEnd(entity.entity_id)"
-              @pointercancel="() => slideEnd(entity.entity_id)"
-            >
-              <span v-if="!!opening[entity.entity_id]" class="slide-spinner" aria-hidden="true" />
-              <Icon v-else name="arrow-right" :size="20" />
+            <span class="relative grid size-12 shrink-0 place-items-center rounded-2xl transition-colors duration-300" :class="sliderMode(entity.entity_id) === 'opened' ? 'bg-green-700 text-white' : 'soft'">
+              <template v-if="sliderMode(entity.entity_id) === 'opened'"><i class="ring-out" /><i class="ring-out [animation-delay:.3s]" /></template>
+              <Icon :name="entityPres(entity).icon" :size="22" :class="sliderMode(entity.entity_id) === 'opened' ? 'swing' : ''" />
+            </span>
+            <div class="min-w-0">
+              <h2 class="m-0 text-lg font-semibold">{{ entity.name }}</h2>
+              <p class="m-0 text-xs text-muted-foreground" role="status">{{ doorStatusText(entity) }}</p>
             </div>
           </div>
-          <Button
-            variant="ghost"
-            size="sm"
-            type="button"
-            class="slide-cancel swap-in text-button justify-self-start"
-            :disabled="!!opening[entity.entity_id]"
-            @click="cancelSlider(entity.entity_id)"
-            @keydown.esc.prevent="cancelSlider(entity.entity_id)"
-          >
-            {{ t("g.slideCancel") }}
-          </Button>
-          </template>
-          <button
-            v-else
-            :ref="(el) => { openedButtonRefs[entity.entity_id] = el as HTMLButtonElement | null }"
-            class="unlock-button swap-in mt-[19px] mb-3 inline-flex h-[60px] w-full items-center justify-center gap-2 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground shadow-xs transition-colors hover:bg-primary/90"
-            type="button"
-            tabindex="-1"
-            aria-disabled="true"
-          >
-            <Icon name="check" :size="17" /> {{ t("g.openedBtn") }}
-          </button>
+          <div v-if="typeof entity.maxUses === 'number' && entity.remaining != null" class="grid gap-1.5">
+            <div v-if="entity.maxUses <= 12" class="flex gap-1" role="img" :aria-label="t('g.door.usedOf', { used: entity.maxUses - entity.remaining, max: entity.maxUses })">
+              <span v-for="i in entity.maxUses" :key="i" class="h-1.5 flex-1 rounded-full transition-colors duration-500" :class="i <= entity.remaining! ? 'bg-primary' : 'bg-muted'" />
+            </div>
+            <div v-else class="h-1.5 overflow-hidden rounded-full bg-muted" role="img" :aria-label="t('g.door.usedOf', { used: entity.maxUses - entity.remaining, max: entity.maxUses })"><div class="h-full rounded-full bg-primary transition-all duration-500" :style="{ width: `${(entity.remaining / entity.maxUses) * 100}%` }" /></div>
+            <p class="m-0 text-xs text-muted-foreground">{{ t("g.door.usedOf", { used: entity.maxUses - entity.remaining, max: entity.maxUses }) }}<template v-if="resetKind(entity)"> · {{ t("g.door.renews", { date: nextResetLabel(entity) }) }}</template></p>
+          </div>
+          <p v-if="isExhausted(entity)" class="m-0 rounded-full bg-muted p-5 text-center text-sm text-muted-foreground">{{ exhaustedText(entity) }}</p>
+          <div v-else class="grid gap-1">
+            <div
+              :ref="(el) => { sliderTrack[entity.entity_id] = el as HTMLElement | null }"
+              class="slide-track relative h-[68px] overflow-hidden rounded-full select-none"
+              :class="sliderMode(entity.entity_id) === 'opened' ? 'bg-green-700' : sliderMode(entity.entity_id) === 'error' ? 'shake bg-muted' : 'bg-muted'"
+              @keydown.esc.prevent="cancelSlider(entity.entity_id)"
+            >
+              <div v-if="sliderMode(entity.entity_id) === 'armed'" class="slide-fill absolute inset-y-0 left-0 rounded-full bg-primary/15" :class="sliding[entity.entity_id] ? '' : 'transition-all duration-500 ease-[cubic-bezier(.3,1.5,.5,1)]'" :style="{ width: `calc(${slideP[entity.entity_id] ?? 0} * (100% - 68px) + 68px)`, opacity: opening[entity.entity_id] ? 0 : 1 }" />
+              <span class="slide-label absolute inset-0 grid place-items-center pl-10 text-sm font-medium" :class="sliderMode(entity.entity_id) === 'opened' ? 'pop text-white' : 'text-muted-foreground'" :style="{ opacity: sliderMode(entity.entity_id) === 'opened' || sliderMode(entity.entity_id) === 'error' ? 1 : Math.max(0, 1 - (slideP[entity.entity_id] ?? 0) * 1.4), transition: 'opacity .3s' }" aria-hidden="true">
+                <template v-if="sliderMode(entity.entity_id) === 'opened'">{{ t("g.door.opened") }}</template>
+                <template v-else-if="opening[entity.entity_id]">{{ t("g.opening") }}</template>
+                <template v-else-if="sliderMode(entity.entity_id) === 'error'">{{ t("g.door.couldNotOpen") }}</template>
+                <span v-else class="nudge flex items-center gap-2">{{ t("g.slide") }}<Icon name="arrow-right" :size="16" /></span>
+              </span>
+              <button
+                v-if="sliderMode(entity.entity_id) === 'idle'"
+                :ref="(el) => { armButtonRefs[entity.entity_id] = el as HTMLButtonElement | null }"
+                class="pop absolute top-1.5 grid h-14 place-items-center rounded-full bg-primary px-4 text-primary-foreground shadow-md transition-all duration-500 ease-[cubic-bezier(.3,1.5,.5,1)] disabled:pointer-events-none disabled:opacity-50"
+                style="left: 6px; width: calc(100% - 12px)"
+                type="button"
+                :disabled="!!opening[entity.entity_id] || (!info.deviceRegistered && !linkDone) || (info.hasGeo && geoStatus !== 'granted') || openCooldownLeft > 0"
+                @click="armSlider(entity.entity_id)"
+              >
+                <span class="flex items-center gap-2 font-medium whitespace-nowrap"><Icon name="lock-keyhole" :size="20" />{{ openCooldownLeft > 0 ? t("g.open.wait", { n: openCooldownLeft }) : t(entityPres(entity).actionLabelKey) }}</span>
+              </button>
+              <div
+                v-else
+                :ref="(el) => { sliderKnobRefs[entity.entity_id] = el as HTMLElement | null }"
+                class="slide-knob absolute top-1.5 grid size-14 cursor-pointer touch-none place-items-center overflow-hidden rounded-full shadow-md outline-none focus-visible:ring-4 focus-visible:ring-ring/40 active:cursor-grabbing"
+                :class="[sliderMode(entity.entity_id) === 'opened' ? 'bg-white text-green-700' : 'bg-primary text-primary-foreground', sliding[entity.entity_id] ? 'scale-105' : 'transition-all duration-500 ease-[cubic-bezier(.3,1.5,.5,1)]']"
+                :style="{ left: `calc(6px + ${slideP[entity.entity_id] ?? 0} * (100% - 68px))` }"
+                :tabindex="opening[entity.entity_id] ? -1 : 0"
+                role="slider"
+                :aria-label="t('g.slide')"
+                :aria-busy="!!opening[entity.entity_id]"
+                :aria-disabled="opening[entity.entity_id] ? 'true' : undefined"
+                :aria-valuemin="0"
+                :aria-valuemax="100"
+                :aria-valuenow="slidePercent(entity.entity_id)"
+                :aria-valuetext="`${slidePercent(entity.entity_id)}%`"
+                @keydown="(e) => slideKeydown(entity.entity_id, e)"
+                @pointerdown="(e) => slideStart(entity.entity_id, e)"
+                @pointermove="(e) => slideMove(entity.entity_id, e)"
+                @pointerup="() => slideEnd(entity.entity_id)"
+                @pointercancel="() => slideEnd(entity.entity_id)"
+              >
+                <span v-if="!!opening[entity.entity_id]" class="slide-spinner animate-spin"><Icon name="loader-circle" :size="20" /></span>
+                <Icon v-else-if="sliderMode(entity.entity_id) === 'opened'" name="check" :size="20" class="pop" />
+                <Icon v-else-if="sliderMode(entity.entity_id) === 'error'" name="x" :size="20" />
+                <Icon v-else name="arrow-right" :size="20" class="pop" />
+              </div>
+            </div>
+            <button v-if="sliderMode(entity.entity_id) === 'armed' && !opening[entity.entity_id]" type="button" class="h-6 justify-self-start text-xs text-muted-foreground underline-offset-4 transition-all duration-300 hover:underline" @click="cancelSlider(entity.entity_id)">{{ t("g.slideCancel") }}</button>
+          </div>
           <div
             v-if="entityMessages[entity.entity_id]"
             class="guest-expiry guest-entity-msg flex items-center gap-1.5"
@@ -1256,9 +1320,9 @@ async function retryGeoReading(): Promise<void> {
           >
             <span>{{ entityMessages[entity.entity_id]!.text }}</span>
           </div>
-        </div>
+          <div v-if="sliderMode(entity.entity_id) === 'opened'" class="drain absolute bottom-0 left-0 h-1 bg-green-700" />
+        </article>
         </template>
-        <div v-if="localizedExpiryLabel" class="guest-expiry guest-expiry-page flex items-center justify-center gap-1.5 text-xs text-muted-foreground"><Icon name="clock-3" :size="14" /><span>{{ localizedExpiryLabel }}</span></div>
         <div class="guest-trust flex items-center gap-3 rounded-2xl border bg-card p-4 shadow-xs">
           <span class="trust-mark grid size-8 shrink-0 place-items-center rounded-full bg-secondary text-secondary-foreground"><Icon name="check" :size="14" /></span>
           <span class="grid text-sm"
