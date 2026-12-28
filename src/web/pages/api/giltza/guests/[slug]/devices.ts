@@ -13,6 +13,7 @@ import { notifyFirstDeviceBind } from "@/shared/admin-notify";
 import { parseUserAgent } from "@/shared/user-agent";
 import { isFromHa, getAdminUserId } from "@/shared/admin-auth";
 import { isFirstBindExpired } from "@/shared/guest-api";
+import { isUniqueViolation, withGuestBindLock } from "@/shared/guest-bind-lock";
 import { deviceBindRateLimiter, guestPasswordGlobalRateLimiter, guestPasswordRateLimiter } from "@/shared/rate-limit";
 
 const limiter = deviceBindRateLimiter;
@@ -111,7 +112,7 @@ export const DELETE: APIRoute = async ({ params, request, cookies, clientAddress
  * se permite un número ilimitado de devices (cada uno con password).
  * El admin puede desvincular desde la consola.
  */
-export const POST: APIRoute = async ({ params, request, clientAddress }) => {
+const postDevices: APIRoute = async ({ params, request, clientAddress }) => {
   await ensureTrustedProxies();
   const ip = getClientIp(request, clientAddress);
   const limited = limiter.check(`guest-device:${ip}`);
@@ -196,10 +197,21 @@ export const POST: APIRoute = async ({ params, request, clientAddress }) => {
     }
   }
 
-  await registerDevice(slug, raw, {
-    ip,
-    userAgent: request.headers.get("user-agent"),
-  });
+  try {
+    await registerDevice(slug, raw, {
+      ip,
+      userAgent: request.headers.get("user-agent"),
+    });
+  } catch (e) {
+    // T3 backstop (cross-process twin outside the in-process lock): a
+    // uniqueness loss on (guest_slug, device_hash) is already-bound, never
+    // a 500 — same key reads back as idempotent success, anything else 409.
+    if (!isUniqueViolation(e)) throw e;
+    if (await isDeviceRegistered(slug, raw)) {
+      return json({ success: true, already: true }, 200);
+    }
+    return json({ error: "This access is already linked to another device", code: "device_already_registered" }, 409);
+  }
   // B08: first bind of this link (0 -> 1) notifies the admin exactly once;
   // repeat posts of the same key return earlier with `already: true`, and
   // multi-device additions (bound >= 1) never re-fire this event.
@@ -207,4 +219,16 @@ export const POST: APIRoute = async ({ params, request, clientAddress }) => {
     await notifyFirstDeviceBind(slug);
   }
   return json({ success: true }, 201);
+};
+
+/**
+ * T3: serialize the whole check+register section per slug. The twin re-reads
+ * `bound` inside the lock, so exactly one concurrent first bind wins (201)
+ * and the other gets the normal already-bound outcome (409, or idempotent
+ * 200 `already: true` for the same key) instead of both registering.
+ */
+export const POST: APIRoute = async (ctx) => {
+  const slug = (ctx as { params?: { slug?: string } }).params?.slug;
+  if (!slug) return postDevices(ctx);
+  return withGuestBindLock(slug, () => postDevices(ctx));
 };

@@ -829,13 +829,23 @@ export async function registerDevice(
     .where(and(eq(guestDevicesTable.guestSlug, guestSlug), eq(guestDevicesTable.deviceHash, deviceHash)))
     .limit(1);
   if (existing.length === 0) {
-    await db.insert(guestDevicesTable).values({
-      guestSlug,
-      deviceHash,
-      label,
-      ip,
-      userAgent,
-    });
+    try {
+      await db.insert(guestDevicesTable).values({
+        guestSlug,
+        deviceHash,
+        label,
+        ip,
+        userAgent,
+      });
+    } catch (e) {
+      // T3: a concurrent same-key bind (e.g. from another process, outside
+      // the per-slug in-process lock) can win the UNIQUE(guest_slug,
+      // device_hash) race between the check above and this insert. That is
+      // the idempotent already-bound case, not a 500: fall through and
+      // return the winner's row below.
+      const msg = `${e instanceof Error ? e.message : String(e)} ${(e as { code?: unknown; cause?: unknown })?.code ?? ""} ${((e as { cause?: unknown })?.cause instanceof Error ? ((e as { cause?: Error }).cause.message) : "")}`;
+      if (!/unique|constraint|duplicate|23505/i.test(msg)) throw e;
+    }
   }
   const rows = await db
     .select()

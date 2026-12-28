@@ -12,6 +12,7 @@ import {
 import { notifyFirstDeviceBind } from "@/shared/admin-notify";
 import { ensureTrustedProxies, getClientIp, json } from "@/shared/giltza";
 import { isFirstBindExpired } from "@/shared/guest-api";
+import { isUniqueViolation, withGuestBindLock } from "@/shared/guest-bind-lock";
 import { parseUserAgent } from "@/shared/user-agent";
 import { deviceBindRateLimiter } from "@/shared/rate-limit";
 import { verifyAuthentication, verifyRegistration, WebAuthnError } from "@/shared/webauthn";
@@ -30,7 +31,7 @@ import { verifyAuthentication, verifyRegistration, WebAuthnError } from "@/share
  *   that proof enrollment is refused, so a leaked link cannot be used to
  *   register an attacker's passkey on a new device.
  */
-export const POST: APIRoute = async ({ params, request, clientAddress }) => {
+const postRegister: APIRoute = async ({ params, request, clientAddress }) => {
   await ensureTrustedProxies();
   const ip = getClientIp(request, clientAddress);
   const limited = deviceBindRateLimiter.check(`webauthn-reg:${ip}`);
@@ -139,6 +140,16 @@ export const POST: APIRoute = async ({ params, request, clientAddress }) => {
     return json({ error: "This passkey is already registered", code: "passkey_already_registered" }, 409);
   }
 
+  // T3 belt-and-braces (the per-slug lock above already serializes this
+  // in-process): a first-bind attempt that started at enrolled==0 must
+  // never insert once another credential exists for the slug.
+  if (enrolled === 0 && (await countGuestCredentials(slug)) > 0) {
+    return json(
+      { error: "This access already has a passkey enrolled", code: "passkey_existing_required" },
+      403,
+    );
+  }
+
   const { browser, os } = parseUserAgent(request.headers.get("user-agent") ?? "");
   const label = `${browser} · ${os}`.trim().slice(0, 120) || null;
 
@@ -154,7 +165,9 @@ export const POST: APIRoute = async ({ params, request, clientAddress }) => {
       label,
     });
   } catch (e) {
-    if (/unique/i.test(e instanceof Error ? `${e.message} ${(e as { cause?: unknown }).cause ?? ""}` : "")) {
+    // T3: a lost uniqueness race (same credentialId inserted by a twin,
+    // in-process or cross-process) is already-registered, never a 500.
+    if (isUniqueViolation(e)) {
       return json({ error: "This passkey is already registered", code: "passkey_already_registered" }, 409);
     }
     throw e;
@@ -173,4 +186,17 @@ export const POST: APIRoute = async ({ params, request, clientAddress }) => {
     }
   }
   return json({ success: true, credentialId: verified.credentialId }, 201);
+};
+
+/**
+ * T3: same per-slug lock as the legacy device bind (shared module, so a
+ * deviceKey bind and a passkey enrollment for the same slug also serialize
+ * against each other). The twin re-reads `enrolled` inside the lock:
+ * exactly one concurrent first enrollment wins; the other falls into the
+ * already-enrolled branch and is refused without storing anything.
+ */
+export const POST: APIRoute = async (ctx) => {
+  const slug = (ctx as { params?: { slug?: string } }).params?.slug;
+  if (!slug) return postRegister(ctx);
+  return withGuestBindLock(slug, () => postRegister(ctx));
 };
