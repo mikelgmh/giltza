@@ -1,0 +1,72 @@
+import type { APIRoute } from "astro";
+import { IS_ADDON } from "@/env";
+import { requireLocalAdminSession } from "@/shared/admin-auth";
+import { getSoleLocalAccountRow } from "@/db/local-account";
+import { createAdminCredential, getAdminCredentialByCredentialId } from "@/db/admin-passkeys";
+import { parseUserAgent } from "@/shared/user-agent";
+import { json } from "@/shared/giltza";
+import { verifyAdminRegistration, WebAuthnError } from "@/shared/webauthn";
+
+/**
+ * POST /api/giltza/auth/passkeys/register — verify a passkey attestation
+ * and store its public key for the local administrator. Requires a valid
+ * local admin session (standalone only). Only the public key is stored.
+ */
+export const POST: APIRoute = async ({ request, cookies }) => {
+  if (IS_ADDON) {
+    return json({ error: "Passkeys are not needed in add-on mode (open via Ingress)", code: "not_needed" }, 400);
+  }
+  const guard = await requireLocalAdminSession(cookies);
+  if (guard) return guard;
+
+  const row = await getSoleLocalAccountRow().catch(() => null);
+  if (!row) {
+    return json({ error: "No local administrator account exists", code: "not_needed" }, 400);
+  }
+
+  let body: any = {};
+  try {
+    body = await request.json();
+  } catch {
+    return json({ error: "Invalid JSON body", code: "invalid_body" }, 400);
+  }
+  const response = body?.response ?? body?.webauthn;
+  if (!response || typeof response !== "object") {
+    return json({ error: "Passkey registration required", code: "passkey_required" }, 403);
+  }
+
+  let verified;
+  try {
+    verified = await verifyAdminRegistration({ username: row.username, response });
+  } catch (e) {
+    const code = e instanceof WebAuthnError ? e.code : "passkey_invalid";
+    return json({ error: "Passkey registration could not be verified", code }, 403);
+  }
+
+  if (await getAdminCredentialByCredentialId(verified.credentialId)) {
+    return json({ error: "This passkey is already registered", code: "passkey_already_registered" }, 409);
+  }
+
+  const customLabel = typeof body?.label === "string" ? body.label.trim().slice(0, 120) : "";
+  const { browser, os } = parseUserAgent(request.headers.get("user-agent") ?? "");
+  const label = customLabel || (`${browser} · ${os}`.trim().slice(0, 120) || null);
+
+  try {
+    await createAdminCredential({
+      username: row.username,
+      credentialId: verified.credentialId,
+      publicKey: verified.publicKey,
+      counter: verified.counter,
+      transports: verified.transports,
+      deviceType: verified.deviceType,
+      backedUp: verified.backedUp,
+      label,
+    });
+  } catch (e) {
+    if (/unique/i.test(e instanceof Error ? `${e.message} ${(e as { cause?: unknown }).cause ?? ""}` : "")) {
+      return json({ error: "This passkey is already registered", code: "passkey_already_registered" }, 409);
+    }
+    throw e;
+  }
+  return json({ success: true, credentialId: verified.credentialId }, 201);
+};

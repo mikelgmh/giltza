@@ -62,6 +62,12 @@ async function values(redacted = false): Promise<{ complete: boolean; missing: s
       suggestedProxy,
       managedByAddon: eff.managedByAddon,
       localAccountSet: await localAccountSet(),
+      oidcEnabled: redacted ? false : eff.oidcEnabled,
+      oidcIssuerUrl: redacted ? "" : eff.oidcIssuerUrl,
+      oidcClientId: redacted ? "" : eff.oidcClientId,
+      oidcClientSecretSet: redacted ? false : !!eff.oidcClientSecret,
+      oidcLinked: redacted ? false : !!eff.oidcLinkedSub,
+      oidcLinkedEmail: redacted ? "" : eff.oidcLinkedEmail,
     },
   };
 }
@@ -125,6 +131,27 @@ export const PUT: APIRoute = async ({ request, cookies, clientAddress }) => {
     );
   }
 
+  // ── OIDC completeness: enabling Pocket ID requires the full trio
+  // (issuer + client id + secret) after merging with what's stored.
+  // Linking a Pocket ID identity is a separate step (dedicated endpoint).
+  {
+    const candEnabled = value.oidcEnabled ?? eff.oidcEnabled;
+    const candIssuer = value.oidcIssuerUrl ?? eff.oidcIssuerUrl;
+    const candClientId = value.oidcClientId ?? eff.oidcClientId;
+    const candSecret = value.oidcClientSecret ?? eff.oidcClientSecret;
+    if (candEnabled && (!candIssuer || !candClientId || !candSecret)) {
+      const field = !candIssuer ? "oidcIssuerUrl" : !candClientId ? "oidcClientId" : "oidcClientSecret";
+      return json(
+        {
+          error: "To enable Pocket ID sign-in, set the issuer URL, client ID and client secret",
+          code: "invalid_body",
+          field,
+        },
+        400,
+      );
+    }
+  }
+
   // ── Probes (before saving anything: all-or-nothing) ──
   let haVersion: string | undefined;
   if (value.haUrl !== undefined || value.haToken !== undefined) {
@@ -168,6 +195,18 @@ export const PUT: APIRoute = async ({ request, cookies, clientAddress }) => {
   }
   if (value.trustedProxies !== undefined) {
     await setConfig("trusted_proxies", value.trustedProxies);
+  }
+  if (value.oidcEnabled !== undefined) {
+    await setConfig("oidc_enabled", value.oidcEnabled ? "1" : "0");
+  }
+  if (value.oidcIssuerUrl !== undefined) {
+    await setConfig("oidc_issuer_url", value.oidcIssuerUrl);
+  }
+  if (value.oidcClientId !== undefined) {
+    await setConfig("oidc_client_id", value.oidcClientId);
+  }
+  if (value.oidcClientSecret !== undefined) {
+    await setConfig("oidc_client_secret", value.oidcClientSecret);
   }
   // Any successful save (wizard or Ajustes, even with an empty URL) counts
   // as "operator went through setup": the first-run wizard won't nag again.

@@ -77,6 +77,21 @@ export const localAccounts = pgTable("local_accounts", {
   createdAt: text("created_at").notNull().default(sql`TO_CHAR(NOW(), 'YYYY-MM-DD HH24:MI:SS')`),
 });
 
+// WebAuthn credentials for the standalone local administrator (see schema-sqlite).
+export const adminCredentials = pgTable("admin_credentials", {
+  id: serial("id").primaryKey(),
+  username: text("username").notNull(),
+  credentialId: text("credential_id").notNull().unique(),
+  publicKey: text("public_key").notNull(),
+  counter: integer("counter").notNull().default(0),
+  transports: text("transports"),
+  deviceType: text("device_type"),
+  backedUp: integer("backed_up").notNull().default(0),
+  label: text("label"),
+  createdAt: text("created_at").notNull().default(sql`TO_CHAR(NOW(), 'YYYY-MM-DD HH24:MI:SS')`),
+  lastUsedAt: text("last_used_at"),
+});
+
 // API tokens for programmatic access (Home Assistant integration, scripts):
 // only the SHA-256 hash of the plaintext token is stored (never reversible);
 // `prefix` keeps the first characters for display in the admin UI.

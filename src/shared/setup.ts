@@ -1,6 +1,7 @@
 import { IS_ADDON, explicitEntry } from "@/env";
 import { validateLocalAccountFields } from "./local-account";
 import { normalizeTrustedProxies } from "./trusted-proxies";
+import { normalizeOidcIssuer, type OidcRelyingPartyConfig } from "./oidc";
 import { HA_TIMEOUTS } from "./ha-client";
 
 export type ConfigSource = "env" | "options" | "db" | "none";
@@ -13,6 +14,15 @@ export interface ExplicitConfig {
   externalUrl: string;
   externalUrlSource: ConfigSource;
   managedByAddon: boolean;
+  /** OIDC (Pocket ID) explicit env values; optional for legacy callers/tests. */
+  oidcEnabled?: boolean;
+  oidcEnabledSource?: ConfigSource;
+  oidcIssuerUrl?: string;
+  oidcIssuerUrlSource?: ConfigSource;
+  oidcClientId?: string;
+  oidcClientIdSource?: ConfigSource;
+  oidcClientSecret?: string;
+  oidcClientSecretSource?: ConfigSource;
 }
 
 export interface EffectiveConfig {
@@ -23,7 +33,15 @@ export interface EffectiveConfig {
   /** True once the operator saved through the wizard or Ajustes (even skipping the URL). */
   setupSeen: boolean;
   managedByAddon: boolean;
-  sources: Record<"haUrl" | "haToken" | "externalUrl" | "trustedProxies", ConfigSource>;
+  sources: Record<"haUrl" | "haToken" | "externalUrl" | "trustedProxies" | "oidcEnabled" | "oidcIssuerUrl" | "oidcClientId" | "oidcClientSecret", ConfigSource>;
+  /** OIDC (Pocket ID) relying-party config. The linked identity is DB-only:
+   *  linking is a deliberate in-app action, never an env declaration. */
+  oidcEnabled: boolean;
+  oidcIssuerUrl: string;
+  oidcClientId: string;
+  oidcClientSecret: string;
+  oidcLinkedSub: string;
+  oidcLinkedEmail: string;
 }
 
 /** Explicit operator config (environment variables), as resolved today. */
@@ -35,6 +53,14 @@ export function readExplicitConfig(): ExplicitConfig {
       ? { value: process.env.SUPERVISOR_TOKEN as string, source: "env" as const }
       : { value: "", source: "none" as const };
   const external = explicitEntry("EXTERNAL_URL");
+  const oidcIssuer = explicitEntry("OIDC_ISSUER_URL");
+  const oidcClientId = explicitEntry("OIDC_CLIENT_ID");
+  const oidcSecret = explicitEntry("OIDC_CLIENT_SECRET");
+  const oidcEnabledEnv = explicitEntry("OIDC_ENABLED");
+  const oidcEnabled =
+    oidcEnabledEnv.source === "env"
+      ? ["1", "true", "yes"].includes(oidcEnabledEnv.value.trim().toLowerCase())
+      : undefined;
   return {
     haUrl: haUrl.value,
     haUrlSource: haUrl.source,
@@ -43,6 +69,14 @@ export function readExplicitConfig(): ExplicitConfig {
     externalUrl: external.value.replace(/\/+$/, ""),
     externalUrlSource: external.source,
     managedByAddon: IS_ADDON,
+    oidcEnabled,
+    oidcEnabledSource: oidcEnabledEnv.source,
+    oidcIssuerUrl: oidcIssuer.value,
+    oidcIssuerUrlSource: oidcIssuer.source,
+    oidcClientId: oidcClientId.value,
+    oidcClientIdSource: oidcClientId.source,
+    oidcClientSecret: oidcSecret.value,
+    oidcClientSecretSource: oidcSecret.source,
   };
 }
 
@@ -62,14 +96,20 @@ export async function getEffectiveConfig(
   let db: Record<string, string | null> = {};
   try {
     const { getConfig } = await import("@/db/config");
-    const [haUrl, haToken, externalUrl, trustedProxies, setupSeen] = await Promise.all([
+    const [haUrl, haToken, externalUrl, trustedProxies, setupSeen, oidcEnabled, oidcIssuerUrl, oidcClientId, oidcClientSecret, oidcLinkedSub, oidcLinkedEmail] = await Promise.all([
       getConfig("ha_url"),
       getConfig("ha_token"),
       getConfig("external_url"),
       getConfig("trusted_proxies"),
       getConfig("setup_seen"),
+      getConfig("oidc_enabled"),
+      getConfig("oidc_issuer_url"),
+      getConfig("oidc_client_id"),
+      getConfig("oidc_client_secret"),
+      getConfig("oidc_linked_sub"),
+      getConfig("oidc_linked_email"),
     ]);
-    db = { ha_url: haUrl, ha_token: haToken, external_url: externalUrl, trusted_proxies: trustedProxies, setup_seen: setupSeen };
+    db = { ha_url: haUrl, ha_token: haToken, external_url: externalUrl, trusted_proxies: trustedProxies, setup_seen: setupSeen, oidc_enabled: oidcEnabled, oidc_issuer_url: oidcIssuerUrl, oidc_client_id: oidcClientId, oidc_client_secret: oidcClientSecret, oidc_linked_sub: oidcLinkedSub, oidc_linked_email: oidcLinkedEmail };
   } catch {
     db = {};
   }
@@ -92,6 +132,14 @@ export async function getEffectiveConfig(
   const externalUrl = extRaw.value.replace(/\/+$/, "");
   const trustRaw = (db.trusted_proxies ?? "").trim();
 
+  // OIDC (Pocket ID): env wins for issuer/client id/secret/enabled; the
+  // DB fills the gaps (Ajustes). The linked identity is DB-only.
+  const oidcIssuerRaw = pick(explicit.oidcIssuerUrl ?? "", db.oidc_issuer_url ?? null);
+  const oidcClientIdRaw = pick(explicit.oidcClientId ?? "", db.oidc_client_id ?? null);
+  const oidcSecretRaw = pick(explicit.oidcClientSecret ?? "", db.oidc_client_secret ?? null);
+  const oidcEnabled =
+    explicit.oidcEnabled !== undefined ? explicit.oidcEnabled : (db.oidc_enabled ?? null) === "1";
+
   return {
     haUrl,
     haToken,
@@ -104,7 +152,29 @@ export async function getEffectiveConfig(
       haToken: haTokenSource,
       externalUrl: extRaw.fromDb ? "db" : explicit.externalUrlSource === "none" ? "none" : explicit.externalUrlSource,
       trustedProxies: trustRaw ? "db" : "none",
+      oidcEnabled: explicit.oidcEnabled !== undefined ? (explicit.oidcEnabledSource ?? "env") : (db.oidc_enabled ?? null) === "1" ? "db" : "none",
+      oidcIssuerUrl: oidcIssuerRaw.fromDb ? "db" : explicit.oidcIssuerUrlSource === "none" || explicit.oidcIssuerUrlSource === undefined ? "none" : explicit.oidcIssuerUrlSource,
+      oidcClientId: oidcClientIdRaw.fromDb ? "db" : explicit.oidcClientIdSource === "none" || explicit.oidcClientIdSource === undefined ? "none" : explicit.oidcClientIdSource,
+      oidcClientSecret: oidcSecretRaw.fromDb ? "db" : explicit.oidcClientSecretSource === "none" || explicit.oidcClientSecretSource === undefined ? "none" : explicit.oidcClientSecretSource,
     },
+    oidcEnabled,
+    oidcIssuerUrl: normalizeOidcIssuer(oidcIssuerRaw.value),
+    oidcClientId: oidcClientIdRaw.value.trim(),
+    oidcClientSecret: oidcSecretRaw.value,
+    oidcLinkedSub: (db.oidc_linked_sub ?? "").trim(),
+    oidcLinkedEmail: (db.oidc_linked_email ?? "").trim(),
+  };
+}
+
+/** Map the effective config onto the OIDC relying-party shape (`@/shared/oidc`). */
+export function toOidcRelyingPartyConfig(eff: EffectiveConfig): OidcRelyingPartyConfig {
+  return {
+    enabled: eff.oidcEnabled,
+    issuerUrl: eff.oidcIssuerUrl,
+    clientId: eff.oidcClientId,
+    clientSecret: eff.oidcClientSecret,
+    linkedSub: eff.oidcLinkedSub,
+    linkedEmail: eff.oidcLinkedEmail,
   };
 }
 
@@ -124,6 +194,15 @@ export interface SetupValues {
   managedByAddon: boolean;
   /** Standalone only: whether a local administrator account exists yet. */
   localAccountSet: boolean;
+  /** OIDC (Pocket ID) config for Ajustes. The client secret is never
+   *  returned — only whether one is stored (`oidcClientSecretSet`). */
+  oidcEnabled: boolean;
+  oidcIssuerUrl: string;
+  oidcClientId: string;
+  oidcClientSecretSet: boolean;
+  /** Whether a Pocket ID identity is linked to the local admin. */
+  oidcLinked: boolean;
+  oidcLinkedEmail: string;
 }
 
 /**
@@ -160,6 +239,13 @@ export interface SetupInput {
   haToken?: string;
   externalUrl?: string;
   trustedProxies?: string;
+  /** OIDC (Pocket ID): write-only secret — present + non-empty replaces
+   *  the stored one; absent keeps it. Linked identity is managed by the
+   *  dedicated link/unlink endpoints, never here. */
+  oidcEnabled?: boolean;
+  oidcIssuerUrl?: string;
+  oidcClientId?: string;
+  oidcClientSecret?: string;
   /** Local administrator fields: validated here so malformed pairs get
    *  field-level errors, but the setup PUT itself refuses them — the
    *  account is created only by POST /auth/create-local-account
@@ -199,7 +285,7 @@ export function validateSetupInput(
   const b = body as Record<string, unknown>;
   const errors: SetupFieldError[] = [];
   const value: SetupInput = {};
-  const provided = ["haUrl", "haToken", "externalUrl", "trustedProxies", "localUsername", "localPassword"].filter(
+  const provided = ["haUrl", "haToken", "externalUrl", "trustedProxies", "oidcEnabled", "oidcIssuerUrl", "oidcClientId", "oidcClientSecret", "localUsername", "localPassword"].filter(
     (k) => b[k] !== undefined,
   );
   if (provided.length === 0) {
@@ -235,6 +321,38 @@ export function validateSetupInput(
     if (accErrors.length === 0) {
       value.localUsername = (b.localUsername as string).trim();
       value.localPassword = b.localPassword as string;
+    }
+  }
+  if (b.oidcEnabled !== undefined) {
+    if (typeof b.oidcEnabled !== "boolean") {
+      errors.push({ field: "oidcEnabled", message: "oidcEnabled must be a boolean" });
+    } else {
+      value.oidcEnabled = b.oidcEnabled;
+    }
+  }
+  if (b.oidcIssuerUrl !== undefined) {
+    if (typeof b.oidcIssuerUrl !== "string") {
+      errors.push({ field: "oidcIssuerUrl", message: "oidcIssuerUrl must be a string" });
+    } else if (b.oidcIssuerUrl.trim() !== "" && !isHttpUrl(b.oidcIssuerUrl.trim())) {
+      errors.push({ field: "oidcIssuerUrl", message: "oidcIssuerUrl must be a valid http(s) URL or empty" });
+    } else {
+      value.oidcIssuerUrl = normalizeOidcIssuer(b.oidcIssuerUrl);
+    }
+  }
+  if (b.oidcClientId !== undefined) {
+    if (typeof b.oidcClientId !== "string" || b.oidcClientId.trim().length > 256) {
+      errors.push({ field: "oidcClientId", message: "oidcClientId must be a string up to 256 characters" });
+    } else {
+      value.oidcClientId = b.oidcClientId.trim();
+    }
+  }
+  if (b.oidcClientSecret !== undefined) {
+    // Write-only: an empty string means "keep the stored secret" (the
+    // Ajustes form only sends a secret the operator actually typed).
+    if (typeof b.oidcClientSecret !== "string" || b.oidcClientSecret.length > 1024) {
+      errors.push({ field: "oidcClientSecret", message: "oidcClientSecret must be a string up to 1024 characters" });
+    } else if (b.oidcClientSecret !== "") {
+      value.oidcClientSecret = b.oidcClientSecret;
     }
   }
   if (b.trustedProxies !== undefined) {

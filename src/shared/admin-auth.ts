@@ -1,6 +1,6 @@
 import { lookup } from "node:dns/promises";
 import { IS_ADDON, EXTERNAL_URL } from "@/env";
-import { SESSION_COOKIE, verifyAdminSession } from "@/shared/auth";
+import { SESSION_COOKIE, MIGRATION_SUBJECT, getSessionSecret, verifyAdminSession, verifySession } from "@/shared/auth";
 import type { APIRoute } from "astro";
 
 /**
@@ -162,6 +162,35 @@ export async function getAdminUserId(
 ): Promise<string | null> {
   if (await isFromHa(request, clientAddress)) return "ingress";
   if (!IS_ADDON && (await hasAdminSession(cookies))) return "session";
+  return null;
+}
+
+/**
+ * Guard for standalone-only local-account routes (passkeys, Pocket ID
+ * linking): returns a ready-to-return Response when the request must
+ * NOT proceed, or null when a valid local admin session is present.
+ * The scoped migration credential is refused 403 by subject (it may
+ * only create the first account); no/invalid session is 401. Callers
+ * answer add-on mode (400 `not_needed`) before calling this.
+ */
+export async function requireLocalAdminSession(cookies: {
+  get: (name: string) => { value: string } | undefined;
+}): Promise<Response | null> {
+  const token = cookies.get(SESSION_COOKIE)?.value;
+  const secret = token ? await getSessionSecret().catch(() => "") : "";
+  const parsed = token && secret ? verifySession(token, secret) : null;
+  if (parsed?.subject === MIGRATION_SUBJECT) {
+    return new Response(JSON.stringify({ error: "Forbidden", code: "forbidden" }), {
+      status: 403,
+      headers: { "Content-Type": "application/json" },
+    });
+  }
+  if (!(await hasAdminSession(cookies).catch(() => false))) {
+    return new Response(JSON.stringify({ error: "Your session has expired. Sign in again.", code: "unauthorized" }), {
+      status: 401,
+      headers: { "Content-Type": "application/json" },
+    });
+  }
   return null;
 }
 

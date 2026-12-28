@@ -16,6 +16,7 @@ export let guestEntitiesTable: any;
 export let guestDevicesTable: any;
 export let guestCredentialsTable: any;
 export let localAccountsTable: any;
+export let adminCredentialsTable: any;
 export let apiTokensTable: any;
 export let nowSql: NowSql;
 
@@ -76,10 +77,10 @@ function assertPgPassword(url: string): void {
 async function loadSchema(prov: Dialect) {
   if (prov === "postgres") {
     const mod = await import("./schema-pg");
-    return { entities: mod.entities, config: mod.config, accessLog: mod.accessLog, guests: mod.guests, guestEntities: mod.guestEntities, guestDevices: mod.guestDevices, guestCredentials: mod.guestCredentials, localAccounts: mod.localAccounts, apiTokens: mod.apiTokens };
+    return { entities: mod.entities, config: mod.config, accessLog: mod.accessLog, guests: mod.guests, guestEntities: mod.guestEntities, guestDevices: mod.guestDevices, guestCredentials: mod.guestCredentials, localAccounts: mod.localAccounts, adminCredentials: mod.adminCredentials, apiTokens: mod.apiTokens };
   }
   const mod = await import("./schema-sqlite");
-  return { entities: mod.entities, config: mod.config, accessLog: mod.accessLog, guests: mod.guests, guestEntities: mod.guestEntities, guestDevices: mod.guestDevices, guestCredentials: mod.guestCredentials, localAccounts: mod.localAccounts, apiTokens: mod.apiTokens };
+  return { entities: mod.entities, config: mod.config, accessLog: mod.accessLog, guests: mod.guests, guestEntities: mod.guestEntities, guestDevices: mod.guestDevices, guestCredentials: mod.guestCredentials, localAccounts: mod.localAccounts, adminCredentials: mod.adminCredentials, apiTokens: mod.apiTokens };
 }
 
 /** Tables dropped on boot (guest-links-only rewrite keeps no per-user tables). */
@@ -223,6 +224,7 @@ async function init() {
   guestDevicesTable = schema.guestDevices;
   guestCredentialsTable = schema.guestCredentials;
   localAccountsTable = schema.localAccounts;
+  adminCredentialsTable = schema.adminCredentials;
   apiTokensTable = schema.apiTokens;
 
   if (prov === "postgres") {
@@ -325,6 +327,19 @@ async function init() {
       created_at TEXT NOT NULL DEFAULT (datetime('now')),
       last_used_at TEXT NULL,
       revoked_at TEXT NULL
+    )`);
+    _db.run(sql`CREATE TABLE IF NOT EXISTS admin_credentials (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      username TEXT NOT NULL,
+      credential_id TEXT NOT NULL UNIQUE,
+      public_key TEXT NOT NULL,
+      counter INTEGER NOT NULL DEFAULT 0,
+      transports TEXT NULL,
+      device_type TEXT NULL,
+      backed_up INTEGER NOT NULL DEFAULT 0,
+      label TEXT NULL,
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      last_used_at TEXT NULL
     )`);
     // Existing tables (pre-singleton) gain the column + unique index on
     // boot without losing rows. If a racing install already holds more
@@ -453,6 +468,19 @@ async function init() {
       created_at TEXT NOT NULL DEFAULT TO_CHAR(NOW(), 'YYYY-MM-DD HH24:MI:SS'),
       last_used_at TEXT NULL,
       revoked_at TEXT NULL
+    )`);
+    await _db.execute(sql`CREATE TABLE IF NOT EXISTS admin_credentials (
+      id SERIAL PRIMARY KEY,
+      username TEXT NOT NULL,
+      credential_id TEXT NOT NULL UNIQUE,
+      public_key TEXT NOT NULL,
+      counter INTEGER NOT NULL DEFAULT 0,
+      transports TEXT NULL,
+      device_type TEXT NULL,
+      backed_up INTEGER NOT NULL DEFAULT 0,
+      label TEXT NULL,
+      created_at TEXT NOT NULL DEFAULT TO_CHAR(NOW(), 'YYYY-MM-DD HH24:MI:SS'),
+      last_used_at TEXT NULL
     )`);
     // Existing tables (pre-singleton) gain the column + unique index on
     // boot without losing rows (see the SQLite branch for the rationale).

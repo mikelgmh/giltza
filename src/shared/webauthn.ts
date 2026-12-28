@@ -5,6 +5,7 @@ import {
   verifyRegistrationResponse,
 } from "@simplewebauthn/server";
 import type { GuestCredential } from "@/db/guests";
+import type { AdminCredential } from "@/db/admin-passkeys";
 import { getEffectiveConfig } from "./setup";
 
 /**
@@ -246,16 +247,20 @@ export async function createAuthenticationOptions(args: {
   return options as unknown as Record<string, unknown>;
 }
 
-export async function verifyAuthentication(args: {
-  slug: string;
-  entityId: string;
+/** Stored credential shape both guest and admin assertions verify against. */
+export interface StoredWebAuthnCredential {
+  credentialId: string;
+  publicKey: string;
+  counter: number;
+  transports: string[] | null;
+}
+
+async function verifyStoredAssertion(args: {
+  stored: StoredChallenge;
   response: unknown;
-  credential: GuestCredential;
+  credential: StoredWebAuthnCredential;
 }): Promise<{ newCounter: number }> {
-  const stored = takeChallenge(authenticationKey(args.slug, args.entityId));
-  if (!stored) {
-    throw new WebAuthnError("passkey_invalid", "Passkey challenge expired or unknown");
-  }
+  const stored = args.stored;
   let result: Awaited<ReturnType<typeof verifyAuthenticationResponse>>;
   try {
     result = await verifyAuthenticationResponse({
@@ -286,4 +291,126 @@ export async function verifyAuthentication(args: {
     throw new WebAuthnError("passkey_invalid", "Passkey signature counter did not advance");
   }
   return { newCounter };
+}
+
+export async function verifyAuthentication(args: {
+  slug: string;
+  entityId: string;
+  response: unknown;
+  credential: GuestCredential;
+}): Promise<{ newCounter: number }> {
+  const stored = takeChallenge(authenticationKey(args.slug, args.entityId));
+  if (!stored) {
+    throw new WebAuthnError("passkey_invalid", "Passkey challenge expired or unknown");
+  }
+  return verifyStoredAssertion({ stored, response: args.response, credential: args.credential });
+}
+
+// ── Administrator passkeys (standalone local account, /login sign-in) ──
+// Same RP/challenge machinery as guests, but bound to the sole local
+// account. Registration requires an existing admin session (enforced by
+// the routes); authentication is discoverable (resident key, no username
+// typed) keyed by a client-generated ceremony id so concurrent tabs do
+// not clobber each other's challenge. Password login stays available.
+
+const adminRegistrationKey = (username: string) => `admin-reg:${username}`;
+const adminAuthenticationKey = (ceremonyId: string) => `admin-auth:${ceremonyId}`;
+
+/** Pure: a ceremony id is client-generated (uuid) and only keys the challenge slot. */
+export function isValidCeremonyId(raw: unknown): raw is string {
+  return typeof raw === "string" && /^[A-Za-z0-9-]{8,128}$/.test(raw);
+}
+
+export async function createAdminRegistrationOptions(args: {
+  username: string;
+  userId: Uint8Array;
+  config: WebAuthnConfig;
+  existing: AdminCredential[];
+}): Promise<Record<string, unknown>> {
+  const options = await generateRegistrationOptions({
+    rpName: "Giltza",
+    rpID: args.config.rpID,
+    userID: args.userId,
+    userName: args.username,
+    userDisplayName: args.username,
+    attestationType: "none",
+    authenticatorSelection: { userVerification: "required", residentKey: "preferred" },
+    excludeCredentials: args.existing.map((c) => ({
+      id: c.credentialId,
+      transports: (c.transports ?? undefined) as never,
+    })),
+  });
+  putChallenge(adminRegistrationKey(args.username), {
+    challenge: options.challenge,
+    origin: args.config.origin,
+    rpID: args.config.rpID,
+  });
+  return options as unknown as Record<string, unknown>;
+}
+
+export async function verifyAdminRegistration(args: {
+  username: string;
+  response: unknown;
+}): Promise<VerifiedRegistration> {
+  const stored = takeChallenge(adminRegistrationKey(args.username));
+  if (!stored) {
+    throw new WebAuthnError("passkey_invalid", "Passkey registration challenge expired or unknown");
+  }
+  let result: Awaited<ReturnType<typeof verifyRegistrationResponse>>;
+  try {
+    result = await verifyRegistrationResponse({
+      response: args.response as never,
+      expectedChallenge: stored.challenge,
+      expectedOrigin: stored.origin,
+      expectedRPID: stored.rpID,
+      requireUserVerification: true,
+    });
+  } catch {
+    throw new WebAuthnError("passkey_invalid", "Passkey registration could not be verified");
+  }
+  if (!result.verified || !result.registrationInfo || !result.registrationInfo.userVerified) {
+    throw new WebAuthnError("passkey_invalid", "Passkey registration could not be verified");
+  }
+  const cred = result.registrationInfo.credential;
+  return {
+    credentialId: cred.id,
+    publicKey: bufferToBase64Url(cred.publicKey as Uint8Array),
+    counter: cred.counter ?? 0,
+    transports: cred.transports ? [...cred.transports] : null,
+    deviceType: result.registrationInfo.credentialDeviceType ?? null,
+    backedUp: result.registrationInfo.credentialBackedUp ?? false,
+  };
+}
+
+export async function createAdminAuthenticationOptions(args: {
+  ceremonyId: string;
+  config: WebAuthnConfig;
+  credentials: AdminCredential[];
+}): Promise<Record<string, unknown>> {
+  const options = await generateAuthenticationOptions({
+    rpID: args.config.rpID,
+    allowCredentials: args.credentials.map((c) => ({
+      id: c.credentialId,
+      transports: (c.transports ?? undefined) as never,
+    })),
+    userVerification: "required",
+  });
+  putChallenge(adminAuthenticationKey(args.ceremonyId), {
+    challenge: options.challenge,
+    origin: args.config.origin,
+    rpID: args.config.rpID,
+  });
+  return options as unknown as Record<string, unknown>;
+}
+
+export async function verifyAdminAuthentication(args: {
+  ceremonyId: string;
+  response: unknown;
+  credential: AdminCredential;
+}): Promise<{ newCounter: number }> {
+  const stored = takeChallenge(adminAuthenticationKey(args.ceremonyId));
+  if (!stored) {
+    throw new WebAuthnError("passkey_invalid", "Passkey challenge expired or unknown");
+  }
+  return verifyStoredAssertion({ stored, response: args.response, credential: args.credential });
 }

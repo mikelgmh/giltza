@@ -22,6 +22,7 @@ export interface LocalAccount {
 }
 
 interface LocalAccountRow {
+  id: number;
   username: string;
   passwordHash: string;
 }
@@ -46,6 +47,7 @@ export async function getLocalAccountRow(username: string): Promise<LocalAccount
   const rows = await db.select().from(localAccountsTable).where(eq(localAccountsTable.username, normalized)).limit(1);
   if (!rows.length) return null;
   return {
+    id: Number(rows[0].id ?? 0),
     username: String(rows[0].username),
     passwordHash: String(rows[0].passwordHash ?? rows[0].password_hash ?? ""),
   };
@@ -62,6 +64,7 @@ export async function getSoleLocalAccountRow(): Promise<LocalAccountRow | null> 
   const rows = await db.select().from(localAccountsTable).limit(1);
   if (!rows.length) return null;
   return {
+    id: Number(rows[0].id ?? 0),
     username: String(rows[0].username),
     passwordHash: String(rows[0].passwordHash ?? rows[0].password_hash ?? ""),
   };

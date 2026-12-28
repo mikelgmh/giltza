@@ -71,3 +71,13 @@ export {
 } from "./guests";
 export type { Guest, GuestSchedule, GuestScheduleMode, GuestExpiryPreset, GuestEntityInfo, GuestEntityGrant, GuestDevice, GuestCredential, CreateGuestCredentialParams, CreateGuestParams, UpdateGuestPatch, RegisterDeviceOpts, ConsumeUseResult, ResetPolicy, GuestAccessStatus } from "./guests";
 export { createApiToken, listApiTokens, revokeApiToken, findApiTokenByHash, touchApiToken, hashApiToken, type ApiTokenScope, type ApiTokenRecord, type CreatedApiToken } from "./api-tokens";
+export {
+  createAdminCredential,
+  getAdminCredentialByCredentialId,
+  listAdminCredentials,
+  countAdminCredentials,
+  touchAdminCredential,
+  deleteAdminCredential,
+  type AdminCredential,
+  type CreateAdminCredentialParams,
+} from "./admin-passkeys";

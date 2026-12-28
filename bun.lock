@@ -17,6 +17,7 @@
         "clsx": "^2.1.1",
         "drizzle-orm": "^0.45.4",
         "geolib": "^4.0.2",
+        "jose": "^6.3.1",
         "lucide-static": "^1.87.0",
         "lucide-vue-next": "^1.0.0",
         "luxon": "^3.7.2",

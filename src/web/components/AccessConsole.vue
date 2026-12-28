@@ -10,6 +10,7 @@ import { checkPublicHealth, PUBLIC_HEALTH_DOC_URL, type PublicHealthState } from
 import { useI18n, LANGUAGE_OPTIONS, type Lang } from "../lib/i18n";
 import { formatExpiryLabel } from "../lib/expiry-label";
 import { codedError, errorText } from "../lib/errors";
+import { authenticateAdminPasskey, registerAdminPasskey, webauthnSupported } from "../lib/webauthn-client";
 import { presentDevice } from "../lib/device-presentation";
 import { smoothBehavior } from "../lib/reduced-motion";
 import { activateModalTrap, nextTrapIndex, type ModalTrapHandle } from "../lib/focus-trap";
@@ -56,6 +57,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from ".
 import { Card, CardHeader, CardTitle, CardDescription, CardAction, CardFooter } from "./ui/card";
 import { Popover, PopoverAnchor, PopoverContent } from "./ui/popover";
 import { Command, CommandList, CommandEmpty, CommandGroup, CommandItem, CommandSeparator } from "./ui/command";
+import { TabsContent, TabsList, TabsRoot, TabsTrigger } from "reka-ui";
 
 type ScheduleMode = "once" | "daily" | "weekdays" | "custom";
 interface Schedule {
@@ -1086,7 +1088,46 @@ async function loadSetup(): Promise<void> {
 
 const setExtUrl = ref("");
 const setTrustedProxies = ref("");
+/* OIDC (Pocket ID) fields in Ajustes: the secret is write-only — an
+ * empty field preserves the stored one (prefilled from the oidc*
+ * values of /setup, which never include the secret itself). */
+const setOidcEnabled = ref(false);
+const setOidcIssuer = ref("");
+const setOidcClientId = ref("");
+const setOidcSecret = ref("");
 const setSaving = ref(false);
+/* Ajustes layout: tabs (Conexión / Acceso y seguridad / General) and the
+ * collapsible cards inside them (change-password form, Pocket ID config). */
+const settingsTab = ref<"conexion" | "seguridad" | "general">("conexion");
+const cpOpen = ref(false);
+const cpShow = ref(false);
+const oidcConfigOpen = ref(false);
+
+/** Saved public URL present? Drives the guest-links status pill/hint. */
+const connIsPublic = computed(() => !!(setupStatus.value?.values.externalUrl ?? "").trim());
+const haHintKey = computed(() =>
+  setupStatus.value?.values.managedByAddon ? "c.set.ha.hintAddon" : "c.set.ha.hintLocal",
+);
+const oidcStatusHint = computed(() => {
+  const v = setupStatus.value?.values;
+  if (v?.oidcLinked) return t("c.set.oidc.statusLinked", { email: v.oidcLinkedEmail || v.oidcIssuerUrl });
+  return t("c.set.oidc.statusNone");
+});
+
+/** Discard every unsaved Ajustes field (form + OIDC) back to the saved values. */
+function discardSettings(): void {
+  prefillSettings();
+}
+
+function copyOidcCallback(): void {
+  const done = () => showNotice(t("c.set.oidc.copied"));
+  const fail = () => showNotice(t("c.set.oidc.copyFail"), "error");
+  if (typeof navigator === "undefined" || !navigator.clipboard) {
+    fail();
+    return;
+  }
+  navigator.clipboard.writeText(oidcCallbackUrl.value).then(done, fail);
+}
 const setErr = ref<Record<string, string>>({});
 
 function settingsIsHttpUrl(raw: string): boolean {
@@ -1104,6 +1145,10 @@ function prefillSettings(): void {
   if (!v) return;
   setExtUrl.value = v.externalUrl;
   setTrustedProxies.value = v.trustedProxies;
+  setOidcEnabled.value = v.oidcEnabled === true;
+  setOidcIssuer.value = v.oidcIssuerUrl ?? "";
+  setOidcClientId.value = v.oidcClientId ?? "";
+  setOidcSecret.value = "";
   setErr.value = {};
 }
 
@@ -1141,21 +1186,57 @@ function applySetTrustSuggestion(): void {
 const settingsDirty = computed(() => {
   const v = setupStatus.value?.values;
   if (!v) return false;
-  return setExtUrl.value.trim() !== v.externalUrl || setTrustedProxies.value.trim() !== v.trustedProxies;
+  return (
+    setExtUrl.value.trim() !== v.externalUrl ||
+    setTrustedProxies.value.trim() !== v.trustedProxies ||
+    setOidcEnabled.value !== (v.oidcEnabled === true) ||
+    setOidcIssuer.value.trim() !== (v.oidcIssuerUrl ?? "") ||
+    setOidcClientId.value.trim() !== (v.oidcClientId ?? "") ||
+    setOidcSecret.value !== ""
+  );
 });
+
+const SETTINGS_FIELD_ID: Record<string, string> = {
+  externalUrl: "settings-ext-url",
+  trustedProxies: "settings-trusted-proxies",
+  oidcIssuerUrl: "settings-oidc-issuer",
+  oidcClientId: "settings-oidc-client-id",
+  oidcClientSecret: "settings-oidc-secret",
+};
 
 function validateSettings(): boolean {
   const next: Record<string, string> = {};
   if (!setExtOk.value) next.externalUrl = t("c.setup.err.extUrl");
   if (!setTrustOk.value) next.trustedProxies = t("c.setup.err.trustedProxies");
+  if (setOidcIssuer.value.trim() !== "" && !settingsIsHttpUrl(setOidcIssuer.value)) {
+    next.oidcIssuerUrl = t("c.set.err.oidcIssuer");
+  }
+  if (setOidcEnabled.value) {
+    const secretSet = setupStatus.value?.values.oidcClientSecretSet === true || setOidcSecret.value !== "";
+    if (!setOidcIssuer.value.trim() || !setOidcClientId.value.trim() || !secretSet) {
+      if (!setOidcClientId.value.trim()) next.oidcClientId = t("c.set.err.oidcIncomplete");
+      if (!secretSet) next.oidcClientSecret = t("c.set.err.oidcIncomplete");
+      if (!setOidcIssuer.value.trim() && !next.oidcIssuerUrl) next.oidcIssuerUrl = t("c.set.err.oidcIncomplete");
+    }
+  }
   setErr.value = next;
   return Object.keys(next).length === 0;
 }
 
+/** Callback URL to register on the Pocket ID client (saved public URL wins). */
+const oidcCallbackUrl = computed(() => {
+  const raw =
+    setExtUrl.value.trim() ||
+    setupStatus.value?.values.externalUrl ||
+    (typeof window !== "undefined" ? window.location.origin : "");
+  return `${raw.replace(/\/+$/, "")}/api/giltza/auth/oidc/callback`;
+});
+
 async function saveSettings(): Promise<void> {
   if (!validateSettings()) {
     await nextTick();
-    const firstBad = setErr.value.externalUrl ? "settings-ext-url" : "settings-trusted-proxies";
+    const firstBad =
+      SETTINGS_FIELD_ID[Object.keys(setErr.value)[0] ?? ""] ?? "settings-ext-url";
     document.getElementById(firstBad)?.focus({ preventScroll: true });
     return;
   }
@@ -1164,6 +1245,10 @@ async function saveSettings(): Promise<void> {
   const body: Record<string, unknown> = {};
   if (setExtUrl.value.trim() !== v.externalUrl) body.externalUrl = setExtUrl.value.trim();
   if (setTrustedProxies.value.trim() !== v.trustedProxies) body.trustedProxies = setTrustedProxies.value.trim();
+  if (setOidcEnabled.value !== (v.oidcEnabled === true)) body.oidcEnabled = setOidcEnabled.value;
+  if (setOidcIssuer.value.trim() !== (v.oidcIssuerUrl ?? "")) body.oidcIssuerUrl = setOidcIssuer.value.trim();
+  if (setOidcClientId.value.trim() !== (v.oidcClientId ?? "")) body.oidcClientId = setOidcClientId.value.trim();
+  if (setOidcSecret.value !== "") body.oidcClientSecret = setOidcSecret.value;
   if (Object.keys(body).length === 0) return;
   setSaving.value = true;
   try {
@@ -1182,7 +1267,7 @@ async function saveSettings(): Promise<void> {
     if (err.field) {
       setErr.value = { ...setErr.value, [err.field]: t("c.setup.saveError", { error: errorText(e, t) }) };
       await nextTick();
-      document.getElementById(err.field === "externalUrl" ? "settings-ext-url" : "settings-trusted-proxies")?.focus({ preventScroll: true });
+      document.getElementById(SETTINGS_FIELD_ID[err.field] ?? "settings-ext-url")?.focus({ preventScroll: true });
     } else {
       showErrorNotice(t("c.setup.saveError", { error: errorText(e, t) }));
     }
@@ -1262,6 +1347,7 @@ async function doChangePassword(): Promise<void> {
     cpNew.value = "";
     cpConfirm.value = "";
     cpErrors.value = {};
+    cpOpen.value = false;
     showNotice(t("c.set.passwordChanged"));
   } catch (e) {
     const err = e as Error & { code?: string; field?: string };
@@ -1303,6 +1389,110 @@ async function doLogout(): Promise<void> {
   setupStatus.value = null;
   loaded.value = false;
   window.location.href = apiUrl("/login");
+}
+
+/* ── Administrator passkeys + Pocket ID linking (Ajustes, standalone) ──
+ * Passkeys: enrollment/revocation act immediately against
+ * /api/giltza/auth/passkeys (admin session required server-side).
+ * Pocket ID: config is saved through the Ajustes form above; LINKING is
+ * a separate step-up (current password + Pocket ID sign-in) via
+ * POST /auth/oidc/link, which returns the provider authorize URL. */
+
+interface AdminPasskeyInfo {
+  id: number;
+  label: string | null;
+  deviceType: string | null;
+  backedUp: boolean;
+  createdAt: string;
+  lastUsedAt: string | null;
+}
+
+const adminPasskeys = ref<AdminPasskeyInfo[]>([]);
+const pkLabel = ref("");
+const pkBusy = ref(false);
+const pkDeletingId = ref<number | null>(null);
+const browserSupportsPasskey = computed(() => webauthnSupported());
+
+async function loadAdminPasskeys(): Promise<void> {
+  try {
+    const r = await api<{ passkeys: AdminPasskeyInfo[] }>("/api/giltza/auth/passkeys");
+    adminPasskeys.value = r.passkeys ?? [];
+  } catch {
+    adminPasskeys.value = [];
+  }
+}
+
+async function doAddPasskey(): Promise<void> {
+  dismissNotice();
+  pkBusy.value = true;
+  try {
+    await registerAdminPasskey(pkLabel.value);
+    pkLabel.value = "";
+    await loadAdminPasskeys();
+    showNotice(t("c.set.passkeyAdded"));
+  } catch (e) {
+    showErrorNotice(errorText(e, t));
+  } finally {
+    pkBusy.value = false;
+  }
+}
+
+async function doRevokePasskey(id: number): Promise<void> {
+  dismissNotice();
+  pkDeletingId.value = id;
+  try {
+    await api(`/api/giltza/auth/passkeys/${id}`, { method: "DELETE" });
+    adminPasskeys.value = adminPasskeys.value.filter((p) => p.id !== id);
+    showNotice(t("c.set.passkeyRevoked"));
+  } catch (e) {
+    showErrorNotice(errorText(e, t));
+  } finally {
+    pkDeletingId.value = null;
+  }
+}
+
+const oidcLinkPassword = ref("");
+const oidcBusy = ref(false);
+const oidcUnlinkBusy = ref(false);
+const oidcLinkError = ref("");
+
+async function doLinkPocketId(): Promise<void> {
+  oidcLinkError.value = "";
+  dismissNotice();
+  if (!oidcLinkPassword.value) {
+    oidcLinkError.value = t("c.set.err.currentPassword");
+    return;
+  }
+  oidcBusy.value = true;
+  try {
+    const r = await api<{ authorizeUrl: string }>("/api/giltza/auth/oidc/link", {
+      method: "POST",
+      body: JSON.stringify({ currentPassword: oidcLinkPassword.value }),
+    });
+    oidcLinkPassword.value = "";
+    window.location.href = r.authorizeUrl;
+  } catch (e) {
+    const err = e as Error & { field?: string };
+    if (err.field === "currentPassword") oidcLinkError.value = errorText(e, t);
+    else showErrorNotice(errorText(e, t));
+  } finally {
+    oidcBusy.value = false;
+  }
+}
+
+async function doUnlinkPocketId(): Promise<void> {
+  dismissNotice();
+  oidcUnlinkBusy.value = true;
+  try {
+    await api("/api/giltza/auth/oidc/unlink", { method: "POST" });
+    await loadSetup();
+    prefillSettings();
+    showNotice(t("c.set.oidcUnlinked"));
+  } catch (e) {
+    showErrorNotice(errorText(e, t));
+  } finally {
+    oidcUnlinkBusy.value = false;
+  }
 }
 
 /* ── Standalone admin login (local Giltza account) ──
@@ -1369,6 +1559,11 @@ const loginUsername = ref("");
 const loginPassword = ref("");
 const loginHaToken = ref("");
 const loginBusy = ref(false);
+/* Extra sign-in buttons on /login (status-driven; both are optional
+ * fallbacks next to the always-available password form). */
+const oidcLoginAvailable = ref(false);
+const passkeyLoginAvailable = ref(false);
+const passkeyLoginBusy = ref(false);
 
 const newUsername = ref("");
 const newPassword = ref("");
@@ -1378,7 +1573,9 @@ const createErrors = ref<Record<string, string>>({});
 
 async function checkAuth(): Promise<{ admin: boolean; needsLocalAccount: boolean; migrationSession: boolean }> {
   try {
-    const s = await api<{ admin: boolean; needsLocalAccount?: boolean; migrationSession?: boolean }>("/api/giltza/auth/status");
+    const s = await api<{ admin: boolean; needsLocalAccount?: boolean; migrationSession?: boolean; oidcLoginAvailable?: boolean; passkeyLoginAvailable?: boolean }>("/api/giltza/auth/status");
+    oidcLoginAvailable.value = s.oidcLoginAvailable === true;
+    passkeyLoginAvailable.value = s.passkeyLoginAvailable === true;
     return {
       admin: s.admin === true,
       needsLocalAccount: s.needsLocalAccount === true,
@@ -1393,6 +1590,7 @@ async function enterConsole(): Promise<void> {
   authState.value = "ok";
   await loadSetup();
   prefillSettings();
+  if (showLocalSessionControls.value) void loadAdminPasskeys();
   // Standalone setup still incomplete (e.g. local account created in
   // wizard step 1 but HA not saved yet — the abandonment path): the
   // wizard owns the screen and dashboard data is NOT pulled behind it.
@@ -1441,6 +1639,25 @@ async function doLogin(): Promise<void> {
     showNotice(errorText(e, t), "error");
   } finally {
     loginBusy.value = false;
+  }
+}
+
+/** Discoverable passkey sign-in from /login (the server mints the
+ *  ordinary session cookie; success hands over exactly like doLogin). */
+async function doPasskeyLogin(): Promise<void> {
+  dismissNotice();
+  passkeyLoginBusy.value = true;
+  try {
+    await authenticateAdminPasskey();
+    if (isLoginEntry) {
+      goToConsole();
+      return;
+    }
+    await enterConsole();
+  } catch (e) {
+    showNotice(errorText(e, t), "error");
+  } finally {
+    passkeyLoginBusy.value = false;
   }
 }
 
@@ -1524,6 +1741,18 @@ function onSetupAddFirstDoor(): void {
 onMounted(async () => {
   try {
     sidebarCollapsed.value = localStorage.getItem("giltza.sidebarCollapsed") === "1";
+  } catch { /* ignore */ }
+  // Pocket ID round-trip outcomes land here (?authError= / ?oidcLinked=1):
+  // surface them once, then scrub the query so a refresh stays clean.
+  try {
+    const params = new URLSearchParams(window.location.search);
+    const authError = params.get("authError");
+    if (authError === "oidc_failed") showNotice(t("c.auth.oidcFailed"), "error");
+    else if (authError === "oidc_link_failed") showNotice(t("c.auth.oidcLinkFailed"), "error");
+    if (params.get("oidcLinked") === "1") showNotice(t("c.set.oidcLinkedOk"));
+    if (authError || params.get("oidcLinked") === "1") {
+      window.history.replaceState(null, "", window.location.pathname);
+    }
   } catch { /* ignore */ }
   await loadSetup();
   prefillSettings();
@@ -3209,6 +3438,34 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
                   {{ loginBusy ? t("c.auth.loggingIn") : t("c.auth.login") }}
                 </Button>
               </div>
+              <div v-if="loginMode === 'local' && ((passkeyLoginAvailable && browserSupportsPasskey) || oidcLoginAvailable)" class="grid gap-3">
+                <div class="flex items-center gap-3 text-xs text-muted-foreground" aria-hidden="true">
+                  <Separator class="flex-1" />
+                  <span>{{ t("c.auth.oidcDivider") }}</span>
+                  <Separator class="flex-1" />
+                </div>
+                <Button
+                  v-if="passkeyLoginAvailable && browserSupportsPasskey"
+                  type="button"
+                  variant="outline"
+                  class="w-full"
+                  :disabled="passkeyLoginBusy || loginBusy"
+                  @click="doPasskeyLogin"
+                >
+                  <Icon name="key-round" :size="15" />
+                  {{ passkeyLoginBusy ? t("c.auth.passkeyBusy") : t("c.auth.passkeyLogin") }}
+                </Button>
+                <Button
+                  v-if="oidcLoginAvailable"
+                  as="a"
+                  variant="outline"
+                  class="w-full"
+                  :href="apiUrl('/api/giltza/auth/oidc/login')"
+                >
+                  <Icon name="shield-check" :size="15" />
+                  {{ t("c.auth.pocketLogin") }}
+                </Button>
+              </div>
             </div>
           </div>
         </div>
@@ -3485,7 +3742,7 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
         </div>
       </header>
       <div class="content grid grid-cols-[minmax(0,1fr)] content-start gap-4 px-4 py-4 md:gap-6 md:py-6 lg:px-6">
-        <div class="page-heading flex flex-wrap items-start justify-between gap-3">
+        <div v-if="view !== 'ajustes'" class="page-heading flex flex-wrap items-start justify-between gap-3">
           <div>
             <h1 class="m-0 mt-1 text-3xl font-semibold tracking-tight">{{ titles[view] }}</h1>
             <p class="m-0 mt-1 text-muted-foreground">{{ descriptions[view] }}</p>
@@ -4363,173 +4620,354 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
           ></iframe>
         </section>
 
-        <section v-if="view === 'ajustes'" class="view-panel overflow-hidden rounded-2xl border bg-card shadow-xs">
+                <section v-if="view === 'ajustes'" class="view-panel overflow-hidden rounded-2xl border bg-card shadow-xs">
           <div class="view-panel-intro flex flex-wrap items-center gap-3 border-b p-4">
             <span class="lock-icon soft grid size-11 shrink-0 place-items-center rounded-full"><Icon name="settings" :size="18" /></span>
             <div class="min-w-0 flex-1">
               <h2 class="m-0 text-lg font-semibold">{{ t("c.set.title") }}</h2>
               <p class="m-0 text-sm text-muted-foreground">{{ t("c.set.sub") }}</p>
             </div>
-            <Button class="primary-button discover-button" type="button" @click="setupForceOpen = true">
-              <Icon name="key-round" :size="16" /> {{ t("c.set.reopen") }}
-            </Button>
           </div>
-          <div class="login-body grid gap-4 p-4">
-            <div v-if="pubState !== 'unknown'" :class="pubClass" class="login-note pub-banner" role="status">
-              <Icon :name="pubIcon" :size="14" />
-              <span class="pub-text">{{ pubText }}</span>
-              <span class="pub-actions">
-                <a
-                  v-if="pubState !== 'ok' && pubState !== 'checking'"
-                  class="pub-doc font-medium underline underline-offset-4 hover:text-foreground"
-                  :href="pubDocUrl"
-                  target="_blank"
-                  rel="noopener"
-                  >{{ t("c.pub.doc") }}</a
-                >
-                <Button variant="ghost" size="sm" class="text-button" type="button" :disabled="pubState === 'checking'" @click="refreshPublicHealth">
-                  {{ t("c.pub.retry") }}
-                </Button>
-              </span>
-            </div>
-            <label class="login-field grid gap-1.5 text-sm font-medium">{{ t("c.lang.switch") }}
-              <Select :model-value="lang" @update:model-value="(v: string | number) => setLang(String(v) as Lang)">
-                <SelectTrigger class="w-full" :aria-label="t('c.lang.switch')">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem v-for="l in LANGUAGE_OPTIONS" :key="l.code" :value="l.code">{{ l.label }}</SelectItem>
-                </SelectContent>
-              </Select>
-            </label>
-            <label class="login-field grid gap-1.5 text-sm font-medium">{{ t("c.setup.extLabel") }}
-              <Input
-                id="settings-ext-url"
-                v-model="setExtUrl"
-                type="url"
-                autocomplete="off"
-                spellcheck="false"
-                :placeholder="t('c.setup.extPh')"
-                :aria-invalid="setErr.externalUrl ? 'true' : undefined"
-                :aria-describedby="setErr.externalUrl ? 'settings-ext-url-error' : undefined"
-                @input="clearSettingsError('externalUrl')"
-              />
-            </label>
-            <p v-if="setErr.externalUrl" id="settings-ext-url-error" class="login-error m-0 flex items-center gap-1.5 text-sm text-destructive" role="alert">
-              <Icon name="x" :size="14" /> {{ setErr.externalUrl }}
-            </p>
-            <label class="login-field grid gap-1.5 text-sm font-medium">{{ t("c.setup.trustLabel") }}
-              <Input
-                id="settings-trusted-proxies"
-                v-model="setTrustedProxies"
-                type="text"
-                autocomplete="off"
-                spellcheck="false"
-                :placeholder="t('c.setup.trustPh')"
-                :aria-invalid="setErr.trustedProxies ? 'true' : undefined"
-                :aria-describedby="setErr.trustedProxies ? 'settings-trusted-proxies-error' : undefined"
-                @input="clearSettingsError('trustedProxies')"
-              />
-            </label>
-            <p v-if="setErr.trustedProxies" id="settings-trusted-proxies-error" class="login-error m-0 flex items-center gap-1.5 text-sm text-destructive" role="alert">
-              <Icon name="x" :size="14" /> {{ setErr.trustedProxies }}
-            </p>
-            <div v-if="setTrustSuggestion" class="login-suggest flex flex-wrap items-center gap-2">
-              <p class="login-note m-0 text-xs text-muted-foreground">{{ t("c.setup.trustSuggest", { ip: setTrustSuggestion }) }}</p>
-              <Button variant="outline" size="sm" class="subtle-button" type="button" @click="applySetTrustSuggestion">
-                <Icon name="plus" :size="15" /> {{ t("c.setup.trustUse", { ip: setTrustSuggestion }) }}
-              </Button>
-            </div>
-            <p class="login-note m-0 flex items-start gap-2 text-xs text-muted-foreground">
-              <Icon name="link-2" :size="14" /> {{ t("c.set.trustNote") }}
-            </p>
-            <div class="setting-static flex items-center gap-3 rounded-lg border p-3">
-              <span class="lock-icon grid size-10 shrink-0 place-items-center rounded-lg bg-secondary text-secondary-foreground"><Icon name="key-round" :size="16" /></span>
-              <div>
-                <strong class="text-sm font-medium">{{ t("c.set.session") }}</strong>
-                <p class="m-0 text-xs text-muted-foreground">{{ t("c.set.sessionLogin") }}</p>
+          <TabsRoot v-model="settingsTab" class="grid gap-4 p-4">
+            <TabsList :aria-label="t('c.set.title')" class="flex w-fit max-w-full gap-1 overflow-x-auto rounded-lg bg-muted p-1">
+              <TabsTrigger value="conexion" class="rounded-md px-3 py-1.5 text-sm font-medium whitespace-nowrap text-muted-foreground data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-xs">{{ t("c.set.tab.connection") }}</TabsTrigger>
+              <TabsTrigger value="seguridad" class="rounded-md px-3 py-1.5 text-sm font-medium whitespace-nowrap text-muted-foreground data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-xs">{{ t("c.set.tab.security") }}</TabsTrigger>
+              <TabsTrigger value="general" class="rounded-md px-3 py-1.5 text-sm font-medium whitespace-nowrap text-muted-foreground data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-xs">{{ t("c.set.tab.general") }}</TabsTrigger>
+            </TabsList>
+
+            <TabsContent value="conexion" class="grid gap-4">
+              <div v-if="pubState !== 'unknown'" :class="pubClass" class="login-note pub-banner" role="status">
+                <Icon :name="pubIcon" :size="14" />
+                <span class="pub-text">{{ pubText }}</span>
+                <span class="pub-actions">
+                  <a
+                    v-if="pubState !== 'ok' && pubState !== 'checking'"
+                    class="pub-doc font-medium underline underline-offset-4 hover:text-foreground"
+                    :href="pubDocUrl"
+                    target="_blank"
+                    rel="noopener"
+                    >{{ t("c.pub.doc") }}</a
+                  >
+                  <Button variant="ghost" size="sm" class="text-button" type="button" :disabled="pubState === 'checking'" @click="refreshPublicHealth">
+                    {{ t("c.pub.retry") }}
+                  </Button>
+                </span>
               </div>
-            </div>
-            <p class="login-note m-0 flex items-start gap-2 text-xs text-muted-foreground">
-              <Icon name="link-2" :size="14" /> {{ t("c.set.note") }}
-            </p>
-            <p class="login-note m-0 flex items-start gap-2 text-xs text-muted-foreground">
-              <Icon name="settings" :size="14" /> {{ t("c.set.haNote") }}
-            </p>
-            <div class="login-actions">
-              <Button
-                type="button"
-                class="primary-button"
-                :disabled="!settingsDirty || setSaving"
-                @click="saveSettings"
-              >
-                <Icon name="check" :size="15" />
-                {{ setSaving ? t("c.setup.saving") : t("c.setup.save") }}
-              </Button>
-            </div>
-            <div v-if="showLocalSessionControls" class="account-section grid gap-4 border-t pt-4">
-              <h3 class="m-0 text-base font-semibold">{{ t("c.set.accountTitle") }}</h3>
-              <p class="login-note m-0 flex items-start gap-2 text-xs text-muted-foreground">
-                <Icon name="key-round" :size="14" /> {{ t("c.set.accountSub") }}
-              </p>
-              <label class="login-field grid gap-1.5 text-sm font-medium">{{ t("c.set.currentPassword") }}
-                <Input
-                  id="settings-current-password"
-                  v-model="cpCurrent"
-                  type="password"
-                  autocomplete="current-password"
-                  :aria-invalid="cpErrors.currentPassword ? 'true' : undefined"
-                  :aria-describedby="cpErrors.currentPassword ? 'settings-current-password-error' : undefined"
-                  @input="clearCpError('currentPassword')"
-                  @keyup.enter="doChangePassword"
-                />
-              </label>
-              <p v-if="cpErrors.currentPassword" id="settings-current-password-error" class="login-error m-0 flex items-center gap-1.5 text-sm text-destructive" role="alert">
-                <Icon name="x" :size="14" /> {{ cpErrors.currentPassword }}
-              </p>
-              <label class="login-field grid gap-1.5 text-sm font-medium">{{ t("c.set.newPassword") }}
-                <Input
-                  id="settings-new-password"
-                  v-model="cpNew"
-                  type="password"
-                  autocomplete="new-password"
-                  :aria-invalid="cpErrors.newPassword ? 'true' : undefined"
-                  :aria-describedby="cpErrors.newPassword ? 'settings-new-password-error' : undefined"
-                  @input="clearCpError('newPassword')"
-                  @keyup.enter="doChangePassword"
-                />
-              </label>
-              <p v-if="cpErrors.newPassword" id="settings-new-password-error" class="login-error m-0 flex items-center gap-1.5 text-sm text-destructive" role="alert">
-                <Icon name="x" :size="14" /> {{ cpErrors.newPassword }}
-              </p>
-              <label class="login-field grid gap-1.5 text-sm font-medium">{{ t("c.set.confirmNewPassword") }}
-                <Input
-                  id="settings-confirm-password"
-                  v-model="cpConfirm"
-                  type="password"
-                  autocomplete="new-password"
-                  :aria-invalid="cpErrors.confirmPassword ? 'true' : undefined"
-                  :aria-describedby="cpErrors.confirmPassword ? 'settings-confirm-password-error' : undefined"
-                  @input="clearCpError('confirmPassword')"
-                  @keyup.enter="doChangePassword"
-                />
-              </label>
-              <p v-if="cpErrors.confirmPassword" id="settings-confirm-password-error" class="login-error m-0 flex items-center gap-1.5 text-sm text-destructive" role="alert">
-                <Icon name="x" :size="14" /> {{ cpErrors.confirmPassword }}
-              </p>
-              <div class="login-actions">
-                <Button
-                  type="button"
-                  class="primary-button"
-                  :disabled="cpBusy || !cpValid"
-                  @click="doChangePassword"
-                >
-                  <Icon name="key-round" :size="15" />
-                  {{ t("c.set.changePassword") }}
-                </Button>
+              <div class="rounded-xl border bg-card shadow-xs">
+                <div class="flex flex-wrap items-center justify-between gap-3 p-4">
+                  <div>
+                    <h3 class="m-0 text-base font-semibold">{{ t("c.set.conn.title") }}</h3>
+                    <p class="m-0 text-xs text-muted-foreground">{{ connIsPublic ? t("c.set.conn.subPublic") : t("c.set.conn.subLocal") }}</p>
+                  </div>
+                  <span class="rounded-full border px-2.5 py-0.5 text-xs font-medium" :class="connIsPublic ? 'text-green-700' : 'text-amber-700'">{{ connIsPublic ? t("c.set.conn.public") : t("c.set.conn.localOnly") }}</span>
+                </div>
+                <div class="grid gap-4 border-t p-4">
+                  <label class="login-field grid gap-1.5 text-sm font-medium">{{ t("c.setup.extLabel") }}
+                    <Input
+                      id="settings-ext-url"
+                      v-model="setExtUrl"
+                      type="url"
+                      autocomplete="off"
+                      spellcheck="false"
+                      :placeholder="t('c.setup.extPh')"
+                      :aria-invalid="setErr.externalUrl ? 'true' : undefined"
+                      :aria-describedby="setErr.externalUrl ? 'settings-ext-url-error' : undefined"
+                      @input="clearSettingsError('externalUrl')"
+                    />
+                  </label>
+                  <p v-if="setErr.externalUrl" id="settings-ext-url-error" class="login-error m-0 flex items-center gap-1.5 text-sm text-destructive" role="alert">
+                    <Icon name="x" :size="14" /> {{ setErr.externalUrl }}
+                  </p>
+                  <a class="w-fit text-xs underline underline-offset-4" :href="pubDocUrl" target="_blank" rel="noopener">{{ t("c.pub.doc") }}</a>
+                  <details>
+                    <summary class="cursor-pointer text-sm font-medium">{{ t("c.set.conn.advancedProxies") }}</summary>
+                    <div class="mt-3 grid gap-3">
+                      <label class="login-field grid gap-1.5 text-sm font-medium">{{ t("c.setup.trustLabel") }}
+                        <Input
+                          id="settings-trusted-proxies"
+                          v-model="setTrustedProxies"
+                          type="text"
+                          autocomplete="off"
+                          spellcheck="false"
+                          :placeholder="t('c.setup.trustPh')"
+                          :aria-invalid="setErr.trustedProxies ? 'true' : undefined"
+                          :aria-describedby="setErr.trustedProxies ? 'settings-trusted-proxies-error' : undefined"
+                          @input="clearSettingsError('trustedProxies')"
+                        />
+                      </label>
+                      <p v-if="setErr.trustedProxies" id="settings-trusted-proxies-error" class="login-error m-0 flex items-center gap-1.5 text-sm text-destructive" role="alert">
+                        <Icon name="x" :size="14" /> {{ setErr.trustedProxies }}
+                      </p>
+                      <div v-if="setTrustSuggestion" class="login-suggest flex flex-wrap items-center gap-2">
+                        <p class="login-note m-0 text-xs text-muted-foreground">{{ t("c.setup.trustSuggest", { ip: setTrustSuggestion }) }}</p>
+                        <Button variant="outline" size="sm" class="subtle-button" type="button" @click="applySetTrustSuggestion">
+                          <Icon name="plus" :size="15" /> {{ t("c.setup.trustUse", { ip: setTrustSuggestion }) }}
+                        </Button>
+                      </div>
+                      <p class="m-0 text-xs text-muted-foreground">{{ t("c.set.conn.trustHint") }}</p>
+                    </div>
+                  </details>
+                </div>
+                <div class="flex flex-wrap items-center justify-end gap-2 border-t bg-muted/50 px-4 py-3">
+                  <span class="mr-auto text-xs text-muted-foreground">{{ settingsDirty ? t("c.set.conn.dirtyHint") : t("c.set.conn.cleanHint") }}</span>
+                  <Button v-if="settingsDirty" variant="ghost" type="button" @click="discardSettings">{{ t("c.set.discard") }}</Button>
+                  <Button type="button" :disabled="!settingsDirty || setSaving" @click="saveSettings">
+                    {{ setSaving ? t("c.setup.saving") : t("c.setup.save") }}
+                  </Button>
+                </div>
               </div>
-            </div>
-          </div>
+              <div class="rounded-xl border bg-card shadow-xs">
+                <div class="grid gap-3 p-4">
+                  <div>
+                    <h3 class="m-0 text-base font-semibold">{{ t("c.set.ha.title") }}</h3>
+                    <p class="m-0 text-xs text-muted-foreground">{{ t(haHintKey) }}</p>
+                  </div>
+                  <Button variant="outline" class="w-fit" type="button" @click="setupForceOpen = true">
+                    <Icon name="key-round" :size="15" /> {{ t("c.set.reopen") }}
+                  </Button>
+                </div>
+              </div>
+            </TabsContent>
+
+            <TabsContent value="seguridad" class="grid gap-4">
+              <template v-if="showLocalSessionControls">
+                <div class="rounded-xl border bg-card shadow-xs">
+                  <div class="flex flex-wrap items-center justify-between gap-3 p-4">
+                    <div>
+                      <h3 class="m-0 text-base font-semibold">{{ t("c.set.pw.title") }}</h3>
+                      <p class="m-0 text-xs text-muted-foreground">{{ t("c.set.pw.sub") }}</p>
+                    </div>
+                    <Button variant="outline" type="button" :aria-expanded="cpOpen" @click="cpOpen = !cpOpen">
+                      {{ cpOpen ? t("c.set.pw.cancel") : t("c.set.pw.change") }}
+                    </Button>
+                  </div>
+                  <form v-if="cpOpen" class="grid gap-4 border-t p-4" @submit.prevent="doChangePassword">
+                    <label class="login-field grid gap-1.5 text-sm font-medium">{{ t("c.set.currentPassword") }}
+                      <Input
+                        id="settings-current-password"
+                        v-model="cpCurrent"
+                        :type="cpShow ? 'text' : 'password'"
+                        autocomplete="current-password"
+                        :aria-invalid="cpErrors.currentPassword ? 'true' : undefined"
+                        :aria-describedby="cpErrors.currentPassword ? 'settings-current-password-error' : undefined"
+                        @input="clearCpError('currentPassword')"
+                      />
+                    </label>
+                    <p v-if="cpErrors.currentPassword" id="settings-current-password-error" class="login-error m-0 flex items-center gap-1.5 text-sm text-destructive" role="alert">
+                      <Icon name="x" :size="14" /> {{ cpErrors.currentPassword }}
+                    </p>
+                    <label class="login-field grid gap-1.5 text-sm font-medium">{{ t("c.set.newPassword") }}
+                      <Input
+                        id="settings-new-password"
+                        v-model="cpNew"
+                        :type="cpShow ? 'text' : 'password'"
+                        autocomplete="new-password"
+                        :aria-invalid="cpErrors.newPassword ? 'true' : undefined"
+                        :aria-describedby="cpErrors.newPassword ? 'settings-new-password-error' : undefined"
+                        @input="clearCpError('newPassword')"
+                      />
+                    </label>
+                    <p v-if="cpErrors.newPassword" id="settings-new-password-error" class="login-error m-0 flex items-center gap-1.5 text-sm text-destructive" role="alert">
+                      <Icon name="x" :size="14" /> {{ cpErrors.newPassword }}
+                    </p>
+                    <label class="login-field grid gap-1.5 text-sm font-medium">{{ t("c.set.confirmNewPassword") }}
+                      <Input
+                        id="settings-confirm-password"
+                        v-model="cpConfirm"
+                        :type="cpShow ? 'text' : 'password'"
+                        autocomplete="new-password"
+                        :aria-invalid="cpErrors.confirmPassword ? 'true' : undefined"
+                        :aria-describedby="cpErrors.confirmPassword ? 'settings-confirm-password-error' : undefined"
+                        @input="clearCpError('confirmPassword')"
+                      />
+                    </label>
+                    <p v-if="cpErrors.confirmPassword" id="settings-confirm-password-error" class="login-error m-0 flex items-center gap-1.5 text-sm text-destructive" role="alert">
+                      <Icon name="x" :size="14" /> {{ cpErrors.confirmPassword }}
+                    </p>
+                    <label class="flex items-center gap-2 text-sm font-medium">
+                      <Switch v-model="cpShow" :aria-label="t('c.set.pw.show')" /> {{ t("c.set.pw.show") }}
+                    </label>
+                    <Button type="submit" class="w-fit" :disabled="cpBusy || !cpValid">
+                      <Icon name="key-round" :size="15" /> {{ t("c.set.changePassword") }}
+                    </Button>
+                  </form>
+                </div>
+
+                <div class="rounded-xl border bg-card shadow-xs">
+                  <div class="p-4">
+                    <h3 class="m-0 text-base font-semibold">{{ t("c.set.passkeyTitle") }}</h3>
+                    <p class="m-0 text-xs text-muted-foreground">{{ t("c.set.passkeySub") }}</p>
+                  </div>
+                  <p v-if="!browserSupportsPasskey" class="login-note mx-4 mb-4 flex items-start gap-2 text-xs text-muted-foreground" role="status">
+                    <Icon name="x" :size="14" /> {{ t("c.set.passkeyUnsupported") }}
+                  </p>
+                  <ul class="m-0 list-none border-t p-0">
+                    <li v-if="adminPasskeys.length === 0" class="p-4 text-sm text-muted-foreground">{{ t("c.set.passkeyEmpty") }}</li>
+                    <li v-for="pk in adminPasskeys" :key="pk.id" class="flex items-center justify-between gap-3 border-b px-4 py-2 text-sm last:border-b-0">
+                      <span class="min-w-0">
+                        <span class="block truncate font-medium">{{ pk.label || pk.deviceType || t("c.set.passkeyTitle") }}</span>
+                        <span class="block text-xs text-muted-foreground">{{ pk.createdAt?.slice(0, 10) }}</span>
+                      </span>
+                      <Button variant="ghost" size="sm" type="button" class="shrink-0 text-destructive" :disabled="pkDeletingId === pk.id" @click="doRevokePasskey(pk.id)">
+                        {{ t("c.set.passkeyDelete") }}
+                      </Button>
+                    </li>
+                  </ul>
+                  <form class="flex gap-2 border-t p-4" @submit.prevent="doAddPasskey">
+                    <Input
+                      id="settings-passkey-label"
+                      v-model="pkLabel"
+                      type="text"
+                      maxlength="120"
+                      autocomplete="off"
+                      :placeholder="t('c.set.passkeyLabelPh')"
+                      :aria-label="t('c.set.passkeyLabel')"
+                    />
+                    <Button type="submit" variant="outline" :disabled="pkBusy || !browserSupportsPasskey">
+                      {{ pkBusy ? t("c.set.passkeyAdding") : t("c.set.passkeyAdd") }}
+                    </Button>
+                  </form>
+                </div>
+
+                <div class="rounded-xl border bg-card shadow-xs">
+                  <div class="flex flex-wrap items-center justify-between gap-3 p-4">
+                    <div>
+                      <h3 class="m-0 text-base font-semibold">{{ t("c.set.oidcTitle") }}</h3>
+                      <p class="m-0 text-xs text-muted-foreground">{{ oidcStatusHint }}</p>
+                    </div>
+                    <Switch v-model="setOidcEnabled" :aria-label="t('c.set.oidcEnabled')" />
+                  </div>
+                  <div v-if="setOidcEnabled" class="grid gap-4 border-t p-4">
+                    <div class="flex flex-wrap gap-2">
+                      <Button variant="outline" size="sm" type="button" :aria-expanded="oidcConfigOpen" @click="oidcConfigOpen = !oidcConfigOpen">
+                        {{ oidcConfigOpen ? t("c.set.oidc.hide") : t("c.set.oidc.configure") }}
+                      </Button>
+                      <Button v-if="setupStatus.values.oidcLinked" variant="ghost" size="sm" type="button" :disabled="oidcUnlinkBusy" @click="doUnlinkPocketId">
+                        {{ t("c.set.oidcUnlink") }}
+                      </Button>
+                    </div>
+                    <template v-if="oidcConfigOpen">
+                      <label class="login-field grid gap-1.5 text-sm font-medium">{{ t("c.set.oidcIssuer") }}
+                        <Input
+                          id="settings-oidc-issuer"
+                          v-model="setOidcIssuer"
+                          type="url"
+                          autocomplete="off"
+                          spellcheck="false"
+                          :placeholder="t('c.set.oidcIssuerPh')"
+                          :aria-invalid="setErr.oidcIssuerUrl ? 'true' : undefined"
+                          :aria-describedby="setErr.oidcIssuerUrl ? 'settings-oidc-issuer-error' : undefined"
+                          @input="clearSettingsError('oidcIssuerUrl')"
+                        />
+                      </label>
+                      <p v-if="setErr.oidcIssuerUrl" id="settings-oidc-issuer-error" class="login-error m-0 flex items-center gap-1.5 text-sm text-destructive" role="alert">
+                        <Icon name="x" :size="14" /> {{ setErr.oidcIssuerUrl }}
+                      </p>
+                      <label class="login-field grid gap-1.5 text-sm font-medium">{{ t("c.set.oidcClientId") }}
+                        <Input
+                          id="settings-oidc-client-id"
+                          v-model="setOidcClientId"
+                          type="text"
+                          autocomplete="off"
+                          spellcheck="false"
+                          :aria-invalid="setErr.oidcClientId ? 'true' : undefined"
+                          :aria-describedby="setErr.oidcClientId ? 'settings-oidc-client-id-error' : undefined"
+                          @input="clearSettingsError('oidcClientId')"
+                        />
+                      </label>
+                      <p v-if="setErr.oidcClientId" id="settings-oidc-client-id-error" class="login-error m-0 flex items-center gap-1.5 text-sm text-destructive" role="alert">
+                        <Icon name="x" :size="14" /> {{ setErr.oidcClientId }}
+                      </p>
+                      <label class="login-field grid gap-1.5 text-sm font-medium">{{ t("c.set.oidcSecret") }}
+                        <Input
+                          id="settings-oidc-secret"
+                          v-model="setOidcSecret"
+                          type="password"
+                          autocomplete="new-password"
+                          :placeholder="setupStatus.values.oidcClientSecretSet ? t('c.set.oidcSecretSet') + ' ' + t('c.set.oidcSecretPh') : t('c.set.oidcSecretPh')"
+                          :aria-invalid="setErr.oidcClientSecret ? 'true' : undefined"
+                          :aria-describedby="setErr.oidcClientSecret ? 'settings-oidc-secret-error' : undefined"
+                          @input="clearSettingsError('oidcClientSecret')"
+                        />
+                      </label>
+                      <p v-if="setErr.oidcClientSecret" id="settings-oidc-secret-error" class="login-error m-0 flex items-center gap-1.5 text-sm text-destructive" role="alert">
+                        <Icon name="x" :size="14" /> {{ setErr.oidcClientSecret }}
+                      </p>
+                      <div class="grid gap-1.5 text-sm font-medium">
+                        {{ t("c.set.oidcCallback") }}
+                        <div class="flex items-center gap-2">
+                          <code class="min-w-0 flex-1 rounded-md bg-muted p-2 text-xs break-all">{{ oidcCallbackUrl }}</code>
+                          <Button variant="outline" size="sm" type="button" class="shrink-0" @click="copyOidcCallback">{{ t("c.set.oidc.copy") }}</Button>
+                        </div>
+                        <p class="m-0 text-xs font-normal text-muted-foreground">{{ t("c.set.oidcCallbackNote") }}</p>
+                      </div>
+                      <div class="flex flex-wrap items-center justify-end gap-2">
+                        <span class="mr-auto text-xs text-muted-foreground">{{ settingsDirty ? t("c.set.conn.dirtyHint") : t("c.set.conn.cleanHint") }}</span>
+                        <Button v-if="settingsDirty" variant="ghost" type="button" @click="discardSettings">{{ t("c.set.discard") }}</Button>
+                        <Button type="button" :disabled="!settingsDirty || setSaving" @click="saveSettings">
+                          {{ setSaving ? t("c.setup.saving") : t("c.setup.save") }}
+                        </Button>
+                      </div>
+                    </template>
+                    <div v-if="!setupStatus.values.oidcLinked" class="grid gap-3 border-t pt-4">
+                      <label class="login-field grid gap-1.5 text-sm font-medium">{{ t("c.set.oidcLinkPassword") }}
+                        <Input
+                          id="settings-oidc-link-password"
+                          v-model="oidcLinkPassword"
+                          type="password"
+                          autocomplete="current-password"
+                          :aria-invalid="oidcLinkError ? 'true' : undefined"
+                          :aria-describedby="oidcLinkError ? 'settings-oidc-link-password-error' : undefined"
+                          @input="oidcLinkError = ''"
+                          @keyup.enter="doLinkPocketId"
+                        />
+                      </label>
+                      <p v-if="oidcLinkError" id="settings-oidc-link-password-error" class="login-error m-0 flex items-center gap-1.5 text-sm text-destructive" role="alert">
+                        <Icon name="x" :size="14" /> {{ oidcLinkError }}
+                      </p>
+                      <div class="flex flex-wrap items-center gap-2">
+                        <Button
+                          type="button"
+                          variant="outline"
+                          :disabled="oidcBusy || !oidcLinkPassword"
+                          @click="doLinkPocketId"
+                        >
+                          <Icon name="link-2" :size="15" />
+                          {{ oidcBusy ? t("c.set.oidcLinking") : t("c.set.oidcLink") }}
+                        </Button>
+                        <span class="text-xs text-muted-foreground">{{ t("c.set.oidc.linkHint") }}</span>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </template>
+              <div v-else class="rounded-xl border bg-card shadow-xs">
+                <div class="p-4">
+                  <h3 class="m-0 text-base font-semibold">{{ t("c.set.security.ingressTitle") }}</h3>
+                  <p class="m-0 text-xs text-muted-foreground">{{ t("c.set.security.ingressSub") }}</p>
+                </div>
+              </div>
+            </TabsContent>
+
+            <TabsContent value="general" class="grid gap-4">
+              <div class="rounded-xl border bg-card shadow-xs">
+                <div class="flex flex-wrap items-center justify-between gap-3 p-4">
+                  <div>
+                    <h3 class="m-0 text-base font-semibold">{{ t("c.set.lang.title") }}</h3>
+                    <p class="m-0 text-xs text-muted-foreground">{{ t("c.set.lang.hint") }}</p>
+                  </div>
+                  <Select :model-value="lang" @update:model-value="(v: string | number) => setLang(String(v) as Lang)">
+                    <SelectTrigger class="w-52" :aria-label="t('c.lang.switch')">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem v-for="l in LANGUAGE_OPTIONS" :key="l.code" :value="l.code">{{ l.label }}</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+              </div>
+            </TabsContent>
+          </TabsRoot>
         </section>
         <footer class="disclaimer flex items-center justify-between gap-2 px-1 py-2 text-xs text-muted-foreground">
           <span>giltza<span v-if="status?.appVersion"> v{{ status.appVersion }}</span></span>
