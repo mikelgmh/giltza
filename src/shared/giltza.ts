@@ -1,5 +1,5 @@
 import { HA_URL, HA_TOKEN, IS_ADDON } from "@/env";
-import { createRateLimiter, registerRateLimiter } from "./rate-limit";
+import { openRateLimiter } from "./rate-limit";
 
 // ── Expiry presets (server-side calculation for POST /api/giltza/guests) ──
 
@@ -191,7 +191,7 @@ export {
 
 // ── Misc ──
 
-export const openRateLimiter = registerRateLimiter("open", createRateLimiter(5, 60_000));
+export { openRateLimiter };
 
 /** Socket peers we expect to be a reverse proxy (comma-separated IPs).
  *

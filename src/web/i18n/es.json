@@ -728,5 +728,18 @@
   "c.sec.l.device-bind": "Vinculación de dispositivos",
   "c.sec.l.guest-password-ip": "Contraseña de invitado (por IP)",
   "c.sec.l.guest-password-global": "Contraseña de invitado (global)",
-  "c.sec.l.open": "Apertura de puertas"
+  "c.sec.l.open": "Apertura de puertas",
+  "c.sec.scopeIp": "Por IP",
+  "c.sec.scopeGlobal": "Global",
+  "c.sec.colBucket": "Bucket",
+  "c.sec.colAttempts": "Intentos",
+  "c.sec.colStatus": "Estado",
+  "c.sec.bucketsTitle": "Buckets por limitador",
+  "c.sec.l.login-ipDesc": "10 intentos / 10 min por IP y cuenta contra el login local.",
+  "c.sec.l.login-globalDesc": "10 intentos / 10 min por cuenta desde cualquier IP: rotar IPs no multiplica el presupuesto.",
+  "c.sec.l.guest-accessDesc": "30 lecturas/min por IP del estado público del enlace.",
+  "c.sec.l.device-bindDesc": "20 intentos/min por IP al vincular un dispositivo.",
+  "c.sec.l.guest-password-ipDesc": "10 intentos / 10 min por IP y enlace contra la contraseña multi-dispositivo.",
+  "c.sec.l.guest-password-globalDesc": "10 intentos / 10 min por enlace desde cualquier IP.",
+  "c.sec.l.openDesc": "5 aperturas/min por IP. Sin tope global por invitado: abrir exige la deviceKey ya vinculada."
 }

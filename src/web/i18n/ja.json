@@ -728,5 +728,18 @@
   "c.sec.l.device-bind": "デバイスの紐付け",
   "c.sec.l.guest-password-ip": "ゲストパスワード（IPごと）",
   "c.sec.l.guest-password-global": "ゲストパスワード（全体）",
-  "c.sec.l.open": "ドアの開閉"
+  "c.sec.l.open": "ドアの開閉",
+  "c.sec.scopeIp": "IPごと",
+  "c.sec.scopeGlobal": "全体",
+  "c.sec.colBucket": "バケット",
+  "c.sec.colAttempts": "試行回数",
+  "c.sec.colStatus": "ステータス",
+  "c.sec.bucketsTitle": "リミッターごとのバケット",
+  "c.sec.l.login-ipDesc": "ローカルログインに対して IP ごと・アカウントごとに 10 回 / 10 分。",
+  "c.sec.l.login-globalDesc": "アカウントごとに全 IP 合わせて 10 回 / 10 分：IP をローテーションしても予算は増えません。",
+  "c.sec.l.guest-accessDesc": "公開リンク状態の読み取り：IP ごと毎分 30 回。",
+  "c.sec.l.device-bindDesc": "デバイス紐付け時：IP ごと毎分 20 回。",
+  "c.sec.l.guest-password-ipDesc": "マルチデバイスパスワードに対して IP ごと・リンクごとに 10 回 / 10 分。",
+  "c.sec.l.guest-password-globalDesc": "リンクごとに全 IP 合わせて 10 回 / 10 分。",
+  "c.sec.l.openDesc": "IP ごと毎分 5 回の開錠。ゲストごとの全体上限なし：開錠には紐付け済みの deviceKey が必要です。"
 }

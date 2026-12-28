@@ -728,5 +728,18 @@
   "c.sec.l.device-bind": "Geräteverknüpfung",
   "c.sec.l.guest-password-ip": "Gastpasswort (pro IP)",
   "c.sec.l.guest-password-global": "Gastpasswort (global)",
-  "c.sec.l.open": "Türöffnung"
+  "c.sec.l.open": "Türöffnung",
+  "c.sec.scopeIp": "Pro IP",
+  "c.sec.scopeGlobal": "Global",
+  "c.sec.colBucket": "Bucket",
+  "c.sec.colAttempts": "Versuche",
+  "c.sec.colStatus": "Status",
+  "c.sec.bucketsTitle": "Buckets pro Limiter",
+  "c.sec.l.login-ipDesc": "10 Versuche / 10 Min pro IP und Konto gegen den lokalen Login.",
+  "c.sec.l.login-globalDesc": "10 Versuche / 10 Min pro Konto von jeder IP: IPs zu rotieren multipliziert das Budget nicht.",
+  "c.sec.l.guest-accessDesc": "30 Lesezugriffe/Min pro IP auf den öffentlichen Linkstatus.",
+  "c.sec.l.device-bindDesc": "20 Versuche/Min pro IP beim Verknüpfen eines Geräts.",
+  "c.sec.l.guest-password-ipDesc": "10 Versuche / 10 Min pro IP und Link gegen das Multi-Geräte-Passwort.",
+  "c.sec.l.guest-password-globalDesc": "10 Versuche / 10 Min pro Link von jeder IP.",
+  "c.sec.l.openDesc": "5 Öffnungen/Min pro IP. Kein globales Limit pro Gast: Öffnen erfordert den bereits verknüpften deviceKey."
 }

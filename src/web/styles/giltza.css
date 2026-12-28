@@ -702,10 +702,10 @@ select[data-slot="native-select"]:disabled {
   /* Responsive tables: stack as labelled blocks. Leaving table layout
      entirely (colgroup hidden) is essential: with table-fixed the desktop
      column percentages keep squeezing the block cells to a few px. */
-  .people-table, .devices-table, .activity-table,
-  .people-table tbody, .devices-table tbody, .activity-table tbody,
-  .people-table tr, .devices-table tr, .activity-table tr,
-  .people-table td, .devices-table td, .activity-table td {
+  .people-table, .devices-table, .activity-table, .security-table,
+  .people-table tbody, .devices-table tbody, .activity-table tbody, .security-table tbody,
+  .people-table tr, .devices-table tr, .activity-table tr, .security-table tr,
+  .people-table td, .devices-table td, .activity-table td, .security-table td {
     display: block;
     width: auto;
   }
@@ -721,12 +721,16 @@ select[data-slot="native-select"]:disabled {
 
   /* Compact mobile rows: primary field full width, the two secondary
      fields side by side, actions on their own row — no tall empty cells. */
-  .people-table tr, .devices-table tr, .activity-table tr {
+  .people-table tr, .devices-table tr, .activity-table tr, .security-table tr {
     display: flex;
     flex-wrap: wrap;
   }
-  .people-table td, .devices-table td, .activity-table td {
+  .people-table td, .devices-table td, .activity-table td, .security-table td {
     flex: 1 1 100%;
+  }
+  .security-table td:nth-child(2), .security-table td:nth-child(3) {
+    flex: 1 1 0;
+    min-width: 0;
   }
   .people-table .expiry-cell, .people-table .status-cell,
   .activity-table td:nth-child(2), .activity-table td:nth-child(3) {
@@ -753,7 +757,7 @@ select[data-slot="native-select"]:disabled {
   }
 
   /* Spanish-first mobile density: stacked table rows breathe much less. */
-  .people-table td, .devices-table td, .activity-table td {
+  .people-table td, .devices-table td, .activity-table td, .security-table td {
     padding-top: 6px;
     padding-bottom: 6px;
   }

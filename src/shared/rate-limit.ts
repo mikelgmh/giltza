@@ -124,3 +124,12 @@ export const loginRateLimiter: RateLimiter = registerRateLimiter("login-ip", cre
  * attacker can lock the account for at most one window at a time.
  */
 export const loginGlobalRateLimiter: RateLimiter = registerRateLimiter("login-global", createRateLimiter(10, 10 * 60_000));
+
+/** Every remaining limiter lives here too, so the registry is complete no
+ *  matter which route modules the server has loaded yet (the security
+ *  panel must never show a partial list). */
+export const guestAccessRateLimiter: RateLimiter = registerRateLimiter("guest-access", createRateLimiter(30, 60_000));
+export const deviceBindRateLimiter: RateLimiter = registerRateLimiter("device-bind", createRateLimiter(20, 60_000));
+export const guestPasswordRateLimiter: RateLimiter = registerRateLimiter("guest-password-ip", createRateLimiter(10, 10 * 60_000));
+export const guestPasswordGlobalRateLimiter: RateLimiter = registerRateLimiter("guest-password-global", createRateLimiter(10, 10 * 60_000));
+export const openRateLimiter: RateLimiter = registerRateLimiter("open", createRateLimiter(5, 60_000));

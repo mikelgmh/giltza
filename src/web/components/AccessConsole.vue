@@ -52,6 +52,7 @@ import { ToggleGroup, ToggleGroupItem } from "./ui/toggle-group";
 import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator } from "./ui/dropdown-menu";
 import { Breadcrumb, BreadcrumbList, BreadcrumbItem, BreadcrumbLink, BreadcrumbPage, BreadcrumbSeparator } from "./ui/breadcrumb";
 import { Separator } from "./ui/separator";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "./ui/table";
 import { Card, CardHeader, CardTitle, CardDescription, CardAction, CardFooter } from "./ui/card";
 import { Popover, PopoverAnchor, PopoverContent } from "./ui/popover";
 import { Command, CommandList, CommandEmpty, CommandGroup, CommandItem, CommandSeparator } from "./ui/command";
@@ -2794,6 +2795,9 @@ function secWindowLabel(ms: number): string {
 function secLimiterTitle(name: string): string {
   return t(`c.sec.l.${name}`);
 }
+function secScopeLabel(name: string): string {
+  return t(name.endsWith("global") ? "c.sec.scopeGlobal" : "c.sec.scopeIp");
+}
 function secResetTime(iso: string): string {
   const d = new Date(iso);
   return Number.isNaN(d.getTime()) ? iso : d.toLocaleTimeString(lang.value === "es" ? "es-ES" : "en-US", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
@@ -4190,31 +4194,52 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
               <p class="m-0 mt-1 text-2xl font-semibold tabular-nums">{{ secUniqueIps }}</p>
             </section>
           </div>
-          <section v-for="limiter in secLimiters" :key="limiter.name" class="overflow-hidden rounded-2xl border bg-card shadow-xs">
-            <div class="flex flex-wrap items-center justify-between gap-2 border-b p-4">
-              <div class="min-w-0">
-                <h2 class="m-0 text-sm font-medium">{{ secLimiterTitle(limiter.name) }}</h2>
-                <p class="m-0 mt-0.5 text-xs text-muted-foreground">{{ limiter.stats.checks }} {{ t("c.sec.checks") }} · {{ limiter.stats.blocked }} {{ t("c.sec.blockedTotal") }} · {{ limiter.maxAttempts }} / {{ secWindowLabel(limiter.windowMs) }}</p>
+          <section class="rounded-2xl border bg-card shadow-xs">
+            <div class="border-b p-4"><h2 class="m-0 text-sm font-medium">{{ t("c.sec.bucketsTitle") }}</h2></div>
+            <template v-for="(limiter, limiterIndex) in secLimiters" :key="limiter.name">
+              <div class="sticky top-12 z-10 border-b bg-muted px-4 py-2.5">
+                <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
+                  <span class="font-medium">{{ secLimiterTitle(limiter.name) }}</span>
+                  <Badge variant="secondary">{{ secScopeLabel(limiter.name) }}</Badge>
+                  <Badge v-if="limiter.buckets.some((b) => b.blocked)" variant="destructive">{{ t("c.sec.blockedBadge") }} · {{ limiter.buckets.filter((b) => b.blocked).length }}</Badge>
+                  <span class="text-xs text-muted-foreground">{{ limiter.stats.checks }} {{ t("c.sec.checks") }} · {{ limiter.stats.blocked }} {{ t("c.sec.blockedTotal") }} · {{ limiter.maxAttempts }} / {{ secWindowLabel(limiter.windowMs) }}</span>
+                </div>
+                <p class="m-0 mt-0.5 text-xs text-muted-foreground">{{ t(`c.sec.l.${limiter.name}Desc`) }}</p>
               </div>
-              <Badge v-if="limiter.buckets.some((b) => b.blocked)" variant="destructive">{{ t("c.sec.blockedBadge") }} · {{ limiter.buckets.filter((b) => b.blocked).length }}</Badge>
-            </div>
-            <p v-if="limiter.buckets.length === 0" class="m-0 px-4 py-4 text-sm text-muted-foreground">{{ t("c.sec.empty") }}</p>
-            <div v-else class="divide-y">
-              <div v-for="bucket in limiter.buckets" :key="bucket.key" class="grid items-center gap-2 px-4 py-2.5 text-sm sm:grid-cols-[1.3fr_1fr_auto_auto]">
-                <div class="min-w-0">
-                  <span class="font-mono text-xs break-all sm:text-sm">{{ [bucket.ip, bucket.identity, bucket.slug].filter(Boolean).join(" · ") || bucket.key }}</span>
-                </div>
-                <div class="flex items-center gap-2">
-                  <div class="h-1.5 w-24 overflow-hidden rounded-full bg-muted"><div class="h-full rounded-full" :class="bucket.blocked ? 'bg-destructive' : 'bg-primary'" :style="{ width: `${Math.min(100, (bucket.count / limiter.maxAttempts) * 100)}%` }"></div></div>
-                  <span class="text-xs text-muted-foreground tabular-nums">{{ bucket.count }}/{{ limiter.maxAttempts }}</span>
-                </div>
-                <div class="flex items-center gap-2">
-                  <Badge :variant="bucket.blocked ? 'destructive' : 'secondary'">{{ bucket.blocked ? t("c.sec.blockedBadge") : t("c.sec.activeBadge") }}</Badge>
-                  <span class="text-xs text-muted-foreground tabular-nums" :title="bucket.resetAt">{{ secResetTime(bucket.resetAt) }}</span>
-                </div>
-                <Button variant="ghost" size="icon" type="button" class="text-destructive hover:text-destructive" :aria-label="`${t('c.sec.reset')}: ${bucket.key}`" :title="`${t('c.sec.reset')}: ${bucket.key}`" @click="resetBucket(limiter.name, bucket.key)"><Icon name="trash-2" :size="15" /></Button>
-              </div>
-            </div>
+              <Table class="security-table">
+                <TableHeader :class="limiterIndex === 0 ? '' : 'sr-only'">
+                  <TableRow>
+                    <TableHead class="px-4">{{ t("c.sec.colBucket") }}</TableHead>
+                    <TableHead>{{ t("c.sec.colAttempts") }}</TableHead>
+                    <TableHead>{{ t("c.sec.colStatus") }}</TableHead>
+                    <TableHead><span class="sr-only">{{ t("c.th.actions") }}</span></TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  <TableRow v-if="limiter.buckets.length === 0">
+                    <TableCell colspan="4" class="px-4 py-2 text-sm text-muted-foreground">{{ t("c.sec.empty") }}</TableCell>
+                  </TableRow>
+                  <TableRow v-for="bucket in limiter.buckets" :key="bucket.key">
+                    <TableCell class="px-4 py-2.5 font-mono text-xs sm:text-sm">{{ [bucket.ip, bucket.identity, bucket.slug].filter(Boolean).join(" · ") || bucket.key }}</TableCell>
+                    <TableCell class="py-2.5">
+                      <div class="flex items-center gap-2">
+                        <div class="h-1.5 w-24 overflow-hidden rounded-full bg-muted"><div class="h-full rounded-full" :class="bucket.blocked ? 'bg-destructive' : 'bg-primary'" :style="{ width: `${Math.min(100, (bucket.count / limiter.maxAttempts) * 100)}%` }"></div></div>
+                        <span class="text-xs tabular-nums text-muted-foreground">{{ bucket.count }}/{{ limiter.maxAttempts }}</span>
+                      </div>
+                    </TableCell>
+                    <TableCell class="py-2.5">
+                      <div class="flex items-center gap-2">
+                        <Badge :variant="bucket.blocked ? 'destructive' : 'secondary'">{{ bucket.blocked ? t("c.sec.blockedBadge") : t("c.sec.activeBadge") }}</Badge>
+                        <span class="text-xs tabular-nums text-muted-foreground" :title="bucket.resetAt">{{ secResetTime(bucket.resetAt) }}</span>
+                      </div>
+                    </TableCell>
+                    <TableCell class="py-2.5 pr-4 text-right">
+                      <Button variant="ghost" size="icon" type="button" class="text-destructive hover:text-destructive" :aria-label="`${t('c.sec.reset')}: ${bucket.key}`" :title="`${t('c.sec.reset')}: ${bucket.key}`" @click="resetBucket(limiter.name, bucket.key)"><Icon name="trash-2" :size="15" /></Button>
+                    </TableCell>
+                  </TableRow>
+                </TableBody>
+              </Table>
+            </template>
           </section>
         </section>
 

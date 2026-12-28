@@ -728,5 +728,18 @@
   "c.sec.l.device-bind": "Gailuen lotura",
   "c.sec.l.guest-password-ip": "Gonbidatuaren pasahitza (IP bakoitzeko)",
   "c.sec.l.guest-password-global": "Gonbidatuaren pasahitza (globala)",
-  "c.sec.l.open": "Ateen irekiera"
+  "c.sec.l.open": "Ateen irekiera",
+  "c.sec.scopeIp": "IP bakoitzeko",
+  "c.sec.scopeGlobal": "Globala",
+  "c.sec.colBucket": "Bucket-a",
+  "c.sec.colAttempts": "Saiakerak",
+  "c.sec.colStatus": "Egoera",
+  "c.sec.bucketsTitle": "Bucket-ak limitadoreko",
+  "c.sec.l.login-ipDesc": "10 saiakera / 10 min IP eta kontu bakoitzeko tokiko saioaren aurka.",
+  "c.sec.l.login-globalDesc": "10 saiakera / 10 min kontu bakoitzeko edozein IPtatik: IPak txandakatzeak ez du aurrekontua biderkatzen.",
+  "c.sec.l.guest-accessDesc": "30 irakurketa/min IP bakoitzeko estekaren egoera publikoarena.",
+  "c.sec.l.device-bindDesc": "20 saiakera/min IP bakoitzeko gailu bat lotzean.",
+  "c.sec.l.guest-password-ipDesc": "10 saiakera / 10 min IP eta esteka bakoitzeko gailu anitzeko pasahitzaren aurka.",
+  "c.sec.l.guest-password-globalDesc": "10 saiakera / 10 min esteka bakoitzeko edozein IPtatik.",
+  "c.sec.l.openDesc": "5 irekiera/min IP bakoitzeko. Muga globalik gabe gonbidatu bakoitzeko: irekitzeak lotutako deviceKey-a eskatzen du."
 }

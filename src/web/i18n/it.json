@@ -728,5 +728,18 @@
   "c.sec.l.device-bind": "Collegamento dispositivi",
   "c.sec.l.guest-password-ip": "Password ospite (per IP)",
   "c.sec.l.guest-password-global": "Password ospite (globale)",
-  "c.sec.l.open": "Apertura porte"
+  "c.sec.l.open": "Apertura porte",
+  "c.sec.scopeIp": "Per IP",
+  "c.sec.scopeGlobal": "Globale",
+  "c.sec.colBucket": "Bucket",
+  "c.sec.colAttempts": "Tentativi",
+  "c.sec.colStatus": "Stato",
+  "c.sec.bucketsTitle": "Bucket per limitatore",
+  "c.sec.l.login-ipDesc": "10 tentativi / 10 min per IP e account contro il login locale.",
+  "c.sec.l.login-globalDesc": "10 tentativi / 10 min per account da qualsiasi IP: ruotare gli IP non moltiplica il budget.",
+  "c.sec.l.guest-accessDesc": "30 letture/min per IP dello stato pubblico del link.",
+  "c.sec.l.device-bindDesc": "20 tentativi/min per IP nel collegare un dispositivo.",
+  "c.sec.l.guest-password-ipDesc": "10 tentativi / 10 min per IP e link contro la password multi-dispositivo.",
+  "c.sec.l.guest-password-globalDesc": "10 tentativi / 10 min per link da qualsiasi IP.",
+  "c.sec.l.openDesc": "5 aperture/min per IP. Nessun tetto globale per ospite: aprire richiede la deviceKey già collegata."
 }

@@ -728,5 +728,18 @@
   "c.sec.l.device-bind": "设备绑定",
   "c.sec.l.guest-password-ip": "访客密码（按 IP）",
   "c.sec.l.guest-password-global": "访客密码（全局）",
-  "c.sec.l.open": "开门"
+  "c.sec.l.open": "开门",
+  "c.sec.scopeIp": "按 IP",
+  "c.sec.scopeGlobal": "全局",
+  "c.sec.colBucket": "桶",
+  "c.sec.colAttempts": "尝试次数",
+  "c.sec.colStatus": "状态",
+  "c.sec.bucketsTitle": "按限制器分组的桶",
+  "c.sec.l.login-ipDesc": "每个 IP 和账户对本地登录：10 次 / 10 分钟。",
+  "c.sec.l.login-globalDesc": "每个账户：任意 IP 10 次 / 10 分钟；轮换 IP 不会放大预算。",
+  "c.sec.l.guest-accessDesc": "每个 IP 每分钟 30 次读取链接的公开状态。",
+  "c.sec.l.device-bindDesc": "绑定设备时每个 IP 每分钟 20 次尝试。",
+  "c.sec.l.guest-password-ipDesc": "每个 IP 和链接：10 次 / 10 分钟，针对多设备密码。",
+  "c.sec.l.guest-password-globalDesc": "每个链接：任意 IP 10 次 / 10 分钟。",
+  "c.sec.l.openDesc": "每个 IP 每分钟 5 次开门。无按访客的全局上限：开门需要已绑定的 deviceKey。"
 }
