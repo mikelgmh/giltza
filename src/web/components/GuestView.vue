@@ -1188,8 +1188,7 @@ async function retryGeoReading(): Promise<void> {
             <span>{{ invitationDaysText }}</span>
             <span v-if="scheduleSummaryText" class="flex items-center gap-1"><Icon name="clock-3" :size="14" /> {{ scheduleSummaryText }}</span>
           </div>
-        </section>
-        <div v-if="info.hasGeo" class="guest-geo flex items-center gap-2 rounded-lg px-3 py-2.5 text-xs font-medium" :class="`geo-${geoStatus} ${geoStatus === 'denied' ? 'bg-destructive/10 text-destructive' : 'bg-secondary text-secondary-foreground'}`">
+        <div v-if="info.hasGeo" class="guest-geo flex items-center gap-2 border-t pt-3 text-xs font-medium" :class="geoStatus === 'denied' ? 'text-destructive' : 'text-muted-foreground'">
           <span v-if="geoStatus === 'loading'" class="scan-indicator" aria-hidden="true" />
           <Icon v-else-if="geoStatus === 'granted'" name="check" :size="15" />
           <Icon v-else-if="geoStatus === 'denied'" name="x" :size="15" />
@@ -1197,6 +1196,7 @@ async function retryGeoReading(): Promise<void> {
           <span :role="geoStatus === 'denied' ? 'alert' : 'status'">{{ geoBannerText }}</span>
           <Button v-if="geoStatus === 'denied'" variant="ghost" size="sm" class="text-button ml-auto" type="button" @click="requestGeo()">{{ t("g.geo.retry") }}</Button>
         </div>
+        </section>
         <div v-if="showLinkWarning" class="rise grid justify-items-center gap-4 rounded-3xl border bg-card p-6 text-center shadow-sm">
           <span class="soft float grid size-16 place-items-center rounded-full"><Icon name="smartphone" :size="26" /></span>
           <div><h2 class="m-0 text-2xl font-semibold">{{ t("g.unlinked.title") }}</h2><p class="m-0 mt-1 text-sm text-muted-foreground">{{ t("g.unlinked.body") }}</p></div>
