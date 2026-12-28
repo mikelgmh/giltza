@@ -226,8 +226,8 @@ test("guest light+dark: card entrance animates and partial drag still does not P
     await page.goto(`/guest/${SLUG}`);
     await expect(page.getByText("Front door")).toBeVisible();
     const card = await animOf(page, ".guest-card");
-    expect(card.animationName, `${scheme} guest-card animation`).toBe("giltza-enter");
-    expect(card.animationDuration).toBe("0.2s");
+    expect(card.animationName, `${scheme} guest-card animation`).toBe("rise");
+    expect(card.animationDuration).toBe("0.5s");
 
     await page.getByRole("button", { name: "Unlock" }).click();
     await expect(page.getByRole("slider")).toBeVisible();

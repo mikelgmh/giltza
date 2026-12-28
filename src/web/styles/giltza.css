@@ -386,7 +386,7 @@ button {
 @keyframes giltza-fade-enter {
   from { opacity: 0; }
 }
-.view-panel, .metrics, .people-section, .guest-card, .discovery-panel {
+.view-panel, .metrics, .people-section, .discovery-panel {
   animation: giltza-enter 200ms var(--ease-out) backwards;
 }
 .qr-overlay {

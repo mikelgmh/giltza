@@ -1239,7 +1239,7 @@ async function retryGeoReading(): Promise<void> {
           </div>
         </div>
         <template v-if="showEntities">
-        <article v-for="(entity, entityIndex) in info!.entities" :key="entity.entity_id" class="rise relative grid gap-4 overflow-hidden rounded-3xl border bg-card p-5 shadow-sm" :style="{ animationDelay: `${entityIndex * 80}ms` }">
+        <article v-for="(entity, entityIndex) in info!.entities" :key="entity.entity_id" class="guest-card rise relative grid gap-4 overflow-hidden rounded-3xl border bg-card p-5 shadow-sm" :style="{ animationDelay: `${entityIndex * 80}ms` }">
           <div class="guest-card-head flex items-center gap-3">
             <span class="relative grid size-12 shrink-0 place-items-center rounded-2xl transition-colors duration-300" :class="sliderMode(entity.entity_id) === 'opened' ? 'bg-green-700 text-white' : 'soft'">
               <template v-if="sliderMode(entity.entity_id) === 'opened'"><i class="ring-out" /><i class="ring-out [animation-delay:.3s]" /></template>
