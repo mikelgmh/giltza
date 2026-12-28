@@ -113,6 +113,7 @@ async function openActivity(page: Page, sendTotal = true, width = 1024): Promise
   await page.setViewportSize({ width, height: 950 });
   await mockApi(page, { sendTotal }, seen);
   await page.goto("/", { waitUntil: "networkidle" });
+  if (width < 768) await page.getByTestId("mobile-drawer-toggle").click();
   await page.locator(".nav-item", { hasText: "Actividad" }).click();
   await expect(page.locator(".activity-panel .event-row")).toHaveCount(100);
   await expect(page.locator(".act-pagination")).toBeVisible();
