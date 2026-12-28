@@ -14,6 +14,7 @@ const repoRoot = join(import.meta.dir, "..", "..");
 const scriptPath = join(repoRoot, ".connection-init-check.ts");
 const stamp = `${Date.now()}-${process.pid}`;
 const viewDbPath = join(tmpdir(), `giltza-t5-view-${stamp}.sqlite`);
+const guestsViewDbPath = join(tmpdir(), `giltza-t5-guests-view-${stamp}.sqlite`);
 const freshDbPath = join(tmpdir(), `giltza-t5-fresh-${stamp}.sqlite`);
 const readonlyDbPath = join(tmpdir(), `giltza-t5-ro-${stamp}.sqlite`);
 
@@ -27,6 +28,15 @@ if (mode === "seed-view") {
   db.run(\`CREATE VIEW entities AS SELECT 1 AS id, 'x' AS name\`);
   db.close();
   console.log("VIEW_SEEDED");
+} else if (mode === "seed-guests-view") {
+  const { Database } = await import("bun:sqlite");
+  const db = new Database(process.env.DATABASE_URL!);
+  // A VIEW named guests makes the (formerly warn-and-continue)
+  // guests.expiry_preset ALTER fail with "Cannot add a column to a view".
+  // T20: that ALTER is now strict too, so init must fail fast on it.
+  db.run(\`CREATE VIEW guests AS SELECT 'x' AS slug, 'X' AS name\`);
+  db.close();
+  console.log("GUESTS_VIEW_SEEDED");
 } else {
   const { getDb, closeDb } = await import("./src/db/connection.ts");
   try {
@@ -41,7 +51,7 @@ if (mode === "seed-view") {
 }
 `;
 
-function runChild(mode: "seed-view" | "check", dbPath: string): {
+function runChild(mode: "seed-view" | "seed-guests-view" | "check", dbPath: string): {
   stdout: string;
   stderr: string;
   exitCode: number;
@@ -80,6 +90,7 @@ afterAll(() => {
     if (existsSync(scriptPath)) rmSync(scriptPath, { force: true });
   } catch {}
   cleanupFile(viewDbPath);
+  cleanupFile(guestsViewDbPath);
   cleanupFile(freshDbPath);
   cleanupFile(readonlyDbPath);
 });
@@ -96,6 +107,19 @@ describe("DB init fail-fast (T5)", () => {
     expect(check.stdout).toContain("GETDB_ERROR=");
     expect(check.stdout).not.toContain("GETDB_OK");
     expect(check.stderr).toContain('required schema migration "entities.payload" failed');
+  }, 60_000);
+
+  test("non-audit boot ALTER failure is fatal too (T20): guests.expiry_preset strict", () => {
+    writeFileSync(scriptPath, SCRIPT);
+    const seed = runChild("seed-guests-view", guestsViewDbPath);
+    expect(seed.exitCode).toBe(0);
+    expect(seed.stdout).toContain("GUESTS_VIEW_SEEDED");
+
+    const check = runChild("check", guestsViewDbPath);
+    expect(check.exitCode).toBe(0);
+    expect(check.stdout).toContain("GETDB_ERROR=");
+    expect(check.stdout).not.toContain("GETDB_OK");
+    expect(check.stderr).toContain('required schema migration "guests.expiry_preset" failed');
   }, 60_000);
 
   test("healthy fresh database: getDb serves and busy_timeout is 5000", () => {
