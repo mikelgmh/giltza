@@ -50,6 +50,7 @@ export const guests = sqliteTable("guests", {
   geoLat: real("geo_lat"),
   geoLng: real("geo_lng"),
   geoRadiusM: integer("geo_radius_m"),
+  linkIssuedAt: text("link_issued_at"),
   createdAt: text("created_at").notNull().default(sql`(datetime('now'))`),
   updatedAt: text("updated_at").notNull().default(sql`(datetime('now'))`),
 });

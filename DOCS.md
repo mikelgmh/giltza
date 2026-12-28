@@ -148,7 +148,10 @@ API** at the bottom of the drawer (embedded in the console) or standalone
 at `/docs`; the OpenAPI document is served at `/api/v1/openapi.json`.
 Details and curl examples: README → "Programmatic API (v1)". An MCP
 server for AI clients lives at `/api/mcp` (console **MCP** page: endpoint,
-tool catalogue and connection snippets; same tokens/scopes).
+tool catalogue and connection snippets; same tokens/scopes). Guest
+links can also be personalised (`POST /api/v1/guests/{slug}/custom-link`,
+or from the access editor), and a fresh link only binds its first device
+within 5 minutes of issuance (see README → Security).
 
 ## Notes
 

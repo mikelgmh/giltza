@@ -150,6 +150,43 @@ export const openapiSpec = {
         },
       },
     },
+    "/guests/{slug}/custom-link": {
+      parameters: [{ $ref: "#/components/parameters/Slug" }],
+      post: {
+        tags: ["Guests"],
+        summary: "Set a personalised link slug",
+        description:
+          "Changes the guest link to `/guest/<customSlug>` (3-50 chars: lowercase letters, digits, hyphens). Grants follow the guest, device bindings are dropped and the 5-minute first-bind window restarts.",
+        operationId: "setCustomGuestLink",
+        requestBody: {
+          required: true,
+          content: {
+            "application/json": {
+              schema: {
+                type: "object",
+                required: ["slug"],
+                properties: {
+                  slug: { type: "string", example: "mikel", description: "Desired slug (without the /guest/ prefix)" },
+                },
+              },
+            },
+          },
+        },
+        responses: {
+          "200": {
+            description: "Guest with the new slug",
+            content: {
+              "application/json": { schema: { $ref: "#/components/schemas/Guest" } },
+            },
+          },
+          "400": errorResponse("Invalid or reserved slug (`invalid_slug`)"),
+          "401": errorResponse("Missing, invalid or revoked token"),
+          "403": errorResponse("Token scope is read-only (`forbidden_scope`)"),
+          "404": errorResponse("Guest not found (`guest_not_found`)"),
+          "409": errorResponse("Slug already taken (`slug_taken`)"),
+        },
+      },
+    },
     "/devices": {
       get: {
         tags: ["Devices"],
@@ -304,6 +341,7 @@ export const openapiSpec = {
         required: ["name"],
         properties: {
           name: { type: "string" },
+          customSlug: { type: "string", description: "Optional personalised link slug; the guest URL becomes /guest/<customSlug> (3-50 chars, lowercase/digits/hyphens; 409 slug_taken when occupied)" },
           relation: { type: "string", default: "Visita" },
           expiryPreset: { type: "string", enum: ["24h", "today22", "7d", "permanent", "custom"], default: "permanent" },
           expiresAt: { type: "string", description: "Required when expiryPreset is `custom`: `YYYY-MM-DD HH:MM:SS`" },

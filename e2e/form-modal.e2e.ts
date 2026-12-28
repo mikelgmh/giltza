@@ -875,10 +875,10 @@ test("B Tab desde tabindex=-1 (fieldset de dispositivos): continúa en orden DOM
   await expect(page.locator(".device-card [role='switch']").first()).toBeFocused();
   await expect(page.locator(".close-button")).not.toBeFocused();
   // Shift+Tab desde la primera tarjeta vuelve al enfocable anterior en
-  // orden DOM: el último botón del grupo de Caducidad (el fieldset
-  // tabindex=-1 no es parada de Tab, se salta en ambos sentidos).
+  // orden DOM: el input de enlace personalizado, justo antes del fieldset
+  // (el fieldset tabindex=-1 no es parada de Tab, se salta en ambos sentidos).
   await page.keyboard.press("Shift+Tab");
-  await expect(page.locator(".form-dialog [data-slot='toggle-group']").nth(1).locator("button").first()).toBeFocused();
+  await expect(page.locator("#guest-custom-slug")).toBeFocused();
 });
 
 test("D al deseleccionar una puerta se borra su error de límite: no reaparece al reseleccionar hasta nuevo input", async ({ page }) => {

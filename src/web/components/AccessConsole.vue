@@ -88,6 +88,8 @@ interface Guest {
   valid: boolean;
   /** A06 server-derived status code (vigente/programado/fuera_de_horario/caducado/revocado); absent on pre-A06 servers. */
   accessStatus?: string | null;
+  createdAt?: string;
+  linkIssuedAt?: string | null;
   allowMultiDevice?: number | boolean;
   hasPassword?: boolean;
   geoLat?: number | null;
@@ -187,6 +189,21 @@ interface BoundDevice {
   createdAt: string | null;
 }
 const bindInfo = ref<{ count: number; firstBoundAt: string | null; devices: BoundDevice[] } | null>(null);
+/** Minutes a fresh link stays bindable by its first device (server-side mirror). */
+const BIND_WINDOW_MS = 5 * 60_000;
+const customSlugInput = ref("");
+const customSaving = ref(false);
+const editingGuest = computed(() => guests.value.find((g) => g.slug === editingSlug.value) ?? null);
+const editingLinkUrl = computed(() => (editingSlug.value ? guestUrl(editingSlug.value, status.value?.externalUrl ?? null) : ""));
+const editingBindExpired = computed(() => {
+  const g = editingGuest.value;
+  if (!g || !bindInfo.value || bindInfo.value.count !== 0) return false;
+  const issued = parseDbUtc(g.linkIssuedAt ?? g.createdAt ?? "");
+  return issued ? Date.now() > issued.getTime() + BIND_WINDOW_MS : false;
+});
+watch(editingSlug, () => {
+  customSlugInput.value = "";
+});
 const boundSectionRef = ref<HTMLElement | null>(null);
 const name = ref("");
 const relation = ref("Visita");
@@ -391,6 +408,26 @@ const geoSummary = computed(() => {
 });
 const qrSlug = ref<string | null>(null);
 
+/* ── First-bind waiting modal (create flow; non-dismissable) ── */
+const bindWaitSlug = ref<string | null>(null);
+const bindWaitDeadline = ref<number | null>(null);
+const bindWaitRemaining = ref(0);
+const bindWaitState = ref<"waiting" | "success" | "timeout">("waiting");
+const bindWaitDevice = ref("");
+const bindWaitVisible = computed(() => bindWaitSlug.value !== null);
+const bindWaitDialogRef = ref<HTMLElement | null>(null);
+let bindWaitPollTimer: number | undefined;
+let bindWaitTickTimer: number | undefined;
+let bindWaitTrap: ModalTrapHandle | null = null;
+let bindWaitReturnTo: HTMLElement | null = null;
+const bindWaitUrl = computed(() => (bindWaitSlug.value ? guestUrl(bindWaitSlug.value, status.value?.externalUrl ?? null) : ""));
+const bindWaitQr = computed(() => (bindWaitUrl.value ? buildQrSvg(bindWaitUrl.value, { cellSize: 2, margin: 0, scalable: true }) : ""));
+const bindWaitRemainingLabel = computed(() => {
+  const secs = bindWaitRemaining.value;
+  return `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, "0")}`;
+});
+const bindWaitProgress = computed(() => Math.max(0, Math.min(100, (bindWaitRemaining.value / (BIND_WINDOW_MS / 1000)) * 100)));
+
 /** Con el dialog abierto, la página de detrás no hace scroll. */
 watch(showForm, (open) => {
   if (typeof document === "undefined") return;
@@ -455,6 +492,18 @@ watch(qrSlug, async (slug) => {
     qrTrap = null;
   }
 });
+watch(bindWaitVisible, async (open) => {
+  if (open) {
+    await nextTick();
+    const el = bindWaitDialogRef.value;
+    // Non-dismissable by design: Escape/backdrop do nothing; only the
+    // in-modal back/done buttons close it (see closeBindWaitBack).
+    if (el) bindWaitTrap = activateModalTrap(el, { returnTo: bindWaitReturnTo, onEscape: () => undefined });
+  } else {
+    bindWaitTrap?.release();
+    bindWaitTrap = null;
+  }
+});
 watch(confirmDialog, async (current) => {
   if (current) {
     await nextTick();
@@ -472,6 +521,8 @@ onBeforeUnmount(() => {
   formTrap?.release();
   qrTrap?.release();
   confirmTrap?.release();
+  stopBindWaitTimers();
+  bindWaitTrap?.release();
 });
 const openMenuSlug = ref<string | null>(null);
 const view = ref<View>("inicio");
@@ -1758,65 +1809,17 @@ async function runConfirm(): Promise<void> {
   }
 }
 
-/* ── Row menu keyboard support (X01, APG menu pattern) ── */
+/* Row menu (portal DropdownMenu): only focus-return helpers remain here. */
 let lastMenuTrigger: HTMLElement | null = null;
-
-function toggleMenu(slug: string): void {
-  if (openMenuSlug.value !== slug) lastMenuTrigger = document.activeElement as HTMLElement | null;
-  openMenuSlug.value = openMenuSlug.value === slug ? null : slug;
-}
 
 function closeMenu(): void {
   openMenuSlug.value = null;
-}
-
-function menuItemsOf(slug: string): HTMLButtonElement[] {
-  const escaped = typeof CSS !== "undefined" ? CSS.escape(slug) : slug;
-  const trigger = document.querySelector<HTMLElement>(`[data-menu-trigger="${escaped}"]`);
-  const wrap = trigger?.closest(".menu-wrap");
-  return wrap ? Array.from(wrap.querySelectorAll<HTMLButtonElement>(".menu-item:not([disabled])")) : [];
 }
 
 function focusMenuTrigger(slug: string): void {
   const escaped = typeof CSS !== "undefined" ? CSS.escape(slug) : slug;
   const el = document.querySelector<HTMLElement>(`[data-menu-trigger="${escaped}"]`) ?? lastMenuTrigger;
   if (el && document.contains(el)) el.focus({ preventScroll: true });
-}
-
-async function onMenuTriggerKeydown(e: KeyboardEvent, slug: string): Promise<void> {
-  if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
-  e.preventDefault();
-  if (openMenuSlug.value !== slug) {
-    lastMenuTrigger = document.activeElement as HTMLElement | null;
-    openMenuSlug.value = slug;
-    await nextTick();
-  }
-  const items = menuItemsOf(slug);
-  if (items.length === 0) return;
-  (e.key === "ArrowDown" ? items[0] : items[items.length - 1])?.focus({ preventScroll: true });
-}
-
-function onMenuKeydown(e: KeyboardEvent, slug: string): void {
-  if (e.key === "Escape") {
-    e.preventDefault();
-    closeMenu();
-    focusMenuTrigger(slug);
-    return;
-  }
-  const items = menuItemsOf(slug);
-  if (items.length === 0) return;
-  if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-    e.preventDefault();
-    const current = items.indexOf(document.activeElement as HTMLButtonElement);
-    const next = nextTrapIndex(current, items.length, e.key === "ArrowUp");
-    items[next]?.focus({ preventScroll: true });
-  } else if (e.key === "Home") {
-    e.preventDefault();
-    items[0]?.focus({ preventScroll: true });
-  } else if (e.key === "End") {
-    e.preventDefault();
-    items[items.length - 1]?.focus({ preventScroll: true });
-  }
 }
 
 async function unlinkDevice(): Promise<void> {
@@ -2080,6 +2083,7 @@ async function createPerson() {
         ...(geo
           ? { geoLat: geo.lat, geoLng: geo.lng, geoRadiusM: geo.r }
           : {}),
+        ...(customSlugInput.value.trim() ? { customSlug: customSlugInput.value.trim() } : {}),
       }),
     });
     await loadGuests();
@@ -2088,12 +2092,11 @@ async function createPerson() {
     } catch {
       /* counts refresh is best-effort. */
     }
-    resetForm();
-    showForm.value = false;
-    showNotice(t("c.n.created"), "success");
-    // S01: straight to sharing the just-created guest (slug from the POST
-    // response, never a lookup by name).
-    qrSlug.value = created.slug;
+    // No toast / QR auto-open: the non-dismissable waiting modal supervises
+    // the first-device bind inside its 5-minute window. Its back button
+    // lands here in edit mode with the form intact; success closes the form.
+    editingSlug.value = created.slug;
+    startBindWait(created);
   } catch (e) {
     showNotice(t("c.n.createError", { error: errorText(e, t) }), "error");
   }
@@ -2348,6 +2351,106 @@ async function regenerateLink(slug: string) {
       }
     },
   };
+}
+
+/** DB timestamps from nowSql are UTC walls — parse as UTC (parseDbDate is local). */
+function parseDbUtc(value: string): Date | null {
+  if (!value) return null;
+  const iso = value.includes("T") ? value : value.replace(" ", "T");
+  const d = new Date(/[zZ]$|[+-]\d{2}:?\d{2}$/.test(iso) ? iso : `${iso}Z`);
+  return Number.isNaN(d.getTime()) ? null : d;
+}
+
+function stopBindWaitTimers(): void {
+  window.clearInterval(bindWaitPollTimer);
+  window.clearInterval(bindWaitTickTimer);
+  bindWaitPollTimer = undefined;
+  bindWaitTickTimer = undefined;
+}
+
+function tickBindWait(): void {
+  if (bindWaitDeadline.value === null) return;
+  bindWaitRemaining.value = Math.max(0, Math.ceil((bindWaitDeadline.value - Date.now()) / 1000));
+  if (bindWaitRemaining.value <= 0 && bindWaitState.value === "waiting") {
+    bindWaitState.value = "timeout";
+    stopBindWaitTimers();
+  }
+}
+
+async function pollBindWait(): Promise<void> {
+  const slug = bindWaitSlug.value;
+  if (!slug || bindWaitState.value !== "waiting") return;
+  await refreshBindInfo(slug);
+  if (bindInfo.value && bindInfo.value.count > 0) {
+    const d = bindInfo.value.devices[0];
+    bindWaitDevice.value = d?.label || [d?.browser, d?.os].filter(Boolean).join(" · ") || "—";
+    bindWaitState.value = "success";
+    stopBindWaitTimers();
+    await loadGuests();
+    try {
+      await loadStatus();
+    } catch {
+      /* counts refresh is best-effort. */
+    }
+  }
+}
+
+function startBindWait(guest: Guest): void {
+  stopBindWaitTimers();
+  bindWaitReturnTo = currentInvoker();
+  bindWaitSlug.value = guest.slug;
+  bindWaitState.value = "waiting";
+  bindWaitDevice.value = "";
+  const issued = parseDbUtc(guest.linkIssuedAt ?? guest.createdAt ?? "") ?? new Date();
+  bindWaitDeadline.value = issued.getTime() + BIND_WINDOW_MS;
+  tickBindWait();
+  bindWaitTickTimer = window.setInterval(tickBindWait, 250);
+  bindWaitPollTimer = window.setInterval(() => {
+    void pollBindWait();
+  }, 2000);
+  void pollBindWait();
+}
+
+/**
+ * The waiting modal's only way out. Success finishes the create flow
+ * (form closes/resets); waiting/timeout go back to the editor in edit
+ * mode with every field intact, so nothing typed is lost.
+ */
+function closeBindWaitBack(): void {
+  const wasSuccess = bindWaitState.value === "success";
+  stopBindWaitTimers();
+  bindWaitSlug.value = null;
+  if (wasSuccess) {
+    cancelForm();
+    void loadGuests();
+    try {
+      void loadStatus();
+    } catch {
+      /* counts refresh is best-effort. */
+    }
+  }
+}
+
+async function applyCustomSlug(): Promise<void> {
+  const slug = editingSlug.value;
+  const custom = customSlugInput.value.trim().toLowerCase();
+  if (!slug || !custom || customSaving.value) return;
+  customSaving.value = true;
+  try {
+    const updated = await api<Guest>(`/api/giltza/guests/${encodeURIComponent(slug)}/custom-link`, {
+      method: "POST",
+      body: JSON.stringify({ slug: custom }),
+    });
+    editingSlug.value = updated.slug;
+    customSlugInput.value = "";
+    await loadGuests();
+    await refreshBindInfo(updated.slug);
+    showNotice(t("c.link.customDone"), "success");
+  } catch (e) {
+    showNotice(t("c.link.customError", { error: errorText(e, t) }), "error");
+  } finally {
+    customSaving.value = false;
+  }
 }
 
 function setViewAndTop(next: View) {
@@ -3422,81 +3525,44 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
                   >
                     <Icon name="activity" :size="16" />
                   </Button>
-                  <div class="menu-wrap relative">
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      class="more-action"
-                      type="button"
-                      :aria-label="t('c.row.menu', { name: person.name })"
-                      :title="t('c.row.menu', { name: person.name })"
-                      :aria-expanded="openMenuSlug === person.slug ? 'true' : 'false'"
-                      aria-haspopup="menu"
-                      :data-menu-trigger="person.slug"
-                      @click="toggleMenu(person.slug)"
-                      @keydown="onMenuTriggerKeydown($event, person.slug)"
-                    >
-                      <Icon name="ellipsis" :size="16" />
-                    </Button>
-                    <div
-                      v-if="openMenuSlug === person.slug"
-                      class="row-menu absolute top-full right-0 z-50 mt-1 min-w-52 rounded-xl border bg-popover p-1 text-popover-foreground shadow-md"
-                      role="menu"
-                      @keydown="onMenuKeydown($event, person.slug)"
-                    >
-                      <button
-                        class="menu-item flex w-full cursor-pointer items-center gap-2 rounded-sm px-2 py-1.5 text-left text-sm outline-none hover:bg-accent focus:bg-accent"
+                  <DropdownMenu>
+                    <DropdownMenuTrigger as-child>
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        class="more-action"
                         type="button"
-                        role="menuitem"
-                        @click="openQr(person.slug)"
+                        :aria-label="t('c.row.menu', { name: person.name })"
+                        :title="t('c.row.menu', { name: person.name })"
+                        :data-menu-trigger="person.slug"
                       >
+                        <Icon name="ellipsis" :size="16" />
+                      </Button>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align="end" class="min-w-52">
+                      <DropdownMenuItem @select="openQr(person.slug)">
                         <Icon name="qr-code" :size="15" /> {{ t("c.menu.qr") }}
-                      </button>
-                      <button
-                        class="menu-item flex w-full cursor-pointer items-center gap-2 rounded-sm px-2 py-1.5 text-left text-sm outline-none hover:bg-accent focus:bg-accent"
-                        type="button"
-                        role="menuitem"
-                        @click="regenerateLink(person.slug)"
-                      >
+                      </DropdownMenuItem>
+                      <DropdownMenuItem @select="regenerateLink(person.slug)">
                         <Icon name="refresh-cw" :size="15" /> {{ t("c.menu.regenerate") }}
-                      </button>
-                      <button
-                        class="menu-item flex w-full cursor-pointer items-center gap-2 rounded-sm px-2 py-1.5 text-left text-sm outline-none hover:bg-accent focus:bg-accent"
-                        type="button"
-                        role="menuitem"
-                        @click="openEditDevices(person)"
-                      >
+                      </DropdownMenuItem>
+                      <DropdownMenuItem @select="openEditDevices(person)">
                         <Icon name="smartphone" :size="15" /> {{ t("c.menu.devices") }}
-                      </button>
-                      <button
-                        class="menu-item flex w-full cursor-pointer items-center gap-2 rounded-sm px-2 py-1.5 text-left text-sm outline-none hover:bg-accent focus:bg-accent"
-                        type="button"
-                        role="menuitem"
-                        @click="openDuplicate(person)"
-                      >
+                      </DropdownMenuItem>
+                      <DropdownMenuItem @select="openDuplicate(person)">
                         <Icon name="copy" :size="15" /> {{ t("c.menu.duplicate") }}
-                      </button>
-                      <button
-                        class="menu-item flex w-full cursor-pointer items-center gap-2 rounded-sm px-2 py-1.5 text-left text-sm outline-none hover:bg-accent focus:bg-accent"
-                        type="button"
-                        role="menuitem"
-                        @click="togglePerson(person.slug)"
-                      >
+                      </DropdownMenuItem>
+                      <DropdownMenuItem @select="togglePerson(person.slug)">
                         <Icon v-if="Boolean(person.active)" name="shield-off" :size="15" />
                         <Icon v-else name="check" :size="15" />
                         {{ Boolean(person.active) ? t("c.menu.revoke") : t("c.menu.restore") }}
-                      </button>
-                      <div class="menu-separator -mx-1 my-1 h-px bg-border" />
-                      <button
-                        class="menu-item danger flex w-full cursor-pointer items-center gap-2 rounded-sm px-2 py-1.5 text-left text-sm text-destructive outline-none hover:bg-destructive/10 focus:bg-destructive/10"
-                        type="button"
-                        role="menuitem"
-                        @click="deletePerson(person.slug)"
-                      >
+                      </DropdownMenuItem>
+                      <DropdownMenuSeparator />
+                      <DropdownMenuItem class="text-destructive focus:text-destructive" @select="deletePerson(person.slug)">
                         <Icon name="trash-2" :size="15" /> {{ t("c.menu.delete") }}
-                      </button>
-                    </div>
-                  </div>
+                      </DropdownMenuItem>
+                    </DropdownMenuContent>
+                  </DropdownMenu>
                   </div>
                 </td>
               </tr>
@@ -4255,6 +4321,25 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
                   </div>
                 </section>
 
+                <section class="grid gap-3 border-b py-5">
+                  <h2 class="m-0 text-sm font-medium">{{ t("c.link.title") }}</h2>
+                  <code v-if="isEditing" class="block break-all rounded-lg bg-secondary px-3 py-2 font-mono text-xs">{{ editingLinkUrl }}</code>
+                  <div v-if="isEditing" class="flex flex-wrap gap-2">
+                    <Button variant="outline" size="sm" type="button" @click="copyLink(editingSlug ?? '')"><Icon name="link-2" :size="15" /> {{ t("c.qr.copy") }}</Button>
+                    <Button variant="outline" size="sm" type="button" @click="openQr(editingSlug ?? '')"><Icon name="qr-code" :size="15" /> {{ t("c.qr.title") }}</Button>
+                    <Button variant="outline" size="sm" type="button" @click="regenerateLink(editingSlug ?? '')"><Icon name="refresh-cw" :size="15" /> {{ t("c.menu.regenerate") }}</Button>
+                  </div>
+                  <label class="grid gap-1.5 text-sm font-medium">{{ t("c.link.customLabel") }}
+                    <span class="flex gap-2">
+                      <span class="relative min-w-0 flex-1"><span class="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-xs text-muted-foreground">/guest/</span><Input id="guest-custom-slug" v-model="customSlugInput" class="pl-[4.5rem]" placeholder="mikel" maxlength="50" autocomplete="off" spellcheck="false" :aria-label="t('c.link.customLabel')" @keyup.enter="applyCustomSlug" /></span>
+                      <Button v-if="isEditing" variant="outline" type="button" :disabled="!customSlugInput.trim() || customSaving" @click="applyCustomSlug">{{ t("c.link.customAction") }}</Button>
+                    </span>
+                  </label>
+                  <p v-if="isEditing" class="m-0 text-xs text-muted-foreground">{{ t("c.link.customHint") }}</p>
+                  <p v-else class="m-0 text-xs text-muted-foreground">{{ t("c.link.customCreateHint") }}</p>
+                  <p v-if="editingBindExpired" class="login-note pub-banner pub-warn m-0" role="status"><Icon name="clock-3" :size="14" /><span class="pub-text">{{ t("c.bind.expiredHint") }}</span></p>
+                </section>
+
                 <section class="grid gap-4 border-b py-5 last:border-0">
                   <div class="flex flex-wrap items-baseline justify-between gap-2">
                     <h2 class="m-0 text-sm font-medium">{{ t("c.form.devices") }}</h2>
@@ -4399,30 +4484,38 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
                   <div v-if="allowMulti" class="multi-pw-grid grid gap-3">
                     <div class="grid gap-3 sm:grid-cols-2">
                       <label class="grid gap-1.5 text-sm font-medium"><span class="field-label">{{ t("c.form.pw") }}</span>
-                        <Input
-                          id="guest-multi-password"
-                          v-model="multiPassword"
-                          :type="showMultiPw ? 'text' : 'password'"
-                          autocomplete="new-password"
-                          :placeholder="t('c.form.pwPh')"
-                          :aria-invalid="formErrs.password ? 'true' : undefined"
-                          :aria-describedby="formErrs.password ? 'guest-multi-pw-hint guest-multi-password-error' : 'guest-multi-pw-hint'"
-                          :class="formErrs.password ? 'input-error border-destructive' : ''"
-                          @input="clearFormErr('password')"
-                        />
+                        <span class="relative block">
+                          <Input
+                            id="guest-multi-password"
+                            v-model="multiPassword"
+                            class="pr-10"
+                            :type="showMultiPw ? 'text' : 'password'"
+                            autocomplete="new-password"
+                            :placeholder="t('c.form.pwPh')"
+                            :aria-invalid="formErrs.password ? 'true' : undefined"
+                            :aria-describedby="formErrs.password ? 'guest-multi-pw-hint guest-multi-password-error' : 'guest-multi-pw-hint'"
+                            :class="formErrs.password ? 'input-error border-destructive' : ''"
+                            @input="clearFormErr('password')"
+                          />
+                          <Button variant="ghost" size="icon" type="button" class="absolute top-1/2 right-1 size-7 -translate-y-1/2" :aria-label="t('c.form.pwShow')" :aria-pressed="showMultiPw" @click="showMultiPw = !showMultiPw"><Icon :name="showMultiPw ? 'eye-off' : 'eye'" :size="16" /></Button>
+                        </span>
                       </label>
                       <label class="grid gap-1.5 text-sm font-medium"><span class="field-label">{{ t("c.form.pwConfirm") }}</span>
-                        <Input
-                          id="guest-multi-password-confirm"
-                          v-model="multiPasswordConfirm"
-                          :type="showMultiPw ? 'text' : 'password'"
-                          autocomplete="new-password"
-                          :placeholder="t('c.form.pwConfirmPh')"
-                          :aria-invalid="formErrs.passwordConfirm ? 'true' : undefined"
-                          :aria-describedby="formErrs.passwordConfirm ? 'guest-multi-password-confirm-error' : undefined"
-                          :class="formErrs.passwordConfirm ? 'input-error border-destructive' : ''"
-                          @input="clearFormErr('passwordConfirm')"
-                        />
+                        <span class="relative block">
+                          <Input
+                            id="guest-multi-password-confirm"
+                            v-model="multiPasswordConfirm"
+                            class="pr-10"
+                            :type="showMultiPw ? 'text' : 'password'"
+                            autocomplete="new-password"
+                            :placeholder="t('c.form.pwConfirmPh')"
+                            :aria-invalid="formErrs.passwordConfirm ? 'true' : undefined"
+                            :aria-describedby="formErrs.passwordConfirm ? 'guest-multi-password-confirm-error' : undefined"
+                            :class="formErrs.passwordConfirm ? 'input-error border-destructive' : ''"
+                            @input="clearFormErr('passwordConfirm')"
+                          />
+                          <Button variant="ghost" size="icon" type="button" class="absolute top-1/2 right-1 size-7 -translate-y-1/2" :aria-label="t('c.form.pwShow')" :aria-pressed="showMultiPw" @click="showMultiPw = !showMultiPw"><Icon :name="showMultiPw ? 'eye-off' : 'eye'" :size="16" /></Button>
+                        </span>
                       </label>
                     </div>
                     <p v-if="formErrs.password" id="guest-multi-password-error" class="field-error m-0 text-xs text-destructive" role="alert">{{ formErrs.password }}</p>
@@ -4430,10 +4523,6 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
                     <ul class="pw-rules m-0 flex list-none flex-wrap gap-x-4 p-0 text-xs text-muted-foreground">
                       <li v-for="[ruleLabel, ruleOk] in pwRules" :key="ruleLabel" :class="ruleOk ? 'text-green-700' : ''">{{ ruleOk ? "✓" : "○" }} {{ ruleLabel }}</li>
                     </ul>
-                    <div class="flex items-center justify-between gap-4 text-sm font-medium">
-                      <span class="grid gap-0.5">{{ t("c.form.pwShow") }}<span class="text-xs font-normal text-muted-foreground">{{ t("c.form.pwHint") }}</span></span>
-                      <Switch v-model="showMultiPw" :aria-label="t('c.form.pwShow')" class="shrink-0" />
-                    </div>
                     <small id="guest-multi-pw-hint" class="sr-only">{{ t("c.form.pwHint") }}</small>
                   </div>
                   <div class="flex items-center justify-between gap-4 text-sm font-medium">
@@ -4540,6 +4629,43 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
         </div>
       </div>
     </div>
+    <div v-if="bindWaitVisible" class="qr-overlay fixed inset-0 z-[70] grid place-items-center overflow-auto bg-black/40 p-4">
+      <div ref="bindWaitDialogRef" tabindex="-1" class="grid w-full max-w-sm gap-4 rounded-2xl border bg-background p-6 shadow-lg outline-none" role="dialog" aria-modal="true" :aria-label="t('c.bind.waitTitle')">
+        <div class="flex items-center justify-between gap-4">
+          <Button variant="ghost" size="sm" type="button" class="-ml-2" @click="closeBindWaitBack"><Icon name="arrow-left" :size="16" /> {{ t("c.bind.back") }}</Button>
+        </div>
+        <template v-if="bindWaitState === 'waiting'">
+          <div class="grid justify-items-center gap-3 text-center">
+            <span class="size-10 animate-spin rounded-full border-2 border-primary border-t-transparent" aria-hidden="true"></span>
+            <strong class="text-lg font-semibold">{{ t("c.bind.waitTitle") }}</strong>
+            <p class="m-0 text-sm text-muted-foreground">{{ t("c.bind.waitBody") }}</p>
+          </div>
+          <div class="qr-code justify-self-center [&_svg]:h-auto [&_svg]:w-full" v-html="bindWaitQr"></div>
+          <code class="block break-all rounded-lg bg-secondary px-3 py-2 text-center font-mono text-xs">{{ bindWaitUrl }}</code>
+          <Button variant="outline" size="sm" type="button" class="justify-self-center" @click="copySnippet(bindWaitUrl)"><Icon name="copy" :size="14" /> {{ t("c.api.copy") }}</Button>
+          <div class="grid gap-1.5">
+            <div class="flex items-baseline justify-between text-xs text-muted-foreground"><span>{{ t("c.bind.remaining") }}</span><span class="font-mono text-sm font-semibold tabular-nums text-foreground">{{ bindWaitRemainingLabel }}</span></div>
+            <div class="h-1.5 overflow-hidden rounded-full bg-muted" role="progressbar" :aria-valuenow="bindWaitRemaining" aria-valuemin="0" :aria-valuemax="300"><div class="h-full rounded-full bg-primary transition-[width] duration-300" :style="{ width: `${bindWaitProgress}%` }"></div></div>
+          </div>
+        </template>
+        <template v-else-if="bindWaitState === 'success'">
+          <div class="grid justify-items-center gap-3 text-center">
+            <span class="grid size-12 place-items-center rounded-full bg-primary/10 text-primary"><Icon name="check" :size="24" /></span>
+            <strong class="text-lg font-semibold">{{ t("c.bind.successTitle") }}</strong>
+            <p class="m-0 text-sm text-muted-foreground">{{ t("c.bind.successBody", { device: bindWaitDevice }) }}</p>
+          </div>
+          <Button type="button" class="primary-button w-full" @click="closeBindWaitBack">{{ t("c.bind.done") }}</Button>
+        </template>
+        <template v-else>
+          <div class="grid justify-items-center gap-3 text-center">
+            <span class="grid size-12 place-items-center rounded-full bg-destructive/10 text-destructive"><Icon name="x" :size="24" /></span>
+            <strong class="text-lg font-semibold">{{ t("c.bind.timeoutTitle") }}</strong>
+            <p class="m-0 text-sm text-muted-foreground">{{ t("c.bind.timeoutBody") }}</p>
+          </div>
+          <Button type="button" class="primary-button w-full" @click="closeBindWaitBack"><Icon name="arrow-left" :size="16" /> {{ t("c.bind.back") }}</Button>
+        </template>
+      </div>
+    </div>
     <div v-if="confirmDialog" class="qr-overlay confirm-overlay fixed inset-0 z-50 grid place-items-center overflow-auto bg-black/40 p-4" @click.self="closeConfirm">
       <div ref="confirmDialogRef" tabindex="-1" class="qr-dialog confirm-dialog grid w-full max-w-sm gap-4 rounded-2xl border bg-background p-6 shadow-lg outline-none" role="alertdialog" aria-modal="true" :aria-label="confirmDialog.title">
         <div class="qr-heading flex items-start justify-between gap-4">
@@ -4563,7 +4689,6 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
         </div>
       </div>
     </div>
-    <div v-if="openMenuSlug" class="menu-backdrop fixed inset-0 z-40" @click="closeMenu" />
     <div v-if="notice" :role="noticeKind === 'error' ? 'alert' : 'status'" class="toast fixed right-4 bottom-4 z-[60] flex max-w-[calc(100vw-2rem)] items-center gap-2 rounded-xl bg-neutral-900 px-4 py-3 text-sm text-white shadow-lg">
       <Icon :name="noticeKind === 'error' ? 'x' : 'check'" :size="16" />{{ notice
       }}<Button variant="ghost" size="icon" class="ml-1 size-7 shrink-0 text-white hover:bg-white/10 hover:text-white" type="button" :aria-label="t('c.toast.close')" @click="dismissNotice"><Icon name="x" :size="15" /></Button>

@@ -6,6 +6,7 @@ import house from "lucide-static/icons/house.svg?raw";
 import calendarDays from "lucide-static/icons/calendar-days.svg?raw";
 import arrowDownRight from "lucide-static/icons/arrow-down-right.svg?raw";
 import arrowUpRight from "lucide-static/icons/arrow-up-right.svg?raw";
+import arrowLeft from "lucide-static/icons/arrow-left.svg?raw";
 import check from "lucide-static/icons/check.svg?raw";
 import chevronDown from "lucide-static/icons/chevron-down.svg?raw";
 import chevronLeft from "lucide-static/icons/chevron-left.svg?raw";
@@ -24,6 +25,8 @@ import doorOpen from "lucide-static/icons/door-open.svg?raw";
 import download from "lucide-static/icons/download.svg?raw";
 import ellipsis from "lucide-static/icons/ellipsis.svg?raw";
 import externalLink from "lucide-static/icons/external-link.svg?raw";
+import eye from "lucide-static/icons/eye.svg?raw";
+import eyeOff from "lucide-static/icons/eye-off.svg?raw";
 import gauge from "lucide-static/icons/gauge.svg?raw";
 import keyRound from "lucide-static/icons/key-round.svg?raw";
 import link2 from "lucide-static/icons/link-2.svg?raw";
@@ -62,6 +65,7 @@ const sources: Record<string, string> = {
   activity,
   "arrow-down-right": arrowDownRight,
   "arrow-up-right": arrowUpRight,
+  "arrow-left": arrowLeft,
   bot,
   check,
   "chevron-down": chevronDown,
@@ -83,6 +87,8 @@ const sources: Record<string, string> = {
   download,
   ellipsis,
   "external-link": externalLink,
+  eye,
+  "eye-off": eyeOff,
   gauge,
   "key-round": keyRound,
   "link-2": link2,

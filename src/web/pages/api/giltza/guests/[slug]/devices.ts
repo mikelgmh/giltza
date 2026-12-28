@@ -12,11 +12,15 @@ import { ensureTrustedProxies, getClientIp, json } from "@/shared/giltza";
 import { notifyFirstDeviceBind } from "@/shared/admin-notify";
 import { parseUserAgent } from "@/shared/user-agent";
 import { isFromHa, getAdminUserId } from "@/shared/admin-auth";
+import { isFirstBindExpired } from "@/shared/guest-api";
 import { createRateLimiter } from "@/shared/rate-limit";
 
 const limiter = createRateLimiter(20, 60_000);
 // Anti fuerza bruta para la contraseña multi-device: 10 intentos / 10 min por IP+slug.
 const passwordLimiter = createRateLimiter(10, 10 * 60_000);
+// Cross-IP twin: same 10/10 min budget per slug regardless of source IP,
+// so a botnet rotating addresses cannot multiply guest-password guesses.
+const passwordGlobalLimiter = createRateLimiter(10, 10 * 60_000);
 
 /** Admin: bound devices (sin hashes) + cuándo fue el primer bind. */
 export const GET: APIRoute = async ({ params, request, cookies, clientAddress }) => {
@@ -132,6 +136,11 @@ export const POST: APIRoute = async ({ params, request, clientAddress }) => {
     return json({ success: true, already: true }, 200);
   }
   const bound = await countGuestDevices(slug);
+  // Security: the first device only auto-binds within 5 minutes of the link
+  // being issued; after that an unbound link is dead until reissued.
+  if (bound === 0 && (await isFirstBindExpired(guest))) {
+    return json({ error: "Link activation window expired", code: "bind_window_expired" }, 403);
+  }
   if (bound >= 1) {
     const allowMulti = Boolean((guest as any).allowMultiDevice);
     const storedHash = await getGuestPasswordHash(slug);
@@ -143,6 +152,13 @@ export const POST: APIRoute = async ({ params, request, clientAddress }) => {
     if (!pwLimited.allowed) {
       return json(
         { error: "Too many attempts", code: "rate_limited", retryAfter: pwLimited.retryAfter },
+        429,
+      );
+    }
+    const pwGlobal = passwordGlobalLimiter.check(`guest-pw-global:${slug}`);
+    if (!pwGlobal.allowed) {
+      return json(
+        { error: "Too many attempts", code: "rate_limited", retryAfter: pwGlobal.retryAfter },
         429,
       );
     }

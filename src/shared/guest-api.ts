@@ -1,4 +1,5 @@
 import {
+  countGuestDevices,
   createGuest,
   deriveGuestAccessStatus,
   getEntity,
@@ -10,6 +11,7 @@ import {
   normalizeEntityGrants,
   regenerateGuestSlug,
   setGuestActive,
+  setGuestCustomSlug as dbSetGuestCustomSlug,
   setGuestEntities,
   validateEntityLimits,
   validateEntityResets,
@@ -141,7 +143,23 @@ export async function createGuestFromBody(body: any): Promise<CoreResult<any>> {
     }
   }
 
+  // Optional personalised slug (/guest/<custom>): validated + uniqueness
+  // checked here; the generated slug remains the default.
+  let customSlug: string | undefined;
+  const rawCustom = body?.customSlug ?? body?.slug;
+  if (rawCustom !== undefined && rawCustom !== null && String(rawCustom).trim() !== "") {
+    const checked = validateCustomSlug(rawCustom);
+    if (!checked.ok) {
+      return fail(checked.error, checked.code);
+    }
+    if (await getGuestBySlug(checked.slug)) {
+      return fail("That link is already taken", "slug_taken", 409);
+    }
+    customSlug = checked.slug;
+  }
+
   const guest = await createGuest({
+    ...(customSlug ? { slug: customSlug } : {}),
     name,
     relation,
     expiresAt: expiry.expiresAt,
@@ -176,4 +194,80 @@ export async function regenerateGuest(slug: string): Promise<CoreResult<any>> {
     return { ok: false, status: 404, error: "Guest not found", code: "guest_not_found" };
   }
   return { ok: true, status: 200, body: { ...rotated, valid: isGuestAccessValid(rotated), entities: await getGuestEntities(rotated.slug) } };
+}
+
+/** How long a fresh link stays bindable by its first device. */
+export const BIND_WINDOW_MS = 5 * 60_000;
+
+function parseDbDateTime(value: string | null | undefined): Date | null {
+  if (!value) return null;
+  // DB timestamps from nowSql are UTC walls (datetime('now')/TO_CHAR(NOW())):
+  // parse them as UTC, not local, or the deadline shifts by the TZ offset.
+  const iso = value.includes("T") ? value : value.replace(" ", "T");
+  const d = new Date(/[zZ]$|[+-]\d{2}:?\d{2}$/.test(iso) ? iso : `${iso}Z`);
+  return Number.isNaN(d.getTime()) ? null : d;
+}
+
+/** When the current link stops accepting its first device binding. Legacy
+ *  rows without linkIssuedAt fall back to createdAt (already expired). */
+export function linkBindDeadline(guest: { linkIssuedAt?: string | null; createdAt?: string }): Date | null {
+  const issued = parseDbDateTime(guest.linkIssuedAt) ?? parseDbDateTime(guest.createdAt);
+  return issued ? new Date(issued.getTime() + BIND_WINDOW_MS) : null;
+}
+
+export function isLinkBindExpired(
+  guest: { linkIssuedAt?: string | null; createdAt?: string },
+  now: Date = new Date(),
+): boolean {
+  const deadline = linkBindDeadline(guest);
+  return deadline !== null && now.getTime() > deadline.getTime();
+}
+
+/** True when the link never bound a device and its window has passed.
+ *  Already-bound guests are unaffected (they keep opening doors). */
+export async function isFirstBindExpired(
+  guest: Awaited<ReturnType<typeof getGuestBySlug>>,
+): Promise<boolean> {
+  if (!guest || !isLinkBindExpired(guest)) return false;
+  return (await countGuestDevices(guest.slug)) === 0;
+}
+
+const RESERVED_SLUGS = new Set([
+  "api", "login", "docs", "mcp", "guest", "admin", "new", "edit", "setup",
+  "settings", "ajustes", "accesos", "dispositivos", "actividad", "datos", "inicio",
+]);
+
+export function validateCustomSlug(
+  raw: unknown,
+): { ok: true; slug: string } | { ok: false; error: string; code: string } {
+  const slug = typeof raw === "string" ? raw.trim().toLowerCase() : "";
+  if (!/^[a-z0-9](?:[a-z0-9-]{1,48}[a-z0-9])?$/.test(slug)) {
+    return { ok: false, error: "Invalid slug (3-50 chars: lowercase letters, digits and hyphens)", code: "invalid_slug" };
+  }
+  if (RESERVED_SLUGS.has(slug)) {
+    return { ok: false, error: "That slug is reserved", code: "invalid_slug" };
+  }
+  return { ok: true, slug };
+}
+
+export async function setCustomGuestSlug(slug: string, rawCustom: unknown): Promise<CoreResult<any>> {
+  const checked = validateCustomSlug(rawCustom);
+  if (!checked.ok) {
+    return { ok: false, status: 400, error: checked.error, code: checked.code };
+  }
+  const guest = await getGuestBySlug(slug);
+  if (!guest) {
+    return { ok: false, status: 404, error: "Guest not found", code: "guest_not_found" };
+  }
+  if (checked.slug === slug) {
+    return { ok: false, status: 400, error: "That is already the current link", code: "invalid_slug" };
+  }
+  const updated = await dbSetGuestCustomSlug(slug, checked.slug);
+  if (updated === null) {
+    return { ok: false, status: 404, error: "Guest not found", code: "guest_not_found" };
+  }
+  if (updated === "taken") {
+    return { ok: false, status: 409, error: "That link is already taken", code: "slug_taken" };
+  }
+  return { ok: true, status: 200, body: { ...updated, valid: isGuestAccessValid(updated), entities: await getGuestEntities(updated.slug) } };
 }

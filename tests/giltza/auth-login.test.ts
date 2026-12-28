@@ -300,6 +300,17 @@ describe("POST /api/giltza/auth/login (local account)", () => {
     expect(last!.body.code).toBe("rate_limited");
   });
 
+  it("global per-account budget caps attempts across distinct IPs (botnet)", async () => {
+    await createAccount("distributed");
+    let last: Awaited<ReturnType<typeof login>> | null = null;
+    for (let i = 1; i <= 11; i++) {
+      last = await login({ username: "distributed", password: "WrongPass1!" }, undefined, `203.0.113.${100 + i}`);
+      if (i < 11) expect(last.status).toBe(401); // each IP has a fresh per-IP bucket
+    }
+    expect(last!.status).toBe(429); // …but the global per-account budget is spent
+    expect(last!.body.code).toBe("rate_limited");
+  });
+
   it("forged X-Forwarded-For from a direct peer does not rotate the bucket", async () => {
     await createAccount("xff-direct");
     let last: Awaited<ReturnType<typeof login>> | null = null;
@@ -331,14 +342,17 @@ describe("POST /api/giltza/auth/login (local account)", () => {
         );
       }
       expect(last!.status).toBe(429);
-      // A different forwarded client behind the same proxy: fresh bucket.
+      // A different forwarded client behind the same proxy: fresh PER-IP
+      // bucket, but the global per-account budget is already exhausted by
+      // the 11 proxied attempts — distributed IPs do not multiply it.
       const other = await login(
         { username: "proxied", password: "WrongPass1!" },
         undefined,
         "10.9.9.9",
         { "x-forwarded-for": "203.0.113.51" },
       );
-      expect(other.status).toBe(401);
+      expect(other.status).toBe(429);
+      expect(other.body.code).toBe("rate_limited");
     } finally {
       if (saved === undefined) delete process.env.TRUSTED_PROXIES;
       else process.env.TRUSTED_PROXIES = saved;

@@ -13,7 +13,7 @@ import { sessionCookieHeader } from "@/shared/session-cookie";
 import { getSoleLocalAccountRow, updateSoleLocalAccountPassword } from "@/db/local-account";
 import { verifyGuestPassword } from "@/db/guests";
 import { isValidLocalPassword } from "@/shared/local-account";
-import { loginRateLimiter } from "@/shared/rate-limit";
+import { loginGlobalRateLimiter, loginRateLimiter } from "@/shared/rate-limit";
 import { json, getClientIp, ensureTrustedProxies } from "@/shared/giltza";
 
 /**
@@ -100,10 +100,13 @@ export const POST: APIRoute = async ({ request, cookies, clientAddress }) => {
   // accumulate together per client IP + account username.
   await ensureTrustedProxies().catch(() => {});
   const key = `${getClientIp(request, clientAddress)}:local:${row.username}`;
+  const globalKey = `global:local:${row.username}`;
   const gate = loginRateLimiter.check(key);
-  if (!gate.allowed) {
+  const globalGate = loginGlobalRateLimiter.check(globalKey);
+  const blocked = !gate.allowed ? gate : !globalGate.allowed ? globalGate : null;
+  if (blocked) {
     return json(
-      { error: "Too many attempts. Try again later.", code: "rate_limited", retryAfter: gate.retryAfter },
+      { error: "Too many attempts. Try again later.", code: "rate_limited", retryAfter: blocked.retryAfter },
       429,
     );
   }
@@ -158,6 +161,7 @@ export const POST: APIRoute = async ({ request, cookies, clientAddress }) => {
   // would otherwise re-issue the denied string), so re-mint briefly
   // if the clock has not ticked yet.
   loginRateLimiter.reset(key); // successes never count toward the limit
+  loginGlobalRateLimiter.reset(globalKey);
   await revokeSession(token);
   let fresh = await createAdminSession();
   for (let i = 0; fresh === token && i < 5; i++) {

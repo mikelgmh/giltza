@@ -13,6 +13,7 @@ import {
   listGuestsWithMeta,
   patchGuestActive,
   regenerateGuest,
+  setCustomGuestSlug,
   type CoreResult,
 } from "@/shared/guest-api";
 import { buildStatus } from "@/shared/status-api";
@@ -25,7 +26,7 @@ import { buildStatus } from "@/shared/status-api";
  * All operations delegate to the shared cores behind the REST surfaces.
  */
 
-const WRITE_TOOLS = new Set(["create_guest", "set_guest_active", "regenerate_guest_link"]);
+const WRITE_TOOLS = new Set(["create_guest", "set_guest_active", "regenerate_guest_link", "set_custom_link"]);
 
 const textResult = (value: unknown) => ({
   content: [{ type: "text" as const, text: typeof value === "string" ? value : JSON.stringify(value) }],
@@ -106,6 +107,7 @@ function registerTools(server: McpServer, scope: ApiTokenScope): void {
       description: "Create a new guest pass. Same fields as the console form: expiryPreset (24h|today22|7d|permanent|custom), entityIds of granted doors, optional per-door use limits/resets, schedule, geo fence, and multi-device password.",
       inputSchema: {
         name: z.string().min(1),
+        customSlug: z.string().min(1).optional().describe("Optional personalised link slug (e.g. 'mikel' -> /guest/mikel) instead of the generated one"),
         relation: z.string().optional(),
         expiryPreset: z.enum(["24h", "today22", "7d", "permanent", "custom"]).optional(),
         expiresAt: z.string().optional().describe("Required for custom preset: YYYY-MM-DD HH:MM:SS"),
@@ -136,6 +138,15 @@ function registerTools(server: McpServer, scope: ApiTokenScope): void {
     "regenerate_guest_link",
     { description: "Rotate a guest's personal link: mints a fresh slug and moves grants to it. The old link stops working and device bindings are dropped.", inputSchema: { slug: slugSchema } },
     async ({ slug }) => fromCore(await regenerateGuest(slug)),
+  );
+
+  server.registerTool(
+    "set_custom_link",
+    {
+      description: "Set a personalised link slug for a guest (e.g. customSlug 'mikel' makes the link /guest/mikel). Grants follow, device bindings are dropped and the 5-minute first-bind window restarts.",
+      inputSchema: { slug: slugSchema, customSlug: z.string().min(1).describe("Desired slug: 3-50 chars, lowercase letters, digits and hyphens") },
+    },
+    async ({ slug, customSlug }) => fromCore(await setCustomGuestSlug(slug, customSlug)),
   );
 }
 

@@ -59,3 +59,14 @@ export function createRateLimiter(maxAttempts: number, windowMs: number): RateLi
  * instance keeps that true in-process (see the in-memory caveat above).
  */
 export const loginRateLimiter: RateLimiter = createRateLimiter(10, 10 * 60_000);
+
+/**
+ * Cross-IP twin of the login bucket: same 10/10 min budget per identity
+ * (account username / legacy-ha) REGARDLESS of source IP. The per-IP
+ * bucket alone is multiplied away by a botnet rotating addresses — with a
+ * single local-admin account this global cap is what actually bounds
+ * online guessing (≤10 attempts/10 min total, reset on success). Shared
+ * by login and change-password exactly like the per-IP one. Trade-off: an
+ * attacker can lock the account for at most one window at a time.
+ */
+export const loginGlobalRateLimiter: RateLimiter = createRateLimiter(10, 10 * 60_000);

@@ -8,7 +8,8 @@ import {
   deriveGuestAccessStatus,
   getGuestPasswordHash,
 } from "@/db";
-import { resolveHaConfig, fetchHaStates, ensureTrustedProxies, getClientIp, json } from "@/shared/giltza";
+import { resolveHaConfig, fetchHaStates, ensureTrustedProxies, getClientIp, json, formatDbDatetime } from "@/shared/giltza";
+import { isFirstBindExpired, linkBindDeadline } from "@/shared/guest-api";
 import { createRateLimiter } from "@/shared/rate-limit";
 
 /**
@@ -67,6 +68,8 @@ export const GET: APIRoute = async ({ params, request, clientAddress }) => {
     typeof (guest as any).geoRadiusM === "number" ? (guest as any).geoRadiusM : null;
 
   const deviceRegistered = deviceKey ? await isDeviceRegistered(slug, deviceKey) : false;
+  const bindExpired = boundDevices === 0 && (await isFirstBindExpired(guest));
+  const bindDeadline = linkBindDeadline(guest);
 
   // Live lock state (graceful: 'unknown' when HA is unreachable). Masked for
   // unbound browsers (see above) — states are only rendered post-link.
@@ -104,7 +107,9 @@ export const GET: APIRoute = async ({ params, request, clientAddress }) => {
     allowMultiDevice: allowMulti,
     hasPassword: Boolean(passwordHash),
     needsPassword,
-    linkable: boundDevices === 0 || allowMulti,
+    linkable: boundDevices === 0 ? !bindExpired : allowMulti,
+    bindExpired,
+    bindDeadlineAt: bindDeadline ? formatDbDatetime(bindDeadline) : null,
     // Geofencing: el invitado solo sabe si hay restricción + radio aproximado,
     // nunca el punto exacto (vive solo en el servidor / consola admin).
     hasGeo,

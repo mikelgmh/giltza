@@ -4,7 +4,7 @@ import { isFromHa } from "@/shared/admin-auth";
 import { createAdminSession, createMigrationSession, MIGRATION_TTL } from "@/shared/auth";
 import { sessionCookieHeader } from "@/shared/session-cookie";
 import { probeHaAdmin, getEffectiveConfig } from "@/shared/setup";
-import { loginRateLimiter } from "@/shared/rate-limit";
+import { loginGlobalRateLimiter, loginRateLimiter } from "@/shared/rate-limit";
 import { hasLocalAccount, verifyLocalAccount } from "@/db/local-account";
 import { json, getClientIp, ensureTrustedProxies } from "@/shared/giltza";
 
@@ -24,15 +24,19 @@ const loginLimiter = loginRateLimiter;
 async function rateGate(request: Request, clientAddress: string | undefined, identity: string) {
   await ensureTrustedProxies().catch(() => {});
   const key = `${getClientIp(request, clientAddress)}:${identity}`;
+  const globalKey = `global:${identity}`;
   const gate = loginLimiter.check(key);
+  const globalGate = loginGlobalRateLimiter.check(globalKey);
+  const blocked = !gate.allowed ? gate : !globalGate.allowed ? globalGate : null;
   return {
     key,
-    limited: gate.allowed
-      ? null
-      : json(
-          { error: "Too many sign-in attempts. Try again later.", code: "rate_limited", retryAfter: gate.retryAfter },
+    globalKey,
+    limited: blocked
+      ? json(
+          { error: "Too many sign-in attempts. Try again later.", code: "rate_limited", retryAfter: blocked.retryAfter },
           429,
-        ),
+        )
+      : null,
   };
 }
 
@@ -110,13 +114,14 @@ export const POST: APIRoute = async ({ request, cookies, clientAddress }) => {
 
   // ── Local account login ──
   if (username || password) {
-    const { limited, key } = await rateGate(request, clientAddress, `local:${username.toLowerCase()}`);
+    const { limited, key, globalKey } = await rateGate(request, clientAddress, `local:${username.toLowerCase()}`);
     if (limited) return limited;
     if (!username || !password) {
       return json({ error: "username and password are required", code: "invalid_body", field: "username" }, 400);
     }
     if (await verifyLocalAccount(username, password)) {
       loginLimiter.reset(key); // successes never count toward the limit
+      loginGlobalRateLimiter.reset(globalKey);
       return sessionResponse(request, {});
     }
     // Generic on purpose: never reveal whether the username exists.
@@ -134,7 +139,7 @@ export const POST: APIRoute = async ({ request, cookies, clientAddress }) => {
         400,
       );
     }
-    const { limited, key: legacyKey } = await rateGate(request, clientAddress, "legacy-ha");
+    const { limited, key: legacyKey, globalKey: legacyGlobalKey } = await rateGate(request, clientAddress, "legacy-ha");
     if (limited) return limited;
     // The stored effective URL is the ONLY Home Assistant ever probed for
     // migration. body.haUrl is ignored on purpose: accepting a
@@ -159,6 +164,7 @@ export const POST: APIRoute = async ({ request, cookies, clientAddress }) => {
       );
     }
     loginLimiter.reset(legacyKey);
+    loginGlobalRateLimiter.reset(legacyGlobalKey);
     return migrationSessionResponse(request);
   }
 

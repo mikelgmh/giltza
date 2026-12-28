@@ -269,6 +269,7 @@ async function init() {
       geo_lat REAL NULL,
       geo_lng REAL NULL,
       geo_radius_m INTEGER NULL,
+      link_issued_at TEXT NULL,
       created_at TEXT NOT NULL DEFAULT (datetime('now')),
       updated_at TEXT NOT NULL DEFAULT (datetime('now'))
     )`);
@@ -328,6 +329,7 @@ async function init() {
     addColumn("guests.geo_lat", () => _db.run(sql`ALTER TABLE guests ADD COLUMN geo_lat REAL NULL`));
     addColumn("guests.geo_lng", () => _db.run(sql`ALTER TABLE guests ADD COLUMN geo_lng REAL NULL`));
     addColumn("guests.geo_radius_m", () => _db.run(sql`ALTER TABLE guests ADD COLUMN geo_radius_m INTEGER NULL`));
+    addColumn("guests.link_issued_at", () => _db.run(sql`ALTER TABLE guests ADD COLUMN link_issued_at TEXT NULL`));
     addColumn("guest_devices.ip", () => _db.run(sql`ALTER TABLE guest_devices ADD COLUMN ip TEXT NULL`));
     addColumn("guest_devices.user_agent", () => _db.run(sql`ALTER TABLE guest_devices ADD COLUMN user_agent TEXT NULL`));
     addColumn("guest_entities.max_uses", () => _db.run(sql`ALTER TABLE guest_entities ADD COLUMN max_uses INTEGER NULL`));
@@ -377,6 +379,7 @@ async function init() {
       geo_lat REAL NULL,
       geo_lng REAL NULL,
       geo_radius_m INTEGER NULL,
+      link_issued_at TEXT NULL,
       created_at TEXT NOT NULL DEFAULT TO_CHAR(NOW(), 'YYYY-MM-DD HH24:MI:SS'),
       updated_at TEXT NOT NULL DEFAULT TO_CHAR(NOW(), 'YYYY-MM-DD HH24:MI:SS')
     )`);
@@ -434,6 +437,7 @@ async function init() {
     await addColumnAsync("guests.geo_lat", () => _db.execute(sql`ALTER TABLE guests ADD COLUMN IF NOT EXISTS geo_lat REAL NULL`));
     await addColumnAsync("guests.geo_lng", () => _db.execute(sql`ALTER TABLE guests ADD COLUMN IF NOT EXISTS geo_lng REAL NULL`));
     await addColumnAsync("guests.geo_radius_m", () => _db.execute(sql`ALTER TABLE guests ADD COLUMN IF NOT EXISTS geo_radius_m INTEGER NULL`));
+    await addColumnAsync("guests.link_issued_at", () => _db.execute(sql`ALTER TABLE guests ADD COLUMN IF NOT EXISTS link_issued_at TEXT NULL`));
     await addColumnAsync("guest_devices.ip", () => _db.execute(sql`ALTER TABLE guest_devices ADD COLUMN IF NOT EXISTS ip TEXT NULL`));
     await addColumnAsync("guest_devices.user_agent", () => _db.execute(sql`ALTER TABLE guest_devices ADD COLUMN IF NOT EXISTS user_agent TEXT NULL`));
     await addColumnAsync("guest_entities.max_uses", () => _db.execute(sql`ALTER TABLE guest_entities ADD COLUMN IF NOT EXISTS max_uses INTEGER NULL`));

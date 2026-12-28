@@ -216,6 +216,7 @@ your HA token as an API token.
 | `GET /api/v1/guests/{slug}` | read | One guest |
 | `PATCH /api/v1/guests/{slug}` | write | `{"active": true/false}` — activate/deactivate (reversible) |
 | `POST /api/v1/guests/{slug}/regenerate` | write | Rotate the guest link (old one stops working) |
+| `POST /api/v1/guests/{slug}/custom-link` | write | Set a personalised slug (e.g. `/guest/mikel`); drops bindings + fresh bind window |
 | `GET /api/v1/devices` | read | Doors with live HA state (`unknown` if HA is unreachable) |
 | `GET /api/v1/activity` | read | Access log: filters, `X-Total-Count` header, CSV via `format=csv` |
 | `GET /api/v1/status` | read | HA connectivity/version, app version, counters |
@@ -254,7 +255,7 @@ assistants at `/api/mcp` (Streamable HTTP, stateless). The console **MCP**
 page shows the endpoint URL, the tool catalogue and copy-ready connection
 snippets. Tools: `list_guests`, `get_guest`, `list_devices`, `get_activity`,
 `get_status` (any scope) and `create_guest`, `set_guest_active`,
-`regenerate_guest_link` (write scope only — read tokens do not see them).
+`regenerate_guest_link`, `set_custom_link` (write scope only — read tokens do not see them).
 
 ```bash
 claude mcp add --transport http giltza http://localhost:8099/mcp \
@@ -377,6 +378,7 @@ what each mechanism protects, and what it does **not**.
   checked, fail-closed: unresolvable Supervisor IPs deny, never trust), so a
   forged `X-Ingress-Path` header from outside is rejected.
 - **API tokens (programmatic access)** — `/api/v1/*` authenticates with dedicated Bearer tokens (`gz_…`, 256-bit random) created in the API view; only their SHA-256 hashes are stored (the list shows a short prefix, scope, dates and status), scopes are `read`/`write`, revocation is immediate, and every use stamps `lastUsedAt`. The plaintext token is shown exactly once at creation. A leaked `write` token can create/revoke/regenerate passes but cannot change HA connection settings, door definitions or admin accounts.
+- **First-bind window** — A newly issued link (creation, regeneration, custom slug, or admin unlink) can bind its first device only within **5 minutes** (`link_issued_at`); after that, a never-bound link stops working until it is reissued. Already-bound devices keep working. The console's post-creation waiting dialog supervises this window live (polling bound-device count) and returns to the editor on timeout without losing the form.
 - **Legacy migration behind a websocket-blocking proxy** — The one-time
   legacy migration (creating the first local account on an install that
   predates local accounts) requires a *proven* Home Assistant
@@ -392,7 +394,10 @@ what each mechanism protects, and what it does **not**.
   perform the migration (create the local account), and restore the
   public HA URL afterwards.
 - **Rate limits** — Opens (5/min/IP), device binds (20/min/IP), guest-status
-  reads (30/min/IP), and guest passwords are throttled in memory. The client IP
+  reads (30/min/IP), guest passwords (10/10 min per IP+slug **and** globally
+  per slug), and admin sign-in (10/10 min per IP+account **and** globally per
+  account, so rotating IPs does not multiply the guessing budget) are
+  throttled in memory. The client IP
   comes from the socket peer; `X-Forwarded-For` is only trusted from loopback
   or `TRUSTED_PROXIES` peers, so attackers cannot rotate buckets by forging
   headers. Limits reset on restart and are not shared across instances.

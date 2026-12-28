@@ -43,6 +43,7 @@ export {
   mondayString,
   deleteGuest,
   regenerateGuestSlug,
+  setGuestCustomSlug,
   grantGuestEntity,
   revokeGuestEntity,
   getGuestEntities,

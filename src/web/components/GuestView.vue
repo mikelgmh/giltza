@@ -56,6 +56,8 @@ interface AccessInfo {
   accessStatus?: string | null;
   linkable: boolean;
   deviceRegistered: boolean;
+  /** First-bind window (5 min from issuance) already expired while unbound. */
+  bindExpired?: boolean;
   allowMultiDevice?: boolean;
   needsPassword?: boolean;
   hasGeo?: boolean;
@@ -531,7 +533,10 @@ const showMultiLink = computed(
     Boolean(info.value!.needsPassword),
 );
 const showTaken = computed(
-  () => showContent.value && !info.value!.linkable && !info.value!.deviceRegistered && !linkDone.value,
+  () => showContent.value && !info.value!.linkable && !info.value!.deviceRegistered && !linkDone.value && !info.value!.bindExpired,
+);
+const showBindExpired = computed(
+  () => showContent.value && Boolean(info.value?.bindExpired) && !info.value!.deviceRegistered && !linkDone.value,
 );
 
 /** «Invitado tomado» escape hatch: a ready-to-send message asking the admin
@@ -590,8 +595,8 @@ async function linkDevice(password?: string) {
   } catch (e) {
     const err = e as Error & { code?: string; retryAfter?: number };
     const code = err?.code;
-    if (code === "device_already_registered") {
-      // Lost the race: someone else bound first — refresh to taken state.
+    if (code === "device_already_registered" || code === "bind_window_expired") {
+      // Lost the race / window expired: refresh to the matching state.
       linkError.value = "";
       await fetchAccess(slug.value, deviceKey.value);
     } else {
@@ -1088,6 +1093,11 @@ async function retryGeoReading(): Promise<void> {
         <span class="guest-icon denied grid size-11 place-items-center rounded-full bg-muted text-muted-foreground"><Icon name="lock-keyhole" :size="22" /></span>
         <h1 class="m-0 text-xl font-semibold">{{ t("g.outsideSchedule.title") }}</h1>
         <p class="m-0 text-sm text-muted-foreground">{{ t("g.outsideSchedule.body") }}</p>
+      </div>
+      <div v-else-if="showBindExpired" class="guest-card grid justify-items-center gap-3 rounded-2xl border bg-card p-6 text-center shadow-xs">
+        <span class="guest-icon denied grid size-11 place-items-center rounded-full bg-muted text-muted-foreground"><Icon name="clock-3" :size="22" /></span>
+        <h1 class="m-0 text-xl font-semibold">{{ t("g.bindExpiredTitle") }}</h1>
+        <p class="m-0 text-sm text-muted-foreground">{{ t("g.bindExpiredBody") }}</p>
       </div>
       <div v-else-if="showTaken" class="guest-card grid justify-items-center gap-3 rounded-2xl border bg-card p-6 text-center shadow-xs">
         <span class="guest-icon denied grid size-11 place-items-center rounded-full bg-muted text-muted-foreground"><Icon name="smartphone" :size="22" /></span>

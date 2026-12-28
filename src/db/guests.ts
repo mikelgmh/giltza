@@ -33,6 +33,8 @@ export interface Guest {
   geoLng: number | null;
   geoRadiusM: number | null;
   hasGeo: boolean;
+  /** When the current link was issued (creation/regeneration/custom/unlink): first-bind window anchor. */
+  linkIssuedAt: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -188,6 +190,8 @@ export interface RegisterDeviceOpts {
 }
 
 export interface CreateGuestParams {
+  /** Optional caller-chosen slug (personalised link); validated by the shared core. */
+  slug?: string;
   name: string;
   relation?: string;
   expiresAt?: string | null;
@@ -246,6 +250,7 @@ function rowToGuest(row: any): Guest {
     hasGeo: geoOk,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
+    linkIssuedAt: row.linkIssuedAt ?? row.link_issued_at ?? null,
   };
 }
 
@@ -326,9 +331,10 @@ export async function setGuestMultiDevice(slug: string, allow: boolean): Promise
 
 export async function createGuest(params: CreateGuestParams): Promise<Guest> {
   const db = await getDb();
-  let slug = generateGuestSlug(params.name);
-  // Regenerate on collision (slug is the PK)
-  for (let i = 0; i < 5; i++) {
+  let slug = params.slug ?? generateGuestSlug(params.name);
+  // Regenerate on collision (slug is the PK); a caller-chosen slug is
+  // pre-validated for uniqueness by the shared core.
+  for (let i = 0; !params.slug && i < 5; i++) {
     const existing = await db.select().from(guestsTable).where(eq(guestsTable.slug, slug)).limit(1);
     if (existing.length === 0) break;
     slug = generateGuestSlug(params.name);
@@ -358,6 +364,7 @@ export async function createGuest(params: CreateGuestParams): Promise<Guest> {
     geoLat,
     geoLng,
     geoRadiusM,
+    linkIssuedAt: nowSql,
     createdAt: nowSql,
     updatedAt: nowSql,
   });
@@ -550,7 +557,7 @@ export async function regenerateGuestSlug(oldSlug: string): Promise<Guest | null
   }
   await db
     .update(guestsTable)
-    .set({ slug: newSlug, updatedAt: nowSql })
+    .set({ slug: newSlug, updatedAt: nowSql, linkIssuedAt: nowSql })
     .where(eq(guestsTable.slug, oldSlug));
   await db
     .update(guestEntitiesTable)
@@ -560,6 +567,32 @@ export async function regenerateGuestSlug(oldSlug: string): Promise<Guest | null
   // under the old slug in localStorage, so a moved binding could never match
   // again and the new link would look "already linked" forever. The new link
   // binds once on its first visit instead.
+  await db.delete(guestDevicesTable).where(eq(guestDevicesTable.guestSlug, oldSlug));
+  return getGuestBySlug(newSlug);
+}
+
+/**
+ * Set a user-chosen slug (personalised link): same move as regenerate
+ * (grants follow, bindings dropped, fresh first-bind window) with a
+ * caller-chosen slug. Returns "taken" when another guest owns it, or
+ * null when the source guest does not exist.
+ */
+export async function setGuestCustomSlug(oldSlug: string, newSlug: string): Promise<Guest | "taken" | null> {
+  const db = await getDb();
+  const existing = await getGuestBySlug(oldSlug);
+  if (!existing) return null;
+  if (newSlug !== oldSlug) {
+    const collision = await db.select().from(guestsTable).where(eq(guestsTable.slug, newSlug)).limit(1);
+    if (collision.length) return "taken";
+  }
+  await db
+    .update(guestsTable)
+    .set({ slug: newSlug, updatedAt: nowSql, linkIssuedAt: nowSql })
+    .where(eq(guestsTable.slug, oldSlug));
+  await db
+    .update(guestEntitiesTable)
+    .set({ guestSlug: newSlug })
+    .where(eq(guestEntitiesTable.guestSlug, oldSlug));
   await db.delete(guestDevicesTable).where(eq(guestDevicesTable.guestSlug, oldSlug));
   return getGuestBySlug(newSlug);
 }
@@ -819,6 +852,8 @@ export async function unlinkGuestDevices(guestSlug: string): Promise<number> {
     .where(eq(guestDevicesTable.guestSlug, guestSlug));
   if (existing.length === 0) return 0;
   await db.delete(guestDevicesTable).where(eq(guestDevicesTable.guestSlug, guestSlug));
+  // Admin-initiated unlink reopens the first-bind window for the next device.
+  await db.update(guestsTable).set({ linkIssuedAt: nowSql, updatedAt: nowSql }).where(eq(guestsTable.slug, guestSlug));
   return existing.length;
 }
 
