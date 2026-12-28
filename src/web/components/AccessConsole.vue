@@ -3772,12 +3772,12 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
               </div>
               <Button variant="ghost" size="icon" class="close-button" type="button" :aria-label="t('c.disc.close')" @click="showDevicePicker = false"><Icon name="x" :size="18" /></Button>
             </div>
-            <div class="filter-tabs disc-filters inline-flex flex-wrap gap-1 self-start rounded-full bg-muted p-1" role="group" :aria-label="t('c.disc.title')">
+            <div class="disc-filters flex flex-wrap gap-1.5 self-start" role="group" :aria-label="t('c.disc.title')">
               <button
                 v-for="item in discFilterOptions"
                 :key="item.value"
                 type="button"
-                :class="discFilter === item.value ? 'filter-tab selected rounded-full bg-background px-3 py-1 text-sm shadow-xs' : 'filter-tab rounded-full px-3 py-1 text-sm text-muted-foreground hover:text-foreground'"
+                :class="discFilter === item.value ? 'filter-tab selected rounded-full border border-primary bg-primary px-3 py-1 text-sm font-medium text-primary-foreground shadow-xs transition-colors focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50' : 'filter-tab rounded-full border border-input bg-transparent px-3 py-1 text-sm text-muted-foreground transition-colors hover:border-foreground/30 hover:text-foreground focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50'"
                 :aria-pressed="discFilter === item.value"
                 @click="discFilter = item.value; discExpanded = false"
               >
