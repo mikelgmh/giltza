@@ -19,6 +19,8 @@ import { computeGuestExpiry, json, type ExpiryPreset } from "@/shared/giltza";
 import { patchGuestActive } from "@/shared/guest-api";
 import { isStrongGuestPassword } from "@/shared/guest-password";
 import { isValidGeo } from "@/shared/geo";
+import { getEffectiveConfig } from "@/shared/setup";
+import { isWebAuthnExternalUrlUsable } from "@/shared/webauthn";
 
 const PRESETS: ExpiryPreset[] = ["24h", "today22", "7d", "permanent", "custom"];
 
@@ -77,9 +79,11 @@ export const PUT: APIRoute = async ({ request, cookies, params, clientAddress })
   const hasEntityResets = body?.entityResets !== undefined;
   const hasActive = body?.active !== undefined;
   const hasMulti = body?.allowMultiDevice !== undefined;
+  const hasPasskey = body?.requirePasskey !== undefined;
+  const hasPasskeyToOpen = body?.requirePasskeyToOpen !== undefined;
   const hasPassword = body?.password !== undefined;
   const hasGeo = body?.geoLat !== undefined || body?.geoLng !== undefined || body?.geoRadiusM !== undefined;
-  if (!hasName && !hasRelation && !hasPreset && !hasSchedule && !hasEntityIds && !hasEntityLimits && !hasEntityResets && !hasActive && !hasMulti && !hasPassword && !hasGeo) {
+  if (!hasName && !hasRelation && !hasPreset && !hasSchedule && !hasEntityIds && !hasEntityLimits && !hasEntityResets && !hasActive && !hasMulti && !hasPasskey && !hasPasskeyToOpen && !hasPassword && !hasGeo) {
     return json({ error: "Nothing to update", code: "invalid_body" }, 400);
   }
 
@@ -204,18 +208,68 @@ export const PUT: APIRoute = async ({ request, cookies, params, clientAddress })
     (patch as any).active = body.active;
   }
 
+  // Passkey mode replaces device binding AND the multi-device password:
+  // whenever the resulting access requires a passkey, multi-password is
+  // forced off (hash cleared) regardless of what the body asks for.
+  const effectivePasskey =
+    typeof body?.requirePasskey === "boolean" ? body.requirePasskey : Boolean(existing.requirePasskey);
+  // Per-open verification: explicit field wins; turning the master switch on
+  // from off defaults it to ON; otherwise keep the stored effective value.
+  const effectivePasskeyToOpen = !effectivePasskey
+    ? false
+    : hasPasskeyToOpen
+      ? body.requirePasskeyToOpen === true
+      : hasPasskey && body.requirePasskey === true && !existing.requirePasskey
+        ? true
+        : Boolean(existing.requirePasskeyToOpen);
+
   // Multi-device + password: activar exige password fuerte salvo que ya tenga hash.
   // Desactivar limpia el hash y mantiene los devices vinculados.
   if (hasMulti) {
     if (typeof body.allowMultiDevice !== "boolean") {
       return json({ error: "allowMultiDevice must be boolean", code: "invalid_body" }, 400);
     }
-    (patch as any).allowMultiDevice = body.allowMultiDevice;
-    if (body.allowMultiDevice === false) {
+    if (effectivePasskey) {
+      (patch as any).allowMultiDevice = false;
+      (patch as any).passwordHash = null;
+    } else {
+      (patch as any).allowMultiDevice = body.allowMultiDevice;
+      if (body.allowMultiDevice === false) {
+        (patch as any).passwordHash = null;
+      }
+    }
+  }
+  if (hasPasskey) {
+    if (typeof body.requirePasskey !== "boolean") {
+      return json({ error: "requirePasskey must be boolean", code: "invalid_body" }, 400);
+    }
+    if (body.requirePasskey) {
+      let externalUrl = "";
+      try {
+        externalUrl = (await getEffectiveConfig()).externalUrl;
+      } catch {
+        externalUrl = "";
+      }
+      if (!isWebAuthnExternalUrlUsable(externalUrl)) {
+        return json(
+          { error: "Passkeys require an https public URL with a domain (not an IP or plain http)", code: "passkey_not_configured" },
+          400,
+        );
+      }
+    }
+    (patch as any).requirePasskey = body.requirePasskey;
+    if (body.requirePasskey) {
+      (patch as any).allowMultiDevice = false;
       (patch as any).passwordHash = null;
     }
   }
-  if (hasPassword) {
+  if (hasPasskeyToOpen && typeof body.requirePasskeyToOpen !== "boolean") {
+    return json({ error: "requirePasskeyToOpen must be boolean", code: "invalid_body" }, 400);
+  }
+  if (hasPasskey || hasPasskeyToOpen) {
+    (patch as any).requirePasskeyToOpen = effectivePasskeyToOpen;
+  }
+  if (hasPassword && !effectivePasskey) {
     const pw = typeof body.password === "string" ? body.password : "";
     if (pw === "") {
       // Vacío = conservar hash actual (edición sin cambio de contraseña).
@@ -237,7 +291,7 @@ export const PUT: APIRoute = async ({ request, cookies, params, clientAddress })
       (patch as any).allowMultiDevice !== undefined
         ? Boolean((patch as any).allowMultiDevice)
         : Boolean(existing.allowMultiDevice);
-    if (effectiveMulti) {
+    if (effectiveMulti && !effectivePasskey) {
       const newHash = (patch as any).passwordHash as string | null | undefined;
       if (newHash === null) {
         return json({ error: "password required when multi-device is enabled", code: "weak_password" }, 400);

@@ -360,7 +360,7 @@ test("modal reduced-motion: sin animación nueva en diálogo, subpaneles ni sele
   const dialogAnim = await page.locator(".form-dialog").evaluate((el) => getComputedStyle(el).animationName);
   expect(dialogAnim).toBe("none");
 
-  await page.getByRole("switch", { name: "Permitir más de un dispositivo" }).click();
+  await page.getByRole("switch", { name: "Permitir otros dispositivos con contraseña" }).click();
   const gridAnim = await page.locator(".multi-pw-grid").evaluate((el) => getComputedStyle(el).animationName);
   expect(gridAnim).toBe("none");
   await page.locator(".device-card [role='switch']").first().click();
@@ -386,7 +386,7 @@ test("modal: al validar, la sección avanzada colapsada se abre sola y el foco c
   await page.locator(".device-card [role='switch']").first().click();
 
 await expect(page.locator("#guest-multi-password")).toBeHidden();
-  await page.getByRole("switch", { name: "Permitir más de un dispositivo" }).click();
+  await page.getByRole("switch", { name: "Permitir otros dispositivos con contraseña" }).click();
   const gridAnim = await page.locator(".multi-pw-grid").evaluate((el) => getComputedStyle(el).animationName);
   expect(gridAnim).toBe("giltza-enter");
 
@@ -568,7 +568,7 @@ test("T2 foco visible límite @390 y multi @1280/100: error dentro del panel sin
   await openModal(page, 1280, 100);
   await page.locator("#guest-name-input").fill("Multi Foco");
   await page.locator(".device-card [role='switch']").first().click();
-  await page.getByRole("switch", { name: "Permitir más de un dispositivo" }).click();
+  await page.getByRole("switch", { name: "Permitir otros dispositivos con contraseña" }).click();
   await page.locator(".form-dialog .form-footer .primary-button").click();
   await expectFieldAndErrorInPanel(page, "#guest-multi-password", "#guest-multi-password-error");
 });
@@ -631,7 +631,7 @@ test("T6 footer fijo: Cancelar junto a Crear en desktop y visible en móvil; swi
   await page.locator("#guest-geo-lng").fill("-3.7038");
   await expect(page.locator("#guest-geo-lat")).toHaveValue("40.4168");
 
-  const multiSwitch = page.getByRole("switch", { name: "Permitir más de un dispositivo" });
+  const multiSwitch = page.getByRole("switch", { name: "Permitir otros dispositivos con contraseña" });
   await multiSwitch.click();
   await expect(multiSwitch).toHaveAttribute("aria-checked", "true");
   await expect(page.locator("#guest-multi-password")).toBeVisible();
@@ -667,7 +667,7 @@ test("T6 multi en edición con contraseña existente: el switch nace activado", 
   await expect(page.locator(".person-row")).toBeVisible();
   await page.getByRole("button", { name: /Editar acceso de Ana Multi/ }).click();
   await expect(page.locator(".form-dialog")).toBeVisible();
-  await expect(page.getByRole("switch", { name: "Permitir más de un dispositivo" })).toHaveAttribute("aria-checked", "true");
+  await expect(page.getByRole("switch", { name: "Permitir otros dispositivos con contraseña" })).toHaveAttribute("aria-checked", "true");
 });
 
 test("T8 móvil 390: resumen de horario sin ellipsis mostrando las fechas", async ({ page }) => {
@@ -729,7 +729,7 @@ test("T9 errores acumulados: una validación muestra todos los campos y la cabec
   await page.locator("#guest-name-input").fill("Errores Todos");
   // Sin puerta seleccionada (T7) + geo vacío + multi con contraseña débil y distinta.
   await page.getByRole("switch", { name: "Limitar por ubicación" }).click();
-  await page.getByRole("switch", { name: "Permitir más de un dispositivo" }).click();
+  await page.getByRole("switch", { name: "Permitir otros dispositivos con contraseña" }).click();
   await page.locator("#guest-multi-password").fill("debil");
   await page.locator("#guest-multi-password-confirm").fill("otra_cosa");
 

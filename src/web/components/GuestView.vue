@@ -60,6 +60,10 @@ interface AccessInfo {
   /** First-bind window (5 min from issuance) already expired while unbound. */
   bindExpired?: boolean;
   allowMultiDevice?: boolean;
+  requirePasskey?: boolean;
+  requirePasskeyToOpen?: boolean;
+  passkeyEnrolled?: boolean;
+  passkeyCount?: number;
   needsPassword?: boolean;
   hasGeo?: boolean;
   geoRestricted?: boolean;
@@ -80,6 +84,30 @@ const info = ref<AccessInfo | null>(null);
 const deviceKey = ref("");
 const linking = ref(false);
 const linkDone = ref(false);
+/** Whether THIS browser has linked its passkey (enrolled or confirmed with
+ *  the already-linked passkey). Gates the door cards in passkey mode: a
+ *  fresh browser on another device sees the link card, not the doors.
+ *  Persisted per slug in localStorage; server-side every open still
+ *  requires a real assertion — this flag is UX only. */
+const passkeyLinkedHere = ref(false);
+
+function markPasskeyLinkedHere(): void {
+  passkeyLinkedHere.value = true;
+  try {
+    localStorage.setItem(`giltza.passkey.${effectiveSlug}`, "1");
+  } catch {
+    /* storage unavailable: link state lasts for this page only */
+  }
+}
+
+function clearPasskeyLinkedHere(): void {
+  passkeyLinkedHere.value = false;
+  try {
+    localStorage.removeItem(`giltza.passkey.${effectiveSlug}`);
+  } catch {
+    /* storage unavailable: nothing to clear */
+  }
+}
 const linkError = ref("");
 const passwordInvalid = ref(false);
 const multiPassword = ref("");
@@ -115,6 +143,180 @@ function getDeviceKey(slug: string): string {
     return key;
   } catch {
     return crypto.randomUUID();
+  }
+}
+
+// ── WebAuthn passkeys (passkey-protected accesses) ──
+// The credential replaces device binding entirely: enrollment creates it,
+// and every open carries a fresh assertion. Hand-rolled JSON conversion
+// (no @simplewebauthn/browser dependency); the server does all crypto
+// verification and challenge bookkeeping.
+
+function b64urlDecode(input: string): ArrayBuffer {
+  const padded = input.replace(/-/g, "+").replace(/_/g, "/");
+  const paddedStr = padded.padEnd(Math.ceil(padded.length / 4) * 4, "=");
+  const binary = atob(paddedStr);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+  return bytes.buffer as ArrayBuffer;
+}
+
+function bufferToB64url(data: ArrayBuffer | Uint8Array): string {
+  const bytes = new Uint8Array(data instanceof Uint8Array ? data.buffer : data, data instanceof Uint8Array ? data.byteOffset : 0, data.byteLength);
+  let binary = "";
+  for (const byte of bytes) binary += String.fromCharCode(byte);
+  return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+function credentialToJson(cred: any): any {
+  if (cred && typeof cred.toJSON === "function") return cred.toJSON();
+  const response: Record<string, string> = {
+    clientDataJSON: bufferToB64url(cred.response.clientDataJSON),
+  };
+  if (cred.response.attestationObject) response.attestationObject = bufferToB64url(cred.response.attestationObject);
+  if (cred.response.authenticatorData) response.authenticatorData = bufferToB64url(cred.response.authenticatorData);
+  if (cred.response.signature) response.signature = bufferToB64url(cred.response.signature);
+  if (cred.response.userHandle) response.userHandle = bufferToB64url(cred.response.userHandle);
+  return {
+    id: bufferToB64url(cred.rawId),
+    type: cred.type,
+    rawId: bufferToB64url(cred.rawId),
+    response,
+    clientExtensionResults: typeof cred.getClientExtensionResults === "function" ? cred.getClientExtensionResults() : {},
+    authenticatorAttachment: cred.authenticatorAttachment ?? null,
+  };
+}
+
+function passkeyCodedError(code: string): Error & { code: string } {
+  const err = new Error(code) as Error & { code: string };
+  err.code = code;
+  return err;
+}
+
+/** Map browser DOMExceptions from a WebAuthn ceremony to stable error codes. */
+function normalizePasskeyError(e: unknown): Error & { code?: string } {
+  const err = e as Error & { code?: string };
+  if (err?.code && err.code.startsWith("passkey_")) return err;
+  const name = (e as { name?: string })?.name ?? "";
+  let code = "passkey_invalid";
+  if (name === "NotAllowedError" || name === "AbortError") code = "passkey_cancelled";
+  else if (name === "NotSupportedError" || name === "InvalidStateError") code = "passkey_unsupported";
+  else if (name === "SecurityError") code = "passkey_not_configured";
+  const mapped = passkeyCodedError(code);
+  mapped.message = err?.message || code;
+  if (name) mapped.name = name;
+  return mapped;
+}
+
+async function passkeyOptions(path: string, payload: Record<string, unknown>): Promise<any> {
+  const res = await fetch(apiUrl(path), {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  if (!res.ok) throw codedError(await res.text().catch(() => ""), `HTTP ${res.status}`, res.status);
+  return res.json();
+}
+
+/** Enroll a new passkey for this access (first bind / multi-device add). */
+async function createPasskeyAttestation(): Promise<any> {
+  if (!window.PublicKeyCredential) throw passkeyCodedError("passkey_unsupported");
+  const rawOptions = await passkeyOptions(
+    `/api/giltza/guests/${encodeURIComponent(slug.value)}/webauthn/register-options`,
+    {},
+  );
+  const publicKey = {
+    ...rawOptions,
+    challenge: b64urlDecode(rawOptions.challenge),
+    user: { ...rawOptions.user, id: b64urlDecode(rawOptions.user.id) },
+    excludeCredentials: (rawOptions.excludeCredentials ?? []).map((c: any) => ({
+      ...c,
+      id: b64urlDecode(c.id),
+    })),
+  };
+  try {
+    const cred = await navigator.credentials.create({ publicKey });
+    if (!cred) throw passkeyCodedError("passkey_cancelled");
+    return credentialToJson(cred);
+  } catch (e) {
+    throw normalizePasskeyError(e);
+  }
+}
+
+async function postPasskeyRegistration(payload: Record<string, unknown>): Promise<void> {
+  const res = await fetch(apiUrl(`/api/giltza/guests/${encodeURIComponent(slug.value)}/webauthn/register`), {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  if (!res.ok) throw codedError(await res.text().catch(() => ""), `HTTP ${res.status}`, res.status);
+}
+
+/** Linking-only tier (per-open verification off): the register endpoint
+ *  also binds this browser's deviceKey under the same passkey authorization,
+ *  so openings authorize with it and never prompt. */
+function passkeyLinkDeviceKeyPayload(): Record<string, unknown> {
+  return info.value?.requirePasskey && info.value?.requirePasskeyToOpen === false
+    ? { deviceKey: deviceKey.value }
+    : {};
+}
+
+/** First enrollment (inside the 5-minute link window). */
+async function registerPasskey(): Promise<void> {
+  const attestation = await createPasskeyAttestation();
+  await postPasskeyRegistration({ response: attestation, ...passkeyLinkDeviceKeyPayload() });
+  markPasskeyLinkedHere();
+}
+
+/**
+ * Additional-device enrollment: the already-linked passkey replaces the old
+ * multi-device password as the enrollment proof. First an assertion from
+ * an existing credential, then creation of the new credential on this
+ * device — the server verifies BOTH before storing anything, so holding
+ * the link alone can never enroll a new passkey here.
+ */
+async function enrollAdditionalPasskey(): Promise<void> {
+  const entityId = info.value?.entities?.[0]?.entity_id ?? "";
+  if (!entityId) throw passkeyCodedError("passkey_invalid");
+  const assertion = await authenticatePasskey(entityId);
+  try {
+    const attestation = await createPasskeyAttestation();
+    await postPasskeyRegistration({ response: attestation, assertion, entity_id: entityId, ...passkeyLinkDeviceKeyPayload() });
+  } catch (e) {
+    // Same authenticator already holds the enrolled credential (synced
+    // passkey / same device): creation is refused as duplicate, but the
+    // assertion alone already proved this browser can use that passkey —
+    // linking here needs no new credential row. In the linking-only tier
+    // the deviceKey still has to be bound server-side under that assertion.
+    if ((e as { name?: string })?.name !== "InvalidStateError") throw e;
+    if (info.value?.requirePasskeyToOpen === false) {
+      await postPasskeyRegistration({ assertion, entity_id: entityId, deviceKey: deviceKey.value });
+    }
+  }
+  markPasskeyLinkedHere();
+}
+
+/** Fresh assertion for one open (user verification required server-side). */
+async function authenticatePasskey(entityId: string): Promise<any> {
+  if (!window.PublicKeyCredential) throw passkeyCodedError("passkey_unsupported");
+  const rawOptions = await passkeyOptions(
+    `/api/giltza/guests/${encodeURIComponent(slug.value)}/webauthn/authentication-options`,
+    { entity_id: entityId },
+  );
+  const publicKey = {
+    ...rawOptions,
+    challenge: b64urlDecode(rawOptions.challenge),
+    allowCredentials: (rawOptions.allowCredentials ?? []).map((c: any) => ({
+      ...c,
+      id: b64urlDecode(c.id),
+    })),
+  };
+  try {
+    const cred = await navigator.credentials.get({ publicKey });
+    if (!cred) throw passkeyCodedError("passkey_cancelled");
+    return credentialToJson(cred);
+  } catch (e) {
+    throw normalizePasskeyError(e);
   }
 }
 
@@ -531,6 +733,11 @@ onMounted(async () => {
   effectiveSlug = props.slug || slugFromLocation();
   deviceKey.value = getDeviceKey(effectiveSlug);
   try {
+    passkeyLinkedHere.value = localStorage.getItem(`giltza.passkey.${effectiveSlug}`) === "1";
+  } catch {
+    passkeyLinkedHere.value = false;
+  }
+  try {
     installDismissed.value = localStorage.getItem(`giltza.pwa.dismissed.${effectiveSlug}`) === "1";
   } catch {
     installDismissed.value = false;
@@ -580,7 +787,18 @@ const showLinkWarning = computed(
     info.value!.linkable &&
     !info.value!.deviceRegistered &&
     !linkDone.value &&
-    !info.value!.needsPassword,
+    !info.value!.needsPassword &&
+    !info.value!.requirePasskey,
+);
+/** Passkey access with no credential enrolled yet: the enroll card replaces
+ *  the device-link card (the passkey IS the binding). */
+const showPasskeyEnroll = computed(
+  () =>
+    showContent.value &&
+    Boolean(info.value!.requirePasskey) &&
+    !info.value!.passkeyEnrolled &&
+    !linkDone.value &&
+    !info.value!.bindExpired,
 );
 const showMultiLink = computed(
   () =>
@@ -590,8 +808,25 @@ const showMultiLink = computed(
     !linkDone.value &&
     Boolean(info.value!.needsPassword),
 );
+/** Passkey access enrolled elsewhere but NOT linked on this browser yet:
+ *  show the link card (confirm with the already-linked passkey) instead of
+ *  the doors. Doors appear once linked here (see showEntities). */
+const showPasskeyMissingHere = computed(
+  () =>
+    showContent.value &&
+    Boolean(info.value!.requirePasskey) &&
+    Boolean(info.value!.passkeyEnrolled) &&
+    !passkeyLinkedHere.value &&
+    !linkDone.value,
+);
 const showTaken = computed(
-  () => showContent.value && !info.value!.linkable && !info.value!.deviceRegistered && !linkDone.value && !info.value!.bindExpired,
+  () =>
+    showContent.value &&
+    !info.value!.linkable &&
+    !info.value!.deviceRegistered &&
+    !linkDone.value &&
+    !info.value!.bindExpired &&
+    !info.value!.requirePasskey,
 );
 const showBindExpired = computed(
   () => showContent.value && Boolean(info.value?.bindExpired) && !info.value!.deviceRegistered && !linkDone.value,
@@ -640,6 +875,21 @@ async function linkDevice(password?: string) {
   linkError.value = "";
   passwordInvalid.value = false;
   try {
+    // Passkey access: enrolling the credential replaces the device bind.
+    // On a browser not yet linked here, the already-linked passkey must
+    // re-prove itself first — it replaces the multi-device password.
+    if (info.value?.requirePasskey) {
+      if (info.value?.passkeyEnrolled && !passkeyLinkedHere.value) {
+        await enrollAdditionalPasskey();
+      } else {
+        await registerPasskey();
+      }
+      linkDone.value = true;
+      multiPassword.value = "";
+      showMultiPw.value = false;
+      await fetchAccess(slug.value, deviceKey.value);
+      return;
+    }
     const res = await fetch(apiUrl(`/api/giltza/guests/${encodeURIComponent(slug.value)}/devices`), {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -661,9 +911,12 @@ async function linkDevice(password?: string) {
       if (code === "rate_limited") startLinkCooldown(err.retryAfter ?? 60);
       if (code === "invalid_password" || code === "password_required") passwordInvalid.value = true;
       linkError.value =
-        code === "invalid_password" || code === "password_required"
-          ? t("g.multi.fail", { error: errorText(e, t) })
-          : t("g.unlinked.fail", { error: errorText(e, t) });
+        code === "passkey_cancelled" &&
+        Boolean(info.value?.requirePasskey && info.value?.passkeyEnrolled && !passkeyLinkedHere.value)
+          ? t("g.passkey.needExisting")
+          : code === "invalid_password" || code === "password_required"
+            ? t("g.multi.fail", { error: errorText(e, t) })
+            : t("g.unlinked.fail", { error: errorText(e, t) });
     }
   } finally {
     linking.value = false;
@@ -912,6 +1165,30 @@ async function unlock(entityId: string): Promise<"confirmed" | "sent" | false> {
         coords = geoCoords.value;
       }
     }
+    // Passkey-protected access with per-open verification: fresh assertion
+    // (FaceID/fingerprint/PIN via user verification) signs this open; a
+    // cancelled prompt aborts it. Linking-only tier: no prompt — the
+    // deviceKey bound at link time (passkey-authorized) opens as before.
+    // `!== false` keeps old servers (field absent) on the verifying tier.
+    let webauthnAssertion: any = null;
+    if (info.value?.requirePasskey && info.value?.requirePasskeyToOpen !== false) {
+      try {
+        webauthnAssertion = await authenticatePasskey(entityId);
+        markPasskeyLinkedHere();
+      } catch (e) {
+        const err = normalizePasskeyError(e);
+        // The access no longer has any credential enrolled (admin revoked
+        // or unlinked them all): forget the local link so the enroll/link
+        // card comes back instead of dead doors.
+        if (err.code === "passkey_not_registered") clearPasskeyLinkedHere();
+        setEntityMessage(
+          entityId,
+          err.code === "passkey_cancelled" ? t("g.passkey.cancelled") : errorText(err, t),
+          "error",
+        );
+        return false;
+      }
+    }
     const res = await fetch(apiUrl("/api/giltza/open"), {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -919,6 +1196,7 @@ async function unlock(entityId: string): Promise<"confirmed" | "sent" | false> {
         slug: slug.value,
         deviceKey: deviceKey.value,
         entity_id: entityId,
+        ...(webauthnAssertion ? { webauthn: webauthnAssertion } : {}),
         ...(coords
           ? { lat: coords.lat, lng: coords.lng, ...(coords.accuracy !== null ? { accuracy: coords.accuracy } : {}) }
           : {}),
@@ -1020,7 +1298,12 @@ function entityPres(entity: GuestEntity): DevicePresentation {
 }
 
 const showEntities = computed(
-  () => showContent.value && info.value !== null && (info.value.deviceRegistered || linkDone.value),
+  () =>
+    showContent.value &&
+    info.value !== null &&
+    (info.value.deviceRegistered ||
+      linkDone.value ||
+      Boolean(info.value.requirePasskey && passkeyLinkedHere.value)),
 );
 
 /** Aviso de fuera de área tras deslizar: nunca revela dónde hay que estar. */
@@ -1205,6 +1488,14 @@ async function retryGeoReading(): Promise<void> {
           </Button>
           <div v-if="linkError" class="guest-expiry guest-entity-msg guest-msg-error flex items-center gap-1.5 text-xs" role="alert"><span>{{ linkError }}</span></div>
         </div>
+        <div v-if="showPasskeyEnroll" class="rise grid justify-items-center gap-4 rounded-3xl border bg-card p-6 text-center shadow-sm">
+          <span class="soft float grid size-16 place-items-center rounded-full"><Icon name="key-round" :size="26" /></span>
+          <div><h2 class="m-0 text-2xl font-semibold">{{ t("g.passkey.enrollTitle") }}</h2><p class="m-0 mt-1 text-sm text-muted-foreground">{{ t("g.passkey.enrollBody") }}</p></div>
+          <Button class="unlock-button w-full" type="button" :disabled="linking || linkCooldownLeft > 0" @click="linkDevice()">
+            <Icon name="key-round" :size="17" /> {{ linkCooldownLeft > 0 ? t("g.unlinked.wait", { n: linkCooldownLeft }) : linking ? t("g.pairing") : t("g.passkey.enrollButton") }}
+          </Button>
+          <div v-if="linkError" class="guest-expiry guest-entity-msg guest-msg-error flex items-center gap-1.5 text-xs" role="alert"><span>{{ linkError }}</span></div>
+        </div>
         <div v-if="showMultiLink" class="rise grid justify-items-center gap-4 rounded-3xl border bg-card p-6 text-center shadow-sm">
           <span class="soft float grid size-16 place-items-center rounded-full"><Icon name="key-round" :size="26" /></span>
           <div><h2 class="m-0 text-2xl font-semibold">{{ t("g.multi.title") }}</h2><p class="m-0 mt-1 text-sm text-muted-foreground">{{ t("g.multi.body") }}</p></div>
@@ -1237,6 +1528,14 @@ async function retryGeoReading(): Promise<void> {
             </Button>
             <div v-if="linkError" id="guest-pw-error" class="guest-expiry guest-entity-msg guest-msg-error flex items-center gap-1.5 text-xs" role="alert"><span>{{ linkError }}</span></div>
           </div>
+        </div>
+        <div v-if="showPasskeyMissingHere" class="rise grid justify-items-center gap-4 rounded-3xl border bg-card p-6 text-center shadow-sm">
+          <span class="soft float grid size-16 place-items-center rounded-full"><Icon name="key-round" :size="26" /></span>
+          <div><h2 class="m-0 text-2xl font-semibold">{{ t("g.passkey.addDeviceTitle") }}</h2><p class="m-0 mt-1 text-sm text-muted-foreground">{{ t("g.passkey.addDeviceBody") }}</p></div>
+          <Button class="unlock-button w-full" type="button" :disabled="linking || linkCooldownLeft > 0" @click="linkDevice()">
+            <Icon name="key-round" :size="17" /> {{ linkCooldownLeft > 0 ? t("g.unlinked.wait", { n: linkCooldownLeft }) : linking ? t("g.pairing") : t("g.passkey.addDeviceButton") }}
+          </Button>
+          <div v-if="linkError" class="guest-expiry guest-entity-msg guest-msg-error flex items-center gap-1.5 text-xs" role="alert"><span>{{ linkError }}</span></div>
         </div>
         <template v-if="showEntities">
         <article v-for="(entity, entityIndex) in info!.entities" :key="entity.entity_id" class="guest-card rise relative grid gap-4 overflow-hidden rounded-3xl border bg-card p-5 shadow-sm" :style="{ animationDelay: `${entityIndex * 80}ms` }">
@@ -1278,7 +1577,7 @@ async function retryGeoReading(): Promise<void> {
                 class="pop absolute top-1.5 grid h-14 place-items-center rounded-full bg-primary px-4 text-primary-foreground shadow-md transition-all duration-500 ease-[cubic-bezier(.3,1.5,.5,1)] disabled:pointer-events-none disabled:opacity-50"
                 style="left: 6px; width: calc(100% - 12px)"
                 type="button"
-                :disabled="!!opening[entity.entity_id] || (!info.deviceRegistered && !linkDone) || (info.hasGeo && geoStatus !== 'granted') || openCooldownLeft > 0"
+                :disabled="!!opening[entity.entity_id] || (!info.deviceRegistered && !linkDone && !info.requirePasskey) || (info.hasGeo && geoStatus !== 'granted') || openCooldownLeft > 0"
                 @click="armSlider(entity.entity_id)"
               >
                 <span class="flex items-center gap-2 font-medium whitespace-nowrap"><Icon name="lock-keyhole" :size="20" />{{ openCooldownLeft > 0 ? t("g.open.wait", { n: openCooldownLeft }) : t(entityPres(entity).actionLabelKey) }}</span>

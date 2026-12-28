@@ -78,6 +78,8 @@ export interface OpenBody {
   lng?: number | null;
   /** Geolocation fix accuracy in meters (optional, sent by the guest page). */
   accuracy?: number | null;
+  /** WebAuthn assertion (passkey-protected accesses; replaces deviceKey). */
+  webauthn?: Record<string, unknown> | null;
 }
 
 export function validateOpenBody(
@@ -95,8 +97,14 @@ export function validateOpenBody(
         ? b.device_key
         : "";
   const entity_id = typeof b.entity_id === "string" ? b.entity_id.trim() : "";
+  const webauthn =
+    b.webauthn && typeof b.webauthn === "object" && !Array.isArray(b.webauthn)
+      ? (b.webauthn as Record<string, unknown>)
+      : null;
   if (!slug) return { ok: false, error: "slug required" };
-  if (!deviceKey) return { ok: false, error: "deviceKey required" };
+  // Passkey-protected accesses authorize with the WebAuthn assertion alone;
+  // every other access still requires the bound deviceKey.
+  if (!deviceKey && !webauthn) return { ok: false, error: "deviceKey required" };
   if (!entity_id) return { ok: false, error: "entity_id required" };
   let lat: number | null | undefined;
   let lng: number | null | undefined;
@@ -116,7 +124,7 @@ export function validateOpenBody(
     const n = Number(b.accuracy);
     if (Number.isFinite(n) && n >= 0) accuracy = n;
   }
-  return { ok: true, value: { slug, deviceKey, entity_id, lat, lng, accuracy } };
+  return { ok: true, value: { slug, deviceKey, entity_id, lat, lng, accuracy, webauthn } };
 }
 
 // ── Guest expiry scan (used by the cron; schedules are evaluated per-request) ──

@@ -49,6 +49,7 @@
 ### Device binding
 - **Single binding by default** — A link binds to the first browser that opens it; re-posting the same key is idempotent, another device gets `409`.
 - **Multi-device (optional, password-protected)** — Allow unlimited devices per access, guarded by a mandatory strong password (8+ chars, upper/lower/number/symbol, scrypt-hashed, brute-force rate-limited). New browsers link by entering the password; the taken page becomes a password prompt.
+- **Passkey required (optional, per access)** — Instead of a bound device/browser key, every opening must be confirmed with a WebAuthn passkey (Face ID / fingerprint / PIN user verification). A "Require passkey to open" sub-option can demote the passkey to linking-only proof: it still gates enrolling/linking devices, but openings then authorize with the device key bound at link time and never prompt. The first person to open the link enrolls their passkey inside the normal 5-minute first-bind window; enrolling on another device afterwards requires confirming with that same already-linked passkey (a fresh assertion replaces the multi-device password as enrollment proof — holding the link alone can never enroll a new passkey). A synced passkey needs no extra enrollment at all: the same credential simply works on every device signed into that account. Only public keys are stored (per-credential revocation included), and passkeys require an `https` public URL with a domain (not an IP or plain http); enabling the option is rejected otherwise.
 - **Admin device control** — See every linked device (browser, OS, IP, date), unlink all to allow a fresh bind.
 
 ### Usage limits
@@ -355,6 +356,17 @@ what each mechanism protects, and what it does **not**.
 - **Optional multi-device passwords** — Multi-device access requires a strong
   password (8+ chars, upper/lower/number/symbol), stored as **scrypt** hashes and
   rate-limited against brute force (10 attempts / 10 min per IP + link).
+- **Optional passkey requirement (WebAuthn)** — Per access, openings can require
+  a passkey assertion signed with user verification against a fresh single-use
+  challenge (verified server-side before any HA actuation, signature counter
+  tracked). The credential replaces the copyable browser `deviceKey` entirely:
+  a leaked link (or a copied device key) cannot open anything without the
+  authenticator, and only public keys are stored. Enrollment follows the usual
+  rules (5-minute first-bind window for the first credential; any later
+  enrollment must be authorized by a fresh assertion from an
+  already-enrolled credential — the passkey replaces the multi-device
+  password as enrollment proof, never the link alone). Requires an `https` public URL whose host is a
+  registrable domain (WebAuthn RP ID) — IP/plain-http installs cannot enable it.
 - **Server-side enforcement** — Expiry, schedules, per-device use limits, and
   geofencing are all re-checked on the **server on every open**, before touching
   Home Assistant. Exhausted entities are rejected without actuating anything,
@@ -415,9 +427,11 @@ what each mechanism protects, and what it does **not**.
   *reports*; mock-location apps and emulators can lie. Fresh fixes at open time
   plus server-side accuracy rejection raise the bar for casual misuse, but it is
   not a security boundary against a determined attacker.
-- **No PIN on the guest phone.** If the bound phone is unlocked and unattended,
+- **No PIN on the guest phone (unless passkey is required).** If the bound phone is unlocked and unattended,
   its owner (or anyone holding it) can open the granted doors. There is no
-  per-open authentication on the guest side by design.
+  per-open authentication on the guest side by design — except on accesses
+  with the optional passkey requirement, where every opening needs the
+  enrolled authenticator with user verification (Face ID / fingerprint / PIN).
 - **Plain HTTP exposes everything.** Without HTTPS, slugs, device keys, guest
   passwords, the admin session, and guest GPS coordinates travel in cleartext.
   **Always put a TLS reverse proxy (Caddy, Nginx, Cloudflare Tunnel) in front

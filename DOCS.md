@@ -103,6 +103,19 @@ Security notes:
   Only the first browser to open a link can bind it; the admin sees the
   binding status when editing the guest and can unlink it to allow a
   fresh first bind. Failed attempts are rate-limited and logged.
+- **Passkey-protected accesses** (optional per access, requires an `https`
+  public URL with a domain): no device key and no password are involved —
+  the first visitor enrolls a WebAuthn passkey inside the first-bind window
+  and every opening then requires a fresh assertion with user verification
+  (Face ID / fingerprint / PIN). Enrolling on another device requires
+  confirming with that same already-linked passkey (it replaces the
+  multi-device password as enrollment proof; the link alone never
+  enrolls anyone). A sub-option (`Pedir passkey al abrir`) can turn the
+  per-open prompt off while keeping the passkey for linking: openings
+  then authorize with the device key bound at link time. Only public
+  keys are stored; the admin can revoke
+  individual credentials or unlink all of them (recovery path) from the
+  access editor.
 - The admin console (`/`) is only served through Home Assistant Ingress.
   Direct hits get a neutral public landing instead: with exactly one
   stored guest key the browser jumps straight to that guest page, with

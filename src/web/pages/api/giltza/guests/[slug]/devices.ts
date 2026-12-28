@@ -49,9 +49,26 @@ export const GET: APIRoute = async ({ params, request, cookies, clientAddress })
     .from(guestDevicesTable)
     .where(eq(guestDevicesTable.guestSlug, slug))
     .orderBy(asc(guestDevicesTable.createdAt));
+  const { listGuestCredentials } = await import("@/db");
+  const credentials = await listGuestCredentials(slug);
+  // `count` = bound surfaces (devices + passkey credentials): the console's
+  // first-bind waiting modal and bind-state indicators poll this number, and
+  // in passkey mode enrollment creates a credential, not a device row.
+  const firstBoundAt = [rows[0]?.createdAt ?? null, credentials[0]?.createdAt ?? null]
+    .filter(Boolean)
+    .sort()[0] ?? null;
   return json({
-    count: rows.length,
-    firstBoundAt: rows[0]?.createdAt ?? null,
+    count: rows.length + credentials.length,
+    firstBoundAt,
+    credentials: credentials.map((c) => ({
+      id: c.id,
+      credentialId: c.credentialId,
+      label: c.label,
+      deviceType: c.deviceType,
+      backedUp: c.backedUp,
+      createdAt: c.createdAt,
+      lastUsedAt: c.lastUsedAt,
+    })),
     devices: rows.map((r) => {
       const { browser, os } = parseUserAgent(r.userAgent ?? "");
       return {
@@ -113,6 +130,11 @@ export const POST: APIRoute = async ({ params, request, clientAddress }) => {
   const guest = await getGuestBySlug(slug);
   if (!guest) {
     return json({ error: "Guest not found", code: "guest_not_found" }, 404);
+  }
+  // Passkey-protected accesses enroll/assert credentials instead of binding
+  // a deviceKey: the legacy bind path must never become a bypass around it.
+  if (guest.requirePasskey) {
+    return json({ error: "This access uses a passkey instead of a device key", code: "passkey_required" }, 403);
   }
 
   let body: unknown;

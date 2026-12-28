@@ -10,7 +10,10 @@ import {
   getDeviceLabel,
   isGuestAccessValid,
   logGuestAccess,
+  getGuestCredentialByCredentialId,
+  touchGuestCredential,
 } from "@/db";
+import { verifyAuthentication, WebAuthnError } from "@/shared/webauthn";
 import {
   validateOpenBody,
   resolveHaConfig,
@@ -80,7 +83,7 @@ export const POST: APIRoute = async ({ request, clientAddress }) => {
   if (!parsed.ok) {
     return json({ error: parsed.error, code: "invalid_body" }, 400);
   }
-  const { slug, deviceKey, entity_id, lat, lng, accuracy } = parsed.value;
+  const { slug, deviceKey, entity_id, lat, lng, accuracy, webauthn } = parsed.value;
 
   // B01: device label snapshot for the audit row (best effort — the audit
   // motive code below is what distinguishes the failure; the label is null
@@ -130,7 +133,12 @@ export const POST: APIRoute = async ({ request, clientAddress }) => {
       return fail(403, "Entity usage limit reached", "entity_exhausted");
     }
 
-    if (!(await isDeviceRegistered(slug, deviceKey))) {
+    // Two passkey tiers: with per-open verification the WebAuthn assertion
+    // (verified below, after geofencing) replaces the deviceKey entirely.
+    // With linking-only passkey the deviceKey bound at link time (its
+    // registration was passkey-authorized) authorizes openings, like legacy.
+    const verifyPasskeyAtOpen = guest.requirePasskey && guest.requirePasskeyToOpen;
+    if (!verifyPasskeyAtOpen && !(await isDeviceRegistered(slug, deviceKey))) {
       return fail(403, "Device not registered", "device_not_registered");
     }
 
@@ -160,6 +168,31 @@ export const POST: APIRoute = async ({ request, clientAddress }) => {
         if (!ok) {
           return fail(403, "Outside allowed area", "outside_area");
         }
+      }
+    }
+
+    // Passkey gate (per-open tier): a fresh, single-use assertion signed by
+    // a credential enrolled for this access, with user verification.
+    // Verified here — after every grant/schedule/geo re-check, before HA.
+    if (verifyPasskeyAtOpen) {
+      if (!webauthn) {
+        return fail(403, "Passkey required", "passkey_required");
+      }
+      const credentialId = typeof webauthn.id === "string" ? webauthn.id : "";
+      const credential = credentialId ? await getGuestCredentialByCredentialId(credentialId) : null;
+      if (!credential || credential.guestSlug !== slug) {
+        return fail(403, "Passkey invalid", "passkey_invalid");
+      }
+      try {
+        const { newCounter } = await verifyAuthentication({
+          slug,
+          entityId: entity_id,
+          response: webauthn,
+          credential,
+        });
+        await touchGuestCredential(credential.credentialId, newCounter);
+      } catch (e) {
+        return fail(403, "Passkey invalid", e instanceof WebAuthnError ? e.code : "passkey_invalid");
       }
     }
 
