@@ -688,6 +688,11 @@ select[data-slot="native-select"]:disabled {
   outline: 3px solid var(--primary);
   outline-offset: 2px;
 }
+/* El slug dentro de la barra de URL es seamless: sin outline ni anillo al enfocar. */
+#guest-custom-slug:focus-visible {
+  outline: none !important;
+  box-shadow: none !important;
+}
 /* Contraseña multi del invitado: 13px en escritorio (16px en móvil vía la regla !important). */
 .guest-pw-field input {
   font-size: 13px;

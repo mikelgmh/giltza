@@ -3586,9 +3586,9 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
                 <td class="expiry-cell px-4 py-3 max-[700px]:block"><span class="cell-field-label mb-1 block text-[10px] font-medium tracking-wide text-muted-foreground uppercase min-[701px]:hidden">{{ t("c.th.expiry") }}</span><span class="expiry-inner inline-flex max-w-full items-center gap-1.5 text-sm"><Icon name="clock-3" :size="14" /><span>{{ expiryLabel(person) }}</span></span></td>
                 <td class="status-cell px-4 py-3 max-[700px]:block">
                   <span class="cell-field-label cell-field-label-sr sr-only">{{ t("c.th.status") }}</span>
-                  <span :class="guestStatusMeta(person).pillClass"><span class="inline-block size-1.5 rounded-full bg-current" /> {{ t(guestStatusMeta(person).labelKey) }}</span>
-                  <p v-if="guestBindState(person) && 'remaining' in guestBindState(person)!" class="mt-1 flex items-center gap-1 text-xs font-medium text-amber-700 dark:text-amber-500"><Icon name="clock-3" :size="12" /> {{ t("c.bind.countdownShort", { time: fmtBindRemaining((guestBindState(person) as { remaining: number }).remaining) }) }}</p>
-                  <p v-else-if="guestBindState(person)" class="mt-1 flex items-center gap-1 text-xs font-medium text-destructive"><Icon name="clock-3" :size="12" /> {{ t("c.bind.expiredShort") }}</p>
+                  <span v-if="guestBindState(person) && 'remaining' in guestBindState(person)!" class="inline-flex items-center gap-1.5 rounded-full bg-amber-500/10 px-2.5 py-0.5 text-xs font-medium text-amber-700 dark:text-amber-400"><Icon name="clock-3" :size="12" /> {{ t("c.bind.countdownShort", { time: fmtBindRemaining((guestBindState(person) as { remaining: number }).remaining) }) }}</span>
+                  <span v-else-if="guestBindState(person)" class="inline-flex items-center gap-1.5 rounded-full bg-destructive/10 px-2.5 py-0.5 text-xs font-medium text-destructive"><Icon name="clock-3" :size="12" /> {{ t("c.bind.expiredShort") }}</span>
+                  <span v-else :class="guestStatusMeta(person).pillClass"><span class="inline-block size-1.5 rounded-full bg-current" /> {{ t(guestStatusMeta(person).labelKey) }}</span>
                 </td>
                 <td class="row-actions px-4 py-3 max-[700px]:block">
                   <div class="row-actions-inner flex items-center justify-end gap-1">
@@ -4491,9 +4491,9 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
 
                 <section class="grid gap-3 border-b py-5">
                   <h2 class="m-0 text-sm font-medium">{{ t("c.link.title") }}</h2>
-                  <div class="flex items-center gap-1 rounded-lg border bg-secondary/40 px-3 focus-within:border-ring focus-within:ring-ring/50 focus-within:ring-[3px]">
+                  <div class="flex items-center gap-1 rounded-lg border bg-secondary/40 px-3">
                     <span class="shrink-0 font-mono text-xs text-muted-foreground">{{ linkPrefix }}</span>
-                    <Input id="guest-custom-slug" v-model="customSlugInput" class="min-w-0 flex-1 border-0 bg-transparent px-0 font-mono text-xs shadow-none focus-visible:ring-0 sm:text-xs" placeholder="mikel" maxlength="50" autocomplete="off" spellcheck="false" :aria-label="t('c.link.customLabel')" @keyup.enter="applyCustomSlug" />
+                    <Input id="guest-custom-slug" v-model="customSlugInput" class="min-w-0 flex-1 border-0 bg-transparent px-0 font-mono text-xs shadow-none focus-visible:border-transparent focus-visible:ring-0 sm:text-xs" placeholder="mikel" maxlength="50" autocomplete="off" spellcheck="false" :aria-label="t('c.link.customLabel')" @keyup.enter="applyCustomSlug" />
                     <span v-if="isEditing" class="flex shrink-0 items-center gap-1">
                       <Button variant="ghost" size="icon" type="button" class="size-7" :aria-label="t('c.qr.copy')" :title="t('c.qr.copy')" @click="copyLink(editingSlug ?? '')"><Icon name="link-2" :size="14" /></Button>
                       <Button variant="ghost" size="icon" type="button" class="size-7" :aria-label="t('c.qr.title')" :title="t('c.qr.title')" @click="openQr(editingSlug ?? '')"><Icon name="qr-code" :size="14" /></Button>
