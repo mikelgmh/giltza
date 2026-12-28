@@ -741,5 +741,7 @@
   "c.sec.l.device-bindDesc": "绑定设备时每个 IP 每分钟 20 次尝试。",
   "c.sec.l.guest-password-ipDesc": "每个 IP 和链接：10 次 / 10 分钟，针对多设备密码。",
   "c.sec.l.guest-password-globalDesc": "每个链接：任意 IP 10 次 / 10 分钟。",
-  "c.sec.l.openDesc": "每个 IP 每分钟 5 次开门。无按访客的全局上限：开门需要已绑定的 deviceKey。"
+  "c.sec.l.openDesc": "每个 IP 每分钟 5 次开门。无按访客的全局上限：开门需要已绑定的 deviceKey。",
+  "c.bind.countdownShort": "未绑定 · {time}",
+  "c.bind.expiredShort": "未绑定 · 已过期"
 }

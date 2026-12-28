@@ -741,5 +741,7 @@
   "c.sec.l.device-bindDesc": "20 tentatives/min par IP lors de la liaison d'un appareil.",
   "c.sec.l.guest-password-ipDesc": "10 tentatives / 10 min par IP et lien contre le mot de passe multi-appareils.",
   "c.sec.l.guest-password-globalDesc": "10 tentatives / 10 min par lien depuis n'importe quelle IP.",
-  "c.sec.l.openDesc": "5 ouvertures/min par IP. Aucun plafond global par invité : ouvrir exige la deviceKey déjà liée."
+  "c.sec.l.openDesc": "5 ouvertures/min par IP. Aucun plafond global par invité : ouvrir exige la deviceKey déjà liée.",
+  "c.bind.countdownShort": "Non lié · {time}",
+  "c.bind.expiredShort": "Non lié · expiré"
 }

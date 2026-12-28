@@ -741,5 +741,7 @@
   "c.sec.l.device-bindDesc": "20 Versuche/Min pro IP beim Verknüpfen eines Geräts.",
   "c.sec.l.guest-password-ipDesc": "10 Versuche / 10 Min pro IP und Link gegen das Multi-Geräte-Passwort.",
   "c.sec.l.guest-password-globalDesc": "10 Versuche / 10 Min pro Link von jeder IP.",
-  "c.sec.l.openDesc": "5 Öffnungen/Min pro IP. Kein globales Limit pro Gast: Öffnen erfordert den bereits verknüpften deviceKey."
+  "c.sec.l.openDesc": "5 Öffnungen/Min pro IP. Kein globales Limit pro Gast: Öffnen erfordert den bereits verknüpften deviceKey.",
+  "c.bind.countdownShort": "Nicht verknüpft · {time}",
+  "c.bind.expiredShort": "Nicht verknüpft · abgelaufen"
 }

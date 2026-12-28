@@ -741,5 +741,7 @@
   "c.sec.l.device-bindDesc": "20 intentos/min por IP al vincular un dispositivo.",
   "c.sec.l.guest-password-ipDesc": "10 intentos / 10 min por IP y enlace contra la contraseña multi-dispositivo.",
   "c.sec.l.guest-password-globalDesc": "10 intentos / 10 min por enlace desde cualquier IP.",
-  "c.sec.l.openDesc": "5 aperturas/min por IP. Sin tope global por invitado: abrir exige la deviceKey ya vinculada."
+  "c.sec.l.openDesc": "5 aperturas/min por IP. Sin tope global por invitado: abrir exige la deviceKey ya vinculada.",
+  "c.bind.countdownShort": "Sin vincular · {time}",
+  "c.bind.expiredShort": "Sin vincular · caducado"
 }

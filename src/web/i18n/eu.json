@@ -741,5 +741,7 @@
   "c.sec.l.device-bindDesc": "20 saiakera/min IP bakoitzeko gailu bat lotzean.",
   "c.sec.l.guest-password-ipDesc": "10 saiakera / 10 min IP eta esteka bakoitzeko gailu anitzeko pasahitzaren aurka.",
   "c.sec.l.guest-password-globalDesc": "10 saiakera / 10 min esteka bakoitzeko edozein IPtatik.",
-  "c.sec.l.openDesc": "5 irekiera/min IP bakoitzeko. Muga globalik gabe gonbidatu bakoitzeko: irekitzeak lotutako deviceKey-a eskatzen du."
+  "c.sec.l.openDesc": "5 irekiera/min IP bakoitzeko. Muga globalik gabe gonbidatu bakoitzeko: irekitzeak lotutako deviceKey-a eskatzen du.",
+  "c.bind.countdownShort": "Loturarik gabe · {time}",
+  "c.bind.expiredShort": "Loturarik gabe · iraungita"
 }

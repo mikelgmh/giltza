@@ -40,6 +40,7 @@ export async function guestWithMeta(g: Awaited<ReturnType<typeof getGuestBySlug>
     ...g,
     valid: isGuestAccessValid(g, now),
     accessStatus: deriveGuestAccessStatus(g, now),
+    deviceCount: await countGuestDevices(g.slug),
     entities: await getGuestEntities(g.slug),
   };
 }

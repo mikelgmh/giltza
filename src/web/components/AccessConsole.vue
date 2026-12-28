@@ -91,6 +91,7 @@ interface Guest {
   accessStatus?: string | null;
   createdAt?: string;
   linkIssuedAt?: string | null;
+  deviceCount?: number;
   allowMultiDevice?: number | boolean;
   hasPassword?: boolean;
   geoLat?: number | null;
@@ -195,15 +196,18 @@ const BIND_WINDOW_MS = 5 * 60_000;
 const customSlugInput = ref("");
 const customSaving = ref(false);
 const editingGuest = computed(() => guests.value.find((g) => g.slug === editingSlug.value) ?? null);
-const editingLinkUrl = computed(() => (editingSlug.value ? guestUrl(editingSlug.value, status.value?.externalUrl ?? null) : ""));
-const editingBindExpired = computed(() => {
+const linkPrefix = computed(() => guestUrl("", status.value?.externalUrl ?? null));
+const slugDirty = computed(
+  () => isEditing.value && customSlugInput.value.trim().toLowerCase() !== (editingSlug.value ?? "").toLowerCase(),
+);
+const editingBindState = computed(() => {
   const g = editingGuest.value;
-  if (!g || !bindInfo.value || bindInfo.value.count !== 0) return false;
-  const issued = parseDbUtc(g.linkIssuedAt ?? g.createdAt ?? "");
-  return issued ? Date.now() > issued.getTime() + BIND_WINDOW_MS : false;
+  if (!g) return null;
+  return guestBindState({ ...g, deviceCount: bindInfo.value?.count ?? g.deviceCount });
 });
-watch(editingSlug, () => {
-  customSlugInput.value = "";
+const editingBindExpired = computed(() => editingBindState.value !== null && "expired" in editingBindState.value);
+watch(editingSlug, (slug) => {
+  customSlugInput.value = slug ?? "";
 });
 const boundSectionRef = ref<HTMLElement | null>(null);
 const name = ref("");
@@ -410,6 +414,8 @@ const geoSummary = computed(() => {
 const qrSlug = ref<string | null>(null);
 
 /* ── First-bind waiting modal (create flow; non-dismissable) ── */
+const nowMs = ref(Date.now());
+let nowTicker: number | undefined;
 const bindWaitSlug = ref<string | null>(null);
 const bindWaitDeadline = ref<number | null>(null);
 const bindWaitRemaining = ref(0);
@@ -525,6 +531,7 @@ onBeforeUnmount(() => {
   stopBindWaitTimers();
   bindWaitTrap?.release();
   window.clearInterval(secTimer);
+  window.clearInterval(nowTicker);
 });
 const openMenuSlug = ref<string | null>(null);
 const view = ref<View>("inicio");
@@ -565,7 +572,12 @@ function onMobileSearchKeydown(e: KeyboardEvent): void {
   }
   onSearchKeydown(e);
 }
-onMounted(() => window.addEventListener("keydown", onSearchShortcut));
+onMounted(() => {
+  window.addEventListener("keydown", onSearchShortcut);
+  nowTicker = window.setInterval(() => {
+    nowMs.value = Date.now();
+  }, 1000);
+});
 onBeforeUnmount(() => window.removeEventListener("keydown", onSearchShortcut));
 
 const normSearch = (v: string) => v.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
@@ -2346,8 +2358,8 @@ async function regenerateLink(slug: string) {
         } catch {
           /* counts refresh is best-effort. */
         }
-        const url = guestUrl(rotated.slug, status.value?.externalUrl ?? null);
-        if (await copyLinkText(url)) showNotice(t("c.n.linkRegenerated"), "success");
+        // Renewed link = fresh bind window: supervise it in the waiting modal.
+        startBindWait(rotated);
       } catch (e) {
         showNotice(t("c.n.regenerateError", { error: errorText(e, t) }), "error");
       }
@@ -2361,6 +2373,19 @@ function parseDbUtc(value: string): Date | null {
   const iso = value.includes("T") ? value : value.replace(" ", "T");
   const d = new Date(/[zZ]$|[+-]\d{2}:?\d{2}$/.test(iso) ? iso : `${iso}Z`);
   return Number.isNaN(d.getTime()) ? null : d;
+}
+
+/** Live bind-window state for an unbound guest: ticking, expired, or null (bound). */
+function guestBindState(person: { linkIssuedAt?: string | null; createdAt?: string; deviceCount?: number }): { remaining: number } | { expired: true } | null {
+  if ((person.deviceCount ?? 0) > 0) return null;
+  const issued = parseDbUtc(person.linkIssuedAt ?? person.createdAt ?? "");
+  if (!issued) return null;
+  const remaining = Math.ceil((issued.getTime() + BIND_WINDOW_MS - nowMs.value) / 1000);
+  return remaining > 0 ? { remaining } : { expired: true };
+}
+
+function fmtBindRemaining(totalSec: number): string {
+  return `${Math.floor(totalSec / 60)}:${String(totalSec % 60).padStart(2, "0")}`;
 }
 
 function stopBindWaitTimers(): void {
@@ -2444,10 +2469,9 @@ async function applyCustomSlug(): Promise<void> {
       body: JSON.stringify({ slug: custom }),
     });
     editingSlug.value = updated.slug;
-    customSlugInput.value = "";
     await loadGuests();
     await refreshBindInfo(updated.slug);
-    showNotice(t("c.link.customDone"), "success");
+    startBindWait(updated);
   } catch (e) {
     showNotice(t("c.link.customError", { error: errorText(e, t) }), "error");
   } finally {
@@ -3563,6 +3587,8 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
                 <td class="status-cell px-4 py-3 max-[700px]:block">
                   <span class="cell-field-label cell-field-label-sr sr-only">{{ t("c.th.status") }}</span>
                   <span :class="guestStatusMeta(person).pillClass"><span class="inline-block size-1.5 rounded-full bg-current" /> {{ t(guestStatusMeta(person).labelKey) }}</span>
+                  <p v-if="guestBindState(person) && 'remaining' in guestBindState(person)!" class="mt-1 flex items-center gap-1 text-xs font-medium text-amber-700 dark:text-amber-500"><Icon name="clock-3" :size="12" /> {{ t("c.bind.countdownShort", { time: fmtBindRemaining((guestBindState(person) as { remaining: number }).remaining) }) }}</p>
+                  <p v-else-if="guestBindState(person)" class="mt-1 flex items-center gap-1 text-xs font-medium text-destructive"><Icon name="clock-3" :size="12" /> {{ t("c.bind.expiredShort") }}</p>
                 </td>
                 <td class="row-actions px-4 py-3 max-[700px]:block">
                   <div class="row-actions-inner flex items-center justify-end gap-1">
@@ -4465,20 +4491,21 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
 
                 <section class="grid gap-3 border-b py-5">
                   <h2 class="m-0 text-sm font-medium">{{ t("c.link.title") }}</h2>
-                  <code v-if="isEditing" class="block break-all rounded-lg bg-secondary px-3 py-2 font-mono text-xs">{{ editingLinkUrl }}</code>
-                  <div v-if="isEditing" class="flex flex-wrap gap-2">
-                    <Button variant="outline" size="sm" type="button" @click="copyLink(editingSlug ?? '')"><Icon name="link-2" :size="15" /> {{ t("c.qr.copy") }}</Button>
-                    <Button variant="outline" size="sm" type="button" @click="openQr(editingSlug ?? '')"><Icon name="qr-code" :size="15" /> {{ t("c.qr.title") }}</Button>
-                    <Button variant="outline" size="sm" type="button" @click="regenerateLink(editingSlug ?? '')"><Icon name="refresh-cw" :size="15" /> {{ t("c.menu.regenerate") }}</Button>
-                  </div>
-                  <label class="grid gap-1.5 text-sm font-medium">{{ t("c.link.customLabel") }}
-                    <span class="flex gap-2">
-                      <span class="relative min-w-0 flex-1"><span class="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-xs text-muted-foreground">/guest/</span><Input id="guest-custom-slug" v-model="customSlugInput" class="pl-[4.5rem]" placeholder="mikel" maxlength="50" autocomplete="off" spellcheck="false" :aria-label="t('c.link.customLabel')" @keyup.enter="applyCustomSlug" /></span>
-                      <Button v-if="isEditing" variant="outline" type="button" :disabled="!customSlugInput.trim() || customSaving" @click="applyCustomSlug">{{ t("c.link.customAction") }}</Button>
+                  <div class="flex items-center gap-1 rounded-lg border bg-secondary/40 px-3 focus-within:border-ring focus-within:ring-ring/50 focus-within:ring-[3px]">
+                    <span class="shrink-0 font-mono text-xs text-muted-foreground">{{ linkPrefix }}</span>
+                    <Input id="guest-custom-slug" v-model="customSlugInput" class="min-w-0 flex-1 border-0 bg-transparent px-0 font-mono text-xs shadow-none focus-visible:ring-0 sm:text-xs" placeholder="mikel" maxlength="50" autocomplete="off" spellcheck="false" :aria-label="t('c.link.customLabel')" @keyup.enter="applyCustomSlug" />
+                    <span v-if="isEditing" class="flex shrink-0 items-center gap-1">
+                      <Button variant="ghost" size="icon" type="button" class="size-7" :aria-label="t('c.qr.copy')" :title="t('c.qr.copy')" @click="copyLink(editingSlug ?? '')"><Icon name="link-2" :size="14" /></Button>
+                      <Button variant="ghost" size="icon" type="button" class="size-7" :aria-label="t('c.qr.title')" :title="t('c.qr.title')" @click="openQr(editingSlug ?? '')"><Icon name="qr-code" :size="14" /></Button>
+                      <Button variant="ghost" size="icon" type="button" class="size-7" :aria-label="t('c.menu.regenerate')" :title="t('c.menu.regenerate')" @click="regenerateLink(editingSlug ?? '')"><Icon name="refresh-cw" :size="14" /></Button>
                     </span>
-                  </label>
+                  </div>
+                  <div v-if="slugDirty" class="flex flex-wrap items-center gap-2">
+                    <Button variant="outline" size="sm" type="button" :disabled="!customSlugInput.trim() || customSaving" @click="applyCustomSlug">{{ t("c.link.customAction") }}</Button>
+                  </div>
                   <p v-if="isEditing" class="m-0 text-xs text-muted-foreground">{{ t("c.link.customHint") }}</p>
                   <p v-else class="m-0 text-xs text-muted-foreground">{{ t("c.link.customCreateHint") }}</p>
+                  <p v-if="editingBindState && 'remaining' in editingBindState" class="m-0 flex items-center gap-1.5 text-xs font-medium text-amber-700 dark:text-amber-500" role="status"><Icon name="clock-3" :size="14" /> {{ t("c.bind.countdownShort", { time: fmtBindRemaining(editingBindState.remaining) }) }}</p>
                   <p v-if="editingBindExpired" class="login-note pub-banner pub-warn m-0" role="status"><Icon name="clock-3" :size="14" /><span class="pub-text">{{ t("c.bind.expiredHint") }}</span></p>
                 </section>
 

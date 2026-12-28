@@ -186,6 +186,14 @@ describe("custom link + first-bind window", () => {
     expect(last!.body.code).toBe("rate_limited");
   });
 
+  it("guest list meta exposes deviceCount for the bind-state display", async () => {
+    const { listGuestsWithMeta } = await import("@/shared/guest-api");
+    const g = await db.createGuest({ name: "Count Me" });
+    expect((await bindDevice(g.slug, "device-key-count-1")).status).toBe(201);
+    const list = await listGuestsWithMeta();
+    expect(list.find((x) => x?.slug === g.slug)?.deviceCount).toBe(1);
+  });
+
   it("regenerating or admin-unlinking reopens the bind window", async () => {
     const stale = await db.createGuest({ name: "Window Regen" });
     await backdate(stale.slug);

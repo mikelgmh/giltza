@@ -741,5 +741,7 @@
   "c.sec.l.device-bindDesc": "20 attempts/min per IP when linking a device.",
   "c.sec.l.guest-password-ipDesc": "10 attempts / 10 min per IP and link against the multi-device password.",
   "c.sec.l.guest-password-globalDesc": "10 attempts / 10 min per link from any IP.",
-  "c.sec.l.openDesc": "5 opens/min per IP. No global per-guest cap: opening requires the already-linked deviceKey."
+  "c.sec.l.openDesc": "5 opens/min per IP. No global per-guest cap: opening requires the already-linked deviceKey.",
+  "c.bind.countdownShort": "Not linked · {time}",
+  "c.bind.expiredShort": "Not linked · expired"
 }
