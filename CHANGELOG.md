@@ -1,3 +1,10 @@
+## [2.31.1](https://github.com/mikelgmh/giltza/compare/v2.31.0...v2.31.1) (2026-12-28)
+
+
+### Bug Fixes
+
+* **web:** seamless slug focus and single bind-state chip in the access table ([350e3ac](https://github.com/mikelgmh/giltza/commit/350e3ac8283dfa41b2516f1be4c78f0d91e2f1d7)), closes [#guest-custom-slug](https://github.com/mikelgmh/giltza/issues/guest-custom-slug)
+
 # [2.31.0](https://github.com/mikelgmh/giltza/compare/v2.30.0...v2.31.0) (2026-12-28)
 
 
