@@ -10,6 +10,7 @@
     "start:all": "bash run.sh",
     "dev": "bunx --bun astro dev",
     "dev:web": "bunx --bun astro dev",
+    "dev:seed": "bun scripts/dev-seed.ts",
     "dev:cron": "bun --watch src/cron.ts",
     "build:web": "bunx --bun astro build",
     "test": "bun test",
@@ -23,6 +24,8 @@
   "dependencies": {
     "@astrojs/node": "^11.1.15",
     "@astrojs/vue": "7.1.6",
+    "@modelcontextprotocol/sdk": "^1.32.3",
+    "@scalar/api-reference": "^1.89.0",
     "@tailwindcss/vite": "^4.3.5",
     "astro": "7.4.14",
     "basecoat-css": "^1.3.0",
@@ -40,7 +43,8 @@
     "tailwind-merge": "^3.7.3",
     "tailwindcss": "^4.3.5",
     "tw-animate-css": "^1.5.0",
-    "vue": "^3.5.47"
+    "vue": "^3.5.47",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@playwright/test": "^1.66.1",

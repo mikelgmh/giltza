@@ -117,6 +117,15 @@ interface StatusInfo {
   externalUrl: string | null;
   counts: { guests: number; activeGuests: number; devices: number; todayAccesses: number };
 }
+interface ApiToken {
+  id: number;
+  name: string;
+  prefix: string;
+  scope: "read" | "write";
+  createdAt: string;
+  lastUsedAt: string | null;
+  revokedAt: string | null;
+}
 interface DiscoverCandidate {
   entity_id: string;
   friendly_name: string;
@@ -127,7 +136,7 @@ interface DiscoverCandidate {
 
 type ExpiryPreset = "24h" | "today22" | "7d" | "permanent" | "custom";
 type Filter = "all" | "active" | "expired" | "revoked";
-type View = "inicio" | "accesos" | "dispositivos" | "actividad" | "datos" | "ajustes";
+type View = "inicio" | "accesos" | "dispositivos" | "actividad" | "datos" | "integracion" | "mcp" | "apidocs" | "ajustes";
 
 const props = defineProps<{ entry?: "console" | "login" }>();
 /**
@@ -146,6 +155,8 @@ const isLoginEntry = props.entry === "login";
 
 const { t, lang, setLang } = useI18n();
 const logoUrl = computed(() => apiUrl("/giltza.svg"));
+/** Scalar API reference page (served by this instance at /docs). */
+const docsUrl = computed(() => apiUrl("/docs"));
 
 const today = () => new Date().toLocaleDateString("en-CA");
 const tomorrow = () => {
@@ -493,6 +504,8 @@ const paletteLinks = computed<PaletteLink[]>(() => {
     ...navItems.map((item) => ({ id: `ir-${item.id}`, label: t(item.labelKey), icon: item.icon, run: () => { searchOpen.value = false; setViewAndTop(item.id); } })),
     { id: "accion-nuevo-acceso", label: t("c.newAccess"), icon: "plus", run: goToNewAccess },
     { id: "accion-anadir-dispositivo", label: t("c.dev.add"), icon: "plus", run: goToAddDevice },
+    { id: "accion-api-docs", label: t("c.nav.apiDocs"), icon: "scroll-text", run: () => { searchOpen.value = false; setViewAndTop("apidocs"); } },
+    { id: "accion-ajustes", label: t("c.nav.settings"), icon: "settings", run: () => { searchOpen.value = false; setViewAndTop("ajustes"); } },
   ];
   if (showLocalSessionControls.value) {
     links.push({ id: "accion-cambiar-contrasena", label: t("c.set.changePassword"), icon: "key-round", run: () => { searchOpen.value = false; setViewAndTop("ajustes"); } });
@@ -2318,6 +2331,9 @@ function setViewAndTop(next: View) {
   if (next === "datos") {
     void refreshActivity();
   }
+  if (next === "integracion") {
+    void loadApiTokens();
+  }
   if (next === "ajustes") {
     void (async () => {
       await loadSetup();
@@ -2457,7 +2473,8 @@ const navItems: Array<{ id: View; labelKey: string; icon: string }> = [
   { id: "dispositivos", labelKey: "c.nav.devices", icon: "lock-keyhole" },
   { id: "actividad", labelKey: "c.nav.activity", icon: "activity" },
   { id: "datos", labelKey: "c.nav.data", icon: "database" },
-  { id: "ajustes", labelKey: "c.nav.settings", icon: "settings" },
+  { id: "integracion", labelKey: "c.nav.integration", icon: "key-round" },
+  { id: "mcp", labelKey: "c.nav.mcp", icon: "bot" },
 ];
 
 const titles = computed<Record<View, string>>(() => ({
@@ -2466,6 +2483,9 @@ const titles = computed<Record<View, string>>(() => ({
   dispositivos: t("c.title.devices"),
   actividad: t("c.title.activity"),
   datos: t("c.title.data"),
+  integracion: t("c.title.integration"),
+  mcp: t("c.title.mcp"),
+  apidocs: t("c.nav.apiDocs"),
   ajustes: t("c.title.settings"),
 }));
 const descriptions = computed<Record<View, string>>(() => ({
@@ -2474,6 +2494,9 @@ const descriptions = computed<Record<View, string>>(() => ({
   dispositivos: t("c.desc.devices"),
   actividad: t("c.desc.activity"),
   datos: t("c.desc.data"),
+  integracion: t("c.desc.integration"),
+  mcp: t("c.desc.mcp"),
+  apidocs: t("c.desc.apiDocs"),
   ajustes: t("c.desc.settings"),
 }));
 const eyebrows = computed<Record<View, string>>(() => ({
@@ -2482,6 +2505,9 @@ const eyebrows = computed<Record<View, string>>(() => ({
   dispositivos: t("c.nav.devices").toUpperCase(),
   actividad: t("c.nav.activity").toUpperCase(),
   datos: t("c.nav.data").toUpperCase(),
+  integracion: t("c.nav.integration").toUpperCase(),
+  mcp: t("c.nav.mcp").toUpperCase(),
+  apidocs: t("c.nav.apiDocs").toUpperCase(),
   ajustes: t("c.nav.settings").toUpperCase(),
 }));
 
@@ -2503,6 +2529,132 @@ const dataSummary = computed(() => ({
   totalEvents: actTotal.value ?? activity.value.length,
   today: status.value?.counts.todayAccesses ?? 0,
 }));
+
+/* ── Integración: API tokens (/api/giltza/tokens, session-authenticated) ── */
+const apiTokens = ref<ApiToken[]>([]);
+const apiTokensLoaded = ref(false);
+const apiTokensLoading = ref(false);
+const tokenName = ref("");
+const tokenScope = ref<"read" | "write">("read");
+const tokenCreating = ref(false);
+/** Plaintext of the just-created key: shown once, never persisted client-side. */
+const createdToken = ref<string | null>(null);
+
+async function loadApiTokens(): Promise<void> {
+  apiTokensLoading.value = true;
+  try {
+    apiTokens.value = await api<ApiToken[]>("/api/giltza/tokens");
+    apiTokensLoaded.value = true;
+  } catch {
+    showNotice(t("c.n.loadError"), "error");
+  } finally {
+    apiTokensLoading.value = false;
+  }
+}
+
+async function createApiKey(): Promise<void> {
+  const name = tokenName.value.trim();
+  if (!name || tokenCreating.value) return;
+  tokenCreating.value = true;
+  try {
+    const created = await api<ApiToken & { token: string }>("/api/giltza/tokens", {
+      method: "POST",
+      body: JSON.stringify({ name, scope: tokenScope.value }),
+    });
+    createdToken.value = created.token;
+    tokenName.value = "";
+    await loadApiTokens();
+    showNotice(t("c.api.n.tokenCreated"), "success");
+  } catch (e) {
+    showNotice(t("c.api.n.tokenCreateError", { error: errorText(e, t) }), "error");
+  } finally {
+    tokenCreating.value = false;
+  }
+}
+
+async function copyCreatedToken(): Promise<void> {
+  if (!createdToken.value) return;
+  if (await copyLinkText(createdToken.value)) showNotice(t("c.api.copied"), "success");
+}
+
+function revokeApiKey(token: ApiToken): void {
+  if (confirmDialog.value || token.revokedAt) return;
+  confirmReturnTo = currentInvoker();
+  confirmDialog.value = {
+    title: t("c.api.revokeTitle"),
+    body: t("c.api.revokeBody", { name: token.name }),
+    confirmLabel: t("c.api.revokeAction"),
+    danger: true,
+    run: async () => {
+      try {
+        await api(`/api/giltza/tokens/${token.id}`, { method: "DELETE" });
+        await loadApiTokens();
+        showNotice(t("c.api.n.tokenRevoked", { name: token.name }), "success");
+      } catch (e) {
+        showNotice(t("c.api.n.tokenRevokeError", { error: errorText(e, t) }), "error");
+      }
+    },
+  };
+}
+
+function tokenDate(value: string | null): string {
+  if (!value) return t("c.api.neverUsed");
+  const d = parseDbDate(value);
+  if (!d) return value;
+  return d.toLocaleString(lang.value === "es" ? "es-ES" : "en-US", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+}
+
+/** Public base of the v1 API (external URL when configured, else this origin). */
+const apiBaseUrl = computed(() => {
+  const external = status.value?.externalUrl;
+  const suffix = apiUrl("/api/v1");
+  if (external) return `${external.replace(/\/+$/, "")}${suffix}`;
+  return typeof window === "undefined" ? suffix : `${window.location.origin}${suffix}`;
+});
+
+const curlExample = computed(() => `curl -H "Authorization: Bearer TU_TOKEN" ${apiBaseUrl.value}/guests`);
+
+const haExample = computed(() =>
+  [
+    "rest_command:",
+    "  giltza_revoke_guest:",
+    `    url: "${apiBaseUrl.value}/guests/LA_PERSONA"`,
+    "    method: PATCH",
+    "    headers:",
+    "      Authorization: \"Bearer TU_TOKEN\"",
+    "      Content-Type: \"application/json\"",
+    "    payload: '{\"active\": false}'",
+  ].join("\n"),
+);
+
+/* ── MCP page: endpoint URL, tool catalogue and client snippets ── */
+const mcpUrl = computed(() => {
+  const external = status.value?.externalUrl;
+  const suffix = apiUrl("/mcp");
+  if (external) return `${external.replace(/\/+$/, "")}${suffix}`;
+  return typeof window === "undefined" ? suffix : `${window.location.origin}${suffix}`;
+});
+
+const mcpTools = computed(() => [
+  { name: "list_guests", scope: "read" as const, desc: t("c.mcp.tListGuests") },
+  { name: "get_guest", scope: "read" as const, desc: t("c.mcp.tGetGuest") },
+  { name: "list_devices", scope: "read" as const, desc: t("c.mcp.tListDevices") },
+  { name: "get_activity", scope: "read" as const, desc: t("c.mcp.tGetActivity") },
+  { name: "get_status", scope: "read" as const, desc: t("c.mcp.tGetStatus") },
+  { name: "create_guest", scope: "write" as const, desc: t("c.mcp.tCreateGuest") },
+  { name: "set_guest_active", scope: "write" as const, desc: t("c.mcp.tSetActive") },
+  { name: "regenerate_guest_link", scope: "write" as const, desc: t("c.mcp.tRegen") },
+]);
+
+const mcpClaudeExample = computed(() => `claude mcp add --transport http giltza ${mcpUrl.value} --header "Authorization: Bearer gz_TU_TOKEN"`);
+const mcpJsonExample = computed(() =>
+  JSON.stringify({ mcpServers: { giltza: { url: mcpUrl.value, headers: { Authorization: "Bearer gz_TU_TOKEN" } } } }, null, 2),
+);
+const mcpInspectorExample = computed(() => `npx @modelcontextprotocol/inspector --cli ${mcpUrl.value} --method tools/list --header "Authorization: Bearer gz_TU_TOKEN"`);
+
+async function copySnippet(text: string): Promise<void> {
+  if (await copyLinkText(text)) showNotice(t("c.api.copied"), "success");
+}
 
 function downloadBlob(content: string, filename: string, type: string): void {
   const url = URL.createObjectURL(new Blob([content], { type }));
@@ -2831,10 +2983,33 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
           <Icon :name="item.icon" :size="17" /><span :class="sidebarCollapsed ? 'md:hidden' : ''">{{ t(item.labelKey) }}</span><span v-if="item.id === 'accesos'" class="nav-count ml-auto rounded-full bg-secondary px-1.5 py-0.5 text-[11px] font-medium text-secondary-foreground tabular-nums" :class="[sidebarCollapsed ? 'md:hidden' : '', view === item.id ? 'bg-primary-foreground/20 text-primary-foreground' : '']">{{ activeCount }}</span>
         </Button>
       </nav>
-      <div class="side-bottom mt-auto hidden gap-2 md:grid">
-        <div class="connection px-2 text-xs text-muted-foreground" :class="sidebarCollapsed ? 'md:hidden' : ''">
+      <div class="mt-auto grid gap-2">
+        <div class="connection rounded-lg border bg-secondary/40 px-3 py-2 text-xs text-muted-foreground max-md:hidden" :class="sidebarCollapsed ? 'md:hidden' : ''">
           <strong class="block text-xs font-medium text-foreground">Home Assistant</strong>{{ haLine }}
         </div>
+        <Separator class="max-md:hidden" />
+        <button
+          type="button"
+          class="nav-item flex h-8 items-center gap-2 rounded-md px-2 text-left text-sm outline-none hover:bg-accent hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 max-md:hidden"
+          :class="[sidebarCollapsed ? 'md:justify-center' : 'justify-start', view === 'apidocs' ? 'bg-accent font-medium text-foreground' : 'text-muted-foreground']"
+          :aria-label="t('c.nav.apiDocs')"
+          :aria-current="view === 'apidocs' ? 'page' : undefined"
+          @click="setViewAndTop('apidocs')"
+        >
+          <Icon name="scroll-text" :size="17" /><span :class="sidebarCollapsed ? 'md:hidden' : ''">{{ t("c.nav.apiDocs") }}</span>
+        </button>
+        <button
+          type="button"
+          class="nav-item flex h-8 w-full items-center gap-2 rounded-md px-2 text-left text-sm outline-none hover:bg-accent hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50"
+          :class="[sidebarCollapsed ? 'md:justify-center' : 'justify-start', view === 'ajustes' ? 'bg-accent font-medium text-foreground' : 'text-muted-foreground']"
+          :aria-label="t('c.nav.settings')"
+          :aria-current="view === 'ajustes' ? 'page' : undefined"
+          @click="setViewAndTop('ajustes')"
+        >
+          <Icon name="settings" :size="17" /><span :class="sidebarCollapsed ? 'md:hidden' : ''">{{ t("c.nav.settings") }}</span>
+        </button>
+      </div>
+      <div class="side-bottom hidden gap-2 md:grid">
         <DropdownMenu v-if="showLocalSessionControls">
           <DropdownMenuTrigger as-child>
             <button type="button" class="profile profile-button flex w-full items-center gap-2 rounded-lg p-2 text-left outline-none hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50" :class="sidebarCollapsed ? 'md:justify-center' : ''" :aria-label="t('c.role.admin')">
@@ -3630,6 +3805,166 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
               </div>
             </section>
           </div>
+        </section>
+
+        <section v-if="view === 'integracion'" class="view-panel grid gap-4">
+          <section class="overflow-hidden rounded-2xl border bg-card shadow-xs">
+            <div class="flex flex-wrap items-center gap-3 border-b p-4">
+              <span class="lock-icon soft grid size-11 shrink-0 place-items-center rounded-full"><Icon name="key-round" :size="18" /></span>
+              <div class="min-w-0 flex-1">
+                <h2 class="m-0 text-lg font-semibold">{{ t("c.api.tokensTitle") }}</h2>
+                <p class="m-0 text-sm text-muted-foreground">{{ t("c.api.tokensSub") }}</p>
+              </div>
+            </div>
+            <p class="m-0 px-4 pt-4 text-sm text-muted-foreground">{{ t("c.api.intro") }}</p>
+
+            <div v-if="createdToken" class="mx-4 mt-4 rounded-lg bg-primary/10 p-3" role="status">
+              <div class="flex items-center justify-between gap-3">
+                <strong class="text-sm font-medium">{{ t("c.api.createdTitle") }}</strong>
+                <Button variant="ghost" size="sm" type="button" :aria-label="t('c.qr.close')" @click="createdToken = null"><Icon name="x" :size="14" /></Button>
+              </div>
+              <p class="m-0 mt-1 text-xs text-muted-foreground">{{ t("c.api.createdHint") }}</p>
+              <div class="mt-2 flex flex-wrap items-center gap-2">
+                <code class="min-w-0 flex-1 break-all rounded-md bg-background px-2 py-1.5 font-mono text-xs">{{ createdToken }}</code>
+                <Button variant="outline" size="sm" type="button" @click="copyCreatedToken"><Icon name="copy" :size="14" /> {{ t("c.api.copy") }}</Button>
+              </div>
+            </div>
+
+            <form class="grid gap-3 p-4 sm:grid-cols-[1fr_220px_auto] sm:items-end" @submit.prevent="createApiKey">
+              <label class="grid gap-1.5 text-sm font-medium">{{ t("c.api.nameLabel") }}
+                <Input id="api-token-name" v-model="tokenName" type="text" autocomplete="off" maxlength="120" :placeholder="t('c.api.namePh')" />
+              </label>
+              <label class="grid gap-1.5 text-sm font-medium">{{ t("c.api.scopeLabel") }}
+                <Select :model-value="tokenScope" @update:model-value="(v: string | number) => { tokenScope = v === 'write' ? 'write' : 'read'; }">
+                  <SelectTrigger :aria-label="t('c.api.scopeLabel')"><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="read">{{ t("c.api.scopeRead") }}</SelectItem>
+                    <SelectItem value="write">{{ t("c.api.scopeWrite") }}</SelectItem>
+                  </SelectContent>
+                </Select>
+              </label>
+              <Button type="submit" :disabled="!tokenName.trim() || tokenCreating"><Icon name="plus" :size="16" /> {{ t("c.api.create") }}</Button>
+              <p class="m-0 text-xs text-muted-foreground sm:col-span-3">{{ tokenScope === 'write' ? t("c.api.scopeWriteHint") : t("c.api.scopeReadHint") }}</p>
+            </form>
+
+            <div class="border-t">
+              <div class="hidden grid-cols-[1.5fr_1fr_1.1fr_1.1fr_0.9fr_auto] gap-3 border-b bg-secondary/40 px-4 py-2 text-xs font-medium text-muted-foreground sm:grid">
+                <span>{{ t("c.api.nameLabel") }}</span><span>{{ t("c.api.scopeLabel") }}</span><span>{{ t("c.api.colCreated") }}</span><span>{{ t("c.api.colLastUsed") }}</span><span>{{ t("c.api.colStatus") }}</span><span></span>
+              </div>
+              <p v-if="apiTokensLoading && !apiTokensLoaded" class="m-0 px-4 py-6 text-sm text-muted-foreground">{{ t("c.n.loading") }}</p>
+              <p v-else-if="apiTokensLoaded && apiTokens.length === 0" class="m-0 px-4 py-6 text-sm text-muted-foreground">{{ t("c.api.empty") }}</p>
+              <div v-else class="divide-y">
+                <div v-for="token in apiTokens" :key="token.id" class="grid gap-2 px-4 py-3 text-sm sm:grid-cols-[1.5fr_1fr_1.1fr_1.1fr_0.9fr_auto] sm:items-center sm:gap-3" :class="token.revokedAt ? 'opacity-60' : ''">
+                  <div class="min-w-0">
+                    <div class="truncate font-medium">{{ token.name }}</div>
+                    <code class="font-mono text-xs text-muted-foreground">{{ token.prefix }}…</code>
+                  </div>
+                  <div><Badge :variant="token.scope === 'write' ? 'default' : 'secondary'">{{ token.scope === 'write' ? t("c.api.scopeWrite") : t("c.api.scopeRead") }}</Badge></div>
+                  <div class="text-muted-foreground"><span class="mr-1 text-xs sm:hidden">{{ t("c.api.colCreated") }}:</span>{{ tokenDate(token.createdAt) }}</div>
+                  <div class="text-muted-foreground"><span class="mr-1 text-xs sm:hidden">{{ t("c.api.colLastUsed") }}:</span>{{ tokenDate(token.lastUsedAt) }}</div>
+                  <div><Badge :variant="token.revokedAt ? 'outline' : 'secondary'">{{ token.revokedAt ? t("c.api.revoked") : t("c.api.active") }}</Badge></div>
+                  <div class="sm:justify-self-end">
+                    <Button variant="ghost" size="sm" type="button" class="text-destructive hover:text-destructive" :disabled="!!token.revokedAt" @click="revokeApiKey(token)"><Icon name="trash-2" :size="14" /> {{ t("c.api.revoke") }}</Button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <section class="overflow-hidden rounded-2xl border bg-card shadow-xs">
+            <div class="flex items-center justify-between gap-3 border-b p-4">
+              <h2 class="m-0 text-sm font-medium">{{ t("c.api.connTitle") }}</h2>
+              <Button variant="outline" size="sm" type="button" @click="setViewAndTop('apidocs')">
+                <Icon name="scroll-text" :size="14" /> {{ t("c.nav.apiDocs") }}
+              </Button>
+            </div>
+            <div class="grid gap-4 p-4">
+              <div class="grid gap-1.5">
+                <span class="text-sm font-medium">{{ t("c.api.connBase") }}</span>
+                <code class="break-all rounded-lg bg-secondary px-3 py-2 font-mono text-sm">{{ apiBaseUrl }}</code>
+              </div>
+              <div class="grid gap-1.5">
+                <span class="text-sm font-medium">{{ t("c.api.curlTitle") }}</span>
+                <pre class="m-0 overflow-x-auto rounded-lg bg-secondary p-3 font-mono text-xs leading-relaxed">{{ curlExample }}</pre>
+              </div>
+              <div class="grid gap-1.5">
+                <span class="text-sm font-medium">{{ t("c.api.haTitle") }}</span>
+                <pre class="m-0 overflow-x-auto rounded-lg bg-secondary p-3 font-mono text-xs leading-relaxed">{{ haExample }}</pre>
+              </div>
+              <p class="m-0 flex items-start gap-2 text-sm text-muted-foreground"><Icon name="shield-check" :size="16" class="mt-0.5 shrink-0" /> <span>{{ t("c.api.entitiesNote") }}</span></p>
+            </div>
+          </section>
+        </section>
+
+        <section v-if="view === 'mcp'" class="view-panel grid gap-4">
+          <section class="overflow-hidden rounded-2xl border bg-card shadow-xs">
+            <div class="flex flex-wrap items-center gap-3 border-b p-4">
+              <span class="lock-icon soft grid size-11 shrink-0 place-items-center rounded-full"><Icon name="bot" :size="18" /></span>
+              <div class="min-w-0 flex-1">
+                <h2 class="m-0 text-lg font-semibold">{{ t("c.mcp.endpointTitle") }}</h2>
+                <p class="m-0 text-sm text-muted-foreground">{{ t("c.mcp.endpointSub") }}</p>
+              </div>
+            </div>
+            <div class="grid gap-3 p-4">
+              <p class="m-0 flex items-start gap-2 text-sm text-muted-foreground"><Icon name="shield-check" :size="16" class="mt-0.5 shrink-0" /> <span>{{ t("c.mcp.authNote") }}</span></p>
+              <div class="flex flex-wrap items-center gap-2">
+                <code class="min-w-0 flex-1 break-all rounded-lg bg-secondary px-3 py-2 font-mono text-sm">{{ mcpUrl }}</code>
+                <Button variant="outline" size="sm" type="button" @click="copySnippet(mcpUrl)"><Icon name="copy" :size="14" /> {{ t("c.api.copy") }}</Button>
+                <Button variant="outline" size="sm" type="button" @click="setViewAndTop('integracion')"><Icon name="key-round" :size="14" /> {{ t("c.mcp.manageKeys") }}</Button>
+              </div>
+            </div>
+          </section>
+
+          <section class="overflow-hidden rounded-2xl border bg-card shadow-xs">
+            <div class="border-b p-4">
+              <h2 class="m-0 text-sm font-medium">{{ t("c.mcp.toolsTitle") }}</h2>
+              <p class="m-0 mt-0.5 text-xs text-muted-foreground">{{ t("c.mcp.toolsSub") }}</p>
+            </div>
+            <div class="divide-y">
+              <div v-for="tool in mcpTools" :key="tool.name" class="grid items-center gap-1 px-4 py-3 text-sm sm:grid-cols-[220px_1fr_auto] sm:gap-3">
+                <code class="font-mono font-medium">{{ tool.name }}</code>
+                <span class="text-muted-foreground">{{ tool.desc }}</span>
+                <Badge :variant="tool.scope === 'write' ? 'default' : 'secondary'">{{ tool.scope === 'write' ? t("c.api.scopeWrite") : t("c.api.scopeRead") }}</Badge>
+              </div>
+            </div>
+          </section>
+
+          <section class="overflow-hidden rounded-2xl border bg-card shadow-xs">
+            <div class="border-b p-4"><h2 class="m-0 text-sm font-medium">{{ t("c.mcp.examplesTitle") }}</h2></div>
+            <div class="grid gap-4 p-4">
+              <div class="grid gap-1.5">
+                <span class="text-sm font-medium">{{ t("c.mcp.exClaude") }}</span>
+                <div class="flex items-start gap-2">
+                  <pre class="m-0 min-w-0 flex-1 overflow-x-auto rounded-lg bg-secondary p-3 font-mono text-xs leading-relaxed">{{ mcpClaudeExample }}</pre>
+                  <Button variant="ghost" size="sm" type="button" class="shrink-0" :aria-label="t('c.api.copy')" @click="copySnippet(mcpClaudeExample)"><Icon name="copy" :size="14" /></Button>
+                </div>
+              </div>
+              <div class="grid gap-1.5">
+                <span class="text-sm font-medium">{{ t("c.mcp.exJson") }}</span>
+                <div class="flex items-start gap-2">
+                  <pre class="m-0 min-w-0 flex-1 overflow-x-auto rounded-lg bg-secondary p-3 font-mono text-xs leading-relaxed">{{ mcpJsonExample }}</pre>
+                  <Button variant="ghost" size="sm" type="button" class="shrink-0" :aria-label="t('c.api.copy')" @click="copySnippet(mcpJsonExample)"><Icon name="copy" :size="14" /></Button>
+                </div>
+              </div>
+              <div class="grid gap-1.5">
+                <span class="text-sm font-medium">{{ t("c.mcp.exInspector") }}</span>
+                <div class="flex items-start gap-2">
+                  <pre class="m-0 min-w-0 flex-1 overflow-x-auto rounded-lg bg-secondary p-3 font-mono text-xs leading-relaxed">{{ mcpInspectorExample }}</pre>
+                  <Button variant="ghost" size="sm" type="button" class="shrink-0" :aria-label="t('c.api.copy')" @click="copySnippet(mcpInspectorExample)"><Icon name="copy" :size="14" /></Button>
+                </div>
+              </div>
+              <p class="m-0 flex items-start gap-2 text-sm text-muted-foreground"><Icon name="scroll-text" :size="16" class="mt-0.5 shrink-0" /> <span>{{ t("c.mcp.note") }}</span></p>
+            </div>
+          </section>
+        </section>
+
+        <section v-if="view === 'apidocs'" class="view-panel overflow-hidden rounded-2xl border bg-card shadow-xs">
+          <iframe
+            :src="docsUrl"
+            :title="t('c.nav.apiDocs')"
+            class="block h-[calc(100dvh-17rem)] w-full border-0 bg-background md:h-[calc(100dvh-8rem)]"
+            loading="lazy"
+          ></iframe>
         </section>
 
         <section v-if="view === 'ajustes'" class="view-panel overflow-hidden rounded-2xl border bg-card shadow-xs">

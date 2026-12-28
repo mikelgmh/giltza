@@ -1,6 +1,6 @@
 # 🏠 Giltza
 
-**A web console to manage home access via Home Assistant, with guest links, schedules, multi-device passwords, usage limits, geofencing, multilingual support, and Docker deployment.**
+**A web console to manage home access via Home Assistant, with guest links, schedules, multi-device passwords, usage limits, geofencing, multilingual support, a token-authenticated REST API with interactive Scalar docs, and Docker deployment.**
 
 ## Contents
 
@@ -19,6 +19,7 @@
   - [SQLite (default)](#sqlite-default)
   - [PostgreSQL](#postgresql)
   - [Manual build](#manual-build)
+- [🔌 Programmatic API (v1)](#programmatic-api-v1)
 - [🔧 Environment variables](#environment-variables)
 - [🌍 Exposing the console publicly](#exposing-the-console-publicly)
 - [🔒 Security](#security)
@@ -62,16 +63,17 @@
 - **Slide to open**, live lock state, bound/not-bound/taken flows, link cooldown countdown after rate limits, QR-style dialogs instead of native alerts.
 
 ### Admin console
-- **Accesos / Dispositivos / Actividad / Ajustes** — People table with search + filters and an overflow menu (edit, copy link, QR, regenerate, revoke/restore, delete, linked devices), device discovery from HA, real activity log, public-URL settings.
+- **Inicio / Accesos / Dispositivos / Actividad / Datos / API / Ajustes** — Home dashboard (chart + recent activity), people table with search + filters and an overflow menu (edit, copy link, QR, regenerate, revoke/restore, delete, linked devices, view activity), device discovery from HA, real activity log, data summary/exports, and the API view for API tokens + connection examples (with a drawer link to the embedded Scalar API reference at `/docs`).
 - **First-run setup wizard** — HA connection probe, public URL help, re-openable from settings.
 - **Standalone admin login** — Outside the HA add-on, sign in with a local Giltza administrator account (username + password created in the setup wizard); the HA URL + token are asked exactly once in the wizard.
-- **Multilingual** — English (default) and Spanish, toggle in the header, dictionaries in lockstep (`src/web/i18n/`).
+- **Multilingual** — Nine UI languages (es, en, pt, it, fr, de, eu, zh, ja), toggle in the header, dictionaries kept in key parity (`src/web/i18n/`, enforced by tests).
 
 ### Platform
 - **Home Assistant add-on** — Ingress support (subpath-aware assets), `panel_icon`, supervisor-managed config.
 - **Database** — SQLite (default) or PostgreSQL via Drizzle ORM, auto-migrated on boot.
 - **Security** — Scrypt password hashing, rate limits on opens/links/password attempts, unguessable slugs + device keys (only hashes stored).
 - **Docker** — Ready-to-deploy with Docker Compose.
+- **Programmatic API + MCP** — Bearer-token REST v1 (`/api/v1/*`) for Home Assistant and scripts, an MCP server (`/api/mcp`) for AI clients, and Scalar docs at `/docs` (see below).
 - **Automated releases** — semantic-release on push to `main` (see below).
 
 ---
@@ -127,6 +129,8 @@ bun run dev:web      # web console with hot reload
 bun run dev:cron     # expiry cron with watch mode
 ```
 
+> **Just browsing locally?** `bun run dev:seed` seeds the dev database (local admin if none exists, a dummy unreachable HA, sample doors/guests) so `bun run dev:web` skips the wizard — see [Development](#development). Running it is idempotent, and it refuses to run inside the add-on.
+
 Open http://localhost:8099, complete the first-run wizard — step 1 creates
 your local Giltza administrator account (username + password), step 2 asks
 for the Home Assistant URL + token once. From then on, `/` is the public
@@ -177,6 +181,85 @@ docker run --env-file .env -v bot-data:/app/data giltza
 ```
 
 ---
+
+---
+
+## 🔌 Programmatic API (v1)
+
+Giltza exposes a token-authenticated REST API so Home Assistant automations
+and your own scripts can inspect and manage guest passes without a browser
+session — for example, revoke a cleaner's access when you leave home, or
+create a temporary pass from a calendar automation.
+
+### API tokens
+
+Create and revoke tokens in the console's **API** view. A token is
+shown **once** at creation (`gz_…`); only its SHA-256 hash is stored — the
+list only ever shows a short display prefix, scope, creation/last-used dates
+and status. Scopes:
+
+- `read` — list/inspect guests, devices, activity and status.
+- `write` — everything above, plus create passes, activate/deactivate them
+  (`PATCH …/guests/{slug}` with `{"active": false}`) and regenerate links.
+
+Revoking is immediate. Treat tokens like passwords: a leaked `write` token
+can manage passes, but it cannot change Home Assistant connection settings,
+door definitions or admin accounts. Never use the admin session cookie or
+your HA token as an API token.
+
+### Endpoints
+
+| Method & path | Scope | Description |
+|---|---|---|
+| `GET /api/v1/guests` | read | All guests (`valid`, `accessStatus`, granted `entities`) |
+| `POST /api/v1/guests` | write | Create a pass (same body as the console form) |
+| `GET /api/v1/guests/{slug}` | read | One guest |
+| `PATCH /api/v1/guests/{slug}` | write | `{"active": true/false}` — activate/deactivate (reversible) |
+| `POST /api/v1/guests/{slug}/regenerate` | write | Rotate the guest link (old one stops working) |
+| `GET /api/v1/devices` | read | Doors with live HA state (`unknown` if HA is unreachable) |
+| `GET /api/v1/activity` | read | Access log: filters, `X-Total-Count` header, CSV via `format=csv` |
+| `GET /api/v1/status` | read | HA connectivity/version, app version, counters |
+
+First version intentionally has no guest DELETE and no full-edit PUT in v1 —
+deactivation is the reversible off switch.
+
+```bash
+BASE=http://localhost:8099/api/v1
+curl -H "Authorization: Bearer gz_..." "$BASE/guests"
+curl -X PATCH -H "Authorization: Bearer gz_..." -H "Content-Type: application/json" \
+  -d '{"active": false}' "$BASE/guests/<slug>"
+```
+
+Errors are JSON `{ "error", "code" }`: `401` for `token_missing` /
+`token_invalid` / `token_revoked`, `403 forbidden_scope` when a read token
+tries to write, `400` for invalid bodies, `404 guest_not_found`.
+
+### Interactive docs (Scalar)
+
+Open **Documentación API** at the bottom of the console drawer (or from
+API → Conexión): the Scalar reference is embedded in the console and
+also served standalone at `/docs`, with a built-in "try it" console — paste
+your token under **Authentication** to call the API from the browser. The
+OpenAPI 3.1 document lives at `/api/v1/openapi.json` (generated from
+`src/shared/openapi.ts`, kept in sync with the handlers in `src/shared/*-api.ts`).
+
+Home Assistant native entities (one switch/sensor/button per person) are a
+planned integration built on this API; until then, `rest_command` or any
+script with a `write` token covers automations.
+
+### MCP server
+
+The same tokens also unlock an MCP (Model Context Protocol) server for AI
+assistants at `/api/mcp` (Streamable HTTP, stateless). The console **MCP**
+page shows the endpoint URL, the tool catalogue and copy-ready connection
+snippets. Tools: `list_guests`, `get_guest`, `list_devices`, `get_activity`,
+`get_status` (any scope) and `create_guest`, `set_guest_active`,
+`regenerate_guest_link` (write scope only — read tokens do not see them).
+
+```bash
+claude mcp add --transport http giltza http://localhost:8099/mcp \
+  --header "Authorization: Bearer gz_..."
+```
 
 ## 🔧 Environment variables
 
@@ -293,6 +376,7 @@ what each mechanism protects, and what it does **not**.
   admin requests must arrive through the Supervisor ingress proxy (peer-IP
   checked, fail-closed: unresolvable Supervisor IPs deny, never trust), so a
   forged `X-Ingress-Path` header from outside is rejected.
+- **API tokens (programmatic access)** — `/api/v1/*` authenticates with dedicated Bearer tokens (`gz_…`, 256-bit random) created in the API view; only their SHA-256 hashes are stored (the list shows a short prefix, scope, dates and status), scopes are `read`/`write`, revocation is immediate, and every use stamps `lastUsedAt`. The plaintext token is shown exactly once at creation. A leaked `write` token can create/revoke/regenerate passes but cannot change HA connection settings, door definitions or admin accounts.
 - **Legacy migration behind a websocket-blocking proxy** — The one-time
   legacy migration (creating the first local account on an install that
   predates local accounts) requires a *proven* Home Assistant
@@ -394,11 +478,15 @@ bun run db:studio      # Open Drizzle Studio GUI
 
 ## 🌐 Multilingual
 
-Supported languages: `en` (English), `es` (Spanish).
+Supported languages: `es` (Spanish, source), `en` (English), `pt`
+(Portuguese), `it` (Italian), `fr` (French), `de` (German), `eu` (Basque),
+`zh` (Chinese) and `ja` (Japanese) — nine in total.
 
 The console language toggles in the header. Web dictionaries live in
-`src/web/i18n/` (`es.json`/`en.json`, always in lockstep). Guest pages use
-the same dictionaries.
+`src/web/i18n/` and are kept in key parity across all nine languages
+(enforced by tests). Guest pages use the same dictionaries. The Scalar API
+reference at `/docs` keeps Scalar's own English UI; the spec descriptions
+are in English too.
 
 ---
 
@@ -420,8 +508,18 @@ These are auto-generated or local-only files. All are already in `.gitignore`.
 ```bash
 bun run dev:web       # Web console with hot reload
 bun run dev:cron      # Expiry cron with watch mode
+bun run dev:seed      # Seed dev DB: skip the wizard, sample doors/guests, dummy HA
 bun run db:studio     # Browse database with Drizzle Studio
+bun test              # Unit tests (Bun; uses a throwaway test.sqlite)
+bun run test:e2e      # Playwright e2e (all APIs mocked — no DB or HA needed)
+bun run build:web     # Production build
 ```
+
+`dev:seed` is the local-browsing shortcut: it creates a local admin
+(`dev` / `Dev12345!` when none exists yet — an existing account is kept),
+points HA at an unreachable dummy (`127.0.0.1:9`, which the app tolerates
+with `unknown` device states), marks setup as seen, and adds sample doors,
+guests and activity. It refuses to run when `SUPERVISOR_TOKEN` is set.
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for branches, Conventional Commits,
 and how to run tests/build.
@@ -441,21 +539,30 @@ workflow-permissions setup).
 ```
 src/
 ├── cron.ts               # Guest-link expiry cron (runs next to the web server)
-├── homeassistant.ts      # Home Assistant API client
 ├── env.ts                # Environment / add-on options resolution
 ├── shared/
-│   ├── auth.ts           # Signed admin sessions (HA login)
-│   ├── admin-auth.ts     # Ingress vs session admin check
+│   ├── auth.ts           # Signed admin sessions
+│   ├── admin-auth.ts     # Ingress vs session admin check (+ dev bypass)
 │   ├── setup.ts          # Effective config + validation + HA probes
-│   ├── giltza.ts         # Guest expiry, HA actions, rate limit
+│   ├── giltza.ts         # Guest expiry, HA actions, rate-limit helpers
+│   ├── ha-client.ts      # The single Home Assistant API client
 │   ├── geo.ts            # Geofencing helpers (geolib)
 │   ├── guest-password.ts # Multi-device password rules
-│   └── user-agent.ts     # Browser/OS parsing for linked devices
-├── db/                   # Drizzle factory, guests, entities, access log, config
+│   ├── user-agent.ts     # Browser/OS parsing for linked devices
+│   ├── guest-api.ts      # Shared guest cores (console + v1 API)
+│   ├── activity-api.ts   # Shared activity response (JSON/CSV + total header)
+│   ├── status-api.ts     # Shared status payload
+│   ├── device-api.ts     # Shared device list + live HA state
+│   ├── api-auth.ts       # Bearer API-token auth and scopes for /api/v1
+│   ├── openapi.ts        # OpenAPI 3.1 spec served at /api/v1/openapi.json
+│   ├── mcp.ts            # MCP server tools (shared cores, /api/mcp)
+│   └── local-account.ts  # Local admin account rules
+├── db/                   # Drizzle schemas (sqlite/pg): guests, entities, API tokens, access log, config
 └── web/
-    ├── components/       # AccessConsole, SetupWizard, guest views, GeoMapPicker, ui/map
-    ├── pages/api/giltza/ # Admin + public guest APIs
-    └── i18n/             # es.json / en.json
+    ├── components/       # AccessConsole (all views), ApiDocs (Scalar), SetupWizard, guest views, ui/ primitives
+    ├── pages/            # index/login/guest pages, docs.astro (Scalar), api/giltza/ (session APIs), api/v1/ (token APIs), mcp.ts (MCP endpoint)
+    └── i18n/             # es/en/pt/it/fr/de/eu/zh/ja dictionaries (key parity)
+scripts/dev-seed.ts       # Optional: seed the dev DB (skip wizard, sample data)
 ```
 
 ---

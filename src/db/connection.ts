@@ -15,6 +15,7 @@ export let guestsTable: any;
 export let guestEntitiesTable: any;
 export let guestDevicesTable: any;
 export let localAccountsTable: any;
+export let apiTokensTable: any;
 export let nowSql: NowSql;
 
 async function createDb(prov: Dialect, url: string) {
@@ -74,10 +75,10 @@ function assertPgPassword(url: string): void {
 async function loadSchema(prov: Dialect) {
   if (prov === "postgres") {
     const mod = await import("./schema-pg");
-    return { entities: mod.entities, config: mod.config, accessLog: mod.accessLog, guests: mod.guests, guestEntities: mod.guestEntities, guestDevices: mod.guestDevices, localAccounts: mod.localAccounts };
+    return { entities: mod.entities, config: mod.config, accessLog: mod.accessLog, guests: mod.guests, guestEntities: mod.guestEntities, guestDevices: mod.guestDevices, localAccounts: mod.localAccounts, apiTokens: mod.apiTokens };
   }
   const mod = await import("./schema-sqlite");
-  return { entities: mod.entities, config: mod.config, accessLog: mod.accessLog, guests: mod.guests, guestEntities: mod.guestEntities, guestDevices: mod.guestDevices, localAccounts: mod.localAccounts };
+  return { entities: mod.entities, config: mod.config, accessLog: mod.accessLog, guests: mod.guests, guestEntities: mod.guestEntities, guestDevices: mod.guestDevices, localAccounts: mod.localAccounts, apiTokens: mod.apiTokens };
 }
 
 /** Tables dropped on boot (guest-links-only rewrite keeps no per-user tables). */
@@ -220,6 +221,7 @@ async function init() {
   guestEntitiesTable = schema.guestEntities;
   guestDevicesTable = schema.guestDevices;
   localAccountsTable = schema.localAccounts;
+  apiTokensTable = schema.apiTokens;
 
   if (prov === "postgres") {
     nowSql = sql`TO_CHAR(NOW(), 'YYYY-MM-DD HH24:MI:SS')`;
@@ -295,6 +297,16 @@ async function init() {
       password_hash TEXT NOT NULL,
       singleton_key TEXT NOT NULL DEFAULT 'admin' UNIQUE,
       created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    )`);
+    _db.run(sql`CREATE TABLE IF NOT EXISTS api_tokens (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      name TEXT NOT NULL,
+      token_hash TEXT NOT NULL UNIQUE,
+      prefix TEXT NOT NULL,
+      scope TEXT NOT NULL DEFAULT 'read',
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      last_used_at TEXT NULL,
+      revoked_at TEXT NULL
     )`);
     // Existing tables (pre-singleton) gain the column + unique index on
     // boot without losing rows. If a racing install already holds more
@@ -393,6 +405,16 @@ async function init() {
       password_hash TEXT NOT NULL,
       singleton_key TEXT NOT NULL DEFAULT 'admin' UNIQUE,
       created_at TEXT NOT NULL DEFAULT TO_CHAR(NOW(), 'YYYY-MM-DD HH24:MI:SS')
+    )`);
+    await _db.execute(sql`CREATE TABLE IF NOT EXISTS api_tokens (
+      id SERIAL PRIMARY KEY,
+      name TEXT NOT NULL,
+      token_hash TEXT NOT NULL UNIQUE,
+      prefix TEXT NOT NULL,
+      scope TEXT NOT NULL DEFAULT 'read',
+      created_at TEXT NOT NULL DEFAULT TO_CHAR(NOW(), 'YYYY-MM-DD HH24:MI:SS'),
+      last_used_at TEXT NULL,
+      revoked_at TEXT NULL
     )`);
     // Existing tables (pre-singleton) gain the column + unique index on
     // boot without losing rows (see the SQLite branch for the rationale).

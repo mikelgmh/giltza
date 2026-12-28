@@ -1,0 +1,171 @@
+import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
+import { z } from "zod";
+import { getGuestBySlug } from "@/db";
+import { APP_VERSION } from "@/env";
+import type { ApiTokenScope } from "@/db/api-tokens";
+import { authenticateApiToken } from "@/shared/api-auth";
+import { ACTIVITY_TOTAL_HEADER, activityResponse } from "@/shared/activity-api";
+import { listDevicesWithState } from "@/shared/device-api";
+import {
+  createGuestFromBody,
+  guestWithMeta,
+  listGuestsWithMeta,
+  patchGuestActive,
+  regenerateGuest,
+  type CoreResult,
+} from "@/shared/guest-api";
+import { buildStatus } from "@/shared/status-api";
+
+/**
+ * MCP (Model Context Protocol) server over stateless Streamable HTTP,
+ * mounted at `/api/mcp`. Same Bearer API tokens and scopes as `/api/v1`:
+ * read tools work for any valid token; write tools are only registered
+ * for `write` tokens (a read token's `tools/list` does not even see them).
+ * All operations delegate to the shared cores behind the REST surfaces.
+ */
+
+const WRITE_TOOLS = new Set(["create_guest", "set_guest_active", "regenerate_guest_link"]);
+
+const textResult = (value: unknown) => ({
+  content: [{ type: "text" as const, text: typeof value === "string" ? value : JSON.stringify(value) }],
+});
+
+const errorResult = (error: string, code: string) => ({
+  isError: true,
+  content: [{ type: "text" as const, text: JSON.stringify({ error, code }) }],
+});
+
+const fromCore = (result: CoreResult<any>) =>
+  result.ok ? textResult(result.body) : errorResult(result.error, result.code);
+
+const slugSchema = z.string().min(1).describe("Guest slug (personal-link identifier, e.g. from list_guests)");
+
+function registerTools(server: McpServer, scope: ApiTokenScope): void {
+  server.registerTool("list_guests", { description: "List every guest pass with derived validity, expiry, active flag and granted doors." }, async () =>
+    textResult(await listGuestsWithMeta()),
+  );
+
+  server.registerTool(
+    "get_guest",
+    { description: "Get one guest pass by slug, with validity and granted doors.", inputSchema: { slug: slugSchema } },
+    async ({ slug }) => {
+      const guest = await guestWithMeta(await getGuestBySlug(slug));
+      return guest ? textResult(guest) : errorResult("Guest not found", "guest_not_found");
+    },
+  );
+
+  server.registerTool("list_devices", { description: "List linked doors/devices with their live Home Assistant state and guest count." }, async () =>
+    textResult(await listDevicesWithState()),
+  );
+
+  server.registerTool(
+    "get_activity",
+    {
+      description: "Query the access log (newest first). Optional filters: guest slug, success, entity_id, from/to dates, limit/offset pagination, lang (es|en) for labels.",
+      inputSchema: {
+        guest: z.string().optional().describe("Exact guest slug"),
+        success: z.boolean().optional(),
+        entity: z.string().optional().describe("Exact Home Assistant entity_id"),
+        from: z.string().optional().describe("Inclusive lower bound: YYYY-MM-DD or datetime"),
+        to: z.string().optional().describe("Inclusive upper bound: date-only means whole day"),
+        limit: z.number().int().min(1).max(100).optional(),
+        offset: z.number().int().min(0).optional(),
+        lang: z.enum(["es", "en"]).optional(),
+      },
+    },
+    async ({ guest, success, entity, from, to, limit, offset, lang }) => {
+      const qs = new URLSearchParams();
+      if (guest) qs.set("guest", guest);
+      if (success !== undefined) qs.set("success", String(success));
+      if (entity) qs.set("entity", entity);
+      if (from) qs.set("from", from);
+      if (to) qs.set("to", to);
+      if (limit !== undefined) qs.set("limit", String(limit));
+      if (offset !== undefined) qs.set("offset", String(offset));
+      if (lang) qs.set("lang", lang);
+      const res = await activityResponse(`http://localhost/api/v1/activity?${qs.toString()}`);
+      if (!res.ok) {
+        const body = (await res.json().catch(() => ({}))) as { error?: string; code?: string };
+        return errorResult(body.error ?? "Invalid activity query", body.code ?? "invalid_body");
+      }
+      const rows = await res.json();
+      return textResult({ rows, total: Number(res.headers.get(ACTIVITY_TOTAL_HEADER) ?? rows.length) });
+    },
+  );
+
+  server.registerTool("get_status", { description: "Instance status: Home Assistant connectivity/version, app version, public URL and guest/device/activity counters." }, async () =>
+    textResult(await buildStatus()),
+  );
+
+  if (scope !== "write") return;
+
+  server.registerTool(
+    "create_guest",
+    {
+      description: "Create a new guest pass. Same fields as the console form: expiryPreset (24h|today22|7d|permanent|custom), entityIds of granted doors, optional per-door use limits/resets, schedule, geo fence, and multi-device password.",
+      inputSchema: {
+        name: z.string().min(1),
+        relation: z.string().optional(),
+        expiryPreset: z.enum(["24h", "today22", "7d", "permanent", "custom"]).optional(),
+        expiresAt: z.string().optional().describe("Required for custom preset: YYYY-MM-DD HH:MM:SS"),
+        schedule: z.record(z.string(), z.unknown()).optional(),
+        entityIds: z.array(z.number().int()).optional(),
+        entityLimits: z.record(z.string(), z.number().int().min(1).nullable()).optional(),
+        entityResets: z.record(z.string(), z.enum(["daily", "weekly"]).nullable()).optional(),
+        allowMultiDevice: z.boolean().optional(),
+        password: z.string().optional().describe("Required (strong) when allowMultiDevice is true"),
+        geoLat: z.number().optional(),
+        geoLng: z.number().optional(),
+        geoRadiusM: z.number().optional(),
+      },
+    },
+    async (args) => fromCore(await createGuestFromBody(args)),
+  );
+
+  server.registerTool(
+    "set_guest_active",
+    {
+      description: "Activate or deactivate (revoke) a guest pass by slug. Deactivation is reversible and does not delete the guest or its history.",
+      inputSchema: { slug: slugSchema, active: z.boolean().describe("true to enable the pass, false to revoke it") },
+    },
+    async ({ slug, active }) => fromCore(await patchGuestActive(slug, { active })),
+  );
+
+  server.registerTool(
+    "regenerate_guest_link",
+    { description: "Rotate a guest's personal link: mints a fresh slug and moves grants to it. The old link stops working and device bindings are dropped.", inputSchema: { slug: slugSchema } },
+    async ({ slug }) => fromCore(await regenerateGuest(slug)),
+  );
+}
+
+/**
+ * Handle one MCP HTTP request (stateless: a fresh server+transport per
+ * request, JSON responses instead of SSE). Authentication runs first and
+ * picks the required scope from the called tool, so a read token gets a
+ * clean 403 `forbidden_scope` — and never sees write tools in tools/list.
+ */
+export async function handleMcpRequest(request: Request): Promise<Response> {
+  let required: ApiTokenScope = "read";
+  try {
+    const body = await request.clone().json();
+    const rpc = Array.isArray(body) ? body[0] : body;
+    if (rpc?.method === "tools/call" && WRITE_TOOLS.has(rpc?.params?.name)) required = "write";
+  } catch {
+    /* malformed body: auth still runs, the transport reports the parse error */
+  }
+
+  const auth = await authenticateApiToken(request, required);
+  if (!auth.ok) return auth.response;
+
+  const server = new McpServer({ name: "giltza", version: APP_VERSION });
+  registerTools(server, auth.scope);
+  const transport = new WebStandardStreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
+  await server.connect(transport);
+  try {
+    return await transport.handleRequest(request);
+  } finally {
+    await transport.close().catch(() => undefined);
+    await server.close().catch(() => undefined);
+  }
+}

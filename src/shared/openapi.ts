@@ -1,0 +1,378 @@
+import { APP_VERSION } from "@/env";
+
+/**
+ * OpenAPI 3.1 description of the programmatic v1 surface, served at
+ * `GET /api/v1/openapi.json` and rendered by Scalar at `/docs`.
+ * Paths are relative to the `/api/v1` server below; every operation
+ * requires a Bearer API token (error codes: `token_missing`,
+ * `token_invalid`, `token_revoked` -> 401; `forbidden_scope` -> 403).
+ */
+
+const errorResponse = (description: string) => ({
+  description,
+  content: { "application/json": { schema: { $ref: "#/components/schemas/Error" } } },
+});
+
+const HEADERS = {
+  "X-Total-Count": {
+    description: "Total number of rows matching the filters (ignores limit/offset).",
+    schema: { type: "integer" },
+  },
+};
+
+export const openapiSpec = {
+  openapi: "3.1.0",
+  info: {
+    title: "Giltza API",
+    version: APP_VERSION,
+    description:
+      "Programmatic access to Giltza guest passes: list and create passes, activate/revoke them, regenerate links, and inspect devices, activity and status. Authenticate with an API token (`Authorization: Bearer gz_…`) created in the admin console under **API**. Tokens have scope `read` (queries) or `write` (queries + create/toggle/regenerate).",
+  },
+  servers: [{ url: "/api/v1", description: "This Giltza instance" }],
+  tags: [
+    { name: "Guests", description: "Guest passes (personas/accesos)" },
+    { name: "Devices", description: "Linked doors/devices with live Home Assistant state" },
+    { name: "Activity", description: "Access log" },
+    { name: "Status", description: "Health and counters" },
+  ],
+  security: [{ bearerAuth: [] }],
+  paths: {
+    "/guests": {
+      get: {
+        tags: ["Guests"],
+        summary: "List guests",
+        operationId: "listGuests",
+        responses: {
+          "200": {
+            description: "All guests with derived validity and granted entities",
+            content: {
+              "application/json": {
+                schema: { type: "array", items: { $ref: "#/components/schemas/Guest" } },
+              },
+            },
+          },
+          "401": errorResponse("Missing, invalid or revoked token"),
+        },
+      },
+      post: {
+        tags: ["Guests"],
+        summary: "Create a guest pass",
+        operationId: "createGuest",
+        requestBody: {
+          required: true,
+          content: {
+            "application/json": { schema: { $ref: "#/components/schemas/GuestCreate" } },
+          },
+        },
+        responses: {
+          "201": {
+            description: "Created guest (includes its shareable slug)",
+            content: {
+              "application/json": { schema: { $ref: "#/components/schemas/Guest" } },
+            },
+          },
+          "400": errorResponse("Invalid body (`invalid_body`, `weak_password`, `not_found`)"),
+          "401": errorResponse("Missing, invalid or revoked token"),
+          "403": errorResponse("Token scope is read-only (`forbidden_scope`)"),
+        },
+      },
+    },
+    "/guests/{slug}": {
+      parameters: [{ $ref: "#/components/parameters/Slug" }],
+      get: {
+        tags: ["Guests"],
+        summary: "Get one guest",
+        operationId: "getGuest",
+        responses: {
+          "200": {
+            description: "The guest",
+            content: {
+              "application/json": { schema: { $ref: "#/components/schemas/Guest" } },
+            },
+          },
+          "401": errorResponse("Missing, invalid or revoked token"),
+          "404": errorResponse("Guest not found (`guest_not_found`)"),
+        },
+      },
+      patch: {
+        tags: ["Guests"],
+        summary: "Activate or deactivate a guest",
+        description:
+          "Sets the pass active flag. `{\"active\": false}` revokes access immediately (reversible, does not delete the guest); `{\"active\": true}` re-enables it.",
+        operationId: "setGuestActive",
+        requestBody: {
+          required: true,
+          content: {
+            "application/json": {
+              schema: {
+                type: "object",
+                required: ["active"],
+                properties: {
+                  active: { type: "boolean", description: "true to enable the pass, false to revoke it" },
+                },
+                example: { active: false },
+              },
+            },
+          },
+        },
+        responses: {
+          "200": {
+            description: "Updated guest",
+            content: {
+              "application/json": { schema: { $ref: "#/components/schemas/Guest" } },
+            },
+          },
+          "400": errorResponse("Missing/invalid `active` boolean (`invalid_body`)"),
+          "401": errorResponse("Missing, invalid or revoked token"),
+          "403": errorResponse("Token scope is read-only (`forbidden_scope`)"),
+          "404": errorResponse("Guest not found (`guest_not_found`)"),
+        },
+      },
+    },
+    "/guests/{slug}/regenerate": {
+      parameters: [{ $ref: "#/components/parameters/Slug" }],
+      post: {
+        tags: ["Guests"],
+        summary: "Regenerate a guest link",
+        description:
+          "Mints a fresh slug and moves the grants to it; device bindings are dropped so the new link binds once on its first visit. The previous link stops working.",
+        operationId: "regenerateGuest",
+        responses: {
+          "200": {
+            description: "Guest with the new slug",
+            content: {
+              "application/json": { schema: { $ref: "#/components/schemas/Guest" } },
+            },
+          },
+          "401": errorResponse("Missing, invalid or revoked token"),
+          "403": errorResponse("Token scope is read-only (`forbidden_scope`)"),
+          "404": errorResponse("Guest not found (`guest_not_found`)"),
+        },
+      },
+    },
+    "/devices": {
+      get: {
+        tags: ["Devices"],
+        summary: "List devices with live state",
+        description: "Linked entities plus their current Home Assistant state (`unknown` when HA is unreachable) and guest count.",
+        operationId: "listDevices",
+        responses: {
+          "200": {
+            description: "Devices",
+            content: {
+              "application/json": {
+                schema: { type: "array", items: { $ref: "#/components/schemas/Device" } },
+              },
+            },
+          },
+          "401": errorResponse("Missing, invalid or revoked token"),
+        },
+      },
+    },
+    "/activity": {
+      get: {
+        tags: ["Activity"],
+        summary: "List activity (access log)",
+        description:
+          "Same contract as the admin console endpoint: bare-array JSON with an `X-Total-Count` header, or a CSV download with `format=csv`. Filters combine with AND.",
+        operationId: "listActivity",
+        parameters: [
+          { name: "guest", in: "query", schema: { type: "string" }, description: "Exact guest slug" },
+          { name: "success", in: "query", schema: { type: "string", enum: ["true", "false", "1", "0"] } },
+          { name: "entity", in: "query", schema: { type: "string" }, description: "Exact entity_id (e.g. lock.front_door)" },
+          { name: "from", in: "query", schema: { type: "string" }, description: "Inclusive lower bound: `YYYY-MM-DD` or datetime" },
+          { name: "to", in: "query", schema: { type: "string" }, description: "Inclusive upper bound: date-only means whole day" },
+          { name: "limit", in: "query", schema: { type: "integer", minimum: 1, default: 100 }, description: "JSON: max 100. CSV: default 1000, max 5000" },
+          { name: "offset", in: "query", schema: { type: "integer", minimum: 0, default: 0 }, description: "JSON only; ignored for CSV" },
+          { name: "lang", in: "query", schema: { type: "string", enum: ["es", "en"], default: "es" }, description: "Language of the human-readable `label` field" },
+          { name: "format", in: "query", schema: { type: "string", enum: ["json", "csv"], default: "json" } },
+        ],
+        responses: {
+          "200": {
+            description: "Activity rows (JSON array) or CSV download",
+            headers: HEADERS,
+            content: {
+              "application/json": {
+                schema: { type: "array", items: { $ref: "#/components/schemas/ActivityItem" } },
+              },
+              "text/csv": { schema: { type: "string", format: "binary" } },
+            },
+          },
+          "400": errorResponse("Invalid success/from/to/format (`invalid_body`)"),
+          "401": errorResponse("Missing, invalid or revoked token"),
+        },
+      },
+    },
+    "/status": {
+      get: {
+        tags: ["Status"],
+        summary: "Instance status",
+        description: "Home Assistant connectivity/version, app version, public URL and counters. Suitable for health polls.",
+        operationId: "getStatus",
+        responses: {
+          "200": {
+            description: "Status payload",
+            content: {
+              "application/json": { schema: { $ref: "#/components/schemas/Status" } },
+            },
+          },
+          "401": errorResponse("Missing, invalid or revoked token"),
+        },
+      },
+    },
+  },
+  components: {
+    securitySchemes: {
+      bearerAuth: {
+        type: "http",
+        scheme: "bearer",
+        description:
+          "API token created under API in the admin console. Format: `gz_` followed by 43 base64url characters. `write` scope is required for POST/PATCH; `read` tokens get `403 forbidden_scope`.",
+      },
+    },
+    parameters: {
+      Slug: {
+        name: "slug",
+        in: "path",
+        required: true,
+        schema: { type: "string" },
+        description: "Guest slug (the personal-link identifier, e.g. `mikel-9f2c…`). Get it from `GET /guests`.",
+      },
+    },
+    schemas: {
+      Error: {
+        type: "object",
+        required: ["error", "code"],
+        properties: {
+          error: { type: "string" },
+          code: { type: "string", description: "Machine-readable error code" },
+        },
+      },
+      GuestEntity: {
+        type: "object",
+        properties: {
+          id: { type: "integer" },
+          name: { type: "string" },
+          entityId: { type: "string", description: "Home Assistant entity_id" },
+          domain: { type: "string" },
+          service: { type: "string" },
+          maxUses: { type: ["integer", "null"], description: "Per-entity use limit; null = unlimited" },
+          uses: { type: "integer" },
+          remaining: { type: ["integer", "null"], description: "Uses left after the reset window; null = unlimited" },
+          resetPolicy: { anyOf: [{ type: "string", enum: ["daily", "weekly"] }, { type: "null" }], description: "Use-counter reset window" },
+        },
+      },
+      GuestSchedule: {
+        type: "object",
+        properties: {
+          mode: { type: "string", enum: ["once", "daily", "weekdays", "custom"] },
+          startDate: { type: "string", description: "YYYY-MM-DD" },
+          startTime: { type: "string", description: "HH:MM" },
+          endDate: { type: "string", description: "YYYY-MM-DD" },
+          endTime: { type: "string", description: "HH:MM" },
+          days: { type: "array", items: { type: "integer" }, description: "Weekdays (0 = Monday) for mode `custom`" },
+        },
+      },
+      Guest: {
+        type: "object",
+        description:
+          "Note: `active` and `allowMultiDevice` are returned as 0/1 integers (SQLite storage). The guest password hash is never exposed; `hasPassword` reports whether one is set.",
+        properties: {
+          slug: { type: "string" },
+          name: { type: "string" },
+          relation: { type: "string" },
+          active: { type: "integer", enum: [0, 1] },
+          valid: { type: "boolean", description: "Currently usable (active + not expired + within schedule)" },
+          accessStatus: { type: ["string", "null"], description: "Derived status code (e.g. vigente/programado/caducado/revocado)" },
+          expiresAt: { type: ["string", "null"], description: "DB datetime `YYYY-MM-DD HH:MM:SS`" },
+          expiresLabel: { type: "string" },
+          expiryPreset: { anyOf: [{ type: "string", enum: ["24h", "today22", "7d", "permanent", "custom"] }, { type: "null" }] },
+          schedule: { anyOf: [{ $ref: "#/components/schemas/GuestSchedule" }, { type: "null" }] },
+          allowMultiDevice: { type: "integer", enum: [0, 1] },
+          hasPassword: { type: "boolean" },
+          geoLat: { type: ["number", "null"] },
+          geoLng: { type: ["number", "null"] },
+          geoRadiusM: { type: ["number", "null"] },
+          hasGeo: { type: "boolean" },
+          createdAt: { type: "string" },
+          updatedAt: { type: "string" },
+          entities: { type: "array", items: { $ref: "#/components/schemas/GuestEntity" } },
+        },
+      },
+      GuestCreate: {
+        type: "object",
+        required: ["name"],
+        properties: {
+          name: { type: "string" },
+          relation: { type: "string", default: "Visita" },
+          expiryPreset: { type: "string", enum: ["24h", "today22", "7d", "permanent", "custom"], default: "permanent" },
+          expiresAt: { type: "string", description: "Required when expiryPreset is `custom`: `YYYY-MM-DD HH:MM:SS`" },
+          schedule: { anyOf: [{ $ref: "#/components/schemas/GuestSchedule" }, { type: "null" }] },
+          entityIds: { type: "array", items: { type: "integer" }, description: "Device ids granted to this guest (see GET /devices)" },
+          entityLimits: {
+            type: "object",
+            additionalProperties: { type: ["integer", "null"], minimum: 1 },
+            description: "Map of entity id -> max uses (null/missing = unlimited). Keys must be granted ids.",
+          },
+          entityResets: {
+            type: "object",
+            additionalProperties: { anyOf: [{ type: "string", enum: ["daily", "weekly"] }, { type: "null" }] },
+            description: "Map of entity id -> use-counter reset window. Keys must be granted ids.",
+          },
+          allowMultiDevice: { type: "boolean", default: false, description: "When true, `password` is required and must be strong" },
+          password: { type: "string", description: "8+ chars with upper, lower, number and symbol (multi-device only)" },
+          geoLat: { type: "number", description: "Geofence: lat/lng/radius must be sent together (-90..90)" },
+          geoLng: { type: "number", description: "-180..180" },
+          geoRadiusM: { type: "number", description: "10..5000 metres" },
+        },
+      },
+      Device: {
+        type: "object",
+        properties: {
+          id: { type: "integer" },
+          name: { type: "string" },
+          entity_id: { type: "string" },
+          domain: { type: "string" },
+          service: { type: "string" },
+          payload: { type: ["string", "null"] },
+          state: { type: "string", description: "Live HA state, or `unknown` when HA is unreachable" },
+          guestCount: { type: "integer" },
+        },
+      },
+      ActivityItem: {
+        type: "object",
+        properties: {
+          id: { type: "integer" },
+          createdAt: { type: "string" },
+          guestSlug: { type: ["string", "null"] },
+          guestName: { type: ["string", "null"] },
+          entityId: { type: "string" },
+          doorName: { type: "string" },
+          success: { type: "boolean" },
+          errorCode: { type: ["string", "null"] },
+          deviceLabel: { type: ["string", "null"] },
+          ip: { type: ["string", "null"] },
+          label: { type: "string", description: "Localized summary: result · door · person [· error] [· device]" },
+        },
+      },
+      Status: {
+        type: "object",
+        properties: {
+          haConnected: { type: "boolean" },
+          haVersion: { type: ["string", "null"] },
+          appVersion: { type: "string" },
+          externalUrl: { type: ["string", "null"] },
+          counts: {
+            type: "object",
+            properties: {
+              guests: { type: "integer" },
+              activeGuests: { type: "integer" },
+              devices: { type: "integer" },
+              todayAccesses: { type: "integer" },
+            },
+          },
+        },
+      },
+    },
+  },
+} as const;

@@ -1,7 +1,6 @@
 import type { APIRoute } from "astro";
 import {
   getGuestBySlug,
-  setGuestActive,
   updateGuest,
   setGuestEntities,
   setGuestEntityLimits,
@@ -17,6 +16,7 @@ import {
 } from "@/db";
 import { isFromHa, getAdminUserId } from "@/shared/admin-auth";
 import { computeGuestExpiry, json, type ExpiryPreset } from "@/shared/giltza";
+import { patchGuestActive } from "@/shared/guest-api";
 import { isStrongGuestPassword } from "@/shared/guest-password";
 import { isValidGeo } from "@/shared/geo";
 
@@ -37,17 +37,11 @@ export const PATCH: APIRoute = async ({ request, cookies, params, clientAddress 
   } catch {
     return json({ error: "Invalid JSON body", code: "invalid_body" }, 400);
   }
-  if (typeof body?.active !== "boolean") {
-    return json({ error: "active (boolean) required", code: "invalid_body" }, 400);
-  }
 
-  const guest = await getGuestBySlug(slug);
-  if (!guest) {
-    return json({ error: "Guest not found", code: "guest_not_found" }, 404);
-  }
-
-  await setGuestActive(slug, body.active);
-  return json(await getGuestBySlug(slug));
+  const result = await patchGuestActive(slug, body);
+  return result.ok
+    ? json(result.body, result.status)
+    : json({ error: result.error, code: result.code }, result.status);
 };
 
 export const PUT: APIRoute = async ({ request, cookies, params, clientAddress }) => {

@@ -11,8 +11,9 @@ guest links (`/guest/<slug>`).
    wizard (see below) with your HA URL + token.
 2. As admin you manage **guest links** (who enters, through which doors,
    until when) and **devices** (locks, buttons, switches, covers…) from the
-   built-in web console (open the add-on and click **Open Web UI**, served
-   via Ingress — no extra port or password required).
+   built-in web console — Inicio, Accesos, Dispositivos, Actividad, Datos,
+   API (tokens) and Ajustes (open the add-on and click
+   **Open Web UI**, served via Ingress — no extra port or password required).
 3. Guests open doors with their personal link. Every access is written to
    the **access log**.
 
@@ -52,16 +53,23 @@ and backups.
 
 ## First-run setup wizard (no Configuration tab needed)
 
-On a fresh install, opening the web UI shows a setup wizard when
-Home Assistant is not configured yet:
+On a fresh install, opening the web UI shows a setup wizard until setup
+is complete:
 
-1. **Home Assistant** (standalone only; the add-on is Supervisor-managed) —
-   URL plus token, tested live against `<haUrl>/api/config`. Saving also
-   defines your future admin login (same URL + token).
-2. **Public URL (optional)** — base URL for shareable guest links.
+1. **Local administrator account** (standalone only; the add-on is
+   Supervisor-managed) — username + password for `/login`. From then on
+   this account is the admin credential.
+2. **Home Assistant** (standalone only) — URL plus token, tested live
+   against `<haUrl>/api/config`.
+3. **Public URL (optional)** — base URL for shareable guest links.
 
 In the add-on the wizard is a single optional step (public URL).
-Setup is complete once HA is configured; the public URL stays optional.
+Setup is complete once HA is configured (standalone: plus the local account
+exists) and the wizard has been seen; the public URL stays optional.
+
+Local development shortcut: `bun run dev:seed` seeds the dev database
+(local account if none exists, dummy unreachable HA, sample doors/guests)
+so `bun run dev:web` skips the wizard for browsing. See README → Development.
 
 Precedence: an explicit value in the environment (e.g. `EXTERNAL_URL`
 for standalone deployments) wins; the SQLite `config` table (`ha_url`,
@@ -128,6 +136,19 @@ updating, a previous Configuration-tab value is lost — open the console
 and the setup wizard will ask for the URL again (or set it later in
 Ajustes). Standalone deployments can still override it with the
 `EXTERNAL_URL` environment variable.
+
+## Programmatic API (v1)
+
+Tokens are created/revoked in the console's **API** view (shown
+once, SHA-256 hash stored, `read`/`write` scopes). The token API mirrors
+the console operations: list/create guests, activate/deactivate
+(`PATCH /api/v1/guests/{slug}` with `{"active": …}`), regenerate links,
+devices, activity and status. Interactive Scalar docs: **Documentación
+API** at the bottom of the drawer (embedded in the console) or standalone
+at `/docs`; the OpenAPI document is served at `/api/v1/openapi.json`.
+Details and curl examples: README → "Programmatic API (v1)". An MCP
+server for AI clients lives at `/api/mcp` (console **MCP** page: endpoint,
+tool catalogue and connection snippets; same tokens/scopes).
 
 ## Notes
 

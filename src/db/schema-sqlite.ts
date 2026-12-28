@@ -78,6 +78,20 @@ export const localAccounts = sqliteTable("local_accounts", {
   createdAt: text("created_at").notNull().default(sql`(datetime('now'))`),
 });
 
+// API tokens for programmatic access (Home Assistant integration, scripts):
+// only the SHA-256 hash of the plaintext token is stored (never reversible);
+// `prefix` keeps the first characters for display in the admin UI.
+export const apiTokens = sqliteTable("api_tokens", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  name: text("name").notNull(),
+  tokenHash: text("token_hash").notNull().unique(),
+  prefix: text("prefix").notNull(),
+  scope: text("scope").notNull().default("read"),
+  createdAt: text("created_at").notNull().default(sql`(datetime('now'))`),
+  lastUsedAt: text("last_used_at"),
+  revokedAt: text("revoked_at"),
+});
+
 export const guestDevices = sqliteTable("guest_devices", {
   id: integer("id").primaryKey({ autoIncrement: true }),
   guestSlug: text("guest_slug").notNull(),

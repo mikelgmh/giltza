@@ -102,8 +102,10 @@ bunx semantic-release --dry-run
   persistent storage is `/data`.
 - **Admin APIs** must go through the Supervisor/Ingress check
   (`src/shared/admin-auth.ts`).
-- **i18n:** web dictionaries live in `src/web/i18n/` (`es.json`/`en.json`,
-  always in lockstep).
+- **i18n:** web dictionaries live in `src/web/i18n/` (nine languages:
+  `es` source + `en`/`pt`/`it`/`fr`/`de`/`eu`/`zh`/`ja`, key parity
+  enforced by tests). API changes also update `src/shared/openapi.ts`
+  (served at `/api/v1/openapi.json`, rendered at `/docs`).
 - Don't commit `.env`, `*.sqlite*`, `dist/`, or `coverage/` (see
   `.gitignore`). Local SQLite journals (`bot.sqlite-shm/-wal`) and
   `.vscode/` are safe to delete before committing.

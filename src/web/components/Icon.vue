@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import activity from "lucide-static/icons/activity.svg?raw";
+import bot from "lucide-static/icons/bot.svg?raw";
 import house from "lucide-static/icons/house.svg?raw";
 import calendarDays from "lucide-static/icons/calendar-days.svg?raw";
 import arrowDownRight from "lucide-static/icons/arrow-down-right.svg?raw";
@@ -60,6 +61,7 @@ const sources: Record<string, string> = {
   activity,
   "arrow-down-right": arrowDownRight,
   "arrow-up-right": arrowUpRight,
+  bot,
   check,
   "chevron-down": chevronDown,
   house,

@@ -74,6 +74,20 @@ export const localAccounts = pgTable("local_accounts", {
   createdAt: text("created_at").notNull().default(sql`TO_CHAR(NOW(), 'YYYY-MM-DD HH24:MI:SS')`),
 });
 
+// API tokens for programmatic access (Home Assistant integration, scripts):
+// only the SHA-256 hash of the plaintext token is stored (never reversible);
+// `prefix` keeps the first characters for display in the admin UI.
+export const apiTokens = pgTable("api_tokens", {
+  id: serial("id").primaryKey(),
+  name: text("name").notNull(),
+  tokenHash: text("token_hash").notNull().unique(),
+  prefix: text("prefix").notNull(),
+  scope: text("scope").notNull().default("read"),
+  createdAt: text("created_at").notNull().default(sql`TO_CHAR(NOW(), 'YYYY-MM-DD HH24:MI:SS')`),
+  lastUsedAt: text("last_used_at"),
+  revokedAt: text("revoked_at"),
+});
+
 export const guestDevices = pgTable("guest_devices", {
   id: serial("id").primaryKey(),
   guestSlug: text("guest_slug").notNull(),
