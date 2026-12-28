@@ -1,3 +1,36 @@
+# [2.35.0](https://github.com/mikelgmh/giltza/compare/v2.34.3...v2.35.0) (2026-12-28)
+
+
+### Bug Fixes
+
+* **api:** cap API request bodies at 64 KiB and bound open fields ([3baab93](https://github.com/mikelgmh/giltza/commit/3baab93dc7903bead657c61a2b5cf62f4a9ad072))
+* **api:** make first device and passkey binds atomic per slug ([264be76](https://github.com/mikelgmh/giltza/commit/264be7651e4bf54c2614dc9bfab37e42aae6fa6d))
+* **api:** require hard-to-guess custom guest slugs ([24ba428](https://github.com/mikelgmh/giltza/commit/24ba4283ee439ec2f16a9c5017b1a8acd446144d))
+* **auth:** bind dev-admin bypass to effective loopback and drop add-on loopback-ingress trust ([05ad85a](https://github.com/mikelgmh/giltza/commit/05ad85a358bd275a695cd0e29e1dba9400f59531))
+* **auth:** block public first-account claim and weak session secrets ([8ac05f8](https://github.com/mikelgmh/giltza/commit/8ac05f8b85f966023730f069f06d694f29d2fb65))
+* **ci:** repair Dependabot config and add bun audit gate to tests ([1eac561](https://github.com/mikelgmh/giltza/commit/1eac5617d1e2202098326d20aa00e94b9fe6458d)), closes [hi#or-above](https://github.com/hi/issues/or-above)
+* **db:** fail fast on init failure and bound SQLite busy waits ([26f703c](https://github.com/mikelgmh/giltza/commit/26f703cae3b09fe2d9427eef58c96d7cbb251c0d))
+* **db:** order access logs deterministically to end same-second flakes ([7fb64de](https://github.com/mikelgmh/giltza/commit/7fb64de06a81b21f482b60b538c174b881e760bb))
+* **db:** redact database credentials from logs and align schema defaults ([c1f06dc](https://github.com/mikelgmh/giltza/commit/c1f06dcb4f38a10789d36aa5f805fc98d2f84e8c))
+* **deps:** bump astro to 7.5.4 and force patched transitive versions ([f3b0d27](https://github.com/mikelgmh/giltza/commit/f3b0d2736b17ed176117ff6eb86d50e26b2f345c))
+* **docker:** publish 8099 in compose and clarify pg profile ([4825ea0](https://github.com/mikelgmh/giltza/commit/4825ea0c9a9df0b27afe5cd3eb98bf8012af71d2))
+* **e2e:** foreground dev server and align change-password spec ([4027e0b](https://github.com/mikelgmh/giltza/commit/4027e0b3af23000048ff62e0b2834d2bf9f39335))
+* **guests:** validate schedules on save and fail closed on invalid stored schedules ([b712757](https://github.com/mikelgmh/giltza/commit/b712757d332d26548a7b46449fb1d00fe784a3ba))
+* **run:** supervise web and cron, forward TERM/INT with bounded drain ([25608ff](https://github.com/mikelgmh/giltza/commit/25608ff72daf60fdfe28f5ee5e0b00b2f64e5cfd))
+* **web:** accessibility fixes for guest doors, modals and drawer (T24) ([db12813](https://github.com/mikelgmh/giltza/commit/db128133ec71207167f7aea0aec4e0bb352c093c))
+
+
+### Features
+
+* **api:** harden API tokens (T16) ([c0fd53f](https://github.com/mikelgmh/giltza/commit/c0fd53f5287d12a79792be78cc23482af867a4b7))
+* **cron:** overlap guard and persisted heartbeat for expiry ticks ([7546fb1](https://github.com/mikelgmh/giltza/commit/7546fb159fa2b9d01e08d167c3bbd83068dfe61a))
+* **db:** persist open idempotency records and add readiness ping ([032f158](https://github.com/mikelgmh/giltza/commit/032f158f48c380d7e8908264e57fb0c1d1e934db))
+* **open:** Idempotency-Key replay with conflict detection inside the guest+entity lock ([f6ce291](https://github.com/mikelgmh/giltza/commit/f6ce291d1e527a80a07dfc970a93afdddf98ffb3))
+* **status:** authenticated readiness from DB ping, cron heartbeat and HA probe ([b2d1a72](https://github.com/mikelgmh/giltza/commit/b2d1a7249e452b103474e13b36aee295ffb49a3b))
+* **web:** add security headers and effective-URL HSTS (T12, T13) ([e43d189](https://github.com/mikelgmh/giltza/commit/e43d18910ce779ffc003e21b471390146cce241f))
+* **web:** per-tap idempotency key, aligned open timeout and check-your-door state ([8dd2b20](https://github.com/mikelgmh/giltza/commit/8dd2b20dfd38feea65563bc3c13396f5c613d71b))
+* **web:** warn single-instance deployment in setup wizard ([368f26c](https://github.com/mikelgmh/giltza/commit/368f26c0672b839a64af8604fdbad685515e45f5))
+
 ## [2.34.3](https://github.com/mikelgmh/giltza/compare/v2.34.2...v2.34.3) (2026-12-28)
 
 
