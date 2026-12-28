@@ -11,6 +11,7 @@ import {
   type SetupValues,
   type EffectiveConfig,
 } from "@/shared/setup";
+import { invalidateEffectiveHttpsCache } from "@/shared/security-headers";
 
 async function localAccountSet(): Promise<boolean> {
   return hasLocalAccount().catch(() => false);
@@ -192,6 +193,9 @@ export const PUT: APIRoute = async ({ request, cookies, clientAddress }) => {
   }
   if (value.externalUrl !== undefined) {
     await setConfig("external_url", value.externalUrl);
+    // T13: the middleware HSTS decision follows the effective URL and is
+    // cached for 60s — drop the cache so this save applies immediately.
+    invalidateEffectiveHttpsCache();
   }
   if (value.trustedProxies !== undefined) {
     await setConfig("trusted_proxies", value.trustedProxies);
