@@ -43,7 +43,8 @@ export const guests = pgTable("guests", {
   active: integer("active").notNull().default(1),
   allowMultiDevice: integer("allow_multi_device").notNull().default(0),
   requirePasskey: integer("require_passkey").notNull().default(0),
-  requirePasskeyToOpen: integer("require_passkey_to_open").notNull().default(0),
+  // Default 1 mirrors the boot DDL in connection.ts (see schema-sqlite).
+  requirePasskeyToOpen: integer("require_passkey_to_open").notNull().default(1),
   passwordHash: text("password_hash"),
   geoLat: real("geo_lat"),
   geoLng: real("geo_lng"),

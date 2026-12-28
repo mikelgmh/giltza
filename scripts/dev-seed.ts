@@ -24,10 +24,11 @@ if (process.env.SUPERVISOR_TOKEN) {
 }
 
 const db = await import("@/db");
-const { DATABASE_URL } = await import("@/env");
+const { DATABASE_URL, DATABASE_PROVIDER, formatDatabaseTarget } = await import("@/env");
 const { computeGuestExpiry } = await import("@/shared/giltza");
 
-console.log(`[dev-seed] database: ${DATABASE_URL}`);
+// T11: never log the raw connection URL (it may carry credentials).
+console.log(`[dev-seed] database: ${formatDatabaseTarget(DATABASE_PROVIDER, DATABASE_URL)}`);
 
 // ── Local admin account (singleton) ──────────────────────────────────────────
 if (await db.hasLocalAccount()) {

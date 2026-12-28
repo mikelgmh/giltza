@@ -49,8 +49,9 @@ export const guests = sqliteTable("guests", {
   requirePasskey: integer("require_passkey").notNull().default(0),
   // Only meaningful when requirePasskey is on: 1 = every opening needs a
   // WebAuthn assertion; 0 = passkey only proves enrollment/linking and
-  // openings authorize with the deviceKey bound at link time.
-  requirePasskeyToOpen: integer("require_passkey_to_open").notNull().default(0),
+  // openings authorize with the deviceKey bound at link time. Default 1
+  // mirrors the boot DDL in connection.ts (T20 drift test pins the parity).
+  requirePasskeyToOpen: integer("require_passkey_to_open").notNull().default(1),
   passwordHash: text("password_hash"),
   geoLat: real("geo_lat"),
   geoLng: real("geo_lng"),

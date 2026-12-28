@@ -41,6 +41,40 @@ export const HA_URL = process.env.HA_URL ?? (isAddon() ? "http://supervisor/core
 export const HA_TOKEN = process.env.HA_TOKEN ?? process.env.SUPERVISOR_TOKEN ?? "";
 export const DATABASE_PROVIDER = process.env.DATABASE_PROVIDER ?? "sqlite";
 export const DATABASE_URL = defaultDbUrl();
+
+/**
+ * T11: log-safe rendering of a database target. Never emits userinfo
+ * (username/password), query parameters or fragments — those can carry
+ * secrets (`?password=…`, `sslmode`, …). Postgres renders as
+ * `host[:port]/dbname` exactly as parsed; sqlite paths and `:memory:`
+ * carry no credentials and pass through unchanged. Anything URL-shaped
+ * that cannot be parsed is never echoed back.
+ */
+export function redactDatabaseUrl(url: string): string {
+  const raw = String(url ?? "").trim();
+  if (!raw) return "(none)";
+  let parsed: URL;
+  try {
+    parsed = new URL(raw);
+  } catch {
+    return raw.includes("://") ? "(unparseable database url)" : raw;
+  }
+  const scheme = parsed.protocol.replace(/:+$/, "").toLowerCase();
+  if (scheme === "postgres" || scheme === "postgresql") {
+    if (parsed.host) return `${parsed.host}${parsed.pathname}`;
+    return parsed.pathname && parsed.pathname !== "/" ? `(no host)${parsed.pathname}` : "(no host)";
+  }
+  if (scheme === "file") {
+    return parsed.pathname || "(no path)";
+  }
+  if (parsed.host) return `${parsed.host}${parsed.pathname}`;
+  return parsed.pathname || "(unparseable database url)";
+}
+
+/** T11: `provider — target` for boot logs, with the target redacted. */
+export function formatDatabaseTarget(provider: string, url: string): string {
+  return `${provider} — ${redactDatabaseUrl(url)}`;
+}
 /**
  * Static secret from the environment. Empty when unset so the server can
  * fall back to the persisted `session_secret` row in the DB (generated on

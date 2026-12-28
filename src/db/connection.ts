@@ -1,6 +1,6 @@
 import { sql, eq } from "drizzle-orm";
 import type { Dialect, NowSql } from "./types";
-import { DATABASE_PROVIDER, DATABASE_URL } from "@/env";
+import { DATABASE_PROVIDER, DATABASE_URL, formatDatabaseTarget, redactDatabaseUrl } from "@/env";
 
 type DrizzleDb = Awaited<ReturnType<typeof createDb>>;
 
@@ -117,14 +117,14 @@ export async function runLegacyCleanup(handle?: any): Promise<void> {
 }
 
 /**
- * Best-effort column migration that stays LOUD when it fails. A silent
- * `catch {}` here once hid a readonly database for a whole release cycle:
- * every ALTER failed, `guest_entities.reset_policy` was never created, and
- * the console 500'd with "no such column" far away from the real cause.
- */
-/**
- * "Column already there" is the happy path on fresh installs (CREATE TABLE
- * already includes it): only real failures deserve a log line.
+ * Boot ALTERs are STRICT (T20; B02/T5 precedent): "column already there" is
+ * the happy path on fresh installs (CREATE TABLE already includes it) and on
+ * idempotent re-boots, so only that error is tolerated. Every other failure
+ * aborts init — a silent `catch {}` here once hid a readonly database for a
+ * whole release cycle: every ALTER failed, `guest_entities.reset_policy`
+ * was never created, and the console 500'd with "no such column" far away
+ * from the real cause. Booting half-migrated only moves the failure to a
+ * distant 500, so a non-benign failure is loud AND fatal.
  */
 function isBenignMigrationError(e: unknown): boolean {
   let cur: unknown = e;
@@ -133,10 +133,22 @@ function isBenignMigrationError(e: unknown): boolean {
       cur instanceof Error
         ? `${cur.message} ${(cur as { code?: unknown }).code ?? ""}`
         : String(cur);
-    if (/duplicate column|already exists/i.test(msg)) return true;
+    // SQLite: "duplicate column name". Postgres: message "…already exists"
+    // plus SQLSTATE 42701 (duplicate_column) / 42P07 (duplicate_table).
+    if (/duplicate column|already exists|42701|42P07/i.test(msg)) return true;
     cur = cur instanceof Error ? (cur as { cause?: unknown }).cause : null;
   }
   return false;
+}
+
+function requiredMigrationError(label: string, e: unknown): Error {
+  const msg = e instanceof Error ? e.message : String(e);
+  console.error(
+    `[db] FATAL: required schema migration "${label}" failed (${msg}). ` +
+      `Refusing to start with a partially migrated schema. Fix the database ` +
+      `permissions/availability and restart.`,
+  );
+  return e instanceof Error ? e : new Error(msg);
 }
 
 function addColumn(label: string, run: () => void): void {
@@ -144,9 +156,7 @@ function addColumn(label: string, run: () => void): void {
     run();
   } catch (e) {
     if (isBenignMigrationError(e)) return;
-    console.warn(
-      `[db] schema migration "${label}" failed (${e instanceof Error ? e.message : String(e)}); continuing with existing schema.`,
-    );
+    throw requiredMigrationError(label, e);
   }
 }
 
@@ -155,45 +165,18 @@ async function addColumnAsync(label: string, run: () => Promise<void>): Promise<
     await run();
   } catch (e) {
     if (isBenignMigrationError(e)) return;
-    console.warn(
-      `[db] schema migration "${label}" failed (${e instanceof Error ? e.message : String(e)}); continuing with existing schema.`,
-    );
-  }
-}
-
-/**
- * B02: audit columns (access_log.error_code / device_label) are NOT optional:
- * every guest-open insert writes them, so booting without them would only
- * move the failure to a distant "no such column" 500. A non-benign failure
- * here is therefore loud AND fatal — never a silent continue.
- */
-function requiredMigrationError(label: string, e: unknown): Error {
-  const msg = e instanceof Error ? e.message : String(e);
-  console.error(
-    `[db] FATAL: required schema migration "${label}" failed (${msg}). ` +
-      `The audit columns are mandatory (B01/B02); refusing to start with a ` +
-      `schema that cannot record access attempts. Fix the database ` +
-      `permissions/availability and restart.`,
-  );
-  return e instanceof Error ? e : new Error(msg);
-}
-
-function addColumnStrict(label: string, run: () => void): void {
-  try {
-    run();
-  } catch (e) {
-    if (isBenignMigrationError(e)) return;
     throw requiredMigrationError(label, e);
   }
+}
+
+/** Explicit call-site intent for mandatory columns; same strictness as
+ *  addColumn since T20 (audit columns B01/B02 set the precedent). */
+function addColumnStrict(label: string, run: () => void): void {
+  addColumn(label, run);
 }
 
 async function addColumnStrictAsync(label: string, run: () => Promise<void>): Promise<void> {
-  try {
-    await run();
-  } catch (e) {
-    if (isBenignMigrationError(e)) return;
-    throw requiredMigrationError(label, e);
-  }
+  await addColumnAsync(label, run);
 }
 
 /**
@@ -213,7 +196,7 @@ function probeWritable(db: { run(stmt: unknown): void }, url: string): void {
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e);
     console.error(
-      `[db] FATAL: database "${url}" is not writable (${msg}). ` +
+      `[db] FATAL: database "${redactDatabaseUrl(url)}" is not writable (${msg}). ` +
         `Migrations were skipped (expect "no such column" errors) and every write will fail. ` +
         `Fix the file ownership/permissions so the app user can write it, then restart. ` +
         `Refusing to start with a partially migrated schema.`,
@@ -563,18 +546,28 @@ async function init() {
     /* best effort: verifyLocalAccount still warms lazily on first use */
   }
 
-  console.log(`🗄️  Database: ${prov} — ${url}`);
+  console.log(`🗄️  Database: ${formatDatabaseTarget(prov, url)}`);
 }
 
 let _ready: Promise<void>;
 
 let _initError: Error | undefined;
 
+/** T11: driver errors must never echo the connection string (userinfo,
+ *  password or query secrets) into the log. */
+function scrubDatabaseSecrets(text: string): string {
+  let out = text;
+  if (DATABASE_URL) out = out.split(DATABASE_URL).join(redactDatabaseUrl(DATABASE_URL));
+  out = out.replace(/postgres(?:ql)?:\/\/[^\s"'`]+/gi, (m) => redactDatabaseUrl(m));
+  return out;
+}
+
 function startInit(): void {
   _initError = undefined;
   _ready = init().catch((err) => {
     _initError = err instanceof Error ? err : new Error(String(err));
-    console.error("Database init failed:", err);
+    const detail = err instanceof Error ? (err.stack ?? err.message) : String(err);
+    console.error("Database init failed:", scrubDatabaseSecrets(detail));
   });
 }
 
