@@ -7,7 +7,7 @@ import SetupWizard from "./SetupWizard.vue";
 import type { SetupValues } from "@/shared/setup";
 import { apiUrl, guestUrl } from "../lib/api";
 import { checkPublicHealth, PUBLIC_HEALTH_DOC_URL, type PublicHealthState } from "../lib/public-health";
-import { useI18n } from "../lib/i18n";
+import { useI18n, LANGUAGE_OPTIONS, type Lang } from "../lib/i18n";
 import { formatExpiryLabel } from "../lib/expiry-label";
 import { codedError, errorText } from "../lib/errors";
 import { presentDevice } from "../lib/device-presentation";
@@ -41,6 +41,20 @@ import { isStrongGuestPassword } from "@/shared/guest-password";
 import { isValidLocalPassword, isValidLocalUsername } from "@/shared/local-account";
 import { isValidTrustedProxies } from "@/shared/trusted-proxies";
 import GeoMapPicker from "./GeoMapPicker.vue";
+import { Button } from "./ui/button";
+import { Input } from "./ui/input";
+import { NativeSelect } from "./ui/native-select";
+import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from "./ui/select";
+import { Tooltip, TooltipTrigger, TooltipContent } from "./ui/tooltip";
+import { Badge } from "./ui/badge";
+import { Switch } from "./ui/switch";
+import { ToggleGroup, ToggleGroupItem } from "./ui/toggle-group";
+import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator } from "./ui/dropdown-menu";
+import { Breadcrumb, BreadcrumbList, BreadcrumbItem, BreadcrumbLink, BreadcrumbPage, BreadcrumbSeparator } from "./ui/breadcrumb";
+import { Separator } from "./ui/separator";
+import { Card, CardHeader, CardTitle, CardDescription, CardAction, CardFooter } from "./ui/card";
+import { Popover, PopoverAnchor, PopoverContent } from "./ui/popover";
+import { Command, CommandList, CommandEmpty, CommandGroup, CommandItem, CommandSeparator } from "./ui/command";
 
 type ScheduleMode = "once" | "daily" | "weekdays" | "custom";
 interface Schedule {
@@ -113,7 +127,7 @@ interface DiscoverCandidate {
 
 type ExpiryPreset = "24h" | "today22" | "7d" | "permanent" | "custom";
 type Filter = "all" | "active" | "expired" | "revoked";
-type View = "accesos" | "dispositivos" | "actividad" | "ajustes";
+type View = "inicio" | "accesos" | "dispositivos" | "actividad" | "datos" | "ajustes";
 
 const props = defineProps<{ entry?: "console" | "login" }>();
 /**
@@ -130,7 +144,7 @@ const props = defineProps<{ entry?: "console" | "login" }>();
  */
 const isLoginEntry = props.entry === "login";
 
-const { t, lang, toggleLang } = useI18n();
+const { t, lang, setLang } = useI18n();
 const logoUrl = computed(() => apiUrl("/giltza.svg"));
 
 const today = () => new Date().toLocaleDateString("en-CA");
@@ -343,6 +357,16 @@ const multiPasswordNeedsValue = computed(() => {
   if (person && Boolean(person.allowMultiDevice) && person.hasPassword) return false;
   return true;
 });
+const pwRules = computed(() =>
+  [
+    [t("c.form.pwRule8"), multiPassword.value.length >= 8],
+    [t("c.form.pwRuleUpper"), /\p{Lu}/u.test(multiPassword.value)],
+    [t("c.form.pwRuleLower"), /\p{Ll}/u.test(multiPassword.value)],
+    [t("c.form.pwRuleNumber"), /\d/.test(multiPassword.value)],
+    [t("c.form.pwRuleSymbol"), /[^\p{L}\d\s]/u.test(multiPassword.value)],
+    [t("c.form.pwRuleMatch"), !!multiPassword.value && multiPassword.value === multiPasswordConfirm.value],
+  ] as const,
+);
 const multiSummary = computed(() => {
   if (!allowMulti.value) return t("c.form.advMultiOff");
   // Resumen honesto (T6): activado sin contraseña puesta dice que falta;
@@ -439,7 +463,117 @@ onBeforeUnmount(() => {
   confirmTrap?.release();
 });
 const openMenuSlug = ref<string | null>(null);
-const view = ref<View>("accesos");
+const view = ref<View>("inicio");
+const sidebarCollapsed = ref(false);
+const searchOpen = ref(false);
+function onSearchShortcut(e: KeyboardEvent): void {
+  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+    e.preventDefault();
+    searchOpen.value = !searchOpen.value;
+    if (searchOpen.value) {
+      void nextTick(() => document.getElementById("global-search-input")?.focus());
+    }
+  }
+}
+onMounted(() => window.addEventListener("keydown", onSearchShortcut));
+onBeforeUnmount(() => window.removeEventListener("keydown", onSearchShortcut));
+
+const normSearch = (v: string) => v.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+const palettePeople = computed(() => {
+  const q = normSearch(query.value.trim());
+  return (q ? guests.value.filter((g) => normSearch(g.name).includes(q)) : guests.value).slice(0, 5);
+});
+const paletteDevices = computed(() => {
+  const q = normSearch(query.value.trim());
+  return (q ? devices.value.filter((d) => normSearch(`${d.name} ${d.entity_id}`).includes(q)) : devices.value).slice(0, 5);
+});
+interface PaletteLink { id: string; label: string; icon: string; run: () => void }
+const paletteLinks = computed<PaletteLink[]>(() => {
+  const links: PaletteLink[] = [
+    ...navItems.map((item) => ({ id: `ir-${item.id}`, label: t(item.labelKey), icon: item.icon, run: () => { searchOpen.value = false; setViewAndTop(item.id); } })),
+    { id: "accion-nuevo-acceso", label: t("c.newAccess"), icon: "plus", run: goToNewAccess },
+    { id: "accion-anadir-dispositivo", label: t("c.dev.add"), icon: "plus", run: goToAddDevice },
+  ];
+  if (showLocalSessionControls.value) {
+    links.push({ id: "accion-cambiar-contrasena", label: t("c.set.changePassword"), icon: "key-round", run: () => { searchOpen.value = false; setViewAndTop("ajustes"); } });
+  }
+  const q = normSearch(query.value.trim());
+  return (q ? links.filter((l) => normSearch(l.label).includes(q)) : links).slice(0, 5);
+});
+const paletteFlat = computed<Array<{ id: string; run: () => void }>>(() => [
+  ...palettePeople.value.map((g) => ({ id: `persona-${g.slug}`, run: () => goToGuest(g) })),
+  ...paletteDevices.value.map((d) => ({ id: `dispositivo-${d.id}`, run: goToDevice })),
+  ...paletteLinks.value.map((l) => ({ id: l.id, run: l.run })),
+]);
+const highlightValue = ref<string | undefined>(undefined);
+watch(query, () => {
+  highlightValue.value = paletteFlat.value[0]?.id;
+});
+function onSearchKeydown(e: KeyboardEvent): void {
+  if (e.key === "Escape") {
+    searchOpen.value = false;
+    return;
+  }
+  if (!searchOpen.value && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
+    searchOpen.value = true;
+    return;
+  }
+  if (!searchOpen.value) return;
+  const ids = paletteFlat.value.map((a) => a.id);
+  if (!ids.length) return;
+  const idx = Math.max(0, ids.indexOf(highlightValue.value ?? ""));
+  if (e.key === "ArrowDown") {
+    e.preventDefault();
+    highlightValue.value = ids[(idx + 1) % ids.length];
+  } else if (e.key === "ArrowUp") {
+    e.preventDefault();
+    highlightValue.value = ids[(idx - 1 + ids.length) % ids.length];
+  } else if (e.key === "Enter") {
+    const action = paletteFlat.value.find((a) => a.id === highlightValue.value);
+    if (action) {
+      e.preventDefault();
+      action.run();
+    }
+  }
+}
+
+function goToGuest(g: Guest): void {
+  searchOpen.value = false;
+  setViewAndTop("accesos");
+  query.value = g.name;
+  openEdit(g);
+}
+function goToDevice(): void {
+  searchOpen.value = false;
+  setViewAndTop("dispositivos");
+}
+function goToNewAccess(): void {
+  searchOpen.value = false;
+  setViewAndTop("accesos");
+  openCreate();
+}
+function viewGuestActivity(g: Guest): void {
+  actPersonSlug.value = g.slug;
+  actQuery.value = "";
+  actSuccess.value = "all";
+  actFrom.value = "";
+  actTo.value = "";
+  setViewAndTop("actividad");
+  void refreshActivity();
+}
+
+function goToAddDevice(): void {
+  searchOpen.value = false;
+  setViewAndTop("dispositivos");
+  startDiscovery();
+}
+
+function toggleSidebar(): void {
+  sidebarCollapsed.value = !sidebarCollapsed.value;
+  try {
+    localStorage.setItem("giltza.sidebarCollapsed", sidebarCollapsed.value ? "1" : "0");
+  } catch { /* storage unavailable: collapse lasts for the session only */ }
+}
 const showDevicePicker = ref(false);
 const deviceSearch = ref("");
 const discoveredDevices = ref<DiscoverCandidate[] | null>(null);
@@ -512,16 +646,17 @@ const actNextPageBtn = ref<HTMLButtonElement | null>(null);
 /** Filters of the last applied load (numbered paging reuses them verbatim). */
 let actApplied: Omit<ActivityQueryParams, "limit" | "offset" | "format"> | null = null;
 
+const actPersonSlug = ref("");
 const actFilteredActive = computed(
-  () => actQuery.value.trim() !== "" || actSuccess.value !== "all" || actFrom.value !== "" || actTo.value !== "",
+  () => actQuery.value.trim() !== "" || actPersonSlug.value !== "" || actSuccess.value !== "all" || actFrom.value !== "" || actTo.value !== "",
 );
 
 function actParamsFromControls(): { params: Omit<ActivityQueryParams, "limit" | "offset" | "format">; unmatched: boolean } {
   const r = resolveActivitySearch(actQuery.value, guests.value, devices.value);
   return {
-    unmatched: r.status === "unmatched",
+    unmatched: !actPersonSlug.value && r.status === "unmatched",
     params: {
-      guestSlug: r.guestSlug,
+      guestSlug: actPersonSlug.value || r.guestSlug,
       entityId: r.entityId,
       success: actSuccess.value === "all" ? null : actSuccess.value === "true",
       from: actFrom.value || null,
@@ -1252,6 +1387,9 @@ function onSetupAddFirstDoor(): void {
 }
 
 onMounted(async () => {
+  try {
+    sidebarCollapsed.value = localStorage.getItem("giltza.sidebarCollapsed") === "1";
+  } catch { /* ignore */ }
   await loadSetup();
   prefillSettings();
   const { admin, needsLocalAccount, migrationSession } = await checkAuth();
@@ -1329,6 +1467,62 @@ const visibleGuests = computed(() =>
     const matchesFilter = matchesAccessFilter(resolveAccessStatus(guest), filter.value);
     return matchesSearch && matchesFilter;
   }),
+);
+
+/* Paginación cliente de la tabla de accesos (10/página): con 100+ personas
+ * la tabla completa hacía la vista inmanejable. Reset al buscar/filtrar. */
+const accessPageSize = ref(10);
+const accessPage = ref(1);
+const accessPages = computed(() => Math.max(1, Math.ceil(visibleGuests.value.length / accessPageSize.value)));
+const currentAccessPage = computed(() => Math.min(accessPage.value, accessPages.value));
+const pagedGuests = computed(() =>
+  visibleGuests.value.slice((currentAccessPage.value - 1) * accessPageSize.value, currentAccessPage.value * accessPageSize.value),
+);
+watch([query, filter], () => {
+  accessPage.value = 1;
+});
+
+/* Paginación de dispositivos vinculados en el editor (5/página, como el prototipo). */
+const BOUND_PAGE = 5;
+const boundPage = ref(1);
+const boundPages = computed(() => Math.max(1, Math.ceil((bindInfo.value?.devices.length ?? 0) / BOUND_PAGE)));
+const currentBoundPage = computed(() => Math.min(boundPage.value, boundPages.value));
+const pagedBoundDevices = computed(() =>
+  (bindInfo.value?.devices ?? []).slice((currentBoundPage.value - 1) * BOUND_PAGE, currentBoundPage.value * BOUND_PAGE),
+);
+watch(bindInfo, () => {
+  boundPage.value = 1;
+});
+
+/* Inicio: aperturas (solo éxitos) de los últimos 7 días desde la actividad cargada. */
+const weekBars = computed(() => {
+  const now = new Date();
+  const days: Array<{ label: string; n: number }> = [];
+  for (let i = 6; i >= 0; i--) {
+    const d = new Date(now);
+    d.setDate(now.getDate() - i);
+    const key = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+    const n = activity.value.filter((a) => Boolean(a.success) && a.createdAt?.startsWith(key)).length;
+    days.push({ label: weekdayLabels.value[(d.getDay() + 6) % 7] ?? "", n });
+  }
+  return days;
+});
+const weekMax = computed(() => Math.max(1, ...weekBars.value.map((b) => b.n)));
+
+/** Título corto para «Actividad reciente» del Inicio: quién abrió qué,
+ * con el nombre visible de la puerta (nunca el entity_id crudo si hay nombre). */
+function recentTitle(e: ActivityItem): string {
+  const door = e.doorName ?? devices.value.find((d) => d.entity_id === e.entityId)?.name ?? e.entityId;
+  return e.success ? t("c.m.openedBy", { name: e.guestName, door }) : t("c.m.failedBy", { name: e.guestName, door });
+}
+
+/* Paginación cliente de la tabla de dispositivos (10/página). */
+const devicesPageSize = ref(10);
+const devicesPage = ref(1);
+const devicesPages = computed(() => Math.max(1, Math.ceil(devices.value.length / devicesPageSize.value)));
+const currentDevicesPage = computed(() => Math.min(devicesPage.value, devicesPages.value));
+const pagedDevices = computed(() =>
+  devices.value.slice((currentDevicesPage.value - 1) * devicesPageSize.value, currentDevicesPage.value * devicesPageSize.value),
 );
 
 function initialsOf(fullName: string): string {
@@ -1492,9 +1686,10 @@ function openDuplicate(person: Guest): void {
 
 async function refreshBindInfo(slug: string): Promise<void> {
   try {
-    bindInfo.value = await api<{ count: number; firstBoundAt: string | null; devices: BoundDevice[] }>(
+    const data = await api<{ count: number; firstBoundAt: string | null; devices: BoundDevice[] }>(
       `/api/giltza/guests/${encodeURIComponent(slug)}/devices`,
     );
+    bindInfo.value = { ...data, devices: Array.isArray(data.devices) ? data.devices : [] };
   } catch {
     bindInfo.value = null;
   }
@@ -1691,6 +1886,36 @@ function geoValues(): { lat: number; lng: number; r: number } | null {
 }
 
 // Mapa (mapcn-vue): click/drag mueve el marcador; el círculo muestra el radio.
+/** Switch de puerta (prototipo): misma semántica que el checkbox anterior —
+ * deseleccionar borra límite/reset y su error para que no resuciten. */
+function toggleDoor(id: number, on: boolean): void {
+  selectedDevices.value = on ? [...selectedDevices.value, id] : selectedDevices.value.filter((x) => x !== id);
+  clearFormErr("devices");
+  if (!on) {
+    delete entityLimits.value[id];
+    delete entityResets.value[id];
+    clearFormErr("limit-" + id);
+  }
+}
+
+/** Caducidad personalizada como datetime-local único (prototipo), derivada
+ * del horario: mismo modelo (endDate+endTime) que usa expiryPresetForCustom. */
+const customUntil = computed({
+  get: () => (schedule.value.endDate ? `${schedule.value.endDate}T${schedule.value.endTime || "23:59"}` : ""),
+  set: (v: string) => {
+    const [d, tm] = (v || "").split("T");
+    schedule.value = { ...schedule.value, endDate: d || "", endTime: tm || "" };
+    clearFormErr("range");
+  },
+});
+
+function locateMe(): void {
+  navigator.geolocation.getCurrentPosition(
+    (pos) => onGeoPick({ lat: pos.coords.latitude, lng: pos.coords.longitude }),
+    () => showErrorNotice(t("c.form.geoLocateError")),
+  );
+}
+
 function onGeoPick(p: { lat: number; lng: number }): void {
   geoLat.value = String(p.lat);
   geoLng.value = String(p.lng);
@@ -2090,6 +2315,9 @@ function setViewAndTop(next: View) {
   view.value = next;
   showForm.value = false;
   editingSlug.value = null;
+  if (next === "datos") {
+    void refreshActivity();
+  }
   if (next === "ajustes") {
     void (async () => {
       await loadSetup();
@@ -2224,28 +2452,36 @@ const visibleDevices = computed(() =>
 const discRemaining = computed(() => availableDevices.value.length - DISC_PAGE);
 
 const navItems: Array<{ id: View; labelKey: string; icon: string }> = [
+  { id: "inicio", labelKey: "c.nav.inicio", icon: "house" },
   { id: "accesos", labelKey: "c.nav.access", icon: "users" },
   { id: "dispositivos", labelKey: "c.nav.devices", icon: "lock-keyhole" },
   { id: "actividad", labelKey: "c.nav.activity", icon: "activity" },
+  { id: "datos", labelKey: "c.nav.data", icon: "database" },
   { id: "ajustes", labelKey: "c.nav.settings", icon: "settings" },
 ];
 
 const titles = computed<Record<View, string>>(() => ({
+  inicio: t("c.title.inicio"),
   accesos: t("c.title.access"),
   dispositivos: t("c.title.devices"),
   actividad: t("c.title.activity"),
+  datos: t("c.title.data"),
   ajustes: t("c.title.settings"),
 }));
 const descriptions = computed<Record<View, string>>(() => ({
+  inicio: t("c.desc.inicio"),
   accesos: t("c.desc.access"),
   dispositivos: t("c.desc.devices"),
   actividad: t("c.desc.activity"),
+  datos: t("c.desc.data"),
   ajustes: t("c.desc.settings"),
 }));
 const eyebrows = computed<Record<View, string>>(() => ({
+  inicio: t("c.nav.inicio").toUpperCase(),
   accesos: t("c.eyebrow.access"),
   dispositivos: t("c.nav.devices").toUpperCase(),
   actividad: t("c.nav.activity").toUpperCase(),
+  datos: t("c.nav.data").toUpperCase(),
   ajustes: t("c.nav.settings").toUpperCase(),
 }));
 
@@ -2256,6 +2492,51 @@ const expiringToday = computed(() => {
   const day = today();
   return guests.value.filter((g) => guestActive(g) && g.expiresAt?.startsWith(day)).length;
 });
+
+/** Resumen para la página Datos: derivados de lo ya cargado (listas completas + status). */
+const dataSummary = computed(() => ({
+  guests: guests.value.length,
+  activeGuests: guests.value.filter(guestActive).length,
+  expiredGuests: guests.value.filter((g) => resolveAccessStatus(g) === "caducado").length,
+  revokedGuests: guests.value.filter((g) => resolveAccessStatus(g) === "revocado").length,
+  devices: devices.value.length,
+  totalEvents: actTotal.value ?? activity.value.length,
+  today: status.value?.counts.todayAccesses ?? 0,
+}));
+
+function downloadBlob(content: string, filename: string, type: string): void {
+  const url = URL.createObjectURL(new Blob([content], { type }));
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  showNotice(t("c.data.exported"));
+}
+const csvCell = (v: unknown): string => {
+  const str = String(v ?? "");
+  return /[",\n]/.test(str) ? `"${str.replaceAll('"', '""')}"` : str;
+};
+function exportGuestsCsv(): void {
+  const head = ["slug", "nombre", "relacion", "estado", "caducidad", "puertas"];
+  const rows = guests.value.map((g) => [
+    g.slug, g.name, relationLabel(g.relation), t(guestStatusMeta(g).labelKey), expiryLabel(g),
+    g.entities.map((e) => e.name).join("; "),
+  ].map(csvCell).join(","));
+  downloadBlob([head.join(","), ...rows].join("\n"), "giltza-personas.csv", "text/csv");
+}
+function exportDevicesCsv(): void {
+  const head = ["nombre", "entidad", "dominio", "servicio", "personas"];
+  const rows = devices.value.map((d) => [d.name, d.entity_id, d.domain, d.service, d.guestCount].map(csvCell).join(","));
+  downloadBlob([head.join(","), ...rows].join("\n"), "giltza-dispositivos.csv", "text/csv");
+}
+function exportAllJson(): void {
+  downloadBlob(
+    JSON.stringify({ exportedAt: new Date().toISOString(), guests: guests.value, devices: devices.value, activity: activity.value, status: status.value }, null, 2),
+    "giltza-datos.json",
+    "application/json",
+  );
+}
 
 function parseDbDate(value: string): Date | null {
   const d = new Date(value.includes("T") ? value : value.replace(" ", "T"));
@@ -2316,7 +2597,8 @@ function eventIconName(icon: string): string {
 function formatEventDate(value: string): string {
   const d = parseDbDate(value);
   if (!d) return value;
-  return d.toLocaleString(lang.value === "es" ? "es-ES" : "en-US", {
+  const locales: Record<string, string> = { es: "es-ES", en: "en-US", pt: "pt-PT", it: "it-IT", fr: "fr-FR", de: "de-DE", eu: "eu-ES", zh: "zh-CN", ja: "ja-JP" };
+  return d.toLocaleString(locales[lang.value] ?? "en-US", {
     day: "numeric",
     month: "short",
     hour: "2-digit",
@@ -2326,7 +2608,18 @@ function formatEventDate(value: string): string {
 
 const weekdaysEs = ["L", "M", "X", "J", "V", "S", "D"];
 const weekdaysEn = ["M", "T", "W", "T", "F", "S", "S"];
-const weekdayLabels = computed(() => (lang.value === "es" ? weekdaysEs : weekdaysEn));
+const WEEKDAYS: Record<string, string[]> = {
+  es: weekdaysEs,
+  en: weekdaysEn,
+  pt: ["S", "T", "Q", "Q", "S", "S", "D"],
+  it: ["L", "M", "M", "G", "V", "S", "D"],
+  fr: ["L", "M", "M", "J", "V", "S", "D"],
+  de: ["M", "D", "M", "D", "F", "S", "S"],
+  eu: ["Al", "Ar", "Az", "Og", "Or", "La", "Ig"],
+  zh: ["一", "二", "三", "四", "五", "六", "日"],
+  ja: ["月", "火", "水", "木", "金", "土", "日"],
+};
+const weekdayLabels = computed(() => WEEKDAYS[lang.value] ?? weekdaysEn);
 
 const relationOptions = [
   { value: "Visita", labelKey: "c.rel.visit" },
@@ -2359,57 +2652,57 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
 ];</script>
 
 <template>
-  <main class="shell">
+  <main class="shell flex min-h-dvh flex-col bg-background text-foreground md:flex-row">
     <template v-if="authState === 'checking'">
-      <section class="workspace">
+      <section class="workspace grid flex-1 place-items-center p-4">
         <div class="content">
-          <div class="empty-state">{{ t("c.n.loading") }}</div>
+          <div class="empty-state text-sm text-muted-foreground" role="status">{{ t("c.n.loading") }}</div>
         </div>
       </section>
     </template>
     <template v-else-if="authState === 'guest-home'">
-      <div class="guest-page">
-        <header class="guest-header">
-          <a class="brand" :href="apiUrl('/')" :aria-label="t('g.brand.home')"><img class="brand-logo" :src="logoUrl" alt="giltza" width="32" height="32" /><span>giltza<span class="brand-dot">.</span></span></a>
-          <span class="guest-nav-actions">
-            <span class="secure-label"><Icon name="shield-check" :size="15" /> {{ t("g.home.title") }}</span>
-            <a class="guest-login-link" :href="apiUrl('/login')">{{ t("g.home.login") }}</a>
+      <div class="guest-page flex min-h-dvh flex-1 flex-col bg-background">
+        <header class="mx-auto flex w-full max-w-md flex-wrap items-center justify-between gap-3 px-4 pt-5 pb-2">
+          <a class="brand flex items-center gap-2 text-lg font-semibold tracking-tight text-foreground no-underline" :href="apiUrl('/')" :aria-label="t('g.brand.home')"><img class="brand-logo size-8" :src="logoUrl" alt="giltza" width="32" height="32" /><span>giltza<span class="text-primary">.</span></span></a>
+          <span class="guest-nav-actions flex items-center gap-3">
+            <span class="secure-label inline-flex items-center gap-1.5 text-xs text-muted-foreground"><Icon name="shield-check" :size="15" /> {{ t("g.home.title") }}</span>
+            <Button as="a" variant="ghost" size="sm" class="guest-login-link" :href="apiUrl('/login')">{{ t("g.home.login") }}</Button>
           </span>
         </header>
-        <section class="guest-content">
-          <div class="guest-home-label"><span class="live-dot" /> {{ t("g.home.title") }}</div>
-          <h1>{{ t("g.home.title") }}</h1>
-          <p class="guest-lead">{{ t("g.home.lead") }}</p>
-          <div v-if="guestHomeLinks.length > 1" class="guest-card">
+        <section class="guest-content mx-auto grid w-full max-w-md flex-1 content-start gap-4 px-4 pt-6 pb-10">
+          <div class="guest-home-label flex items-center gap-2 text-xs font-medium tracking-wide text-muted-foreground uppercase"><span class="live-dot" /> {{ t("g.home.title") }}</div>
+          <h1 class="m-0 text-2xl font-semibold tracking-tight">{{ t("g.home.title") }}</h1>
+          <p class="guest-lead m-0 text-sm text-muted-foreground">{{ t("g.home.lead") }}</p>
+          <div v-if="guestHomeLinks.length > 1" class="guest-card grid gap-3 rounded-xl border bg-card p-5 shadow-xs">
             <div class="guest-card-head">
-              <span><strong>{{ t("g.home.choose") }}</strong></span>
+              <span><strong class="text-sm">{{ t("g.home.choose") }}</strong></span>
             </div>
-            <div class="guest-home-list">
-              <a v-for="link in guestHomeLinks" :key="link.slug" class="guest-link-item" :href="apiUrl(`/guest/${encodeURIComponent(link.slug)}`)">{{ link.name }}</a>
+            <div class="guest-home-list grid gap-2">
+              <a v-for="link in guestHomeLinks" :key="link.slug" class="guest-link-item flex items-center justify-between rounded-md border px-3 py-2.5 text-sm font-medium text-foreground no-underline transition-colors hover:bg-accent" :href="apiUrl(`/guest/${encodeURIComponent(link.slug)}`)">{{ link.name }}<Icon name="arrow-up-right" :size="14" /></a>
             </div>
           </div>
-          <p v-else-if="guestHomeLoaded" class="guest-note">{{ t("g.home.none") }}</p>
+          <p v-else-if="guestHomeLoaded" class="guest-note m-0 text-sm text-muted-foreground">{{ t("g.home.none") }}</p>
         </section>
       </div>
     </template>
     <template v-else-if="authState === 'login'">
-      <section class="workspace">
-        <div class="content">
-          <div class="view-panel login-panel">
-            <div class="view-panel-intro">
-              <span class="lock-icon"><Icon name="key-round" :size="18" /></span>
+      <section class="workspace grid flex-1 place-items-center p-4">
+        <div class="content w-full max-w-md">
+          <div class="view-panel login-panel rounded-2xl border bg-card shadow-sm">
+            <div class="view-panel-intro flex items-center gap-3 px-6 pt-6">
+              <span class="lock-icon soft grid size-11 shrink-0 place-items-center rounded-full"><Icon name="key-round" :size="18" /></span>
               <div>
-                <h1>{{ t("c.auth.title") }}</h1>
-                <p>{{ loginMode === "legacy-ha" ? t("c.auth.legacySub") : t("c.auth.sub") }}</p>
+                <h1 class="m-0 text-2xl font-semibold tracking-tight">{{ t("c.auth.title") }}</h1>
+                <p class="m-0 text-sm text-muted-foreground">{{ loginMode === "legacy-ha" ? t("c.auth.legacySub") : t("c.auth.sub") }}</p>
               </div>
             </div>
-            <div class="login-body">
+            <div class="login-body grid gap-4 px-6 pt-4 pb-6">
               <template v-if="loginMode === 'legacy-ha'">
-                <p v-if="setupStatus?.values.haUrl" class="login-note">
+                <p v-if="setupStatus?.values.haUrl" class="login-note m-0 flex items-start gap-2 rounded-lg bg-secondary p-3 text-xs text-secondary-foreground">
                   <Icon name="link-2" :size="14" /> {{ t("c.setup.haUrlLabel") }}: {{ setupStatus.values.haUrl }}
                 </p>
-                <label class="login-field">{{ t("c.setup.haTokenLabel") }}
-                  <input
+                <label class="login-field grid gap-1.5 text-sm font-medium">{{ t("c.setup.haTokenLabel") }}
+                  <Input
                     v-model="loginHaToken"
                     type="password"
                     autocomplete="current-password"
@@ -2419,8 +2712,8 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
                 </label>
               </template>
               <template v-else>
-                <label class="login-field">{{ t("c.auth.username") }}
-                  <input
+                <label class="login-field grid gap-1.5 text-sm font-medium">{{ t("c.auth.username") }}
+                  <Input
                     v-model="loginUsername"
                     type="text"
                     autocomplete="username"
@@ -2428,8 +2721,8 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
                     @keyup.enter="doLogin"
                   />
                 </label>
-                <label class="login-field">{{ t("c.auth.password") }}
-                  <input
+                <label class="login-field grid gap-1.5 text-sm font-medium">{{ t("c.auth.password") }}
+                  <Input
                     v-model="loginPassword"
                     type="password"
                     autocomplete="current-password"
@@ -2437,17 +2730,17 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
                   />
                 </label>
               </template>
-              <p v-if="notice" class="login-error" role="alert"><Icon name="x" :size="14" /> {{ notice }}</p>
+              <p v-if="notice" class="login-error m-0 flex items-center gap-1.5 text-sm text-destructive" role="alert"><Icon name="x" :size="14" /> {{ notice }}</p>
               <div class="login-actions">
-                <button
+                <Button
                   type="button"
-                  class="primary-button"
+                  class="primary-button w-full"
                   :disabled="loginBusy || !loginValid"
                   @click="doLogin"
                 >
                   <Icon name="key-round" :size="15" />
                   {{ loginBusy ? t("c.auth.loggingIn") : t("c.auth.login") }}
-                </button>
+                </Button>
               </div>
             </div>
           </div>
@@ -2455,19 +2748,19 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
       </section>
     </template>
     <template v-else-if="authState === 'create-account'">
-      <section class="workspace">
-        <div class="content">
-          <div class="view-panel login-panel">
-            <div class="view-panel-intro">
-              <span class="lock-icon"><Icon name="shield-check" :size="18" /></span>
+      <section class="workspace grid flex-1 place-items-center p-4">
+        <div class="content w-full max-w-md">
+          <div class="view-panel login-panel rounded-2xl border bg-card shadow-sm">
+            <div class="view-panel-intro flex items-center gap-3 px-6 pt-6">
+              <span class="lock-icon soft grid size-11 shrink-0 place-items-center rounded-full"><Icon name="shield-check" :size="18" /></span>
               <div>
-                <h1>{{ t("c.auth.createTitle") }}</h1>
-                <p>{{ t("c.auth.createSub") }}</p>
+                <h1 class="m-0 text-2xl font-semibold tracking-tight">{{ t("c.auth.createTitle") }}</h1>
+                <p class="m-0 text-sm text-muted-foreground">{{ t("c.auth.createSub") }}</p>
               </div>
             </div>
-            <div class="login-body">
-              <label class="login-field">{{ t("c.auth.username") }}
-                <input
+            <div class="login-body grid gap-4 px-6 pt-4 pb-6">
+              <label class="login-field grid gap-1.5 text-sm font-medium">{{ t("c.auth.username") }}
+                <Input
                   v-model="newUsername"
                   type="text"
                   autocomplete="username"
@@ -2475,9 +2768,9 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
                   @input="delete createErrors.localUsername"
                 />
               </label>
-              <p v-if="createErrors.localUsername" class="login-error" role="alert"><Icon name="x" :size="14" /> {{ createErrors.localUsername }}</p>
-              <label class="login-field">{{ t("c.auth.password") }}
-                <input
+              <p v-if="createErrors.localUsername" class="login-error m-0 flex items-center gap-1.5 text-sm text-destructive" role="alert"><Icon name="x" :size="14" /> {{ createErrors.localUsername }}</p>
+              <label class="login-field grid gap-1.5 text-sm font-medium">{{ t("c.auth.password") }}
+                <Input
                   v-model="newPassword"
                   type="password"
                   autocomplete="new-password"
@@ -2485,9 +2778,9 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
                   @keyup.enter="doCreateLocalAccount"
                 />
               </label>
-              <p v-if="createErrors.localPassword" class="login-error" role="alert"><Icon name="x" :size="14" /> {{ createErrors.localPassword }}</p>
-              <label class="login-field">{{ t("c.auth.confirmPassword") }}
-                <input
+              <p v-if="createErrors.localPassword" class="login-error m-0 flex items-center gap-1.5 text-sm text-destructive" role="alert"><Icon name="x" :size="14" /> {{ createErrors.localPassword }}</p>
+              <label class="login-field grid gap-1.5 text-sm font-medium">{{ t("c.auth.confirmPassword") }}
+                <Input
                   v-model="newPasswordConfirm"
                   type="password"
                   autocomplete="new-password"
@@ -2495,21 +2788,21 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
                   @keyup.enter="doCreateLocalAccount"
                 />
               </label>
-              <p v-if="createErrors.localPasswordConfirm" class="login-error" role="alert"><Icon name="x" :size="14" /> {{ createErrors.localPasswordConfirm }}</p>
-              <p class="login-note">
+              <p v-if="createErrors.localPasswordConfirm" class="login-error m-0 flex items-center gap-1.5 text-sm text-destructive" role="alert"><Icon name="x" :size="14" /> {{ createErrors.localPasswordConfirm }}</p>
+              <p class="login-note m-0 flex items-start gap-2 rounded-lg bg-secondary p-3 text-xs text-secondary-foreground">
                 <Icon name="key-round" :size="14" /> {{ t("c.setup.localNote") }}
               </p>
-              <p v-if="notice" class="login-error" role="alert"><Icon name="x" :size="14" /> {{ notice }}</p>
+              <p v-if="notice" class="login-error m-0 flex items-center gap-1.5 text-sm text-destructive" role="alert"><Icon name="x" :size="14" /> {{ notice }}</p>
               <div class="login-actions">
-                <button
+                <Button
                   type="button"
-                  class="primary-button"
+                  class="primary-button w-full"
                   :disabled="createBusy || !createValid"
                   @click="doCreateLocalAccount"
                 >
                   <Icon name="shield-check" :size="15" />
                   {{ createBusy ? t("c.auth.creating") : t("c.auth.createButton") }}
-                </button>
+                </Button>
               </div>
             </div>
           </div>
@@ -2517,65 +2810,215 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
       </section>
     </template>
     <template v-else>
-    <aside class="sidebar">
-      <button class="brand" type="button" :aria-label="t('c.brand.home')" @click="setViewAndTop('accesos')">
-        <img class="brand-logo" :src="logoUrl" alt="giltza" width="32" height="32" />
-        <span>giltza<span class="brand-dot">.</span></span>
-      </button>
-      <div class="side-label">{{ t("c.space") }}</div>
-      <nav class="nav-list" :aria-label="t('c.nav.mainLabel')">
-        <button
+    <aside class="sidebar shrink-0 p-2 pb-0 md:sticky md:top-0 md:h-dvh md:p-2">
+      <div :class="`flex w-full flex-col gap-2 rounded-xl border bg-card p-2 shadow-xs transition-[width] duration-200 md:h-full md:rounded-none md:border-0 md:shadow-none ${sidebarCollapsed ? 'md:w-[68px]' : 'md:w-60'}`">
+      <Button variant="ghost" class="brand gap-2 px-2 text-lg font-semibold tracking-tight" :class="sidebarCollapsed ? 'justify-center md:justify-center' : 'justify-start'" type="button" :aria-label="t('c.brand.home')" @click="setViewAndTop('inicio')">
+        <img class="brand-logo size-8 shrink-0" :src="logoUrl" alt="giltza" width="32" height="32" />
+        <span :class="sidebarCollapsed ? 'md:hidden' : ''">giltza<span class="text-primary">.</span></span>
+      </Button>
+      <div class="side-label hidden h-8 items-center px-2 text-xs font-medium text-muted-foreground md:flex" :class="sidebarCollapsed ? 'md:hidden' : ''">{{ t("c.space") }}</div>
+      <nav class="nav-list flex gap-1 overflow-x-auto md:flex-col" :aria-label="t('c.nav.mainLabel')">
+        <Button
           v-for="item in navItems"
           :key="item.id"
+          variant="ghost"
           type="button"
-          :class="`nav-item${view === item.id ? ' active' : ''}`"
+          :class="`nav-item h-8 shrink-0 px-2 text-sm ${sidebarCollapsed ? 'md:justify-center' : 'justify-start'} ${view === item.id ? 'bg-primary font-medium text-primary-foreground hover:bg-primary hover:text-primary-foreground' : 'text-muted-foreground hover:text-foreground'}`"
+          :aria-label="t(item.labelKey)"
           :aria-current="view === item.id ? 'page' : undefined"
           @click="setViewAndTop(item.id)"
         >
-          <Icon :name="item.icon" :size="17" />{{ t(item.labelKey) }}<span v-if="item.id === 'accesos'" class="nav-count">{{ activeCount }}</span>
-        </button>
+          <Icon :name="item.icon" :size="17" /><span :class="sidebarCollapsed ? 'md:hidden' : ''">{{ t(item.labelKey) }}</span><span v-if="item.id === 'accesos'" class="nav-count ml-auto rounded-full bg-secondary px-1.5 py-0.5 text-[11px] font-medium text-secondary-foreground tabular-nums" :class="[sidebarCollapsed ? 'md:hidden' : '', view === item.id ? 'bg-primary-foreground/20 text-primary-foreground' : '']">{{ activeCount }}</span>
+        </Button>
       </nav>
-      <div class="side-bottom">
-        <div class="connection">
-          <span class="live-dot" />
-          <div><strong>Home Assistant</strong><small>{{ haLine }}</small></div>
+      <div class="side-bottom mt-auto hidden gap-2 md:grid">
+        <div class="connection px-2 text-xs text-muted-foreground" :class="sidebarCollapsed ? 'md:hidden' : ''">
+          <strong class="block text-xs font-medium text-foreground">Home Assistant</strong>{{ haLine }}
         </div>
-        <div class="profile">
-          <div class="avatar avatar-owner"><Icon name="shield-check" :size="16" /></div>
-          <span><strong>{{ t("c.role.admin") }}</strong></span>
+        <DropdownMenu v-if="showLocalSessionControls">
+          <DropdownMenuTrigger as-child>
+            <button type="button" class="profile profile-button flex w-full items-center gap-2 rounded-lg p-2 text-left outline-none hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50" :class="sidebarCollapsed ? 'md:justify-center' : ''" :aria-label="t('c.role.admin')">
+              <span class="avatar avatar-owner soft size-8 shrink-0 rounded-lg"><Icon name="shield-check" :size="16" /></span>
+              <span class="grid min-w-0 flex-1 text-left text-sm leading-tight" :class="sidebarCollapsed ? 'md:hidden' : ''"><strong class="truncate font-medium">{{ t("c.role.admin") }}</strong><small class="truncate text-xs font-normal text-muted-foreground">{{ t("c.role.session") }}</small></span>
+              <Icon name="chevrons-up-down" :size="16" class="ml-auto shrink-0 text-muted-foreground" :class="sidebarCollapsed ? 'md:hidden' : ''" />
+            </button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent side="top" align="start" :side-offset="4" class="w-(--reka-dropdown-menu-trigger-width) min-w-56 rounded-lg">
+            <DropdownMenuLabel class="p-0 font-normal">
+              <div class="flex items-center gap-2 px-1 py-1.5 text-left text-sm">
+                <span class="avatar avatar-owner soft size-8 shrink-0 rounded-lg"><Icon name="shield-check" :size="16" /></span>
+                <div class="grid flex-1 text-left text-sm leading-tight">
+                  <span class="truncate font-medium">{{ t("c.role.admin") }}</span>
+                  <span class="text-muted-foreground truncate text-xs">{{ t("c.role.session") }}</span>
+                </div>
+              </div>
+            </DropdownMenuLabel>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem :disabled="loggingOut" @select="doLogout">
+              <Icon name="log-out" :size="16" />{{ t("c.auth.logout") }}
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+        <div v-else class="profile flex items-center gap-2 rounded-lg p-2" :class="sidebarCollapsed ? 'md:justify-center' : ''">
+          <div class="avatar avatar-owner soft size-8 shrink-0 rounded-lg"><Icon name="shield-check" :size="16" /></div>
+          <span class="grid min-w-0 flex-1 text-sm leading-tight" :class="sidebarCollapsed ? 'md:hidden' : ''"><strong class="truncate font-medium">{{ t("c.role.admin") }}</strong><small class="truncate text-xs font-normal text-muted-foreground">{{ t("c.role.session") }}</small></span>
         </div>
-        <button v-if="showLocalSessionControls" type="button" class="logout-button" :disabled="loggingOut" @click="doLogout">
-          <Icon name="log-out" :size="15" />{{ t("c.auth.logout") }}
-        </button>
+      </div>
       </div>
     </aside>
 
-    <section class="workspace">
-      <header class="topbar">
-        <div class="crumb"><strong>{{ titles[view] }}</strong></div>
-        <div class="top-actions">
-          <button v-if="showLocalSessionControls" type="button" class="logout-button logout-mobile" :disabled="loggingOut" @click="doLogout">
+    <section class="workspace @container/main mx-2 mb-2 mt-2 grid min-w-0 flex-1 grid-cols-[minmax(0,1fr)] content-start gap-4 rounded-xl border bg-background shadow-xs md:ml-0 md:mt-2">
+      <header class="topbar flex h-12 min-w-0 items-center gap-2 border-b border-border px-4 lg:px-6">
+        <Button variant="ghost" size="icon" class="hidden shrink-0 md:inline-flex -ml-1" type="button" :aria-label="t('c.nav.toggleSidebar')" @click="toggleSidebar">
+          <Icon name="panel-left" :size="18" />
+        </Button>
+        <Separator orientation="vertical" class="mx-1 hidden data-[orientation=vertical]:h-4 sm:block" />
+        <Breadcrumb>
+          <BreadcrumbList>
+            <BreadcrumbItem v-if="view !== 'inicio'" class="hidden md:inline-flex">
+              <BreadcrumbLink href="#" @click.prevent="setViewAndTop('inicio')">{{ t("c.nav.inicio") }}</BreadcrumbLink>
+            </BreadcrumbItem>
+            <BreadcrumbSeparator v-if="view !== 'inicio'" class="hidden md:flex" />
+            <BreadcrumbItem>
+              <BreadcrumbPage>{{ titles[view] }}</BreadcrumbPage>
+            </BreadcrumbItem>
+          </BreadcrumbList>
+        </Breadcrumb>
+        <div class="top-actions ml-auto flex items-center gap-2">
+          <div class="relative hidden w-56 sm:block lg:w-64">
+            <Popover v-model:open="searchOpen">
+              <span class="pointer-events-none absolute top-1/2 left-3 z-10 -translate-y-1/2 text-muted-foreground"><Icon name="search" :size="15" /></span>
+              <PopoverAnchor as-child>
+                <Input
+                  id="global-search-input"
+                  v-model="query"
+                  class="pl-9"
+                  :placeholder="t('c.search')"
+                  :aria-label="t('c.search')"
+                  aria-haspopup="listbox"
+                  :aria-expanded="searchOpen"
+                  @focus="searchOpen = true"
+                  @input="searchOpen = true"
+                  @keydown="onSearchKeydown"
+                />
+              </PopoverAnchor>
+              <PopoverContent align="start" :side-offset="6" class="w-[min(92vw,380px)] p-0">
+                <Command :search="query" :model-value="highlightValue" @update:model-value="(v: string) => (highlightValue = v)">
+                  <CommandList>
+                    <CommandEmpty>{{ t("c.searchEmpty") }}</CommandEmpty>
+                    <CommandGroup v-if="palettePeople.length" :heading="t('c.searchPeople')">
+                      <CommandItem v-for="g in palettePeople" :key="g.slug" :value="`persona-${g.slug}`" @select="goToGuest(g)">
+                        <span class="avatar soft size-7 shrink-0 text-xs">{{ initialsOf(g.name) }}</span>
+                        <span class="min-w-0 flex-1 truncate">{{ g.name }}</span>
+                        <small class="shrink-0 text-xs text-muted-foreground">{{ relationLabel(g.relation) }}</small>
+                      </CommandItem>
+                    </CommandGroup>
+                    <CommandSeparator v-if="palettePeople.length && paletteDevices.length" />
+                    <CommandGroup v-if="paletteDevices.length" :heading="t('c.searchDevices')">
+                      <CommandItem v-for="d in paletteDevices" :key="d.id" :value="`dispositivo-${d.id}`" @select="goToDevice()">
+                        <Icon name="lock-keyhole" :size="16" />
+                        <span class="min-w-0 flex-1 truncate">{{ d.name }}</span>
+                        <small class="shrink-0 text-xs text-muted-foreground">{{ d.domain }}</small>
+                      </CommandItem>
+                    </CommandGroup>
+                    <CommandSeparator v-if="palettePeople.length || paletteDevices.length" />
+                    <CommandGroup v-if="paletteLinks.length" :heading="t('c.searchGo')">
+                      <CommandItem v-for="l in paletteLinks" :key="l.id" :value="l.id" @select="l.run">
+                        <Icon :name="l.icon" :size="16" />
+                        <span>{{ l.label }}</span>
+                      </CommandItem>
+                    </CommandGroup>
+                  </CommandList>
+                </Command>
+              </PopoverContent>
+            </Popover>
+          </div>
+          <Button v-if="showLocalSessionControls" variant="ghost" type="button" class="logout-button logout-mobile h-11 md:hidden" :disabled="loggingOut" @click="doLogout">
             <Icon name="log-out" :size="16" /><span>{{ t("c.auth.logout") }}</span>
-          </button>
-          <button class="text-button" type="button" :title="t('c.lang.switch')" :aria-label="t('c.lang.switch')" @click="toggleLang">
-            {{ lang === "es" ? "EN" : "ES" }}
-          </button>
-          <button class="icon-button" type="button" :aria-label="t('c.help')" @click="showNotice(t('c.n.help'))">
-            <Icon name="circle-help" :size="18" />
-          </button>
+          </Button>
+          <Select :model-value="lang" @update:model-value="(v: string | number) => setLang(String(v) as Lang)">
+            <SelectTrigger class="h-8 w-[104px] text-xs sm:w-[124px]" :aria-label="t('c.lang.switch')">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem v-for="l in LANGUAGE_OPTIONS" :key="l.code" :value="l.code">{{ l.label }}</SelectItem>
+            </SelectContent>
+          </Select>
         </div>
       </header>
-      <div class="content">
-        <div class="page-heading">
+      <div class="content grid grid-cols-[minmax(0,1fr)] content-start gap-4 px-4 py-4 md:gap-6 md:py-6 lg:px-6">
+        <div class="page-heading flex flex-wrap items-start justify-between gap-3">
           <div>
-            <div class="eyebrow">{{ eyebrows[view] }}</div>
-            <h1>{{ titles[view] }}</h1>
-            <p>{{ descriptions[view] }}</p>
+            <h1 class="m-0 mt-1 text-3xl font-semibold tracking-tight">{{ titles[view] }}</h1>
+            <p class="m-0 mt-1 text-muted-foreground">{{ descriptions[view] }}</p>
           </div>
-          <button v-if="view === 'accesos'" class="primary-button" type="button" @click="openCreate">
+          <Button v-if="view === 'accesos' || view === 'inicio'" class="primary-button" type="button" @click="openCreate">
             <Icon name="plus" :size="17" /> {{ t("c.newAccess") }}
-          </button>
+          </Button>
         </div>
+
+        <template v-if="view === 'inicio'">
+          <div class="metrics grid grid-cols-1 gap-4 @xl/main:grid-cols-2 @5xl/main:grid-cols-3 *:data-[slot=card]:bg-gradient-to-t *:data-[slot=card]:from-primary/5 *:data-[slot=card]:to-card *:data-[slot=card]:shadow-xs">
+            <Card class="@container/card">
+              <CardHeader>
+                <CardDescription>{{ t("c.m.active") }}</CardDescription>
+                <CardTitle class="text-2xl font-semibold tabular-nums @[250px]/card:text-3xl">{{ activeCount }}</CardTitle>
+                <CardAction><Badge variant="outline"><Icon name="arrow-up-right" :size="14" /></Badge></CardAction>
+              </CardHeader>
+              <CardFooter class="flex-col items-start gap-1.5 text-sm">
+                <div class="line-clamp-1 flex gap-2 font-medium">{{ t("c.m.activeNote") }}</div>
+              </CardFooter>
+            </Card>
+            <Card class="@container/card">
+              <CardHeader>
+                <CardDescription>{{ t("c.m.expiring") }}</CardDescription>
+                <CardTitle class="text-2xl font-semibold tabular-nums @[250px]/card:text-3xl">{{ expiringToday }}</CardTitle>
+                <CardAction><Badge variant="outline"><Icon name="clock-3" :size="14" /></Badge></CardAction>
+              </CardHeader>
+              <CardFooter class="flex-col items-start gap-1.5 text-sm">
+                <div class="line-clamp-1 flex gap-2 font-medium">{{ t("c.m.expiringNote") }}</div>
+              </CardFooter>
+            </Card>
+            <Card class="@container/card">
+              <CardHeader>
+                <CardDescription>{{ t("c.m.last") }}</CardDescription>
+                <CardTitle class="text-2xl font-semibold tabular-nums @[250px]/card:text-3xl">{{ lastAccess ? lastAccess.label : t("c.m.lastNever") }}</CardTitle>
+                <CardAction><Badge variant="outline"><Icon name="arrow-down-right" :size="14" /></Badge></CardAction>
+              </CardHeader>
+              <CardFooter class="flex-col items-start gap-1.5 text-sm">
+                <div class="text-muted-foreground break-all">{{ lastAccess ? lastAccess.entity : t("c.m.lastNote") }}</div>
+              </CardFooter>
+            </Card>
+          </div>
+          <div class="grid gap-4 lg:grid-cols-3">
+            <div class="view-panel flex h-full flex-col overflow-hidden rounded-2xl border bg-card shadow-xs lg:col-span-2">
+              <div class="border-b p-4"><h2 class="m-0 text-sm font-medium">{{ t("c.m.chartTitle") }}</h2></div>
+              <div class="flex min-h-44 flex-1 items-end gap-3 p-4">
+                <div v-for="(bar, i) in weekBars" :key="i" class="flex h-full flex-1 flex-col items-center justify-end gap-1 text-xs text-muted-foreground">
+                  <span class="tabular-nums">{{ bar.n }}</span>
+                  <div class="w-full rounded-t-lg" :class="i === weekBars.length - 1 ? 'bg-primary' : 'soft'" :style="{ height: `max(4px, ${(bar.n / weekMax) * 100}%)` }" />
+                  <span>{{ bar.label }}</span>
+                </div>
+              </div>
+            </div>
+            <section class="view-panel flex flex-col overflow-hidden rounded-2xl border bg-card shadow-xs" :aria-label="t('c.m.recentTitle')">
+              <div class="border-b p-4"><h2 class="m-0 text-sm font-medium">{{ t("c.m.recentTitle") }}</h2></div>
+              <div v-if="activity.length > 0" class="event-list">
+                <article v-for="event in activity.slice(0, 5)" :key="event.id" class="event-row flex items-center gap-3 border-b px-4 py-3 text-sm last:border-0">
+                  <span class="event-icon soft grid size-9 shrink-0 place-items-center rounded-full"><Icon :name="eventIconName(eventIcon(Boolean(event.success)))" :size="17" /></span>
+                  <span class="event-copy grid min-w-0 flex-1">
+                    <strong class="break-words">{{ recentTitle(event) }}</strong>
+                    <small class="text-xs text-muted-foreground">{{ formatEventDate(event.createdAt) }}</small>
+                  </span>
+                </article>
+              </div>
+              <p v-else class="m-0 p-4 text-sm text-muted-foreground">{{ t("c.m.lastNever") }}</p>
+              <div class="mt-auto p-3">
+                <Button variant="ghost" size="sm" class="w-full" type="button" @click="setViewAndTop('actividad')"><Icon name="calendar-days" :size="14" />{{ t("c.m.viewAll") }}</Button>
+              </div>
+            </section>
+          </div>
+        </template>
 
         <template v-if="view === 'accesos'">
           <div v-if="pubState !== 'unknown'" :class="pubClass" class="login-note pub-banner" role="status">
@@ -2584,422 +3027,119 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
             <span class="pub-actions">
               <a
                 v-if="pubState !== 'ok' && pubState !== 'checking'"
-                class="pub-doc"
+                class="pub-doc font-medium underline underline-offset-4 hover:text-foreground"
                 :href="pubDocUrl"
                 target="_blank"
                 rel="noopener"
                 >{{ t("c.pub.doc") }}</a
               >
-              <button class="text-button" type="button" :disabled="pubState === 'checking'" @click="refreshPublicHealth">
+              <Button variant="ghost" size="sm" class="text-button" type="button" :disabled="pubState === 'checking'" @click="refreshPublicHealth">
                 {{ t("c.pub.retry") }}
-              </button>
+              </Button>
             </span>
           </div>
-          <div class="metrics">
-            <div class="metric">
-              <span>{{ t("c.m.active") }}</span>
-              <div>
-                <strong>{{ activeCount }}</strong>
-                <span class="metric-note"><Icon name="arrow-up-right" :size="13" /> {{ t("c.m.activeNote") }}</span>
-              </div>
-            </div>
-            <div class="metric">
-              <span>{{ t("c.m.expiring") }}</span>
-              <div>
-                <strong>{{ expiringToday }}</strong>
-                <span class="metric-note neutral-note"><Icon name="clock-3" :size="13" /> {{ t("c.m.expiringNote") }}</span>
-              </div>
-            </div>
-            <div class="metric">
-              <span>{{ t("c.m.last") }}</span>
-              <div>
-                <strong class="last-access">{{ lastAccess ? lastAccess.label : t("c.m.lastNever") }}</strong>
-                <span class="metric-note"><Icon name="arrow-down-right" :size="13" /> {{ lastAccess ? lastAccess.entity : t("c.m.lastNote") }}</span>
-              </div>
-            </div>
+          <div class="metrics grid grid-cols-1 gap-4 @xl/main:grid-cols-2 @5xl/main:grid-cols-3 *:data-[slot=card]:bg-gradient-to-t *:data-[slot=card]:from-primary/5 *:data-[slot=card]:to-card *:data-[slot=card]:shadow-xs">
+            <Card class="@container/card">
+              <CardHeader>
+                <CardDescription>{{ t("c.m.active") }}</CardDescription>
+                <CardTitle class="text-2xl font-semibold tabular-nums @[250px]/card:text-3xl">{{ activeCount }}</CardTitle>
+                <CardAction><Badge variant="outline"><Icon name="arrow-up-right" :size="14" /></Badge></CardAction>
+              </CardHeader>
+              <CardFooter class="flex-col items-start gap-1.5 text-sm">
+                <div class="line-clamp-1 flex gap-2 font-medium">{{ t("c.m.activeNote") }}</div>
+              </CardFooter>
+            </Card>
+            <Card class="@container/card">
+              <CardHeader>
+                <CardDescription>{{ t("c.m.expiring") }}</CardDescription>
+                <CardTitle class="text-2xl font-semibold tabular-nums @[250px]/card:text-3xl">{{ expiringToday }}</CardTitle>
+                <CardAction><Badge variant="outline"><Icon name="clock-3" :size="14" /></Badge></CardAction>
+              </CardHeader>
+              <CardFooter class="flex-col items-start gap-1.5 text-sm">
+                <div class="line-clamp-1 flex gap-2 font-medium">{{ t("c.m.expiringNote") }}</div>
+              </CardFooter>
+            </Card>
+            <Card class="@container/card">
+              <CardHeader>
+                <CardDescription>{{ t("c.m.last") }}</CardDescription>
+                <CardTitle class="text-2xl font-semibold tabular-nums @[250px]/card:text-3xl">{{ lastAccess ? lastAccess.label : t("c.m.lastNever") }}</CardTitle>
+                <CardAction><Badge variant="outline"><Icon name="arrow-down-right" :size="14" /></Badge></CardAction>
+              </CardHeader>
+              <CardFooter class="flex-col items-start gap-1.5 text-sm">
+                <div class="text-muted-foreground break-all">{{ lastAccess ? lastAccess.entity : t("c.m.lastNote") }}</div>
+              </CardFooter>
+            </Card>
           </div>
-          <section class="people-section" :aria-label="t('c.people.sectionLabel')">
-            <div class="section-heading">
+          <section class="people-section grid min-w-0 gap-4" :aria-label="t('c.people.sectionLabel')">
+            <div class="section-heading flex flex-wrap items-start justify-between gap-2">
               <div>
-                <h2>{{ t("c.people.title") }}</h2>
-                <p>{{ t("c.people.sub") }}</p>
+                <h2 class="m-0 text-lg font-semibold">{{ t("c.people.title") }}</h2>
+                <p class="m-0 text-sm text-muted-foreground">{{ t("c.people.sub") }}</p>
               </div>
-              <button class="subtle-button" type="button" @click="openCreate"><Icon name="plus" :size="16" /> {{ t("c.addPerson") }}</button>
+              <Button variant="outline" size="sm" class="subtle-button" type="button" @click="openCreate"><Icon name="plus" :size="16" /> {{ t("c.addPerson") }}</Button>
             </div>
-            <div v-if="showForm" class="qr-overlay form-overlay" @click.self="requestCloseForm">
-              <div ref="formDialogRef" tabindex="-1" class="qr-dialog form-dialog" role="dialog" aria-modal="true" :aria-label="isEditing ? t('c.form.editTitle') : t('c.form.title')">
-              <div class="create-heading form-header">
-                <div>
-                  <strong>{{ isEditing ? t("c.form.editTitle") : t("c.form.title") }}</strong>
-                  <p>{{ isEditing ? t("c.form.editSub") : t("c.form.sub") }}</p>
-                </div>
-                <button class="close-button" type="button" :aria-label="t('c.form.close')" @click="requestCloseForm"><Icon name="x" :size="18" /></button>
-              </div>
-              <div class="create-panel">
-              <div v-if="formErrorSummary.length > 0" class="form-error-summary" role="alert">
-                <strong>{{ t("c.form.errorsTitle", { n: formErrorSummary.length }) }}</strong>
-                <ul>
-                  <li v-for="entry in formErrorSummary" :key="entry.errKey">
-                    <a :href="`#${entry.fieldId}`" @click.prevent="focusFormError(entry.fieldId)">{{ entry.message }}</a>
-                  </li>
-                </ul>
-              </div>
-              <div class="form-grid">
-                <label><span class="field-label">{{ t("c.form.name") }} <span class="field-required">({{ t("c.form.required") }})</span></span><input id="guest-name-input" v-model="name" autofocus aria-required="true" :placeholder="t('c.form.namePh')" /></label>
-                <label><span class="field-label">{{ t("c.form.relation") }}</span>
-                  <select v-model="relation" :title="relationLabel(relation)">
-                    <option v-for="opt in relationOptions" :key="opt.value" :value="opt.value">{{ t(opt.labelKey) }}</option>
-                  </select>
-                </label>
-                <label><span class="field-label">{{ t("c.form.expiry") }}</span>
-                  <select v-model="expires" :title="t(expiryOptions.find((o) => o.value === expires)?.labelKey ?? '')">
-                    <option v-for="opt in expiryOptions" :key="opt.value" :value="opt.value">{{ t(opt.labelKey) }}</option>
-                  </select>
-                </label>
-                <section v-if="expires === 'custom'" class="adv-section form-schedule">
-                <h3 class="adv-heading"><button type="button" class="adv-toggle" :aria-expanded="advOpen.schedule" aria-controls="adv-schedule-body" @click="advOpen.schedule = !advOpen.schedule"><Icon name="chevron-down" :size="15" /><span>{{ t("c.sch.title") }}</span><span class="adv-summary">{{ scheduleSummary }}</span></button></h3>
-                <div v-if="advOpen.schedule" id="adv-schedule-body" class="schedule-panel">
-                <div class="schedule-heading"><strong>{{ t("c.sch.title") }}</strong><span>{{ t("c.sch.sub") }}</span></div>
-                <label class="schedule-mode"><span class="field-label">{{ t("c.sch.repeat") }}</span>
-                  <select :value="schedule.mode" :title="t({ once: 'c.sch.once', daily: 'c.sch.daily', weekdays: 'c.sch.weekdays', custom: 'c.sch.custom' }[schedule.mode])" @change="schedule = { ...schedule, mode: ($event.target as HTMLSelectElement).value as ScheduleMode }; clearFormErr('range'); clearFormErr('days')">
-                    <option value="once">{{ t("c.sch.once") }}</option>
-                    <option value="daily">{{ t("c.sch.daily") }}</option>
-                    <option value="weekdays">{{ t("c.sch.weekdays") }}</option>
-                    <option value="custom">{{ t("c.sch.custom") }}</option>
-                  </select>
-                </label>
-                <div v-if="schedule.mode === 'once'" class="schedule-fields">
-                  <label><span class="field-label">{{ t("c.sch.from") }}</span><input id="guest-sch-start-date" v-model="schedule.startDate" type="date" @input="clearFormErr('range')" /></label>
-                  <label><span class="field-label">{{ t("c.sch.at") }}</span><input id="guest-sch-start-time" v-model="schedule.startTime" type="time" @input="clearFormErr('range')" /></label>
-                  <label><span class="field-label">{{ t("c.sch.until") }}</span><input id="guest-sch-end-date" v-model="schedule.endDate" type="date" :aria-invalid="formErrs.range ? 'true' : undefined" :aria-describedby="formErrs.range ? 'guest-sch-range-error' : undefined" @input="clearFormErr('range')" /></label>
-                  <label><span class="field-label">{{ t("c.sch.at") }}</span><input id="guest-sch-end-time" v-model="schedule.endTime" type="time" @input="clearFormErr('range')" /></label>
-                </div>
-                <p v-if="schedule.mode === 'once' && formErrs.range" id="guest-sch-range-error" class="field-error" role="alert">{{ formErrs.range }}</p>
-                <template v-else>
-                  <div class="schedule-fields schedule-recurring">
-                    <label><span class="field-label">{{ t("c.sch.validFrom") }}</span><input v-model="schedule.startDate" type="date" /></label>
-                    <label><span class="field-label">{{ t("c.sch.untilOpt") }}</span><input v-model="schedule.endDate" type="date" /></label>
-                    <label><span class="field-label">{{ t("c.sch.from") }}</span><input v-model="schedule.startTime" type="time" /></label>
-                    <label><span class="field-label">{{ t("c.sch.until") }}</span><input v-model="schedule.endTime" type="time" /></label>
-                  </div>
-                  <div v-if="schedule.mode === 'custom'" id="guest-sch-days" tabindex="-1" class="weekday-picker" role="group" :aria-label="t('c.sch.daysLabel')" :aria-invalid="formErrs.days ? 'true' : undefined" :aria-describedby="formErrs.days ? 'guest-sch-days-error' : undefined">
-                    <button
-                      v-for="(day, index) in weekdayLabels"
-                      :key="day + index"
-                      type="button"
-                      :aria-pressed="schedule.days.includes(index)"
-                      :class="schedule.days.includes(index) ? 'weekday selected' : 'weekday'"
-                      @click="toggleDay(index)"
-                    >
-                      {{ day }}
-                    </button>
-                  </div>
-                  <p v-if="schedule.mode === 'custom' && formErrs.days" id="guest-sch-days-error" class="field-error" role="alert">{{ formErrs.days }}</p>
-                  <p class="schedule-hint">
-                    {{
-                      schedule.mode === "daily"
-                        ? t("c.sch.hintDaily")
-                        : schedule.mode === "weekdays"
-                          ? t("c.sch.hintWeekdays")
-                          : t("c.sch.hintCustom")
-                    }}
-                  </p>
-                </template>
-                </div>
-                </section>
-                <fieldset id="guest-devices" tabindex="-1" class="device-permission-field" :aria-invalid="formErrs.devices ? 'true' : undefined" :aria-describedby="formErrs.devices ? 'guest-devices-error' : undefined">
-                  <legend>
-                    <span>{{ t("c.form.devices") }}</span>
-                    <span class="devices-count">{{ t("c.form.devicesCount", { n: selectedDevices.length, total: devices.length }) }}</span>
-                  </legend>
-                  <div v-if="selectedDevices.length > 0" class="form-selected-chips">
-                    <span v-for="device in selectedDeviceList.slice(0, 3)" :key="device.id" class="selected-chip" :title="device.entity_id">{{ device.name }}</span>
-                    <span v-if="selectedDevices.length > 3" class="selected-chip selected-chip-more">{{ t("c.form.devicesMore", { n: selectedDevices.length - 3 }) }}</span>
-                  </div>
-                  <label v-if="devices.length > 8" class="search-box form-devices-search"><Icon name="search" :size="15" /><input id="guest-devices-search" v-model="formDeviceQuery" type="search" :placeholder="t('c.form.devicesSearchPh')" :aria-label="t('c.form.devicesSearch')" /></label>
-                  <p v-if="devices.length > 8 && formDeviceQuery.trim()" class="field-hint form-devices-matches" role="status">{{ t("c.form.devicesMatches", { n: filteredFormDevices.length, total: devices.length }) }}</p>
-                  <div class="device-choice-list device-choice-list--stack">
-                    <div
-                      v-for="device in filteredFormDevices"
-                      :key="device.id"
-                      :class="selectedDevices.includes(device.id) ? 'device-card selected' : 'device-card'"
-                    >
-                      <label class="device-choice">
-                        <input
-                          type="checkbox"
-                          :checked="selectedDevices.includes(device.id)"
-                          @change="
-                            (e) => {
-                              const checked = (e.target as HTMLInputElement).checked;
-                              selectedDevices = checked
-                                ? [...selectedDevices, device.id]
-                                : selectedDevices.filter((id) => id !== device.id);
-                              clearFormErr('devices');
-                              if (!checked) delete entityLimits[device.id];
-                              if (!checked) delete entityResets[device.id];
-                              // D: sin la puerta seleccionada, su error de límite viejo no debe reaparecer al reseleccionarla.
-                              if (!checked) clearFormErr('limit-' + device.id);
-                            }
-                          "
-                        />
-                        <span
-                          ><strong>{{ device.name }}</strong
-                          ><small :title="device.entity_id">{{ device.domain }}</small></span
-                        >
-                        <span
-                          v-if="String(entityLimits[device.id] ?? '').trim() !== ''"
-                          class="limit-badge"
-                          >{{ t("c.form.limitBadge", { n: String(entityLimits[device.id]).trim() }) }}</span
-                        >
-                      </label>
-                    </div>
-                  </div>
-                  <p v-if="devices.length > 0 && filteredFormDevices.length === 0" class="field-hint" role="status">{{ t("c.form.devicesNoMatch") }}</p>
-                  <p v-if="formErrs.devices" id="guest-devices-error" class="field-error" role="alert">{{ formErrs.devices }}</p>
-                  <div v-if="devices.length === 0">
-                    <button class="primary-button" type="button" @click="goAddDeviceFromForm">
-                      <Icon name="plus" :size="16" /> {{ t("c.dev.add") }}
-                    </button>
-                  </div>
-                  <small class="field-hint">{{ t("c.form.devicesHint") }}</small>
-                </fieldset>
-                <section class="adv-section form-schedule">
-                <h3 class="adv-heading"><button type="button" class="adv-toggle" :aria-expanded="advOpen.limits" aria-controls="adv-limits-body" @click="advOpen.limits = !advOpen.limits"><Icon name="chevron-down" :size="15" /><span>{{ t("c.form.advLimits") }}</span><span class="adv-summary">{{ limitsSummary }}</span></button></h3>
-                <div v-if="advOpen.limits" id="adv-limits-body">
-                  <p v-if="selectedDeviceList.length === 0" class="field-hint">{{ t("c.form.advLimitsHint") }}</p>
-                  <div v-else class="adv-limits-list">
-                  <div v-for="device in selectedDeviceList" :key="device.id" class="adv-limit-device">
-                    <strong>{{ device.name }}</strong>
-                      <div v-if="selectedDevices.includes(device.id)" class="device-limits">
-                        <label class="limit-item">
-                          <span class="limit-title">{{ t("c.form.limitLabel") }}</span>
-                          <input
-                            :id="`guest-limit-${device.id}`"
-                            v-model="entityLimits[device.id]"
-                            type="number"
-                            min="1"
-                            step="1"
-                            inputmode="numeric"
-                            :placeholder="t('c.form.limitPh')"
-                            :aria-label="`${device.name} — ${t('c.form.limitLabel')}`"
-                            :aria-invalid="formErrs['limit-' + device.id] ? 'true' : undefined"
-                            :aria-describedby="formErrs['limit-' + device.id] ? `guest-limit-${device.id}-error` : undefined"
-                            @input="clearFormErr('limit-' + device.id)"
-                          />
-                          <small>{{ t("c.form.limitHint") }}</small>
-                          <small v-if="formErrs['limit-' + device.id]" :id="`guest-limit-${device.id}-error`" class="field-error" role="alert">{{ formErrs['limit-' + device.id] }}</small>
-                        </label>
-                        <label class="limit-item">
-                          <span class="limit-title">{{ t("c.form.resetLabel") }}</span>
-                          <select
-                            :value="entityResets[device.id] ?? ''"
-                            @change="entityResets[device.id] = ($event.target as HTMLSelectElement).value"
-                            :disabled="String(entityLimits[device.id] ?? '').trim() === ''"
-                            :aria-label="`${device.name} — ${t('c.form.resetLabel')}`"
-                            :title="String(entityLimits[device.id] ?? '').trim() === '' ? t('c.form.resetNeed') : t('c.form.resetHint')"
-                          >
-                            <option value="">{{ t("c.form.resetNone") }}</option>
-                            <option value="daily">{{ t("c.form.resetDaily") }}</option>
-                            <option value="weekly">{{ t("c.form.resetWeekly") }}</option>
-                          </select>
-                          <small>{{
-                            String(entityLimits[device.id] ?? '').trim() === ''
-                              ? t("c.form.resetNeed")
-                              : t("c.form.resetHint")
-                          }}</small>
-                        </label>
-                      </div>
-                  </div>
-                  </div>
-                </div>
-                </section>
-                <section class="adv-section form-schedule">
-                <h3 class="adv-heading"><button type="button" class="adv-toggle" :aria-expanded="advOpen.multi" aria-controls="adv-multi-body" @click="advOpen.multi = !advOpen.multi"><Icon name="chevron-down" :size="15" /><span>{{ t("c.form.multiTitle") }}</span><span class="adv-summary">{{ multiSummary }}</span></button></h3>
-                <div v-if="advOpen.multi" id="adv-multi-body">
-                <fieldset class="device-permission-field">
-                  <legend class="sr-only">{{ t("c.form.multiTitle") }}</legend>
-                  <label class="device-choice">
-                    <input v-model="allowMulti" type="checkbox" @change="formErrs = {}" />
-                    <span
-                      ><strong>{{ t("c.form.multiLabel") }}</strong
-                      ><small>{{ t("c.form.multiHint") }}</small></span
-                    >
-                  </label>
-                  <div v-if="allowMulti" class="multi-pw-grid">
-                    <label><span class="field-label">{{ t("c.form.pw") }}</span>
-                      <input
-                        id="guest-multi-password"
-                        v-model="multiPassword"
-                        :type="showMultiPw ? 'text' : 'password'"
-                        autocomplete="new-password"
-                        :placeholder="t('c.form.pwPh')"
-                        :aria-invalid="formErrs.password ? 'true' : undefined"
-                        :aria-describedby="formErrs.password ? 'guest-multi-pw-hint guest-multi-password-error' : 'guest-multi-pw-hint'"
-                        :class="formErrs.password ? 'input-error' : ''"
-                        @input="clearFormErr('password')"
-                      />
-                    </label>
-                    <label><span class="field-label">{{ t("c.form.pwConfirm") }}</span>
-                      <input
-                        id="guest-multi-password-confirm"
-                        v-model="multiPasswordConfirm"
-                        :type="showMultiPw ? 'text' : 'password'"
-                        autocomplete="new-password"
-                        :placeholder="t('c.form.pwConfirmPh')"
-                        :aria-invalid="formErrs.passwordConfirm ? 'true' : undefined"
-                        :aria-describedby="formErrs.passwordConfirm ? 'guest-multi-password-confirm-error' : undefined"
-                        :class="formErrs.passwordConfirm ? 'input-error' : ''"
-                        @input="clearFormErr('passwordConfirm')"
-                      />
-                    </label>
-                    <p v-if="formErrs.password" id="guest-multi-password-error" class="field-error" role="alert">{{ formErrs.password }}</p>
-                    <p v-if="formErrs.passwordConfirm" id="guest-multi-password-confirm-error" class="field-error" role="alert">{{ formErrs.passwordConfirm }}</p>
-                    <label class="device-choice multi-show">
-                      <input v-model="showMultiPw" type="checkbox" />
-                      <span><small>{{ t("c.form.pwShow") }}</small></span>
-                    </label>
-                    <small id="guest-multi-pw-hint" class="field-hint">{{ t("c.form.pwHint") }}</small>
-                  </div>
-                </fieldset>
-                </div>
-                </section>
-                <section class="adv-section form-schedule">
-                <h3 class="adv-heading"><button type="button" class="adv-toggle" :aria-expanded="advOpen.geo" aria-controls="adv-geo-body" @click="advOpen.geo = !advOpen.geo"><Icon name="chevron-down" :size="15" /><span>{{ t("c.form.geoTitle") }}</span><span class="adv-summary">{{ geoSummary }}</span></button></h3>
-                <div v-if="advOpen.geo" id="adv-geo-body">
-                <fieldset class="device-permission-field">
-                  <legend class="sr-only">{{ t("c.form.geoTitle") }}</legend>
-                  <label class="device-choice">
-                    <input v-model="geoEnabled" type="checkbox" @change="clearFormErr('geo')" />
-                    <span
-                      ><strong>{{ t("c.form.geoLabel") }}</strong
-                      ><small>{{ t("c.form.geoHint") }}</small></span
-                    >
-                  </label>
-                  <div v-if="geoEnabled" class="geo-grid">
-                    <p class="geo-warn"><Icon name="shield-check" :size="14" /> {{ t("c.form.geoWarn") }}</p>
-                    <GeoMapPicker
-                      :lat="geoPickerLat"
-                      :lng="geoPickerLng"
-                      :radius="geoPickerRadius"
-                      @move="onGeoPick"
-                    />
-                    <p class="field-hint">{{ t("c.form.geoPickHint") }}</p>
-                    <div class="geo-inputs">
-                      <label><span class="field-label">{{ t("c.form.geoLat") }}</span>
-                        <input id="guest-geo-lat" v-model="geoLat" type="number" step="any" placeholder="40.4168" :aria-invalid="formErrs.geo ? 'true' : undefined" :aria-describedby="formErrs.geo ? 'guest-geo-error' : undefined" @input="clearFormErr('geo')" />
-                      </label>
-                      <label><span class="field-label">{{ t("c.form.geoLng") }}</span>
-                        <input id="guest-geo-lng" v-model="geoLng" type="number" step="any" placeholder="-3.7038" :aria-invalid="formErrs.geo ? 'true' : undefined" :aria-describedby="formErrs.geo ? 'guest-geo-error' : undefined" @input="clearFormErr('geo')" />
-                      </label>
-                      <label><span class="field-label">{{ t("c.form.geoRadius") }}</span>
-                        <input id="guest-geo-radius" v-model="geoRadius" type="number" min="10" max="5000" step="1" :aria-invalid="formErrs.geo ? 'true' : undefined" :aria-describedby="formErrs.geo ? 'guest-geo-error' : 'guest-geo-radius-hint'" @input="clearFormErr('geo')" />
-                      </label>
-                    </div>
-                    <p v-if="formErrs.geo" id="guest-geo-error" class="field-error" role="alert">{{ formErrs.geo }}</p>
-                    <small id="guest-geo-radius-hint" class="field-hint">{{ t("c.form.geoRadiusHint") }}</small>
-                  </div>
-                </fieldset>
-                </div>
-                </section>
-              </div>
-              <div v-if="isEditing" ref="boundSectionRef" class="schedule-panel">
-                <div class="schedule-heading">
-                  <strong>{{ t("c.form.bound") }}</strong>
-                  <span v-if="bindInfo && bindInfo.count > 0">{{
-                    bindInfo.count === 1
-                      ? t("c.form.boundCount.one")
-                      : t("c.form.boundCount.many", { n: bindInfo.count })
-                  }} · {{ t("c.form.boundSince", { date: bindInfo.firstBoundAt ?? "—" }) }}</span>
-                  <span v-else>{{ t("c.form.notBound") }}</span>
-                </div>
-                <div v-if="bindInfo && bindInfo.devices.length > 0" class="bound-list">
-                  <div v-for="(d, i) in bindInfo.devices" :key="d.id" class="bound-row">
-                    <div>
-                      <strong>{{ d.label || t("c.form.boundDeviceName", { n: i + 1 }) }}</strong>
-                      <small>{{ [d.browser, d.os].filter(Boolean).join(" · ") || "—" }}</small>
-                    </div>
-                    <span class="bound-ip" :title="d.ip ?? ''">{{ d.ip ?? "—" }}</span>
-                  </div>
-                </div>
-                <button
-                  v-if="bindInfo && bindInfo.count > 0"
-                  class="subtle-button"
-                  type="button"
-                  @click="unlinkDevice"
-                >
-                  <Icon name="link-2" :size="15" /> {{ t("c.form.unlink") }}
-                </button>
-              </div>
-              </div>
-              <div class="create-footer form-footer">
-                <button class="subtle-button form-cancel-button" type="button" @click="requestCloseForm">{{ t("c.confirm.cancel") }}</button>
-                <button class="primary-button" type="button" :disabled="!name.trim()" @click="savePerson">
-                  {{ isEditing ? t("c.form.update") : t("c.form.create") }} <Icon name="arrow-up-right" :size="15" />
-                </button>
-              </div>
-              </div>
-            </div>
-            <div class="table-toolbar">
-              <div class="filter-tabs" role="group" :aria-label="t('c.filter.label')">
+            <div class="table-toolbar flex flex-wrap items-center justify-between gap-3">
+              <div class="filter-tabs inline-flex flex-wrap gap-1 rounded-full bg-muted p-1" role="group" :aria-label="t('c.filter.label')">
                 <button
                   v-for="item in filterOptions"
                   :key="item.value"
                   type="button"
-                  :class="filter === item.value ? 'filter-tab selected' : 'filter-tab'"
+                  :class="filter === item.value ? 'filter-tab selected rounded-full bg-background px-3 py-1 text-sm shadow-xs' : 'filter-tab rounded-full px-3 py-1 text-sm text-muted-foreground hover:text-foreground'"
                   :aria-pressed="filter === item.value"
                   @click="filter = item.value"
                 >
-                  {{ t(item.labelKey) }}<span v-if="item.value === 'all'">{{ guests.length }}</span>
+                  {{ t(item.labelKey) }}<span v-if="item.value === 'all'" class="ml-1 tabular-nums">{{ guests.length }}</span>
                 </button>
               </div>
-              <label class="search-box"
-                ><Icon name="search" :size="15" /><input v-model="query" :placeholder="t('c.search')" :aria-label="t('c.search')" /></label
-              >
+              <label class="search-box relative block w-full max-w-64"><span class="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-muted-foreground"><Icon name="search" :size="15" /></span><Input v-model="query" class="pl-9" :placeholder="t('c.search')" :aria-label="t('c.search')" /></label>
             </div>
-            <table class="people-table">
+            <div class="min-w-0 overflow-x-auto rounded-2xl border bg-card shadow-xs">
+            <table class="people-table w-full table-fixed text-left">
               <colgroup>
-                <col class="col-person" />
-                <col class="col-perms" />
-                <col class="col-expiry" />
-                <col class="col-status" />
-                <col class="col-actions" />
+                <col class="col-person" style="width:26%" />
+                <col class="col-perms" style="width:30%" />
+                <col class="col-expiry" style="width:17%" />
+                <col class="col-status" style="width:13%" />
+                <col class="col-actions" style="width:14%" />
               </colgroup>
-              <thead class="table-head">
+              <thead class="table-head bg-muted/60 text-xs text-muted-foreground max-[700px]:sr-only">
                 <tr>
-                  <th scope="col">{{ t("c.th.person") }}</th>
-                  <th scope="col">{{ t("c.th.perms") }}</th>
-                  <th scope="col">{{ t("c.th.expiry") }}</th>
-                  <th scope="col">{{ t("c.th.status") }}</th>
-                  <th scope="col"><span class="sr-only">{{ t("c.th.actions") }}</span></th>
+                  <th scope="col" class="px-4 py-3 font-medium">{{ t("c.th.person") }}</th>
+                  <th scope="col" class="px-4 py-3 font-medium">{{ t("c.th.perms") }}</th>
+                  <th scope="col" class="px-4 py-3 font-medium">{{ t("c.th.expiry") }}</th>
+                  <th scope="col" class="px-4 py-3 font-medium">{{ t("c.th.status") }}</th>
+                  <th scope="col" class="px-4 py-3 font-medium"><span class="sr-only">{{ t("c.th.actions") }}</span></th>
                 </tr>
               </thead>
               <tbody>
-              <tr v-for="person in visibleGuests" :key="person.slug" :class="`person-row${guestIsTerminal(person) ? ' revoked-row' : ''}`">
-                <td class="person-cell">
-                  <div class="person-inner">
-                    <div :class="`avatar avatar-${colorOf(person.slug)}`">{{ initialsOf(person.name) }}</div>
-                    <div>
-                      <strong :title="person.name">{{ person.name }}</strong
-                      ><small>{{ relationLabel(person.relation) }}</small>
+              <tr v-for="person in pagedGuests" :key="person.slug" :class="`person-row${guestIsTerminal(person) ? ' revoked-row' : ''} border-t max-[700px]:block max-[700px]:border-b max-[700px]:py-2`">
+                <td class="person-cell px-4 py-3 max-[700px]:block">
+                  <div class="person-inner flex items-center gap-3">
+                    <div :class="`avatar avatar-${colorOf(person.slug)} size-9`">{{ initialsOf(person.name) }}</div>
+                    <div class="min-w-0">
+                      <strong class="block break-words" :title="person.name">{{ person.name }}</strong
+                      ><small class="text-xs text-muted-foreground">{{ relationLabel(person.relation) }}</small>
                     </div>
                   </div>
                 </td>
-                <td class="permission-cell">
-                  <span class="cell-field-label">{{ t("c.th.perms") }}</span>
-                  <div class="permission-inner">
-                    <span v-for="entity in person.entities" :key="entity.id" class="permission-chip"
-                      ><Icon :name="presentDevice({ entity_id: entity.entityId, domain: entity.domain, state: null }).icon" :size="12" />{{ entity.name }}</span
+                <td class="permission-cell px-4 py-3 max-[700px]:block">
+                  <span class="cell-field-label mb-1 block text-[10px] font-medium tracking-wide text-muted-foreground uppercase min-[701px]:hidden">{{ t("c.th.perms") }}</span>
+                  <div class="permission-inner flex flex-wrap gap-1">
+                    <Badge v-for="entity in person.entities" :key="entity.id" variant="secondary" class="permission-chip max-w-full"
+                      ><Icon :name="presentDevice({ entity_id: entity.entityId, domain: entity.domain, state: null }).icon" :size="12" />{{ entity.name }}</Badge
                     >
                   </div>
                 </td>
-                <td class="expiry-cell"><span class="cell-field-label">{{ t("c.th.expiry") }}</span><span class="expiry-inner"><Icon name="clock-3" :size="14" /><span>{{ expiryLabel(person) }}</span></span></td>
-                <td class="status-cell">
-                  <span class="cell-field-label cell-field-label-sr">{{ t("c.th.status") }}</span>
-                  <span :class="guestStatusMeta(person).pillClass"><span /> {{ t(guestStatusMeta(person).labelKey) }}</span>
+                <td class="expiry-cell px-4 py-3 max-[700px]:block"><span class="cell-field-label mb-1 block text-[10px] font-medium tracking-wide text-muted-foreground uppercase min-[701px]:hidden">{{ t("c.th.expiry") }}</span><span class="expiry-inner inline-flex max-w-full items-center gap-1.5 text-sm"><Icon name="clock-3" :size="14" /><span>{{ expiryLabel(person) }}</span></span></td>
+                <td class="status-cell px-4 py-3 max-[700px]:block">
+                  <span class="cell-field-label cell-field-label-sr sr-only">{{ t("c.th.status") }}</span>
+                  <span :class="guestStatusMeta(person).pillClass"><span class="inline-block size-1.5 rounded-full bg-current" /> {{ t(guestStatusMeta(person).labelKey) }}</span>
                 </td>
-                <td class="row-actions">
-                  <div class="row-actions-inner">
-                  <button
+                <td class="row-actions px-4 py-3 max-[700px]:block">
+                  <div class="row-actions-inner flex items-center justify-end gap-1">
+                  <Button
+                    variant="ghost"
+                    size="icon"
                     class="more-action"
                     type="button"
                     :aria-label="t('c.person.edit', { name: person.name })"
@@ -3007,8 +3147,10 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
                     @click="openEdit(person)"
                   >
                     <Icon name="pencil" :size="16" />
-                  </button>
-                  <button
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="icon"
                     class="more-action"
                     type="button"
                     :aria-label="t('c.row.link')"
@@ -3016,9 +3158,22 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
                     @click="copyLink(person.slug)"
                   >
                     <Icon name="link-2" :size="16" />
-                  </button>
-                  <div class="menu-wrap">
-                    <button
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    class="more-action"
+                    type="button"
+                    :aria-label="t('c.row.activity', { name: person.name })"
+                    :title="t('c.row.activity', { name: person.name })"
+                    @click="viewGuestActivity(person)"
+                  >
+                    <Icon name="activity" :size="16" />
+                  </Button>
+                  <div class="menu-wrap relative">
+                    <Button
+                      variant="ghost"
+                      size="icon"
                       class="more-action"
                       type="button"
                       :aria-label="t('c.row.menu', { name: person.name })"
@@ -3030,15 +3185,15 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
                       @keydown="onMenuTriggerKeydown($event, person.slug)"
                     >
                       <Icon name="ellipsis" :size="16" />
-                    </button>
+                    </Button>
                     <div
                       v-if="openMenuSlug === person.slug"
-                      class="row-menu"
+                      class="row-menu absolute top-full right-0 z-50 mt-1 min-w-52 rounded-xl border bg-popover p-1 text-popover-foreground shadow-md"
                       role="menu"
                       @keydown="onMenuKeydown($event, person.slug)"
                     >
                       <button
-                        class="menu-item"
+                        class="menu-item flex w-full cursor-pointer items-center gap-2 rounded-sm px-2 py-1.5 text-left text-sm outline-none hover:bg-accent focus:bg-accent"
                         type="button"
                         role="menuitem"
                         @click="openQr(person.slug)"
@@ -3046,7 +3201,7 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
                         <Icon name="qr-code" :size="15" /> {{ t("c.menu.qr") }}
                       </button>
                       <button
-                        class="menu-item"
+                        class="menu-item flex w-full cursor-pointer items-center gap-2 rounded-sm px-2 py-1.5 text-left text-sm outline-none hover:bg-accent focus:bg-accent"
                         type="button"
                         role="menuitem"
                         @click="regenerateLink(person.slug)"
@@ -3054,7 +3209,7 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
                         <Icon name="refresh-cw" :size="15" /> {{ t("c.menu.regenerate") }}
                       </button>
                       <button
-                        class="menu-item"
+                        class="menu-item flex w-full cursor-pointer items-center gap-2 rounded-sm px-2 py-1.5 text-left text-sm outline-none hover:bg-accent focus:bg-accent"
                         type="button"
                         role="menuitem"
                         @click="openEditDevices(person)"
@@ -3062,7 +3217,7 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
                         <Icon name="smartphone" :size="15" /> {{ t("c.menu.devices") }}
                       </button>
                       <button
-                        class="menu-item"
+                        class="menu-item flex w-full cursor-pointer items-center gap-2 rounded-sm px-2 py-1.5 text-left text-sm outline-none hover:bg-accent focus:bg-accent"
                         type="button"
                         role="menuitem"
                         @click="openDuplicate(person)"
@@ -3070,7 +3225,7 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
                         <Icon name="copy" :size="15" /> {{ t("c.menu.duplicate") }}
                       </button>
                       <button
-                        class="menu-item"
+                        class="menu-item flex w-full cursor-pointer items-center gap-2 rounded-sm px-2 py-1.5 text-left text-sm outline-none hover:bg-accent focus:bg-accent"
                         type="button"
                         role="menuitem"
                         @click="togglePerson(person.slug)"
@@ -3079,9 +3234,9 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
                         <Icon v-else name="check" :size="15" />
                         {{ Boolean(person.active) ? t("c.menu.revoke") : t("c.menu.restore") }}
                       </button>
-                      <div class="menu-separator" />
+                      <div class="menu-separator -mx-1 my-1 h-px bg-border" />
                       <button
-                        class="menu-item danger"
+                        class="menu-item danger flex w-full cursor-pointer items-center gap-2 rounded-sm px-2 py-1.5 text-left text-sm text-destructive outline-none hover:bg-destructive/10 focus:bg-destructive/10"
                         type="button"
                         role="menuitem"
                         @click="deletePerson(person.slug)"
@@ -3094,213 +3249,420 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
                 </td>
               </tr>
               <tr v-if="loaded && visibleGuests.length === 0">
-                <td colspan="5"><div class="empty-state" role="status">{{ guests.length === 0 && !query ? t("c.empty.none") : t("c.empty") }}</div></td>
+                <td colspan="5"><div class="empty-state p-6 text-center text-sm text-muted-foreground" role="status">{{ guests.length === 0 && !query ? t("c.empty.none") : t("c.empty") }}</div></td>
               </tr>
               <tr v-if="!loaded">
-                <td colspan="5"><div class="empty-state" role="status">{{ t("c.n.loading") }}</div></td>
+                <td colspan="5"><div class="empty-state p-6 text-center text-sm text-muted-foreground" role="status">{{ t("c.n.loading") }}</div></td>
               </tr>
               </tbody>
             </table>
-            <div class="table-foot">
+            </div>
+            <div class="table-foot flex flex-wrap items-center justify-between gap-3 text-xs text-muted-foreground">
               <span role="status">{{ t("c.foot.showing", { shown: visibleGuests.length, total: guests.length }) }}</span>
-              <button class="text-button" type="button" @click="setViewAndTop('actividad')">{{ t("c.foot.log") }} <Icon name="arrow-up-right" :size="14" /></button>
+              <div class="ml-auto flex flex-wrap items-center gap-3">
+                <span class="access-pagination flex flex-wrap items-center gap-2">
+                  <Button variant="outline" size="icon" type="button" :aria-label="t('c.act.firstPage')" :disabled="currentAccessPage === 1" @click="accessPage = 1"><Icon name="chevrons-left" :size="16" /></Button>
+                  <Button variant="outline" size="icon" type="button" :aria-label="t('c.act.prevPage')" :disabled="currentAccessPage === 1" @click="accessPage = currentAccessPage - 1"><Icon name="chevron-left" :size="16" /></Button>
+                  <span role="status" class="text-center tabular-nums sm:min-w-24">{{ t("c.act.pageOf", { page: currentAccessPage, pageCount: accessPages }) }}</span>
+                  <Button variant="outline" size="icon" type="button" :aria-label="t('c.act.nextPage')" :disabled="currentAccessPage === accessPages" @click="accessPage = currentAccessPage + 1"><Icon name="chevron-right" :size="16" /></Button>
+                  <Button variant="outline" size="icon" type="button" :aria-label="t('c.act.lastPage')" :disabled="currentAccessPage === accessPages" @click="accessPage = accessPages"><Icon name="chevrons-right" :size="16" /></Button>
+                </span>
+                <Select :model-value="accessPageSize" @update:model-value="(v: string | number) => { accessPageSize = Number(v); accessPage = 1; }">
+                  <SelectTrigger class="h-8 w-[76px] text-xs" :aria-label="t('c.foot.rowsPerPage')">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem v-for="n in [10, 25, 50, 100]" :key="n" :value="n">{{ n }}</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
             </div>
           </section>
         </template>
 
-        <section v-if="view === 'dispositivos'" class="devices-view">
-          <div class="view-panel">
-            <div class="view-panel-intro">
-              <span class="lock-icon"><Icon name="lock-keyhole" :size="18" /></span>
-              <div>
-                <h2>{{ t("c.dev.title") }}</h2>
-                <p>{{ t("c.dev.sub", { n: devices.length }) }}</p>
+        <section v-if="view === 'dispositivos'" class="devices-view grid gap-4">
+          <div class="view-panel grid gap-4">
+            <div class="view-panel-intro flex flex-wrap items-center gap-3">
+              <span class="lock-icon soft grid size-11 shrink-0 place-items-center rounded-full"><Icon name="lock-keyhole" :size="18" /></span>
+              <div class="min-w-0 flex-1">
+                <h2 class="m-0 text-lg font-semibold">{{ t("c.dev.title") }}</h2>
+                <p class="m-0 text-sm text-muted-foreground">{{ t("c.dev.sub", { n: devices.length }) }}</p>
               </div>
-              <button class="primary-button discover-button" type="button" @click="startDiscovery"><Icon name="plus" :size="16" /> {{ t("c.dev.add") }}</button>
+              <Button class="primary-button discover-button" type="button" @click="startDiscovery"><Icon name="plus" :size="16" /> {{ t("c.dev.add") }}</Button>
             </div>
-            <DeviceRow v-for="device in devices" :key="device.id" :device="device" detailed @remove="removeDevice" @rename="renameDevice" />
-            <div class="device-note">
+            <div class="mt-4 min-w-0 overflow-x-auto rounded-2xl border bg-card shadow-xs">
+              <table class="devices-table w-full table-fixed text-left">
+                <colgroup>
+                  <col style="width:34%" />
+                  <col style="width:18%" />
+                  <col style="width:18%" />
+                  <col style="width:16%" />
+                  <col style="width:14%" />
+                </colgroup>
+                <thead class="bg-muted/60 text-xs text-muted-foreground max-[700px]:sr-only">
+                  <tr>
+                    <th scope="col" class="px-4 py-3 font-medium">{{ t("c.dev.colDevice") }}</th>
+                    <th scope="col" class="px-4 py-3 font-medium">{{ t("c.dev.colStatus") }}</th>
+                    <th scope="col" class="px-4 py-3 font-medium">{{ t("c.dev.colPeople") }}</th>
+                    <th scope="col" class="px-4 py-3 font-medium">{{ t("c.dev.colConnection") }}</th>
+                    <th scope="col" class="px-4 py-3 font-medium"><span class="sr-only">{{ t("c.th.actions") }}</span></th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <DeviceRow v-for="device in pagedDevices" :key="device.id" :device="device" detailed @remove="removeDevice" @rename="renameDevice" />
+                  <tr v-if="devices.length === 0">
+                    <td colspan="5"><div class="empty-state p-6 text-center text-sm text-muted-foreground" role="status">{{ t("c.dev.empty") }}</div></td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+            <div class="mt-3 flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
+              <span role="status">{{ t("c.dev.footShowing", { shown: pagedDevices.length, total: devices.length }) }}</span>
+              <span class="devices-pagination ml-auto flex flex-wrap items-center gap-2">
+                <Button variant="outline" size="icon" type="button" :aria-label="t('c.act.firstPage')" :disabled="currentDevicesPage === 1" @click="devicesPage = 1"><Icon name="chevrons-left" :size="16" /></Button>
+                <Button variant="outline" size="icon" type="button" :aria-label="t('c.act.prevPage')" :disabled="currentDevicesPage === 1" @click="devicesPage = currentDevicesPage - 1"><Icon name="chevron-left" :size="16" /></Button>
+                <span role="status" class="text-center tabular-nums sm:min-w-24">{{ t("c.act.pageOf", { page: currentDevicesPage, pageCount: devicesPages }) }}</span>
+                <Button variant="outline" size="icon" type="button" :aria-label="t('c.act.nextPage')" :disabled="currentDevicesPage === devicesPages" @click="devicesPage = currentDevicesPage + 1"><Icon name="chevron-right" :size="16" /></Button>
+                <Button variant="outline" size="icon" type="button" :aria-label="t('c.act.lastPage')" :disabled="currentDevicesPage === devicesPages" @click="devicesPage = devicesPages"><Icon name="chevrons-right" :size="16" /></Button>
+                <Select :model-value="devicesPageSize" @update:model-value="(v: string | number) => { devicesPageSize = Number(v); devicesPage = 1; }">
+                  <SelectTrigger class="h-8 w-[76px] text-xs" :aria-label="t('c.foot.rowsPerPage')">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem v-for="n in [10, 25, 50, 100]" :key="n" :value="n">{{ n }}</SelectItem>
+                  </SelectContent>
+                </Select>
+              </span>
+            </div>
+            <div class="device-note mt-4 flex items-start gap-2 rounded-lg bg-secondary p-3 text-sm text-secondary-foreground">
               <Icon name="shield-check" :size="17" />
               <span><strong>{{ status?.haConnected ? t("c.ha.connected") + "." : t("c.ha.offline") + "." }}</strong> {{ status?.haConnected ? t("c.dev.noteOn") : t("c.dev.noteOff") }}</span>
             </div>
           </div>
-          <section v-if="showDevicePicker" class="discovery-panel" aria-labelledby="discovery-title">
-            <div class="discovery-heading">
-              <span class="lock-icon"><Icon name="search" :size="17" /></span>
-              <div>
-                <h2 id="discovery-title">{{ t("c.disc.title") }}</h2>
-                <p>{{ t("c.disc.sub") }}</p>
+          <div v-if="showDevicePicker" class="qr-overlay fixed inset-0 z-50 grid place-items-center overflow-y-auto bg-black/40 p-4" @click.self="showDevicePicker = false" @keydown.escape="showDevicePicker = false">
+          <section class="discovery-panel grid max-h-[90dvh] w-full max-w-lg gap-4 overflow-y-auto rounded-2xl border bg-background p-6 shadow-lg outline-none" role="dialog" aria-modal="true" aria-labelledby="discovery-title">
+            <div class="discovery-heading flex items-center gap-3">
+              <span class="lock-icon soft grid size-11 shrink-0 place-items-center rounded-full"><Icon name="search" :size="17" /></span>
+              <div class="min-w-0 flex-1">
+                <h2 id="discovery-title" class="m-0 text-lg font-semibold">{{ t("c.disc.title") }}</h2>
+                <p class="m-0 text-sm text-muted-foreground">{{ t("c.disc.sub") }}</p>
               </div>
-              <button class="close-button" type="button" :aria-label="t('c.disc.close')" @click="showDevicePicker = false"><Icon name="x" :size="18" /></button>
+              <Button variant="ghost" size="icon" class="close-button" type="button" :aria-label="t('c.disc.close')" @click="showDevicePicker = false"><Icon name="x" :size="18" /></Button>
             </div>
-            <div class="filter-tabs disc-filters" role="group" :aria-label="t('c.disc.title')">
+            <div class="filter-tabs disc-filters inline-flex flex-wrap gap-1 self-start rounded-full bg-muted p-1" role="group" :aria-label="t('c.disc.title')">
               <button
                 v-for="item in discFilterOptions"
                 :key="item.value"
                 type="button"
-                :class="discFilter === item.value ? 'filter-tab selected' : 'filter-tab'"
+                :class="discFilter === item.value ? 'filter-tab selected rounded-full bg-background px-3 py-1 text-sm shadow-xs' : 'filter-tab rounded-full px-3 py-1 text-sm text-muted-foreground hover:text-foreground'"
                 :aria-pressed="discFilter === item.value"
                 @click="discFilter = item.value; discExpanded = false"
               >
-                {{ t(item.labelKey) }}<span>{{ discCount(item.value) }}</span>
+                {{ t(item.labelKey) }}<span class="ml-1 tabular-nums">{{ discCount(item.value) }}</span>
               </button>
             </div>
-            <label class="device-search"
-              ><Icon name="search" :size="16" /><input
+            <label class="device-search relative block"
+              ><span class="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-muted-foreground"><Icon name="search" :size="16" /></span><Input
                 v-model="deviceSearch"
                 autofocus
                 type="search"
+                class="pl-9"
                 :placeholder="t('c.disc.searchPh')"
                 :aria-label="t('c.disc.search')"
                 @input="discExpanded = false"
             /></label>
-            <div v-if="scanning" class="discovery-state" role="status">
-              <span class="scan-indicator" /><strong>{{ t("c.disc.scanning") }}</strong><span>{{ t("c.disc.scanningSub") }}</span>
+            <div v-if="scanning" class="discovery-state grid justify-items-center gap-2 py-8 text-center" role="status">
+              <span class="scan-indicator" /><strong class="text-sm font-medium">{{ t("c.disc.scanning") }}</strong><span class="text-sm text-muted-foreground">{{ t("c.disc.scanningSub") }}</span>
             </div>
-            <div v-else-if="availableDevices.length > 0" class="discovery-results" aria-live="polite">
-              <article v-for="device in visibleDevices" :key="device.entity_id" class="discovery-device">
-                <span class="device-glyph"><Icon :name="presentDevice(device).icon" :size="18" /></span>
-                <span class="discovery-device-info"
-                  ><strong>{{ device.friendly_name }}</strong
-                  ><small>{{ device.entity_id }} · {{ t(presentDevice(device).labelKey) }}</small></span
+            <div v-else-if="availableDevices.length > 0" class="discovery-results grid gap-2" aria-live="polite">
+              <article v-for="device in visibleDevices" :key="device.entity_id" class="discovery-device flex items-center gap-3 rounded-lg border p-3">
+                <span class="device-glyph grid size-10 shrink-0 place-items-center rounded-lg bg-secondary text-secondary-foreground"><Icon :name="presentDevice(device).icon" :size="18" /></span>
+                <span class="discovery-device-info grid min-w-0 flex-1"
+                  ><strong class="truncate text-sm font-medium">{{ device.friendly_name }}</strong
+                  ><small class="truncate text-xs text-muted-foreground">{{ device.entity_id }} · {{ t(presentDevice(device).labelKey) }}</small></span
                 >
-                <button class="subtle-button" type="button" @click="addDevice(device)"><Icon name="plus" :size="15" /> {{ t("c.disc.add") }}</button>
+                <Button variant="outline" size="sm" class="subtle-button" type="button" @click="addDevice(device)"><Icon name="plus" :size="15" /> {{ t("c.disc.add") }}</Button>
               </article>
-              <div v-if="availableDevices.length > DISC_PAGE" class="discovery-more">
-                <button class="subtle-button" type="button" @click="discExpanded = !discExpanded">
+              <div v-if="availableDevices.length > DISC_PAGE" class="discovery-more flex justify-center">
+                <Button variant="outline" size="sm" class="subtle-button" type="button" @click="discExpanded = !discExpanded">
                   <Icon name="chevron-down" :size="15" :class="discExpanded ? 'flip' : ''" />
                   {{ discExpanded ? t("c.disc.showLess") : t("c.disc.showMore", { n: discRemaining }) }}
-                </button>
+                </Button>
               </div>
             </div>
-            <div v-else class="discovery-empty">
-              <strong>{{ deviceSearch ? t("c.disc.noneSearch") : t("c.disc.none") }}</strong>
-              <span>{{ deviceSearch ? t("c.disc.noneSearchSub") : t("c.disc.noneSub") }}</span>
+            <div v-else class="discovery-empty grid justify-items-center gap-1 py-8 text-center">
+              <strong class="text-sm font-medium">{{ deviceSearch ? t("c.disc.noneSearch") : t("c.disc.none") }}</strong>
+              <span class="text-sm text-muted-foreground">{{ deviceSearch ? t("c.disc.noneSearchSub") : t("c.disc.noneSub") }}</span>
             </div>
-            <div class="discovery-footer">
+            <div class="discovery-footer flex flex-wrap items-center gap-3 border-t pt-3 text-xs text-muted-foreground">
               <span>{{ t("c.disc.footer") }}</span>
               <span v-if="!scanning">{{ t("c.disc.total", { n: discTotal ?? discoveredDevices?.length ?? 0 }) }}</span>
-              <button class="text-button" type="button" @click="startDiscovery"><Icon name="activity" :size="14" /> {{ t("c.disc.retry") }}</button>
+              <Button variant="ghost" size="sm" class="text-button ml-auto" type="button" @click="startDiscovery"><Icon name="activity" :size="14" /> {{ t("c.disc.retry") }}</Button>
             </div>
           </section>
+          </div>
         </section>
 
-        <section v-if="view === 'actividad'" class="view-panel activity-panel">
-          <div class="view-panel-intro">
-            <span class="lock-icon"><Icon name="activity" :size="18" /></span>
-            <div>
-              <h2>{{ t("c.act.title") }}</h2>
-              <p>{{ t("c.act.sub") }}</p>
+        <section v-if="view === 'actividad'" class="view-panel activity-panel overflow-hidden rounded-2xl border bg-card shadow-xs">
+          <div class="view-panel-intro flex flex-wrap items-center gap-3 border-b p-4">
+            <div class="flex min-w-0 basis-[220px] flex-1 items-center gap-3">
+              <span class="lock-icon soft grid size-11 shrink-0 place-items-center rounded-full"><Icon name="activity" :size="18" /></span>
+              <div class="min-w-0">
+                <h2 class="m-0 text-lg font-semibold whitespace-nowrap">{{ t("c.act.title") }}</h2>
+                <p class="m-0 text-sm text-muted-foreground">{{ t("c.act.sub") }}</p>
+              </div>
             </div>
-            <button class="subtle-button" type="button" :disabled="actLoading" @click="refreshActivity">
+            <Button variant="outline" size="sm" class="subtle-button" type="button" :disabled="actLoading" @click="refreshActivity">
               <Icon name="refresh-cw" :size="14" /> {{ actLoading ? t("c.act.loading") : t("c.act.refresh") }}
-            </button>
-            <button class="subtle-button" type="button" :disabled="actExporting" @click="exportActivity">
+            </Button>
+            <Button variant="outline" size="sm" class="subtle-button" type="button" :disabled="actExporting" @click="exportActivity">
               <Icon name="download" :size="14" /> {{ actExporting ? t("c.act.loading") : t("c.act.export") }}
-            </button>
+            </Button>
           </div>
-          <div class="act-filters">
-            <label class="search-box"
-              ><Icon name="search" :size="15" /><input
+          <div class="act-filters flex flex-wrap items-center gap-3 border-b p-4">
+            <label class="search-box relative block w-full max-w-64"><span class="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-muted-foreground"><Icon name="search" :size="15" /></span><Input
                 v-model="actQuery"
+                class="pl-9"
                 :placeholder="t('c.act.searchPh')"
                 :aria-label="t('c.act.searchPh')"
                 @keyup.enter="refreshActivity"
             /></label>
-            <span class="act-success-group" role="group" :aria-label="t('c.act.resultGroup')">
-              <button
+            <Select :model-value="actPersonSlug || '__all'" :aria-label="t('c.act.person')" @update:model-value="(v: string | number) => { actPersonSlug = String(v) === '__all' ? '' : String(v); void refreshActivity(); }">
+              <SelectTrigger class="h-9 w-[190px]">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="__all">{{ t("c.act.allPeople") }}</SelectItem>
+                <SelectItem v-for="g in guests" :key="g.slug" :value="g.slug">{{ g.name }}</SelectItem>
+              </SelectContent>
+            </Select>
+            <span class="act-success-group inline-flex flex-wrap gap-1" role="group" :aria-label="t('c.act.resultGroup')">
+              <Button
                 v-for="opt in actSuccessOptions"
                 :key="opt.value"
-                type="button"
+                size="sm"
+                :variant="actSuccess === opt.value ? 'default' : 'outline'"
                 class="subtle-button"
+                type="button"
                 :aria-pressed="actSuccess === opt.value ? 'true' : 'false'"
                 @click="actSuccess = opt.value"
               >
                 {{ t(opt.labelKey) }}
-              </button>
+              </Button>
             </span>
-            <label class="act-date"
-              >{{ t("c.act.from") }}<input v-model="actFrom" type="date" :aria-label="t('c.act.from')" @keyup.enter="refreshActivity"
+            <label class="act-date flex h-9 items-center gap-2 text-sm"
+              >{{ t("c.act.from") }}<Input v-model="actFrom" type="date" class="w-40" :aria-label="t('c.act.from')" @keyup.enter="refreshActivity"
             /></label>
-            <label class="act-date"
-              >{{ t("c.act.to") }}<input v-model="actTo" type="date" :aria-label="t('c.act.to')" @keyup.enter="refreshActivity"
+            <label class="act-date flex h-9 items-center gap-2 text-sm"
+              >{{ t("c.act.to") }}<Input v-model="actTo" type="date" class="w-40" :aria-label="t('c.act.to')" @keyup.enter="refreshActivity"
             /></label>
           </div>
-          <p v-if="actError" class="login-error act-error" role="alert"><Icon name="x" :size="14" /> {{ actError }}</p>
-          <div v-if="activity.length > 0" class="event-list">
-            <article v-for="event in activity" :key="event.id" class="event-row">
-              <span class="event-icon"><Icon :name="eventIconName(eventIcon(Boolean(event.success)))" :size="17" /></span>
-              <span class="event-copy"
-                ><strong :title="event.entityId">{{ event.doorName ?? event.entityId }}</strong
-                ><small>{{ event.label }}</small
-                ><small v-if="event.errorCode || event.deviceLabel"
-                  ><template v-if="event.errorCode"
-                    >{{ errorCodeText(event.errorCode) }}<code v-if="errorCodeText(event.errorCode) !== event.errorCode"> ({{ event.errorCode }})</code></template
-                  ><template v-if="event.errorCode && event.deviceLabel"> · </template
-                  ><template v-if="event.deviceLabel">{{ event.deviceLabel }}</template></small
-                ><small>{{ formatEventDate(event.createdAt) }}</small></span
-              >
-            </article>
+          
+          <p v-if="actError" class="login-error act-error m-0 flex items-center gap-1.5 px-4 py-3 text-sm text-destructive" role="alert"><Icon name="x" :size="14" /> {{ actError }}</p>
+          <div v-if="activity.length > 0" class="overflow-x-auto">
+            <table class="activity-table w-full table-fixed text-left">
+              <colgroup>
+                <col style="width:34%" />
+                <col style="width:24%" />
+                <col style="width:18%" />
+                <col style="width:24%" />
+              </colgroup>
+              <thead class="bg-muted/60 text-xs text-muted-foreground max-[700px]:sr-only">
+                <tr>
+                  <th scope="col" class="px-4 py-3 font-medium">{{ t("c.dev.colDevice") }}</th>
+                  <th scope="col" class="px-4 py-3 font-medium">{{ t("c.th.person") }}</th>
+                  <th scope="col" class="px-4 py-3 font-medium">{{ t("c.act.colResult") }}</th>
+                  <th scope="col" class="px-4 py-3 font-medium">{{ t("c.act.colDate") }}</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="event in activity" :key="event.id" :data-event-id="event.id" class="event-row border-t max-[700px]:block max-[700px]:border-b max-[700px]:py-2">
+                  <td class="px-4 py-3 max-[700px]:block">
+                    <span class="cell-field-label mb-1 block text-[10px] font-medium tracking-wide text-muted-foreground uppercase min-[701px]:hidden">{{ t("c.dev.colDevice") }}</span>
+                    <div class="flex items-center gap-3">
+                      <span class="soft grid size-9 shrink-0 place-items-center rounded-full"><Icon :name="presentDevice({ entity_id: event.entityId, domain: event.entityId.split('.')[0] ?? '', state: null }).icon" :size="17" /></span>
+                      <strong class="min-w-0 flex-1 truncate text-sm font-medium" :title="event.entityId">{{ event.doorName ?? event.entityId }}</strong>
+                    </div>
+                  </td>
+                  <td class="px-4 py-3 text-sm max-[700px]:block">
+                    <span class="cell-field-label mb-1 block text-[10px] font-medium tracking-wide text-muted-foreground uppercase min-[701px]:hidden">{{ t("c.th.person") }}</span>
+                    {{ event.guestName || guests.find((g) => g.slug === event.guestSlug)?.name || "—" }}
+                  </td>
+                  <td class="px-4 py-3 max-[700px]:block">
+                    <span class="cell-field-label cell-field-label-sr sr-only">{{ t("c.act.colResult") }}</span>
+                    <Tooltip v-if="event.errorCode || event.deviceLabel">
+                      <TooltipTrigger as-child>
+                        <span tabindex="0" :class="event.success ? 'soft inline-flex rounded-full px-2.5 py-0.5 text-xs font-medium' : 'inline-flex rounded-full bg-destructive/10 px-2.5 py-0.5 text-xs font-medium text-destructive'">{{ event.success ? t("c.act.resultOk") : t("c.act.resultFail") }}</span>
+                      </TooltipTrigger>
+                      <TooltipContent>
+                        <span v-if="event.errorCode">{{ errorCodeText(event.errorCode) }}<code v-if="errorCodeText(event.errorCode) !== event.errorCode"> ({{ event.errorCode }})</code></span>
+                        <span v-if="event.errorCode && event.deviceLabel"> · </span>
+                        <span v-if="event.deviceLabel">{{ event.deviceLabel }}</span>
+                      </TooltipContent>
+                    </Tooltip>
+                    <span v-else :class="event.success ? 'soft inline-flex rounded-full px-2.5 py-0.5 text-xs font-medium' : 'inline-flex rounded-full bg-destructive/10 px-2.5 py-0.5 text-xs font-medium text-destructive'">{{ event.success ? t("c.act.resultOk") : t("c.act.resultFail") }}</span>
+                  </td>
+                  <td class="px-4 py-3 text-sm whitespace-nowrap max-[700px]:block">
+                    <span class="cell-field-label mb-1 block text-[10px] font-medium tracking-wide text-muted-foreground uppercase min-[701px]:hidden">{{ t("c.act.colDate") }}</span>
+                    {{ formatEventDate(event.createdAt) }}
+                  </td>
+                </tr>
+              </tbody>
+            </table>
           </div>
-          <nav v-if="activity.length > 0" class="act-pagination" :aria-label="t('c.act.pagination')">
-            <button
-              ref="actPrevPageBtn"
-              class="subtle-button"
-              type="button"
-              :disabled="actLoading || !actPageState.hasPrev"
-              @click="goToActivityPage(actPageState.page - 1)"
-            >
-              {{ t("c.act.prevPage") }}
-            </button>
-            <p class="act-page-info" role="status" aria-live="polite">{{ actPageInfoText }}</p>
-            <button
-              ref="actNextPageBtn"
-              class="subtle-button"
-              type="button"
-              :disabled="actLoading || !actPageState.hasNext"
-              @click="goToActivityPage(actPageState.page + 1)"
-            >
-              {{ t("c.act.nextPage") }}
-            </button>
-          </nav>
-          <div v-else-if="actUnmatched" class="empty-state">{{ t("c.act.noMatch", { q: actQuery.trim() }) }}</div>
-          <div v-else-if="activity.length === 0" class="empty-state">
+          
+          <div v-else-if="actUnmatched" class="empty-state p-4 text-sm text-muted-foreground">{{ t("c.act.noMatch", { q: actQuery.trim() }) }}</div>
+          <div v-else-if="activity.length === 0" class="empty-state p-4 text-sm text-muted-foreground">
             {{ loaded ? (actFilteredActive ? t("c.act.emptyFiltered") : t("c.act.empty")) : t("c.n.loading") }}
           </div>
-          <p class="schedule-hint">{{ t("c.act.demo") }}</p>
+          <nav v-if="activity.length > 0" class="act-pagination flex flex-wrap items-center justify-between gap-2 border-t px-4 py-3" :aria-label="t('c.act.pagination')">
+                      <span class="text-xs text-muted-foreground tabular-nums">{{ t("c.act.showing", { shown: activity.length, total: actPageState.total ?? activity.length }) }}</span>
+                      <span class="flex items-center gap-2">
+                        <Button variant="outline" size="sm" type="button" :disabled="actLoading || !actPageState.hasPrev" :aria-label="t('c.act.firstPage')" @click="goToActivityPage(1)"><Icon name="chevrons-left" :size="14" /></Button>
+                        <Button
+                          ref="actPrevPageBtn"
+                          variant="outline"
+                          size="sm"
+                          class="subtle-button"
+                          type="button"
+                          :disabled="actLoading || !actPageState.hasPrev"
+                          @click="goToActivityPage(actPageState.page - 1)"
+                        >
+                          {{ t("c.act.prevPage") }}
+                        </Button>
+                        <p class="act-page-info m-0 min-w-24 text-center text-xs text-muted-foreground tabular-nums" role="status" aria-live="polite">{{ actPageInfoText }}</p>
+                        <Button
+                          ref="actNextPageBtn"
+                          variant="outline"
+                          size="sm"
+                          class="subtle-button"
+                          type="button"
+                          :disabled="actLoading || !actPageState.hasNext"
+                          @click="goToActivityPage(actPageState.page + 1)"
+                        >
+                          {{ t("c.act.nextPage") }}
+                        </Button>
+                        <Button variant="outline" size="sm" type="button" :disabled="actLoading || !actPageState.hasNext || actPageState.pageCount === null" :aria-label="t('c.act.lastPage')" @click="actPageState.pageCount !== null && goToActivityPage(actPageState.pageCount)"><Icon name="chevrons-right" :size="14" /></Button>
+                      </span>
+                    </nav>
+          <p class="schedule-hint m-0 px-4 pb-4 text-xs text-muted-foreground">{{ t("c.act.demo") }}</p>
         </section>
 
-        <section v-if="view === 'ajustes'" class="view-panel">
-          <div class="view-panel-intro">
-            <span class="lock-icon"><Icon name="settings" :size="18" /></span>
-            <div>
-              <h2>{{ t("c.set.title") }}</h2>
-              <p>{{ t("c.set.sub") }}</p>
-            </div>
-            <button class="primary-button discover-button" type="button" @click="setupForceOpen = true">
-              <Icon name="key-round" :size="16" /> {{ t("c.set.reopen") }}
-            </button>
+        <section v-if="view === 'datos'" class="view-panel grid gap-4">
+          <div class="grid grid-cols-1 gap-4 *:data-[slot=card]:bg-gradient-to-t *:data-[slot=card]:from-primary/5 *:data-[slot=card]:to-card *:data-[slot=card]:shadow-xs sm:grid-cols-2 xl:grid-cols-4">
+            <Card class="@container/card">
+              <CardHeader>
+                <CardDescription>{{ t("c.data.guests") }}</CardDescription>
+                <CardTitle class="text-2xl font-semibold tabular-nums @[250px]/card:text-3xl">{{ dataSummary.guests }}</CardTitle>
+                <CardAction><Badge variant="outline"><Icon name="users" :size="14" /></Badge></CardAction>
+              </CardHeader>
+              <CardFooter class="flex-col items-start gap-1.5 text-sm">
+                <div class="line-clamp-1 flex gap-2 font-medium">{{ t("c.data.activeGuests") }}: {{ dataSummary.activeGuests }}</div>
+              </CardFooter>
+            </Card>
+            <Card class="@container/card">
+              <CardHeader>
+                <CardDescription>{{ t("c.data.devices") }}</CardDescription>
+                <CardTitle class="text-2xl font-semibold tabular-nums @[250px]/card:text-3xl">{{ dataSummary.devices }}</CardTitle>
+                <CardAction><Badge variant="outline"><Icon name="lock-keyhole" :size="14" /></Badge></CardAction>
+              </CardHeader>
+              <CardFooter class="flex-col items-start gap-1.5 text-sm">
+                <div class="line-clamp-1 flex gap-2 font-medium">{{ dataSummary.expiredGuests }} {{ t("c.data.expiredGuests").toLowerCase() }}</div>
+                <div class="text-muted-foreground">{{ dataSummary.revokedGuests }} {{ t("c.data.revokedGuests").toLowerCase() }}</div>
+              </CardFooter>
+            </Card>
+            <Card class="@container/card">
+              <CardHeader>
+                <CardDescription>{{ t("c.data.totalEvents") }}</CardDescription>
+                <CardTitle class="text-2xl font-semibold tabular-nums @[250px]/card:text-3xl">{{ dataSummary.totalEvents }}</CardTitle>
+                <CardAction><Badge variant="outline"><Icon name="activity" :size="14" /></Badge></CardAction>
+              </CardHeader>
+              <CardFooter class="flex-col items-start gap-1.5 text-sm">
+                <div class="line-clamp-1 flex gap-2 font-medium">{{ t("c.data.today") }}: {{ dataSummary.today }}</div>
+              </CardFooter>
+            </Card>
+            <Card class="@container/card">
+              <CardHeader>
+                <CardDescription>{{ t("c.data.lastAccess") }}</CardDescription>
+                <CardTitle class="text-2xl font-semibold tabular-nums @[250px]/card:text-3xl">{{ lastAccess ? lastAccess.label : t("c.m.lastNever") }}</CardTitle>
+                <CardAction><Badge variant="outline"><Icon name="door-open" :size="14" /></Badge></CardAction>
+              </CardHeader>
+              <CardFooter class="flex-col items-start gap-1.5 text-sm">
+                <div class="text-muted-foreground break-all">{{ lastAccess ? lastAccess.entity : t("c.m.lastNote") }}</div>
+              </CardFooter>
+            </Card>
           </div>
-          <div class="login-body">
+          <div class="grid gap-4 lg:grid-cols-2">
+            <section class="overflow-hidden rounded-2xl border bg-card shadow-xs" :aria-label="t('c.data.summaryTitle')">
+              <div class="border-b p-4"><h2 class="m-0 text-sm font-medium">{{ t("c.data.summaryTitle") }}</h2></div>
+              <div class="divide-y text-sm">
+                <div class="flex items-center justify-between gap-4 px-4 py-3"><span class="text-muted-foreground">{{ t("c.data.guests") }}</span><strong class="font-medium tabular-nums">{{ dataSummary.guests }}</strong></div>
+                <div class="flex items-center justify-between gap-4 px-4 py-3"><span class="text-muted-foreground">{{ t("c.data.activeGuests") }}</span><strong class="font-medium tabular-nums">{{ dataSummary.activeGuests }}</strong></div>
+                <div class="flex items-center justify-between gap-4 px-4 py-3"><span class="text-muted-foreground">{{ t("c.data.expiredGuests") }}</span><strong class="font-medium tabular-nums">{{ dataSummary.expiredGuests }}</strong></div>
+                <div class="flex items-center justify-between gap-4 px-4 py-3"><span class="text-muted-foreground">{{ t("c.data.revokedGuests") }}</span><strong class="font-medium tabular-nums">{{ dataSummary.revokedGuests }}</strong></div>
+                <div class="flex items-center justify-between gap-4 px-4 py-3"><span class="text-muted-foreground">{{ t("c.data.devices") }}</span><strong class="font-medium tabular-nums">{{ dataSummary.devices }}</strong></div>
+                <div class="flex items-center justify-between gap-4 px-4 py-3"><span class="text-muted-foreground">{{ t("c.data.totalEvents") }}</span><strong class="font-medium tabular-nums">{{ dataSummary.totalEvents }}</strong></div>
+                <div class="flex items-center justify-between gap-4 px-4 py-3"><span class="text-muted-foreground">{{ t("c.data.today") }}</span><strong class="font-medium tabular-nums">{{ dataSummary.today }}</strong></div>
+                <div class="flex items-center justify-between gap-4 px-4 py-3"><span class="text-muted-foreground">{{ t("c.data.version") }}</span><strong class="font-medium tabular-nums">{{ status?.appVersion ? `v${status.appVersion}` : "—" }}</strong></div>
+                <div class="flex items-center justify-between gap-4 px-4 py-3"><span class="text-muted-foreground">Home Assistant</span><strong class="text-right font-medium">{{ haLine }}</strong></div>
+                <div class="flex items-center justify-between gap-4 px-4 py-3"><span class="text-muted-foreground">{{ t("c.data.publicUrl") }}</span><strong class="max-w-[60%] truncate font-medium">{{ status?.externalUrl || "—" }}</strong></div>
+              </div>
+            </section>
+            <section class="overflow-hidden rounded-2xl border bg-card shadow-xs" :aria-label="t('c.data.exportTitle')">
+              <div class="border-b p-4"><h2 class="m-0 text-sm font-medium">{{ t("c.data.exportTitle") }}</h2></div>
+              <div class="grid gap-2 p-4">
+                <Button variant="outline" type="button" class="justify-between" :disabled="actExporting" @click="exportActivity">
+                  <span class="flex items-center gap-2"><Icon name="activity" :size="16" />{{ t("c.act.export") }}</span>
+                  <Icon name="download" :size="16" />
+                </Button>
+                <Button variant="outline" type="button" class="justify-between" @click="exportGuestsCsv">
+                  <span class="flex items-center gap-2"><Icon name="users" :size="16" />{{ t("c.data.exportGuests") }}</span>
+                  <Icon name="download" :size="16" />
+                </Button>
+                <Button variant="outline" type="button" class="justify-between" @click="exportDevicesCsv">
+                  <span class="flex items-center gap-2"><Icon name="lock-keyhole" :size="16" />{{ t("c.data.exportDevices") }}</span>
+                  <Icon name="download" :size="16" />
+                </Button>
+                <Button type="button" class="justify-between" @click="exportAllJson">
+                  <span class="flex items-center gap-2"><Icon name="database" :size="16" />{{ t("c.data.exportAll") }}</span>
+                  <Icon name="download" :size="16" />
+                </Button>
+              </div>
+            </section>
+          </div>
+        </section>
+
+        <section v-if="view === 'ajustes'" class="view-panel overflow-hidden rounded-2xl border bg-card shadow-xs">
+          <div class="view-panel-intro flex flex-wrap items-center gap-3 border-b p-4">
+            <span class="lock-icon soft grid size-11 shrink-0 place-items-center rounded-full"><Icon name="settings" :size="18" /></span>
+            <div class="min-w-0 flex-1">
+              <h2 class="m-0 text-lg font-semibold">{{ t("c.set.title") }}</h2>
+              <p class="m-0 text-sm text-muted-foreground">{{ t("c.set.sub") }}</p>
+            </div>
+            <Button class="primary-button discover-button" type="button" @click="setupForceOpen = true">
+              <Icon name="key-round" :size="16" /> {{ t("c.set.reopen") }}
+            </Button>
+          </div>
+          <div class="login-body grid gap-4 p-4">
             <div v-if="pubState !== 'unknown'" :class="pubClass" class="login-note pub-banner" role="status">
               <Icon :name="pubIcon" :size="14" />
               <span class="pub-text">{{ pubText }}</span>
               <span class="pub-actions">
                 <a
                   v-if="pubState !== 'ok' && pubState !== 'checking'"
-                  class="pub-doc"
+                  class="pub-doc font-medium underline underline-offset-4 hover:text-foreground"
                   :href="pubDocUrl"
                   target="_blank"
                   rel="noopener"
                   >{{ t("c.pub.doc") }}</a
                 >
-                <button class="text-button" type="button" :disabled="pubState === 'checking'" @click="refreshPublicHealth">
+                <Button variant="ghost" size="sm" class="text-button" type="button" :disabled="pubState === 'checking'" @click="refreshPublicHealth">
                   {{ t("c.pub.retry") }}
-                </button>
+                </Button>
               </span>
             </div>
-            <label class="login-field">{{ t("c.setup.extLabel") }}
-              <input
+            <label class="login-field grid gap-1.5 text-sm font-medium">{{ t("c.setup.extLabel") }}
+              <Input
                 id="settings-ext-url"
                 v-model="setExtUrl"
                 type="url"
@@ -3312,11 +3674,11 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
                 @input="clearSettingsError('externalUrl')"
               />
             </label>
-            <p v-if="setErr.externalUrl" id="settings-ext-url-error" class="login-error" role="alert">
+            <p v-if="setErr.externalUrl" id="settings-ext-url-error" class="login-error m-0 flex items-center gap-1.5 text-sm text-destructive" role="alert">
               <Icon name="x" :size="14" /> {{ setErr.externalUrl }}
             </p>
-            <label class="login-field">{{ t("c.setup.trustLabel") }}
-              <input
+            <label class="login-field grid gap-1.5 text-sm font-medium">{{ t("c.setup.trustLabel") }}
+              <Input
                 id="settings-trusted-proxies"
                 v-model="setTrustedProxies"
                 type="text"
@@ -3328,33 +3690,33 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
                 @input="clearSettingsError('trustedProxies')"
               />
             </label>
-            <p v-if="setErr.trustedProxies" id="settings-trusted-proxies-error" class="login-error" role="alert">
+            <p v-if="setErr.trustedProxies" id="settings-trusted-proxies-error" class="login-error m-0 flex items-center gap-1.5 text-sm text-destructive" role="alert">
               <Icon name="x" :size="14" /> {{ setErr.trustedProxies }}
             </p>
-            <div v-if="setTrustSuggestion" class="login-suggest">
-              <p class="login-note">{{ t("c.setup.trustSuggest", { ip: setTrustSuggestion }) }}</p>
-              <button type="button" class="subtle-button" @click="applySetTrustSuggestion">
+            <div v-if="setTrustSuggestion" class="login-suggest flex flex-wrap items-center gap-2">
+              <p class="login-note m-0 text-xs text-muted-foreground">{{ t("c.setup.trustSuggest", { ip: setTrustSuggestion }) }}</p>
+              <Button variant="outline" size="sm" class="subtle-button" type="button" @click="applySetTrustSuggestion">
                 <Icon name="plus" :size="15" /> {{ t("c.setup.trustUse", { ip: setTrustSuggestion }) }}
-              </button>
+              </Button>
             </div>
-            <p class="login-note">
+            <p class="login-note m-0 flex items-start gap-2 text-xs text-muted-foreground">
               <Icon name="link-2" :size="14" /> {{ t("c.set.trustNote") }}
             </p>
-            <div class="setting-static">
-              <span class="lock-icon"><Icon name="key-round" :size="16" /></span>
+            <div class="setting-static flex items-center gap-3 rounded-lg border p-3">
+              <span class="lock-icon grid size-10 shrink-0 place-items-center rounded-lg bg-secondary text-secondary-foreground"><Icon name="key-round" :size="16" /></span>
               <div>
-                <strong>{{ t("c.set.session") }}</strong>
-                <p>{{ t("c.set.sessionLogin") }}</p>
+                <strong class="text-sm font-medium">{{ t("c.set.session") }}</strong>
+                <p class="m-0 text-xs text-muted-foreground">{{ t("c.set.sessionLogin") }}</p>
               </div>
             </div>
-            <p class="login-note">
+            <p class="login-note m-0 flex items-start gap-2 text-xs text-muted-foreground">
               <Icon name="link-2" :size="14" /> {{ t("c.set.note") }}
             </p>
-            <p class="login-note">
+            <p class="login-note m-0 flex items-start gap-2 text-xs text-muted-foreground">
               <Icon name="settings" :size="14" /> {{ t("c.set.haNote") }}
             </p>
             <div class="login-actions">
-              <button
+              <Button
                 type="button"
                 class="primary-button"
                 :disabled="!settingsDirty || setSaving"
@@ -3362,15 +3724,15 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
               >
                 <Icon name="check" :size="15" />
                 {{ setSaving ? t("c.setup.saving") : t("c.setup.save") }}
-              </button>
+              </Button>
             </div>
-            <div v-if="showLocalSessionControls" class="account-section">
-              <h3>{{ t("c.set.accountTitle") }}</h3>
-              <p class="login-note">
+            <div v-if="showLocalSessionControls" class="account-section grid gap-4 border-t pt-4">
+              <h3 class="m-0 text-base font-semibold">{{ t("c.set.accountTitle") }}</h3>
+              <p class="login-note m-0 flex items-start gap-2 text-xs text-muted-foreground">
                 <Icon name="key-round" :size="14" /> {{ t("c.set.accountSub") }}
               </p>
-              <label class="login-field">{{ t("c.set.currentPassword") }}
-                <input
+              <label class="login-field grid gap-1.5 text-sm font-medium">{{ t("c.set.currentPassword") }}
+                <Input
                   id="settings-current-password"
                   v-model="cpCurrent"
                   type="password"
@@ -3381,11 +3743,11 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
                   @keyup.enter="doChangePassword"
                 />
               </label>
-              <p v-if="cpErrors.currentPassword" id="settings-current-password-error" class="login-error" role="alert">
+              <p v-if="cpErrors.currentPassword" id="settings-current-password-error" class="login-error m-0 flex items-center gap-1.5 text-sm text-destructive" role="alert">
                 <Icon name="x" :size="14" /> {{ cpErrors.currentPassword }}
               </p>
-              <label class="login-field">{{ t("c.set.newPassword") }}
-                <input
+              <label class="login-field grid gap-1.5 text-sm font-medium">{{ t("c.set.newPassword") }}
+                <Input
                   id="settings-new-password"
                   v-model="cpNew"
                   type="password"
@@ -3396,11 +3758,11 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
                   @keyup.enter="doChangePassword"
                 />
               </label>
-              <p v-if="cpErrors.newPassword" id="settings-new-password-error" class="login-error" role="alert">
+              <p v-if="cpErrors.newPassword" id="settings-new-password-error" class="login-error m-0 flex items-center gap-1.5 text-sm text-destructive" role="alert">
                 <Icon name="x" :size="14" /> {{ cpErrors.newPassword }}
               </p>
-              <label class="login-field">{{ t("c.set.confirmNewPassword") }}
-                <input
+              <label class="login-field grid gap-1.5 text-sm font-medium">{{ t("c.set.confirmNewPassword") }}
+                <Input
                   id="settings-confirm-password"
                   v-model="cpConfirm"
                   type="password"
@@ -3411,11 +3773,11 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
                   @keyup.enter="doChangePassword"
                 />
               </label>
-              <p v-if="cpErrors.confirmPassword" id="settings-confirm-password-error" class="login-error" role="alert">
+              <p v-if="cpErrors.confirmPassword" id="settings-confirm-password-error" class="login-error m-0 flex items-center gap-1.5 text-sm text-destructive" role="alert">
                 <Icon name="x" :size="14" /> {{ cpErrors.confirmPassword }}
               </p>
               <div class="login-actions">
-                <button
+                <Button
                   type="button"
                   class="primary-button"
                   :disabled="cpBusy || !cpValid"
@@ -3423,72 +3785,366 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
                 >
                   <Icon name="key-round" :size="15" />
                   {{ t("c.set.changePassword") }}
-                </button>
+                </Button>
               </div>
             </div>
           </div>
         </section>
-        <footer class="disclaimer">
-          <Icon name="shield-check" :size="16" />
-          <span><strong>{{ t("c.disclaimer.strong") }}</strong> {{ t("c.disclaimer.text") }}<span v-if="status?.appVersion"> · v{{ status.appVersion }}</span></span>
-          <button
-            type="button"
-            :aria-label="t('c.disclaimer.more')"
-            @click="showNotice(t('c.n.help'))"
-          >
-            <Icon name="external-link" :size="14" />
-          </button>
+        <footer class="disclaimer flex items-center justify-between gap-2 px-1 py-2 text-xs text-muted-foreground">
+          <span>giltza<span v-if="status?.appVersion"> v{{ status.appVersion }}</span></span>
+          <Button variant="ghost" size="sm" as="a" href="https://github.com/mikelgmh/giltza" target="_blank" rel="noopener" class="gap-1.5">
+            GitHub <Icon name="external-link" :size="14" />
+          </Button>
         </footer>
       </div>
     </section>
-    <div v-if="qrGuest" class="qr-overlay qr-print-area" @click.self="closeQr" @keydown.escape="closeQr">
-      <div ref="qrDialogRef" tabindex="-1" class="qr-dialog" role="dialog" aria-modal="true" :aria-label="t('c.qr.title')">
-        <div class="qr-heading">
+            <div v-if="showForm" class="qr-overlay form-overlay fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/40 px-5 py-10" @click.self="requestCloseForm">
+              <div ref="formDialogRef" tabindex="-1" class="qr-dialog form-dialog flex max-h-[calc(100dvh-80px)] w-full max-w-xl flex-col overflow-hidden rounded-xl border bg-background shadow-lg outline-none" role="dialog" aria-modal="true" :aria-label="isEditing ? t('c.form.editTitle') : t('c.form.title')">
+              <div class="create-heading form-header flex items-start justify-between gap-4 border-b px-6 py-4">
+                <div>
+                  <strong class="text-lg font-medium">{{ isEditing ? t("c.form.editTitle") : t("c.form.title") }}</strong>
+                  <p class="m-0 text-sm text-muted-foreground">{{ name.trim() || t("c.form.unnamed") }}: {{ relationLabel(relation).toLowerCase() }}, {{ t(expiryOptions.find((o) => o.value === expires)?.labelKey ?? "").toLowerCase() }}</p>
+                </div>
+                <Button variant="ghost" size="icon" class="close-button shrink-0" type="button" :aria-label="t('c.form.close')" @click="requestCloseForm"><Icon name="x" :size="18" /></Button>
+              </div>
+              <div class="create-panel grid min-h-0 flex-1 scroll-pb-[6px] scroll-pt-[6px] content-start overflow-y-auto px-6 py-4">
+              <div v-if="formErrorSummary.length > 0" class="form-error-summary mt-4 grid gap-1 rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-sm" role="alert">
+                <strong class="text-destructive">{{ t("c.form.errorsTitle", { n: formErrorSummary.length }) }}</strong>
+                <ul class="m-0 grid list-disc gap-0.5 pl-5">
+                  <li v-for="entry in formErrorSummary" :key="entry.errKey">
+                    <a class="text-destructive underline underline-offset-4" :href="`#${entry.fieldId}`" @click.prevent="focusFormError(entry.fieldId)">{{ entry.message }}</a>
+                  </li>
+                </ul>
+              </div>
+              <div class="form-grid">
+                <section class="grid gap-4 border-b py-5 last:border-0">
+                  <div class="flex flex-wrap items-baseline justify-between gap-2"><h2 class="m-0 text-sm font-medium">{{ t("c.form.sectionData") }}</h2></div>
+                  <label class="grid content-start gap-1.5 text-sm font-medium [&>div]:w-full"><span class="field-label">{{ t("c.form.name") }} <span class="field-required font-normal text-muted-foreground">({{ t("c.form.required") }})</span></span><Input id="guest-name-input" v-model="name" autofocus aria-required="true" :placeholder="t('c.form.namePh')" /></label>
+                  <div class="grid gap-1.5 text-sm font-medium">{{ t("c.form.relation") }}
+                    <ToggleGroup type="single" v-model="relation" :aria-label="t('c.form.relation')" class="flex flex-wrap gap-2">
+                      <ToggleGroupItem v-for="opt in relationOptions" :key="opt.value" :value="opt.value" class="h-9 min-w-9 rounded-md border border-input px-3 text-sm shadow-xs outline-none hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50 data-[state=on]:border-primary data-[state=on]:bg-primary data-[state=on]:text-primary-foreground">{{ t(opt.labelKey) }}</ToggleGroupItem>
+                    </ToggleGroup>
+                  </div>
+                  <div class="grid gap-1.5 text-sm font-medium">{{ t("c.form.expiry") }}
+                    <ToggleGroup type="single" v-model="expires" :aria-label="t('c.form.expiry')" class="flex flex-wrap gap-2">
+                      <ToggleGroupItem v-for="opt in expiryOptions" :key="opt.value" :value="opt.value" class="h-9 min-w-9 rounded-md border border-input px-3 text-sm shadow-xs outline-none hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50 data-[state=on]:border-primary data-[state=on]:bg-primary data-[state=on]:text-primary-foreground">{{ t(opt.labelKey) }}</ToggleGroupItem>
+                    </ToggleGroup>
+                    <Input v-if="expires === 'custom'" v-model="customUntil" type="datetime-local" :aria-label="t('c.form.expiry')" />
+                  </div>
+                </section>
+
+                <section class="grid gap-4 border-b py-5 last:border-0">
+                  <div class="flex flex-wrap items-baseline justify-between gap-2">
+                    <h2 class="m-0 text-sm font-medium">{{ t("c.form.devices") }}</h2>
+                    <span class="text-xs text-muted-foreground"><span class="devices-count">{{ t("c.form.devicesCount", { n: selectedDevices.length, total: devices.length }) }}</span> · <span class="adv-summary adv-limits-summary">{{ limitsSummary }}</span></span>
+                  </div>
+                <fieldset id="guest-devices" tabindex="-1" class="device-permission-field m-0 grid min-w-0 gap-3 border-0 p-0" :aria-invalid="formErrs.devices ? 'true' : undefined" :aria-describedby="formErrs.devices ? 'guest-devices-error' : undefined">
+                  <legend class="sr-only">{{ t("c.form.devices") }}</legend>
+                  <div v-if="selectedDevices.length > 0" class="form-selected-chips flex flex-wrap gap-1.5">
+                    <Badge v-for="device in selectedDeviceList.slice(0, 3)" :key="device.id" variant="secondary" class="selected-chip" :title="device.entity_id">{{ device.name }}</Badge>
+                    <Badge v-if="selectedDevices.length > 3" variant="secondary" class="selected-chip selected-chip-more text-muted-foreground">{{ t("c.form.devicesMore", { n: selectedDevices.length - 3 }) }}</Badge>
+                  </div>
+                  <label v-if="devices.length > 8" class="search-box form-devices-search relative block"><span class="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-muted-foreground"><Icon name="search" :size="15" /></span><Input id="guest-devices-search" v-model="formDeviceQuery" type="search" class="pl-9" :placeholder="t('c.form.devicesSearchPh')" :aria-label="t('c.form.devicesSearch')" /></label>
+                  <p v-if="devices.length > 8 && formDeviceQuery.trim()" class="field-hint form-devices-matches m-0 text-xs text-muted-foreground" role="status">{{ t("c.form.devicesMatches", { n: filteredFormDevices.length, total: devices.length }) }}</p>
+                  <div class="device-choice-list device-choice-list--stack grid max-h-60 scroll-pb-[6px] scroll-pt-[6px] content-start gap-2 overflow-y-auto p-1.5">
+                    <div
+                      v-for="device in filteredFormDevices"
+                      :key="device.id"
+                      :class="selectedDevices.includes(device.id) ? 'device-card selected grid gap-3 rounded-lg border border-primary/60 p-3' : 'device-card grid gap-3 rounded-lg border p-3'"
+                    >
+                      <div class="device-choice flex items-center justify-between gap-4">
+                        <span class="grid min-w-0">
+                          <strong class="text-sm font-medium">{{ device.name }}</strong>
+                          <small class="truncate text-xs text-muted-foreground" :title="device.entity_id">{{ t("c.form.doorOpenHint") }} · {{ device.domain }}</small>
+                        </span>
+                        <span class="flex shrink-0 items-center gap-2">
+                          <Badge v-if="String(entityLimits[device.id] ?? '').trim() !== ''" variant="outline" class="limit-badge">{{ t("c.form.limitBadge", { n: String(entityLimits[device.id]).trim() }) }}</Badge>
+                          <Switch :model-value="selectedDevices.includes(device.id)" :aria-label="device.name" @update:model-value="(v: boolean) => toggleDoor(device.id, v)" />
+                        </span>
+                      </div>
+                      <div v-if="selectedDevices.includes(device.id)" class="device-limits grid gap-3 sm:grid-cols-2">
+                        <label class="limit-item grid gap-1.5 text-sm font-medium">
+                          <span class="limit-title">{{ t("c.form.limitLabel") }}</span>
+                          <Input
+                            :id="`guest-limit-${device.id}`"
+                            v-model="entityLimits[device.id]"
+                            type="number"
+                            min="1"
+                            step="1"
+                            inputmode="numeric"
+                            :placeholder="t('c.form.limitPh')"
+                            :aria-label="`${device.name} — ${t('c.form.limitLabel')}`"
+                            :aria-invalid="formErrs['limit-' + device.id] ? 'true' : undefined"
+                            :aria-describedby="formErrs['limit-' + device.id] ? `guest-limit-${device.id}-error` : undefined"
+                            @input="clearFormErr('limit-' + device.id)"
+                          />
+                          <small class="text-xs font-normal text-muted-foreground">{{ t("c.form.limitHint") }}</small>
+                          <small v-if="formErrs['limit-' + device.id]" :id="`guest-limit-${device.id}-error`" class="field-error text-xs text-destructive" role="alert">{{ formErrs['limit-' + device.id] }}</small>
+                        </label>
+                        <label class="limit-item grid gap-1.5 text-sm font-medium">
+                          <span class="limit-title">{{ t("c.form.resetLabel") }}</span>
+                          <NativeSelect
+                            v-model="entityResets[device.id]"
+                            :disabled="String(entityLimits[device.id] ?? '').trim() === ''"
+                            :aria-label="`${device.name} — ${t('c.form.resetLabel')}`"
+                            :title="String(entityLimits[device.id] ?? '').trim() === '' ? t('c.form.resetNeed') : t('c.form.resetHint')"
+                          >
+                            <option value="">{{ t("c.form.resetNone") }}</option>
+                            <option value="daily">{{ t("c.form.resetDaily") }}</option>
+                            <option value="weekly">{{ t("c.form.resetWeekly") }}</option>
+                          </NativeSelect>
+                          <small class="text-xs font-normal text-muted-foreground">{{
+                            String(entityLimits[device.id] ?? '').trim() === ''
+                              ? t("c.form.resetNeed")
+                              : t("c.form.resetHint")
+                          }}</small>
+                        </label>
+                      </div>
+                    </div>
+                  </div>
+                  <p v-if="devices.length > 0 && filteredFormDevices.length === 0" class="field-hint m-0 text-xs text-muted-foreground" role="status">{{ t("c.form.devicesNoMatch") }}</p>
+                  <p v-if="formErrs.devices" id="guest-devices-error" class="field-error m-0 text-xs text-destructive" role="alert">{{ formErrs.devices }}</p>
+                  <div v-if="devices.length === 0">
+                    <Button class="primary-button" type="button" @click="goAddDeviceFromForm">
+                      <Icon name="plus" :size="16" /> {{ t("c.dev.add") }}
+                    </Button>
+                  </div>
+                  <small class="field-hint text-xs font-normal text-muted-foreground">{{ t("c.form.devicesHint") }}</small>
+                </fieldset>
+                </section>
+
+                <section v-if="expires === 'custom'" class="adv-section form-schedule grid gap-4 border-b py-5 last:border-0">
+                  <div class="flex flex-wrap items-baseline justify-between gap-2">
+                    <h2 class="m-0 text-sm font-medium">{{ t("c.sch.title") }}</h2>
+                    <span class="adv-summary adv-schedule-summary text-xs text-muted-foreground">{{ scheduleSummary }}</span>
+                  </div>
+                  <label class="schedule-mode grid gap-1.5 text-sm font-medium"><span class="field-label">{{ t("c.sch.repeat") }}</span>
+                    <NativeSelect v-model="schedule.mode" :title="t({ once: 'c.sch.once', daily: 'c.sch.daily', weekdays: 'c.sch.weekdays', custom: 'c.sch.custom' }[schedule.mode])" @change="schedule = { ...schedule, mode: ($event.target as HTMLSelectElement).value as ScheduleMode }; clearFormErr('range'); clearFormErr('days')">
+                      <option value="once">{{ t("c.sch.once") }}</option>
+                      <option value="daily">{{ t("c.sch.daily") }}</option>
+                      <option value="weekdays">{{ t("c.sch.weekdays") }}</option>
+                      <option value="custom">{{ t("c.sch.custom") }}</option>
+                    </NativeSelect>
+                  </label>
+                  <div v-if="schedule.mode === 'once'" class="schedule-fields grid grid-cols-2 gap-3">
+                    <label class="grid gap-1.5 text-sm font-medium"><span class="field-label">{{ t("c.sch.from") }}</span><Input id="guest-sch-start-date" v-model="schedule.startDate" type="date" @input="clearFormErr('range')" /></label>
+                    <label class="grid gap-1.5 text-sm font-medium"><span class="field-label">{{ t("c.sch.at") }}</span><Input id="guest-sch-start-time" v-model="schedule.startTime" type="time" @input="clearFormErr('range')" /></label>
+                    <label class="grid gap-1.5 text-sm font-medium"><span class="field-label">{{ t("c.sch.until") }}</span><Input id="guest-sch-end-date" v-model="schedule.endDate" type="date" :aria-invalid="formErrs.range ? 'true' : undefined" :aria-describedby="formErrs.range ? 'guest-sch-range-error' : undefined" @input="clearFormErr('range')" /></label>
+                    <label class="grid gap-1.5 text-sm font-medium"><span class="field-label">{{ t("c.sch.at") }}</span><Input id="guest-sch-end-time" v-model="schedule.endTime" type="time" @input="clearFormErr('range')" /></label>
+                  </div>
+                  <p v-if="schedule.mode === 'once' && formErrs.range" id="guest-sch-range-error" class="field-error m-0 text-xs text-destructive" role="alert">{{ formErrs.range }}</p>
+                  <template v-if="schedule.mode !== 'once'">
+                    <div class="schedule-fields schedule-recurring grid grid-cols-2 gap-3">
+                      <label class="grid gap-1.5 text-sm font-medium"><span class="field-label">{{ t("c.sch.validFrom") }}</span><Input v-model="schedule.startDate" type="date" /></label>
+                      <label class="grid gap-1.5 text-sm font-medium"><span class="field-label">{{ t("c.sch.untilOpt") }}</span><Input v-model="schedule.endDate" type="date" /></label>
+                      <label class="grid gap-1.5 text-sm font-medium"><span class="field-label">{{ t("c.sch.from") }}</span><Input v-model="schedule.startTime" type="time" /></label>
+                      <label class="grid gap-1.5 text-sm font-medium"><span class="field-label">{{ t("c.sch.until") }}</span><Input v-model="schedule.endTime" type="time" /></label>
+                    </div>
+                    <div v-if="schedule.mode === 'custom'" id="guest-sch-days" tabindex="-1" class="weekday-picker grid grid-cols-7 gap-2" role="group" :aria-label="t('c.sch.daysLabel')" :aria-invalid="formErrs.days ? 'true' : undefined" :aria-describedby="formErrs.days ? 'guest-sch-days-error' : undefined">
+                      <button
+                        v-for="(day, index) in weekdayLabels"
+                        :key="day + index"
+                        type="button"
+                        class="weekday inline-flex h-9 min-w-9 items-center justify-center rounded-md border border-input px-0 text-sm font-medium shadow-xs transition-colors hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
+                        :aria-pressed="schedule.days.includes(index)"
+                        :class="schedule.days.includes(index) ? 'weekday selected border-primary bg-primary text-primary-foreground hover:bg-primary' : 'weekday'"
+                        @click="toggleDay(index)"
+                      >
+                        {{ day }}
+                      </button>
+                    </div>
+                    <p v-if="schedule.mode === 'custom' && formErrs.days" id="guest-sch-days-error" class="field-error m-0 text-xs text-destructive" role="alert">{{ formErrs.days }}</p>
+                    <p class="schedule-hint m-0 text-xs text-muted-foreground">
+                      {{
+                        schedule.mode === "daily"
+                          ? t("c.sch.hintDaily")
+                          : schedule.mode === "weekdays"
+                            ? t("c.sch.hintWeekdays")
+                            : t("c.sch.hintCustom")
+                      }}
+                    </p>
+                  </template>
+                </section>
+
+                <section class="adv-section form-schedule grid gap-4 border-b py-5 last:border-0">
+                  <div class="flex flex-wrap items-baseline justify-between gap-2"><h2 class="m-0 text-sm font-medium">{{ t("c.form.sectionSecurity") }}</h2></div>
+                  <div class="flex items-center justify-between gap-4 text-sm font-medium">
+                    <span class="grid gap-0.5">{{ t("c.form.multiLabel") }}<span class="text-xs font-normal text-muted-foreground">{{ t("c.form.multiHint") }}</span></span>
+                    <span class="flex shrink-0 flex-col items-end gap-1">
+                      <Switch v-model="allowMulti" :aria-label="t('c.form.multiLabel')" @update:model-value="formErrs = {}" />
+                    </span>
+                  </div>
+                  <div v-if="allowMulti" class="multi-pw-grid grid gap-3">
+                    <div class="grid gap-3 sm:grid-cols-2">
+                      <label class="grid gap-1.5 text-sm font-medium"><span class="field-label">{{ t("c.form.pw") }}</span>
+                        <Input
+                          id="guest-multi-password"
+                          v-model="multiPassword"
+                          :type="showMultiPw ? 'text' : 'password'"
+                          autocomplete="new-password"
+                          :placeholder="t('c.form.pwPh')"
+                          :aria-invalid="formErrs.password ? 'true' : undefined"
+                          :aria-describedby="formErrs.password ? 'guest-multi-pw-hint guest-multi-password-error' : 'guest-multi-pw-hint'"
+                          :class="formErrs.password ? 'input-error border-destructive' : ''"
+                          @input="clearFormErr('password')"
+                        />
+                      </label>
+                      <label class="grid gap-1.5 text-sm font-medium"><span class="field-label">{{ t("c.form.pwConfirm") }}</span>
+                        <Input
+                          id="guest-multi-password-confirm"
+                          v-model="multiPasswordConfirm"
+                          :type="showMultiPw ? 'text' : 'password'"
+                          autocomplete="new-password"
+                          :placeholder="t('c.form.pwConfirmPh')"
+                          :aria-invalid="formErrs.passwordConfirm ? 'true' : undefined"
+                          :aria-describedby="formErrs.passwordConfirm ? 'guest-multi-password-confirm-error' : undefined"
+                          :class="formErrs.passwordConfirm ? 'input-error border-destructive' : ''"
+                          @input="clearFormErr('passwordConfirm')"
+                        />
+                      </label>
+                    </div>
+                    <p v-if="formErrs.password" id="guest-multi-password-error" class="field-error m-0 text-xs text-destructive" role="alert">{{ formErrs.password }}</p>
+                    <p v-if="formErrs.passwordConfirm" id="guest-multi-password-confirm-error" class="field-error m-0 text-xs text-destructive" role="alert">{{ formErrs.passwordConfirm }}</p>
+                    <ul class="pw-rules m-0 flex list-none flex-wrap gap-x-4 p-0 text-xs text-muted-foreground">
+                      <li v-for="[ruleLabel, ruleOk] in pwRules" :key="ruleLabel" :class="ruleOk ? 'text-green-700' : ''">{{ ruleOk ? "✓" : "○" }} {{ ruleLabel }}</li>
+                    </ul>
+                    <div class="flex items-center justify-between gap-4 text-sm font-medium">
+                      <span class="grid gap-0.5">{{ t("c.form.pwShow") }}<span class="text-xs font-normal text-muted-foreground">{{ t("c.form.pwHint") }}</span></span>
+                      <Switch v-model="showMultiPw" :aria-label="t('c.form.pwShow')" class="shrink-0" />
+                    </div>
+                    <small id="guest-multi-pw-hint" class="sr-only">{{ t("c.form.pwHint") }}</small>
+                  </div>
+                  <div class="flex items-center justify-between gap-4 text-sm font-medium">
+                    <span class="grid gap-0.5">{{ t("c.form.geoLabel") }}<span class="text-xs font-normal text-muted-foreground">{{ t("c.form.geoHint") }}</span></span>
+                    <span class="flex shrink-0 flex-col items-end gap-1">
+                      <Switch v-model="geoEnabled" :aria-label="t('c.form.geoLabel')" @update:model-value="clearFormErr('geo')" />
+                    </span>
+                  </div>
+                  <div v-if="geoEnabled" class="geo-grid">
+                    <p class="geo-warn"><Icon name="shield-check" :size="14" /> {{ t("c.form.geoWarn") }}</p>
+                    <GeoMapPicker
+                      :lat="geoPickerLat"
+                      :lng="geoPickerLng"
+                      :radius="geoPickerRadius"
+                      @move="onGeoPick"
+                    />
+                    <p class="field-hint m-0 text-xs text-muted-foreground">{{ t("c.form.geoPickHint") }}</p>
+                    <div class="geo-inputs grid grid-cols-1 gap-3 sm:grid-cols-3">
+                      <label class="grid gap-1.5 text-sm font-medium"><span class="field-label">{{ t("c.form.geoLat") }}</span>
+                        <Input id="guest-geo-lat" v-model="geoLat" type="number" step="any" placeholder="40.4168" :aria-invalid="formErrs.geo ? 'true' : undefined" :aria-describedby="formErrs.geo ? 'guest-geo-error' : undefined" @input="clearFormErr('geo')" />
+                      </label>
+                      <label class="grid gap-1.5 text-sm font-medium"><span class="field-label">{{ t("c.form.geoLng") }}</span>
+                        <Input id="guest-geo-lng" v-model="geoLng" type="number" step="any" placeholder="-3.7038" :aria-invalid="formErrs.geo ? 'true' : undefined" :aria-describedby="formErrs.geo ? 'guest-geo-error' : undefined" @input="clearFormErr('geo')" />
+                      </label>
+                      <label class="grid gap-1.5 text-sm font-medium"><span class="field-label">{{ t("c.form.geoRadius") }}</span>
+                        <Input id="guest-geo-radius" v-model="geoRadius" type="number" min="10" max="5000" step="1" :aria-invalid="formErrs.geo ? 'true' : undefined" :aria-describedby="formErrs.geo ? 'guest-geo-error' : 'guest-geo-radius-hint'" @input="clearFormErr('geo')" />
+                      </label>
+                    </div>
+                    <p v-if="formErrs.geo" id="guest-geo-error" class="field-error m-0 text-xs text-destructive" role="alert">{{ formErrs.geo }}</p>
+                    <small id="guest-geo-radius-hint" class="field-hint text-xs text-muted-foreground">{{ t("c.form.geoRadiusHint") }}</small>
+                    <label class="grid gap-1.5 text-sm font-medium"><span class="field-label">{{ t("c.form.geoRadius") }}: {{ geoRadius }} m</span>
+                      <input v-model="geoRadius" type="range" min="10" max="5000" step="10" class="w-full accent-primary" :aria-label="t('c.form.geoRadius')" @input="clearFormErr('geo')" />
+                    </label>
+                    <Button variant="outline" type="button" class="justify-self-start" @click="locateMe"><Icon name="map-pin" :size="16" />{{ t("c.form.geoUseMy") }}</Button>
+                  </div>
+                </section>
+
+                <section v-if="isEditing" ref="boundSectionRef" class="grid gap-3 border-b py-5 last:border-0">
+                  <div class="flex flex-wrap items-baseline justify-between gap-2">
+                    <h2 class="m-0 text-sm font-medium">{{ t("c.form.bound") }}</h2>
+                    <span v-if="bindInfo && bindInfo.count > 0" class="text-xs text-muted-foreground">{{
+                      bindInfo.count === 1
+                        ? t("c.form.boundCount.one")
+                        : t("c.form.boundCount.many", { n: bindInfo.count })
+                    }} · {{ t("c.form.boundSince", { date: bindInfo.firstBoundAt ?? "—" }) }}</span>
+                    <span v-else class="text-xs text-muted-foreground">{{ t("c.form.notBound") }}</span>
+                  </div>
+                  <div v-if="bindInfo && bindInfo.devices.length > 0" class="bound-list divide-y rounded-lg border">
+                    <div v-for="(d, i) in pagedBoundDevices" :key="d.id" class="bound-row flex items-center gap-3 px-3 py-2 text-sm">
+                      <Icon name="smartphone" :size="16" class="shrink-0 text-muted-foreground" />
+                      <span class="grid min-w-0 flex-1">
+                        <strong class="truncate font-medium">{{ d.label || t("c.form.boundDeviceName", { n: (currentBoundPage - 1) * BOUND_PAGE + i + 1 }) }}</strong>
+                        <small class="truncate text-xs text-muted-foreground">{{ [d.browser, d.os].filter(Boolean).join(" · ") || "—" }}</small>
+                      </span>
+                      <span class="bound-ip shrink-0 text-xs text-muted-foreground" :title="d.ip ?? ''">{{ d.ip ?? "—" }}</span>
+                    </div>
+                  </div>
+                  <nav v-if="boundPages > 1" class="bound-pagination flex items-center justify-between gap-2 text-xs text-muted-foreground" :aria-label="t('c.act.pagination')">
+                    <Button variant="outline" size="icon" type="button" :aria-label="t('c.act.prevPage')" :disabled="currentBoundPage === 1" @click="boundPage = currentBoundPage - 1"><Icon name="chevron-left" :size="16" /></Button>
+                    <span role="status">{{ t("c.act.pageOf", { page: currentBoundPage, pageCount: boundPages }) }}</span>
+                    <Button variant="outline" size="icon" type="button" :aria-label="t('c.act.nextPage')" :disabled="currentBoundPage === boundPages" @click="boundPage = currentBoundPage + 1"><Icon name="chevron-right" :size="16" /></Button>
+                  </nav>
+                  <Button
+                    v-if="bindInfo && bindInfo.count > 0"
+                    variant="outline"
+                    size="sm"
+                    class="subtle-button justify-self-start"
+                    type="button"
+                    @click="unlinkDevice"
+                  >
+                    <Icon name="link-2" :size="15" /> {{ t("c.form.unlink") }}
+                  </Button>
+                </section>
+              </div>
+              </div>
+              <div class="create-footer form-footer flex flex-col-reverse gap-2 border-t bg-background px-6 py-4 sm:flex-row sm:items-center sm:justify-end">
+                <span role="status" class="mr-auto text-xs text-destructive">{{ formErrorSummary[0]?.message ?? "" }}</span>
+                <Button variant="outline" class="subtle-button form-cancel-button w-full sm:w-auto" type="button" @click="requestCloseForm">{{ t("c.confirm.cancel") }}</Button>
+                <Button class="primary-button w-full sm:w-auto" type="button" :disabled="!name.trim()" @click="savePerson">
+                  {{ isEditing ? t("c.form.update") : t("c.form.create") }} <Icon name="arrow-up-right" :size="15" />
+                </Button>
+              </div>
+              </div>
+            </div>
+    <div v-if="qrGuest" class="qr-overlay qr-print-area fixed inset-0 z-50 grid place-items-center overflow-auto bg-black/40 p-4" @click.self="closeQr" @keydown.escape="closeQr">
+      <div ref="qrDialogRef" tabindex="-1" class="qr-dialog grid w-full max-w-sm gap-4 rounded-2xl border bg-background p-6 shadow-lg outline-none" role="dialog" aria-modal="true" :aria-label="t('c.qr.title')">
+        <div class="qr-heading flex items-start justify-between gap-4">
           <div>
-            <strong>{{ t("c.qr.title") }}</strong>
-            <p>{{ qrGuest.name }}</p>
+            <strong class="text-lg font-semibold">{{ t("c.qr.title") }}</strong>
+            <p class="m-0 mt-0.5 text-sm text-muted-foreground">{{ qrGuest.name }}</p>
           </div>
-          <button class="close-button" type="button" :aria-label="t('c.qr.close')" @click="closeQr"><Icon name="x" :size="18" /></button>
+          <Button variant="ghost" size="icon" class="close-button shrink-0" type="button" :aria-label="t('c.qr.close')" @click="closeQr"><Icon name="x" :size="18" /></Button>
         </div>
-        <div class="qr-code" v-html="qrSvg"></div>
-        <p class="qr-url">{{ qrUrl }}</p>
-        <p v-for="warning in qrWarnings" :key="warning" class="login-note pub-banner" role="status">
+        <div class="qr-code justify-self-center [&_svg]:h-auto [&_svg]:w-full" v-html="qrSvg"></div>
+        <p class="qr-url m-0 text-center text-xs break-all text-muted-foreground">{{ qrUrl }}</p>
+        <p v-for="warning in qrWarnings" :key="warning" class="login-note pub-banner m-0" role="status">
           <Icon name="shield-check" :size="14" /><span class="pub-text">{{ warning }}</span>
         </p>
-        <div class="qr-actions">
-          <button class="subtle-button" type="button" @click="copyQrLink"><Icon name="link-2" :size="15" /> {{ t("c.qr.copy") }}</button>
-          <button class="subtle-button" type="button" @click="downloadQr"><Icon name="download" :size="15" /> {{ t("c.qr.download") }}</button>
-          <button class="subtle-button" type="button" @click="printQr"><Icon name="printer" :size="15" /> {{ t("c.qr.print") }}</button>
-          <button class="primary-button" type="button" @click="closeQr">{{ t("c.qr.close") }}</button>
+        <div class="qr-actions flex flex-wrap justify-end gap-2">
+          <Button variant="outline" size="sm" class="subtle-button" type="button" @click="copyQrLink"><Icon name="link-2" :size="15" /> {{ t("c.qr.copy") }}</Button>
+          <Button variant="outline" size="sm" class="subtle-button" type="button" @click="downloadQr"><Icon name="download" :size="15" /> {{ t("c.qr.download") }}</Button>
+          <Button variant="outline" size="sm" class="subtle-button" type="button" @click="printQr"><Icon name="printer" :size="15" /> {{ t("c.qr.print") }}</Button>
+          <Button size="sm" class="primary-button" type="button" @click="closeQr">{{ t("c.qr.close") }}</Button>
         </div>
       </div>
     </div>
-    <div v-if="confirmDialog" class="qr-overlay confirm-overlay" @click.self="closeConfirm">
-      <div ref="confirmDialogRef" tabindex="-1" class="qr-dialog confirm-dialog" role="alertdialog" aria-modal="true" :aria-label="confirmDialog.title">
-        <div class="qr-heading">
+    <div v-if="confirmDialog" class="qr-overlay confirm-overlay fixed inset-0 z-50 grid place-items-center overflow-auto bg-black/40 p-4" @click.self="closeConfirm">
+      <div ref="confirmDialogRef" tabindex="-1" class="qr-dialog confirm-dialog grid w-full max-w-sm gap-4 rounded-2xl border bg-background p-6 shadow-lg outline-none" role="alertdialog" aria-modal="true" :aria-label="confirmDialog.title">
+        <div class="qr-heading flex items-start justify-between gap-4">
           <div>
-            <strong>{{ confirmDialog.title }}</strong>
-            <p>{{ confirmDialog.body }}</p>
+            <strong class="text-lg font-semibold">{{ confirmDialog.title }}</strong>
+            <p class="m-0 mt-0.5 text-sm text-muted-foreground">{{ confirmDialog.body }}</p>
           </div>
-          <button class="close-button" type="button" :aria-label="t('c.qr.close')" :disabled="confirmBusy" @click="closeConfirm"><Icon name="x" :size="18" /></button>
+          <Button variant="ghost" size="icon" class="close-button shrink-0" type="button" :aria-label="t('c.qr.close')" :disabled="confirmBusy" @click="closeConfirm"><Icon name="x" :size="18" /></Button>
         </div>
-        <div class="qr-actions confirm-actions">
-          <button class="subtle-button" type="button" data-focus-initial :disabled="confirmBusy" @click="closeConfirm">{{ t("c.confirm.cancel") }}</button>
-          <button
+        <div class="qr-actions confirm-actions flex flex-wrap justify-end gap-2">
+          <Button variant="outline" class="subtle-button" type="button" data-focus-initial :disabled="confirmBusy" @click="closeConfirm">{{ t("c.confirm.cancel") }}</Button>
+          <Button
+            :variant="confirmDialog.danger ? 'destructive' : 'default'"
             :class="confirmDialog.danger ? 'danger-button' : 'primary-button'"
             type="button"
             :disabled="confirmBusy"
             @click="runConfirm"
           >
             {{ confirmBusy ? t("c.setup.saving") : confirmDialog.confirmLabel }}
-          </button>
+          </Button>
         </div>
       </div>
     </div>
-    <div v-if="openMenuSlug" class="menu-backdrop" @click="closeMenu" />
-    <div v-if="notice" :role="noticeKind === 'error' ? 'alert' : 'status'" class="toast">
+    <div v-if="openMenuSlug" class="menu-backdrop fixed inset-0 z-40" @click="closeMenu" />
+    <div v-if="notice" :role="noticeKind === 'error' ? 'alert' : 'status'" class="toast fixed right-4 bottom-4 z-[60] flex max-w-[calc(100vw-2rem)] items-center gap-2 rounded-xl bg-neutral-900 px-4 py-3 text-sm text-white shadow-lg">
       <Icon :name="noticeKind === 'error' ? 'x' : 'check'" :size="16" />{{ notice
-      }}<button type="button" :aria-label="t('c.toast.close')" @click="dismissNotice"><Icon name="x" :size="15" /></button>
+      }}<Button variant="ghost" size="icon" class="ml-1 size-7 shrink-0 text-white hover:bg-white/10 hover:text-white" type="button" :aria-label="t('c.toast.close')" @click="dismissNotice"><Icon name="x" :size="15" /></Button>
     </div>
     <SetupWizard v-if="showWizard && setupStatus" :initial="setupStatus.values" :dismissible="setupForceOpen" @done="onSetupDone" @add-first-door="onSetupAddFirstDoor" @close="setupForceOpen = false" />
     </template>

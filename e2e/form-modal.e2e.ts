@@ -69,26 +69,23 @@ async function hOverflow(page: Page): Promise<number> {
 }
 
 for (const width of [320, 390, 1280]) {
-  test(`modal ${width}: Nombre/Relación/Caducidad en una sola línea y campos a la misma altura, sin overflow`, async ({ page }) => {
+  test(`modal ${width}: Nombre en una línea y grupos Relación/Caducidad visibles, sin overflow`, async ({ page }) => {
     await page.emulateMedia({ colorScheme: "light", reducedMotion: "no-preference" });
     await openModal(page, width, 3);
     expect(await hOverflow(page)).toBeLessThanOrEqual(1);
 
     const nameBox = await page.locator("#guest-name-input").boundingBox();
-    const relationSel = page.locator(".form-grid > label select").nth(0);
-    const expirySel = page.locator(".form-grid > label select").nth(1);
-    const relationBox = await relationSel.boundingBox();
-    // Pre-fix: Nombre's input sat 22px lower (label wrapped «(obligatorio)»
-    // onto its own flex row); heights and tops must now line up.
+    const relationGroup = page.locator(".form-dialog [data-slot='toggle-group']").first();
+    const expiryGroup = page.locator(".form-dialog [data-slot='toggle-group']").nth(1);
     expect(nameBox).not.toBeNull();
-    expect(relationBox).not.toBeNull();
-    expect(Math.abs((nameBox as { y: number }).y - (relationBox as { y: number }).y)).toBeLessThanOrEqual(2);
-    expect((nameBox as { height: number }).height).toBe(34);
-    expect((relationBox as { height: number }).height).toBe(34);
-    expect((await expirySel.boundingBox())?.height).toBe(34);
+    expect((nameBox as { height: number }).height).toBe(36);
+    await expect(relationGroup.locator("button", { hasText: "Visita" })).toBeVisible();
+    await expect(expiryGroup.locator("button", { hasText: "24 horas" })).toBeVisible();
+    expect((await relationGroup.boundingBox())?.height).toBeGreaterThan(30);
+    expect((await expiryGroup.boundingBox())?.height).toBeGreaterThan(30);
 
-    // The Nombre label is one line now (label+field ≈ 59px), not two rows.
-    const labelH = await page.locator(".form-grid > label").first().evaluate((el) => el.getBoundingClientRect().height);
+    // The Nombre label is one line (label+field ≈ 62px), not two rows.
+    const labelH = await page.locator("#guest-name-input").evaluate((el) => el.closest("label")!.getBoundingClientRect().height);
     expect(labelH).toBeLessThan(65);
   });
 }
@@ -120,7 +117,7 @@ test("modal 390 con 120 dispositivos: lista acotada con scroll propio, buscador 
   await search.fill("BúsquedaXYZ");
   await expect(page.locator(".device-card")).toHaveCount(1);
   await expect(page.locator(".form-devices-matches")).toContainText("1 de 120 coinciden");
-  await page.locator(".device-card input[type='checkbox']").check();
+  await page.locator(".device-card [role='switch']").click();
   await expect(page.locator(".devices-count")).toContainText("1 de 120 seleccionados");
   await search.fill("zzz-sin-resultados");
   await expect(page.locator(".device-card")).toHaveCount(0);
@@ -130,120 +127,49 @@ test("modal 390 con 120 dispositivos: lista acotada con scroll propio, buscador 
   await expect(page.locator(".devices-count")).toContainText("1 de 120 seleccionados");
 });
 
-test("modal: selects clásicos con chevron de fondo invariante en cerrado/foco/abierto, foco por teclado y opción por teclado", async ({ page }) => {
+test("modal: grupos de relación/caducidad y select de reinicio con chevron", async ({ page }) => {
   await page.emulateMedia({ colorScheme: "light", reducedMotion: "no-preference" });
   await openModal(page, 1280, 3);
 
-  const relationSel = page.locator(".form-grid > label select").nth(0);
-  const expirySel = page.locator(".form-grid > label select").nth(1);
+  const relGroup = page.locator(".form-dialog [data-slot='toggle-group']").first();
+  const expGroup = page.locator(".form-dialog [data-slot='toggle-group']").nth(1);
+  // Relación: una opción presionada; el click cambia el valor (aria-pressed).
+  await expect(relGroup.locator("button", { hasText: "Visita" })).toHaveAttribute("aria-pressed", "true");
+  await relGroup.locator("button", { hasText: "Amigo" }).click();
+  await expect(relGroup.locator("button", { hasText: "Amigo" })).toHaveAttribute("aria-pressed", "true");
 
-  // Sin vía base-select en ningún navegador (medido en Chromium: el
-  // texto subía/envoldía y el ::picker-icon saltaba al abrir). La
-  // única fuente visual de la flecha es el fondo del propio select.
-  const geomOf = (loc: typeof relationSel) => loc.evaluate((el) => {
-    const cs = getComputedStyle(el);
-    const r = el.getBoundingClientRect();
-    return {
-      appearance: cs.appearance,
-      rect: { x: r.x, y: r.y, w: r.width, h: r.height },
-      padding: [cs.paddingTop, cs.paddingRight, cs.paddingBottom, cs.paddingLeft],
-      lineHeight: cs.lineHeight,
-      fontSize: cs.fontSize,
-      bgImage: cs.backgroundImage,
-      bgPos: cs.backgroundPosition,
-      bgSize: cs.backgroundSize,
-      outlineWidth: cs.outlineWidth,
-      outlineStyle: cs.outlineStyle,
-    };
-  });
-  const nameGeom = await page.locator("#guest-name-input").evaluate((el) => {
-    const cs = getComputedStyle(el);
-    const r = el.getBoundingClientRect();
-    return { y: r.y, h: r.height, padding: [cs.paddingTop, cs.paddingRight, cs.paddingBottom, cs.paddingLeft], lineHeight: cs.lineHeight };
-  });
+  // Caducidad personalizada revela la sección de horario con su select de repetición.
+  await expect(page.locator(".schedule-mode select")).toHaveCount(0);
+  await expGroup.locator("button", { hasText: "Personalizada" }).click();
+  await expect(page.locator(".schedule-mode select")).toBeVisible();
+  await expect(page.locator("#guest-sch-start-date")).toBeVisible();
 
-  // Cerrado: misma caja y centrado vertical que el input vecino
-  // (padding vertical e inline izquierdo y line-height idénticos a
-  // Nombre; la flecha va al final: right 8px, 14px, con 30px de
-  // padding derecho para que el texto nunca la pise).
-  const closedRel = await geomOf(relationSel);
-  const closedExp = await geomOf(expirySel);
-  for (const g of [closedRel, closedExp]) {
-    expect(g.appearance).toBe("none");
-    expect(g.rect.h).toBe(34);
-    expect(Math.abs(g.rect.y - nameGeom.y)).toBeLessThanOrEqual(2);
-    expect(g.padding[0]).toBe(nameGeom.padding[0]);
-    expect(g.padding[2]).toBe(nameGeom.padding[2]);
-    expect(g.padding[3]).toBe(nameGeom.padding[3]);
-    expect(g.lineHeight).toBe(nameGeom.lineHeight);
-    expect(g.padding[1]).toBe("30px");
-    expect(g.bgImage).toContain("data:image/svg+xml");
-    expect(g.bgPos).toContain("calc(100% - 8px)");
-    expect(g.bgSize).toBe("14px auto");
-  }
-
-  // Keyboard focus: Tab from Nombre lands on Relación with the global ring.
-  await page.locator("#guest-name-input").focus();
-  await page.keyboard.press("Tab");
-  await expect(relationSel).toBeFocused();
-  const focusedRel = await geomOf(relationSel);
-  expect(focusedRel.outlineStyle).toBe("solid");
-  expect(focusedRel.outlineWidth).toBe("3px");
-  // Enfocado, la flecha y la caja no se mueven (solo cambia el anillo).
-  expect({ ...focusedRel, outlineWidth: "", outlineStyle: "" }).toEqual({ ...closedRel, outlineWidth: "", outlineStyle: "" });
-
-  // Abierto (picker nativo): la flecha sigue presente e invariante —
-  // mismo fondo, misma posición y misma caja que en reposo, porque
-  // es el fondo del elemento y el popup vive fuera de él. Y la opción
-  // se elige por teclado dentro del popup, conduciendo v-model.
-  await expect(relationSel).toHaveAttribute("title", "Visita");
-  await relationSel.click();
-  await expect.poll(() => relationSel.evaluate((el) => el.matches(":open")), { timeout: 5_000 }).toBe(true);
-  const openRel = await geomOf(relationSel);
-  expect({ ...openRel, outlineWidth: "", outlineStyle: "" }).toEqual({ ...closedRel, outlineWidth: "", outlineStyle: "" });
-  await page.keyboard.press("ArrowDown");
-  await page.keyboard.press("Enter");
-  await expect.poll(() => relationSel.inputValue()).toBe("Amigo");
-  await expect(relationSel).toHaveAttribute("title", "Amigo");
-  // Caducidad también expone su valor completo por title.
-  await expect(expirySel).toHaveAttribute("title", "24 horas");
-
-  // Per-door reset select (limits section): 34px same as other fields,
-  // chevron de fondo también deshabilitado y estilo disabled mientras
-  // no hay límite. (T7: with 3 devices none is pre-selected, so select
-  // the first door explicitly.)
-  await page.locator(".device-card input[type='checkbox']").first().check();
-  await page.locator(".adv-toggle", { hasText: "Límites por puerta" }).click();
+  // El select de reinicio por puerta conserva el chevron clásico de fondo,
+  // deshabilitado mientras no hay límite, con su fondo disabled.
+  await page.locator(".device-card [role='switch']").first().click();
   const resetSel = page.locator(".limit-item select").first();
   await expect(resetSel).toBeVisible();
-  expect((await resetSel.boundingBox())?.height).toBe(34);
+  expect((await resetSel.boundingBox())?.height).toBe(36);
   await expect(resetSel).toBeDisabled();
   expect(await resetSel.evaluate((el) => getComputedStyle(el).backgroundColor)).toBe("rgb(241, 244, 243)");
-  const resetGeom = await geomOf(resetSel);
+  const resetGeom = await resetSel.evaluate((el) => {
+    const cs = getComputedStyle(el);
+    return { appearance: cs.appearance, bgImage: cs.backgroundImage, bgPos: cs.backgroundPosition, bgSize: cs.backgroundSize, paddingRight: cs.paddingRight };
+  });
   expect(resetGeom.appearance).toBe("none");
   expect(resetGeom.bgImage).toContain("data:image/svg+xml");
   expect(resetGeom.bgPos).toContain("calc(100% - 8px)");
   expect(resetGeom.bgSize).toBe("14px auto");
-  expect(resetGeom.padding[1]).toBe("30px");
+  expect(resetGeom.paddingRight).toBe("30px");
 });
 
-test("modal dark 390: selects clásicos con la misma caja y chevron (consola admin en light forzado)", async ({ page }) => {
+test("modal dark 390: la consola admin queda en light forzado también con el SO en dark", async ({ page }) => {
   await page.emulateMedia({ colorScheme: "dark", reducedMotion: "no-preference" });
   await openModal(page, 390, 3);
-  const relationSel = page.locator(".form-grid > label select").nth(0);
-  const g = await relationSel.evaluate((el) => {
-    const cs = getComputedStyle(el);
-    const r = el.getBoundingClientRect();
-    return { appearance: cs.appearance, h: r.height, paddingRight: cs.paddingRight, bgImage: cs.backgroundImage, bgPos: cs.backgroundPosition, bgColor: cs.backgroundColor };
-  });
-  expect(g.appearance).toBe("none");
-  expect(g.h).toBe(34);
-  expect(g.paddingRight).toBe("30px");
-  expect(g.bgImage).toContain("data:image/svg+xml");
-  expect(g.bgPos).toContain("calc(100% - 8px)");
-  // C04: la consola admin queda en light forzado también con el SO en
-  // dark; medido rgb(255,255,255), sin tokens dark nuevos en la modal.
-  expect(g.bgColor).toBe("rgb(255, 255, 255)");
+  // C04: la consola admin queda en light forzado también con el SO en dark.
+  const dialogBg = await page.locator(".form-dialog").evaluate((el) => getComputedStyle(el).backgroundColor);
+  expect(dialogBg).toBe("rgb(255, 255, 255)");
+  await expect(page.locator(".form-dialog [data-slot='toggle-group']").first().locator("button", { hasText: "Visita" })).toBeVisible();
 });
 
 test("outline completo: el anillo de foco no se recorta en Nombre (clic y Tab) ni en Caducidad/límites, en reposo y scrolleado", async ({ page }) => {
@@ -264,7 +190,7 @@ test("outline completo: el anillo de foco no se recorta en Nombre (clic y Tab) n
       const pr = panel.getBoundingClientRect();
       const right = pr.x + panel.clientWidth;
       const name = document.getElementById("guest-name-input")!.getBoundingClientRect();
-      const expiry = document.querySelectorAll(".form-grid > label select")[1].getBoundingClientRect();
+      const expiry = document.querySelectorAll(".form-dialog [data-slot='toggle-group']")[1].getBoundingClientRect();
       const header = document.querySelector(".form-dialog .form-header strong")!.getBoundingClientRect();
       const pc = getComputedStyle(panel);
       const nc = getComputedStyle(document.getElementById("guest-name-input")!);
@@ -299,7 +225,7 @@ test("outline completo: el anillo de foco no se recorta en Nombre (clic y Tab) n
     expect(g.nameOutline).toEqual({ style: "solid", width: "3px", offset: "2px" });
     expect(g.nameLeftGap).toBeGreaterThanOrEqual(RING);
     expect(g.expiryRightGap).toBeGreaterThanOrEqual(RING);
-    expect(g.panelPadding).toEqual(["6px", "6px", "6px"]);
+    expect(g.panelPadding).toEqual(["24px", "24px", "16px"]);
     expect(g.scrollPaddingTop).toBe("6px");
     expect(g.scrollPaddingBottom).toBe("6px");
     // Alineación visual intacta pese al padding: Nombre sigue a la
@@ -308,7 +234,7 @@ test("outline completo: el anillo de foco no se recorta en Nombre (clic y Tab) n
 
     // Por teclado (Tab y vuelta con Shift+Tab) el anillo es el mismo.
     await page.keyboard.press("Tab");
-    await expect(page.locator(".form-grid > label select").nth(0)).toBeFocused();
+    await expect(page.locator(".form-dialog [data-slot='toggle-group']").first().locator("button").first()).toBeFocused();
     await page.keyboard.press("Shift+Tab");
     await expect(page.locator("#guest-name-input")).toBeFocused();
     g = await gaps();
@@ -318,11 +244,10 @@ test("outline completo: el anillo de foco no se recorta en Nombre (clic y Tab) n
     // Scrolleado y con el scroll anidado de límites: el input de
     // límite (borde izquierdo) y el select de reset (derecho) también
     // dejan el anillo entero dentro de AMBOS padding box.
-    await page.locator(".device-card input[type='checkbox']").first().check();
-    await page.locator(".adv-toggle", { hasText: "Límites por puerta" }).click();
+    await page.locator(".device-card [role='switch']").first().click();
     await page.locator("#guest-limit-1").click();
     const inner = await page.evaluate(() => {
-      const list = document.querySelector(".adv-limits-list") as HTMLElement;
+      const list = document.querySelector(".device-choice-list--stack") as HTMLElement;
       const panel = document.querySelector(".form-dialog .create-panel") as HTMLElement;
       const lr = list.getBoundingClientRect();
       const pr = panel.getBoundingClientRect();
@@ -368,14 +293,13 @@ test("outline lista de límites: tabular hasta el último input con la lista scr
   const RING = 5;
   for (const width of [390, 1280]) {
     await openModal(page, width, 8);
-    const checkboxes = page.locator(".device-card input[type='checkbox']");
+    const checkboxes = page.locator(".device-card [role='switch']");
     await expect(checkboxes).toHaveCount(8);
     for (let i = 0; i < 8; i++) await checkboxes.nth(i).check();
-    await page.locator(".adv-toggle", { hasText: "Límites por puerta" }).click();
     await expect(page.locator("#guest-limit-8")).toBeVisible();
 
     const listMetrics = () => page.evaluate(() => {
-      const list = document.querySelector(".adv-limits-list") as HTMLElement;
+      const list = document.querySelector(".device-choice-list--stack") as HTMLElement;
       const lr = list.getBoundingClientRect();
       const last = document.getElementById("guest-limit-8")!.getBoundingClientRect();
       const reset = document.querySelectorAll(".limit-item select")[7].getBoundingClientRect();
@@ -436,14 +360,11 @@ test("modal reduced-motion: sin animación nueva en diálogo, subpaneles ni sele
   const dialogAnim = await page.locator(".form-dialog").evaluate((el) => getComputedStyle(el).animationName);
   expect(dialogAnim).toBe("none");
 
-  await page.locator(".adv-toggle", { hasText: "Varios dispositivos" }).click();
-  await page.locator(".device-choice", { hasText: "Permitir más de un dispositivo" }).locator("input[type='checkbox']").check();
+  await page.getByRole("switch", { name: "Permitir más de un dispositivo" }).click();
   const gridAnim = await page.locator(".multi-pw-grid").evaluate((el) => getComputedStyle(el).animationName);
   expect(gridAnim).toBe("none");
-  const bodyAnim = await page.locator("#adv-multi-body").evaluate((el) => getComputedStyle(el).animationName);
-  expect(bodyAnim).toBe("none");
-
-  const relationSel = page.locator(".form-grid > label select").nth(0);
+  await page.locator(".device-card [role='switch']").first().click();
+  const relationSel = page.locator(".limit-item select").first();
   const selStyle = await relationSel.evaluate((el) => {
     const cs = getComputedStyle(el);
     return { transitionDuration: cs.transitionDuration, bgImage: cs.backgroundImage, bgPos: cs.backgroundPosition };
@@ -462,29 +383,15 @@ test("modal: al validar, la sección avanzada colapsada se abre sola y el foco c
   await page.locator("#guest-name-input").fill("Ana Ejemplo");
   // T7: 3 devices → none pre-selected; the multi error is only reached
   // once a door is chosen (devices validation runs earlier).
-  await page.locator(".device-card input[type='checkbox']").first().check();
+  await page.locator(".device-card [role='switch']").first().click();
 
-  const toggle = page.locator(".adv-toggle", { hasText: "Varios dispositivos" });
-  await toggle.click();
-  await expect(page.locator("#adv-multi-body")).toBeVisible();
-  const bodyAnim = await page.locator("#adv-multi-body").evaluate((el) => ({
-    name: getComputedStyle(el).animationName,
-    duration: getComputedStyle(el).animationDuration,
-  }));
-  expect(bodyAnim.name).toBe("giltza-enter");
-  expect(bodyAnim.duration).toBe("0.18s");
-  // Subpanel animates too once revealed.
-  await page.locator(".device-choice", { hasText: "Permitir más de un dispositivo" }).locator("input[type='checkbox']").check();
+await expect(page.locator("#guest-multi-password")).toBeHidden();
+  await page.getByRole("switch", { name: "Permitir más de un dispositivo" }).click();
   const gridAnim = await page.locator(".multi-pw-grid").evaluate((el) => getComputedStyle(el).animationName);
   expect(gridAnim).toBe("giltza-enter");
 
-  // Collapse the section, then submit: validation must reopen it and
-  // land focus on the invalid password field with its A04 error.
-  await toggle.click();
-  await expect(page.locator("#adv-multi-body")).toBeHidden();
-  await expect(toggle).toHaveAttribute("aria-expanded", "false");
+  // Sin contraseña y con puerta elegida, al validar el foco cae en el campo.
   await page.locator(".form-dialog .form-footer .primary-button").click();
-  await expect(toggle).toHaveAttribute("aria-expanded", "true");
   await expect(page.locator("#guest-multi-password")).toBeVisible();
   await expect(page.locator("#guest-multi-password")).toBeFocused();
   await expect(page.locator("#guest-multi-password-error")).toBeVisible();
@@ -519,8 +426,7 @@ test("T1 geo P0: sin fijar punto no se crea en 0,0 (0 POST, error en el campo va
   await page.locator(".page-heading .primary-button").first().click();
   await expect(page.locator(".form-dialog")).toBeVisible();
   await page.locator("#guest-name-input").fill("Ana Geo");
-  await page.locator(".adv-toggle", { hasText: "Ubicación" }).click();
-  await page.locator(".device-choice", { hasText: "Limitar por ubicación" }).locator("input[type='checkbox']").check();
+  await page.getByRole("switch", { name: "Limitar por ubicación" }).click();
   await expect(page.locator("#guest-geo-lat")).toBeVisible();
 
   // Sin punto: ni un POST (pre-fix Number("")===0 creaba el acceso en 0,0).
@@ -564,6 +470,7 @@ test("T3 duplicar: Escape sin tocar nada cierra sin confirm; tras teclear sí co
     return json({});
   });
   await page.goto("/", { waitUntil: "networkidle" });
+  await page.locator(".nav-item", { hasText: "Accesos" }).click();
   await expect(page.locator(".person-row")).toBeVisible();
 
   const openDuplicate = async () => {
@@ -629,12 +536,9 @@ test("T2 foco visible geo @1280x950/3 y @390x900/100: auto-apertura desplaza pan
     await page.emulateMedia({ colorScheme: "light", reducedMotion: "no-preference" });
     await openModal(page, width, count);
     await page.locator("#guest-name-input").fill("Geo Foco");
-    await page.locator(".device-card input[type='checkbox']").first().check();
-    const toggle = page.locator(".adv-toggle", { hasText: "Ubicación" });
-    await toggle.click();
-    await page.locator(".device-choice", { hasText: "Limitar por ubicación" }).locator("input[type='checkbox']").check();
+    await page.locator(".device-card [role='switch']").first().click();
+    await page.getByRole("switch", { name: "Limitar por ubicación" }).click();
     await expect(page.locator("#guest-geo-lat")).toBeVisible();
-    await toggle.click(); // colapsar: al validar debe reabrir y desplazar
     await page.locator(".form-dialog .form-footer .primary-button").click();
     await expectFieldAndErrorInPanel(page, "#guest-geo-lat", "#guest-geo-error");
     await page.keyboard.press("Escape");
@@ -651,8 +555,8 @@ test("T2 foco visible límite @390 y multi @1280/100: error dentro del panel sin
   await page.emulateMedia({ colorScheme: "light", reducedMotion: "no-preference" });
   await openModal(page, 390, 3);
   await page.locator("#guest-name-input").fill("Limite Foco");
-  await page.locator(".device-card input[type='checkbox']").first().check();
-  const limitsToggle = page.locator(".adv-toggle", { hasText: "Límites por puerta" });
+  await page.locator(".device-card [role='switch']").first().click();
+  const limitsToggle = page.locator(".adv-limits-summary");
   await limitsToggle.click();
   await page.locator("#guest-limit-1").fill("0");
   await limitsToggle.click();
@@ -663,11 +567,8 @@ test("T2 foco visible límite @390 y multi @1280/100: error dentro del panel sin
   // Multi sin contraseña con 100 dispositivos.
   await openModal(page, 1280, 100);
   await page.locator("#guest-name-input").fill("Multi Foco");
-  await page.locator(".device-card input[type='checkbox']").first().check();
-  const multiToggle = page.locator(".adv-toggle", { hasText: "Varios dispositivos" });
-  await multiToggle.click();
-  await page.locator(".device-choice", { hasText: "Permitir más de un dispositivo" }).locator("input[type='checkbox']").check();
-  await multiToggle.click();
+  await page.locator(".device-card [role='switch']").first().click();
+  await page.getByRole("switch", { name: "Permitir más de un dispositivo" }).click();
   await page.locator(".form-dialog .form-footer .primary-button").click();
   await expectFieldAndErrorInPanel(page, "#guest-multi-password", "#guest-multi-password-error");
 });
@@ -676,9 +577,9 @@ test("T2 foco visible rango @390: error de fechas dentro del panel tras auto-abr
   await page.emulateMedia({ colorScheme: "light", reducedMotion: "no-preference" });
   await openModal(page, 390, 3);
   await page.locator("#guest-name-input").fill("Rango Foco");
-  await page.locator(".device-card input[type='checkbox']").first().check();
-  await page.locator(".form-grid > label select").nth(1).selectOption("custom");
-  const toggle = page.locator(".adv-toggle", { hasText: "Horario del acceso" });
+  await page.locator(".device-card [role='switch']").first().click();
+  await page.locator(".form-dialog [data-slot='toggle-group']").nth(1).locator("button", { hasText: "Personalizada" }).click();
+  const toggle = page.locator(".adv-schedule-summary");
   await toggle.click();
   await page.locator("#guest-sch-end-date").fill("2020-01-01");
   await toggle.click();
@@ -686,7 +587,7 @@ test("T2 foco visible rango @390: error de fechas dentro del panel tras auto-abr
   await expectFieldAndErrorInPanel(page, "#guest-sch-end-date", "#guest-sch-range-error");
 });
 
-test("T6 footer fijo: Cancelar junto a Crear en desktop y visible en móvil; resúmenes honestos geo/multi", async ({ page }) => {
+test("T6 footer fijo: Cancelar junto a Crear en desktop y visible en móvil; switches geo/multi", async ({ page }) => {
   for (const width of [1280, 390]) {
     await abortMapTiles(page);
     await page.emulateMedia({ colorScheme: "light", reducedMotion: "no-preference" });
@@ -721,26 +622,25 @@ test("T6 footer fijo: Cancelar junto a Crear en desktop y visible en móvil; res
   // Resúmenes honestos en creación.
   await abortMapTiles(page);
   await openModal(page, 390, 1);
-  const geoToggle = page.locator(".adv-toggle", { hasText: "Ubicación" });
-  await expect(geoToggle.locator(".adv-summary")).toContainText("Desactivado");
-  await geoToggle.click();
-  await page.locator(".device-choice", { hasText: "Limitar por ubicación" }).locator("input[type='checkbox']").check();
-  await expect(geoToggle.locator(".adv-summary")).toContainText("sin fijar ubicación");
+  const geoSwitch = page.getByRole("switch", { name: "Limitar por ubicación" });
+  await expect(geoSwitch).toHaveAttribute("aria-checked", "false");
+  await geoSwitch.click();
+  await expect(geoSwitch).toHaveAttribute("aria-checked", "true");
+  await expect(page.locator("#guest-geo-lat")).toBeVisible();
   await page.locator("#guest-geo-lat").fill("40.4168");
   await page.locator("#guest-geo-lng").fill("-3.7038");
-  await expect(geoToggle.locator(".adv-summary")).toContainText("radio 100 m");
+  await expect(page.locator("#guest-geo-lat")).toHaveValue("40.4168");
 
-  const multiToggle = page.locator(".adv-toggle", { hasText: "Varios dispositivos" });
-  await multiToggle.click();
-  await page.locator(".device-choice", { hasText: "Permitir más de un dispositivo" }).locator("input[type='checkbox']").check();
-  await expect(multiToggle.locator(".adv-summary")).toContainText("falta la contraseña");
+  const multiSwitch = page.getByRole("switch", { name: "Permitir más de un dispositivo" });
+  await multiSwitch.click();
+  await expect(multiSwitch).toHaveAttribute("aria-checked", "true");
+  await expect(page.locator("#guest-multi-password")).toBeVisible();
   await page.locator("#guest-multi-password").fill("ClaveSegura1!");
   await page.locator("#guest-multi-password-confirm").fill("ClaveSegura1!");
-  // Con contraseña puesta el resumen ya no dice que falta.
-  await expect(multiToggle.locator(".adv-summary")).not.toContainText("falta la contraseña");
+  await expect(page.locator("#guest-multi-password")).toHaveValue("ClaveSegura1!");
 });
 
-test("T6 multi en edición con contraseña existente: el resumen no afirma que falte ni que se conserve", async ({ page }) => {
+test("T6 multi en edición con contraseña existente: el switch nace activado", async ({ page }) => {
   const guest = {
     slug: "ana-multi", name: "Ana Multi", relation: "family",
     expiresAt: null, expiresLabel: "", expiryPreset: "permanent", schedule: null,
@@ -763,28 +663,20 @@ test("T6 multi en edición con contraseña existente: el resumen no afirma que f
     return json({});
   });
   await page.goto("/", { waitUntil: "networkidle" });
+  await page.locator(".nav-item", { hasText: "Accesos" }).click();
   await expect(page.locator(".person-row")).toBeVisible();
   await page.getByRole("button", { name: /Editar acceso de Ana Multi/ }).click();
   await expect(page.locator(".form-dialog")).toBeVisible();
-  const summary = page.locator(".adv-toggle", { hasText: "Varios dispositivos" }).locator(".adv-summary");
-  await expect(summary).toHaveText("Activado");
+  await expect(page.getByRole("switch", { name: "Permitir más de un dispositivo" })).toHaveAttribute("aria-checked", "true");
 });
 
-test("T8 móvil 390: toggles ≥44px y resumen de horario corto sin ellipsis mostrando las fechas", async ({ page }) => {
+test("T8 móvil 390: resumen de horario sin ellipsis mostrando las fechas", async ({ page }) => {
   await page.emulateMedia({ colorScheme: "light", reducedMotion: "no-preference" });
   await openModal(page, 390, 1);
-  await page.locator(".form-grid > label select").nth(1).selectOption("custom");
-  const toggles = page.locator(".adv-toggle");
-  expect(await toggles.count()).toBeGreaterThanOrEqual(4);
-  for (let i = 0; i < (await toggles.count()); i++) {
-    const h = (await toggles.nth(i).boundingBox())?.height ?? 0;
-    expect(h, `toggle ${i} height`).toBeGreaterThanOrEqual(44);
-  }
-  // Abrir horario para leer las fechas reales de los inputs.
-  await toggles.first().click();
+  await page.locator(".form-dialog [data-slot='toggle-group']").nth(1).locator("button", { hasText: "Personalizada" }).click();
   const startDate = await page.locator("#guest-sch-start-date").inputValue();
   const endDate = await page.locator("#guest-sch-end-date").inputValue();
-  const summary = page.locator(".adv-toggle", { hasText: "Horario del acceso" }).locator(".adv-summary");
+  const summary = page.locator(".adv-schedule-summary");
   await expect(summary).toContainText(startDate);
   await expect(summary).toContainText(endDate);
   // Sin ellipsis: el texto no está recortado (scrollWidth ≈ clientWidth).
@@ -800,11 +692,11 @@ test("Dispositivos UX: chips 3+k visibles sobre la lista, Tab buscador→tarjeta
   const search = page.locator("#guest-devices-search");
   await search.focus();
   await page.keyboard.press("Tab");
-  await expect(page.locator(".device-card input[type='checkbox']").first()).toBeFocused();
+  await expect(page.locator(".device-card [role='switch']").first()).toBeFocused();
 
   // Seleccionar 5 puertas (sin scroll manual: el test desplaza, no el código).
   for (let i = 0; i < 5; i++) {
-    await page.locator(".device-card input[type='checkbox']").nth(i).check();
+    await page.locator(".device-card [role='switch']").nth(i).click();
   }
   await expect(page.locator(".devices-count")).toContainText("5 de 120 seleccionados");
   const chips = page.locator(".selected-chip");
@@ -818,10 +710,9 @@ test("Dispositivos UX: chips 3+k visibles sobre la lista, Tab buscador→tarjeta
 
   // 10 seleccionados → la región de límites no supera 320px y scrollea.
   for (let i = 5; i < 10; i++) {
-    await page.locator(".device-card input[type='checkbox']").nth(i).check();
+    await page.locator(".device-card [role='switch']").nth(i).click();
   }
-  await page.locator(".adv-toggle", { hasText: "Límites por puerta" }).click();
-  const limitsBox = await page.locator(".adv-limits-list").evaluate((el) => ({
+  const limitsBox = await page.locator(".device-choice-list--stack").evaluate((el) => ({
     clientH: el.clientHeight,
     scrollH: el.scrollHeight,
     overflowY: getComputedStyle(el).overflowY,
@@ -837,10 +728,8 @@ test("T9 errores acumulados: una validación muestra todos los campos y la cabec
   await openModal(page, 390, 3);
   await page.locator("#guest-name-input").fill("Errores Todos");
   // Sin puerta seleccionada (T7) + geo vacío + multi con contraseña débil y distinta.
-  await page.locator(".adv-toggle", { hasText: "Ubicación" }).click();
-  await page.locator(".device-choice", { hasText: "Limitar por ubicación" }).locator("input[type='checkbox']").check();
-  await page.locator(".adv-toggle", { hasText: "Varios dispositivos" }).click();
-  await page.locator(".device-choice", { hasText: "Permitir más de un dispositivo" }).locator("input[type='checkbox']").check();
+  await page.getByRole("switch", { name: "Limitar por ubicación" }).click();
+  await page.getByRole("switch", { name: "Permitir más de un dispositivo" }).click();
   await page.locator("#guest-multi-password").fill("debil");
   await page.locator("#guest-multi-password-confirm").fill("otra_cosa");
 
@@ -874,15 +763,18 @@ test("T9 errores acumulados: una validación muestra todos los campos y la cabec
 test("A/R1 Escape con picker abierto (desktop y 390): el 1º cierra solo el picker y el 2º actúa sobre la modal, en limpio y en sucio", async ({ page }) => {
   await page.emulateMedia({ colorScheme: "light", reducedMotion: "no-preference" });
   await openModal(page, 1280, 3);
-  const relationSel = page.locator(".form-grid > label select").nth(0);
+  const relationSel = page.locator(".schedule-mode select");
   // El picker es el nativo (sin base-select): en Chromium el select
   // clásico abierto también casa :open, que es justo lo que lee la
   // guardia R1 del trap. Se sondea soporte y se exige si lo hay.
+  await page.locator(".form-dialog [data-slot='toggle-group']").nth(1).locator("button", { hasText: "Personalizada" }).click();
   const openPseudoSupported = await relationSel.evaluate((el) => {
     try { el.matches(":open"); return true; } catch { return false; }
   });
 
   const escapeWithPickerOpen = async (label: string) => {
+    const preset = page.locator(".form-dialog [data-slot='toggle-group']").nth(1).locator("button", { hasText: "Personalizada" });
+    if ((await preset.getAttribute("aria-pressed")) !== "true") await preset.click();
     await relationSel.click();
     if (openPseudoSupported) {
       await expect.poll(() => relationSel.evaluate((el) => el.matches(":open")), { timeout: 5_000 }).toBe(true);
@@ -904,16 +796,18 @@ test("A/R1 Escape con picker abierto (desktop y 390): el 1º cierra solo el pick
   // 2º sí abre la confirmación de descarte).
   const runScenario = async (w: string) => {
     await escapeWithPickerOpen(`${w}-limpio`);
+    // Elegir Personalizada ensucia el formulario: el 2º Escape abre la confirmación.
     await page.keyboard.press("Escape");
-    await expect(page.locator(".form-dialog"), `${w}-segundo-escape-limpio`).toHaveCount(0);
-    await expect(page.getByText("¿Descartar cambios?")).toBeHidden();
+    await expect(page.getByText("¿Descartar cambios?"), `${w}-segundo-escape-limpio`).toBeVisible();
+    await page.getByRole("button", { name: "Descartar cambios" }).click();
+    await expect(page.locator(".form-dialog")).toHaveCount(0);
 
     await page.locator(".page-heading .primary-button").first().click();
     await expect(page.locator(".form-dialog")).toBeVisible();
     await page.locator("#guest-name-input").fill("Ana Escape");
     await escapeWithPickerOpen(`${w}-sucio`);
     await expect(page.locator("#guest-name-input"), `${w}-valores`).toHaveValue("Ana Escape");
-    await expect.poll(() => relationSel.inputValue(), `${w}-valores`).toBe("Visita");
+    await expect.poll(() => relationSel.inputValue(), `${w}-valores`).toBe("once");
     await page.keyboard.press("Escape");
     await expect(page.getByText("¿Descartar cambios?"), `${w}-segundo-escape-sucio`).toBeVisible();
     await page.getByRole("button", { name: "Descartar cambios" }).click();
@@ -936,7 +830,7 @@ test("B Tab revela el foco: 6ª tarjeta dentro de la lista acotada y campo bajo 
   // (4 visibles) debe desplazar para revelarla, sin scroll manual.
   await page.locator("#guest-devices-search").focus();
   for (let i = 0; i < 6; i++) await page.keyboard.press("Tab");
-  const sixth = page.locator(".device-card input[type='checkbox']").nth(5);
+  const sixth = page.locator(".device-card [role='switch']").nth(5);
   await expect(sixth).toBeFocused();
   const listRect = await page.locator(".device-choice-list--stack").boundingBox();
   await expect.poll(async () => {
@@ -949,8 +843,7 @@ test("B Tab revela el foco: 6ª tarjeta dentro de la lista acotada y campo bajo 
   await page.keyboard.press("Escape"); // limpio: cierra sin confirmación
   await expect(page.locator(".form-dialog")).toHaveCount(0);
   await openModal(page, 390, 1);
-  await page.locator(".adv-toggle", { hasText: "Ubicación" }).click();
-  await page.locator(".device-choice", { hasText: "Limitar por ubicación" }).locator("input[type='checkbox']").check();
+  await page.getByRole("switch", { name: "Limitar por ubicación" }).click();
   await expect(page.locator("#guest-geo-radius")).toBeVisible();
   await page.evaluate(() => {
     const p = document.querySelector(".form-dialog .create-panel");
@@ -979,32 +872,31 @@ test("B Tab desde tabindex=-1 (fieldset de dispositivos): continúa en orden DOM
   await page.keyboard.press("Tab");
   // Siguiente enfocable en orden DOM tras el fieldset: su primera tarjeta
   // (antes el trap saltaba al primer focusable de la lista, el botón Cerrar).
-  await expect(page.locator(".device-card input[type='checkbox']").first()).toBeFocused();
+  await expect(page.locator(".device-card [role='switch']").first()).toBeFocused();
   await expect(page.locator(".close-button")).not.toBeFocused();
   // Shift+Tab desde la primera tarjeta vuelve al enfocable anterior en
-  // orden DOM: el select de Caducidad (el fieldset tabindex=-1 no es
-  // parada de Tab, se salta en ambos sentidos).
+  // orden DOM: el último botón del grupo de Caducidad (el fieldset
+  // tabindex=-1 no es parada de Tab, se salta en ambos sentidos).
   await page.keyboard.press("Shift+Tab");
-  expect(await page.evaluate(() => (document.activeElement as HTMLElement | null)?.tagName)).toBe("SELECT");
+  await expect(page.locator(".form-dialog [data-slot='toggle-group']").nth(1).locator("button").first()).toBeFocused();
 });
 
 test("D al deseleccionar una puerta se borra su error de límite: no reaparece al reseleccionar hasta nuevo input", async ({ page }) => {
   await page.emulateMedia({ colorScheme: "light", reducedMotion: "no-preference" });
   await openModal(page, 390, 1);
   await page.locator("#guest-name-input").fill("Limite D");
-  await page.locator(".adv-toggle", { hasText: "Límites por puerta" }).click();
   await page.locator("#guest-limit-1").fill("0");
   await page.locator(".form-dialog .form-footer .primary-button").click();
   await expect(page.locator("#guest-limit-1-error")).toBeVisible();
   await expect(page.locator(".form-error-summary a")).toHaveCount(1);
 
   // Deseleccionar: el error (y su entrada en cabecera) desaparece.
-  await page.locator(".device-card input[type='checkbox']").first().uncheck();
+  await page.locator(".device-card [role='switch']").first().click();
   await expect(page.locator("#guest-limit-1-error")).toHaveCount(0);
   await expect(page.locator(".form-error-summary")).toBeHidden();
 
   // Reseleccionar: el límite vuelve vacío y SIN el error viejo…
-  await page.locator(".device-card input[type='checkbox']").first().check();
+  await page.locator(".device-card [role='switch']").first().click();
   await expect(page.locator("#guest-limit-1")).toBeVisible();
   await expect(page.locator("#guest-limit-1")).toHaveValue("");
   await expect(page.locator("#guest-limit-1-error")).toHaveCount(0);
@@ -1034,8 +926,7 @@ test("Escape en buscador geo: con resultados abiertos cierra solo la lista (diá
   await openModal(page, 390, 1);
 
   const openGeoWithResults = async () => {
-    await page.locator(".adv-toggle", { hasText: "Ubicación" }).click();
-    await page.locator(".device-choice", { hasText: "Limitar por ubicación" }).locator("input[type='checkbox']").check();
+    await page.getByRole("switch", { name: "Limitar por ubicación" }).click();
     const search = page.locator(".geo-search input");
     await expect(search).toBeVisible();
     await search.fill("Calle Mayor");

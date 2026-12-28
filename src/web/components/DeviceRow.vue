@@ -4,6 +4,9 @@ import Icon from "./Icon.vue";
 import { useI18n } from "../lib/i18n";
 import { presentDevice } from "../lib/device-presentation";
 import { prettyDevicePayload, validateDevicePayloadText } from "../lib/device-payload";
+import { Button } from "./ui/button";
+import { Input } from "./ui/input";
+import { Textarea } from "./ui/textarea";
 
 export interface Device {
   id: number;
@@ -109,81 +112,107 @@ function onPayloadBlur(e: FocusEvent): void {
 </script>
 
 <template>
-  <div :class="`device-row${detailed ? ' device-row-detailed' : ''}`">
-    <div class="device-main">
-      <span :class="`device-glyph${pres.tone === 'muted' ? ' muted-glyph' : ''}`">
-        <Icon :name="pres.icon" :size="18" />
-      </span>
-      <div>
-        <strong v-if="!editing">{{ device.name }}</strong>
-        <input
-          v-else
-          ref="nameInput"
-          v-model="draft"
-          class="device-name-input"
-          :aria-label="t('c.dev.rename')"
-          @keydown.enter="saveEdit"
-          @keydown.escape="cancelEdit"
-          @blur="onNameBlur"
-        />
-        <small :title="device.entity_id">{{ pres.domainLabelKey ? t(pres.domainLabelKey) : device.domain }}</small>
+  <tr :class="`device-row${detailed ? ' device-row-detailed' : ''} border-t max-[700px]:block max-[700px]:border-b max-[700px]:py-2`">
+    <td class="px-4 py-3 max-[700px]:block">
+      <span class="cell-field-label mb-1 block text-[10px] font-medium tracking-wide text-muted-foreground uppercase min-[701px]:hidden">{{ t("c.dev.colDevice") }}</span>
+      <div class="flex items-center gap-3">
+        <span :class="`grid size-10 shrink-0 place-items-center rounded-xl ${pres.tone === 'muted' ? 'bg-muted text-muted-foreground' : 'soft'}`">
+          <Icon :name="pres.icon" :size="18" />
+        </span>
+        <div class="min-w-0 flex-1">
+          <strong v-if="!editing" class="block truncate text-sm font-medium" :title="device.name">{{ device.name }}</strong>
+          <Input
+            v-else
+            ref="nameInput"
+            v-model="draft"
+            class="device-name-input"
+            :aria-label="t('c.dev.rename')"
+            @keydown.enter="saveEdit"
+            @keydown.escape="cancelEdit"
+            @blur="onNameBlur"
+          />
+          <small class="block truncate text-xs text-muted-foreground" :title="device.entity_id">{{
+            pres.domainLabelKey ? t(pres.domainLabelKey) : device.domain
+          }}</small>
+        </div>
       </div>
-    </div>
-    <span class="device-status"><span class="live-dot" :class="{ 'is-unknown': !pres.knownState }" /> {{ t(pres.labelKey) }}</span>
-    <div v-if="editing" class="device-payload-edit">
-      <label
-        >{{ t("c.dev.payloadLabel") }}<textarea
-          v-model="payloadDraft"
-          class="device-payload-input"
-          rows="3"
-          spellcheck="false"
-          :placeholder="t('c.dev.payloadPh')"
-          :aria-invalid="payloadError ? 'true' : undefined"
-          @input="payloadError = null"
-          @blur="onPayloadBlur"
-      /></label>
-      <p v-if="payloadError" class="field-error" role="alert">{{ t(`c.dev.payloadErr.${payloadError}`) }}</p>
-      <small class="field-hint">{{ t("c.dev.payloadNote") }}</small>
-    </div>
-    <div class="device-access">
-      <span>{{
-        device.guestCount === 0
-          ? t("c.dev.noPerms")
-          : device.guestCount === 1
-            ? t("c.dev.people.one")
-            : t("c.dev.people.many", { n: device.guestCount })
-      }}</span>
-      <div v-if="device.guestCount === 0" class="mini-avatars"><i>—</i></div>
-    </div>
-    <span v-if="detailed" class="device-connection"><span class="live-dot" /> {{ t("c.dev.connected") }}</span>
-    <button
-      v-if="!editing"
-      class="more-action"
-      type="button"
-      :title="`${t('c.dev.rename')}: ${device.name}`"
-      :aria-label="`${t('c.dev.rename')}: ${device.name}`"
-      @click="startEdit"
-    >
-      <Icon name="pencil" :size="16" />
-    </button>
-    <button
-      v-else
-      class="more-action"
-      type="button"
-      :title="t('c.dev.saveName')"
-      :aria-label="t('c.dev.saveName')"
-      @click="saveEdit"
-    >
-      <Icon name="check" :size="16" />
-    </button>
-    <button
-      class="more-action"
-      type="button"
-      :title="t('c.dev.remove')"
-      :aria-label="`${t('c.dev.remove')}: ${device.name}`"
-      @click="$emit('remove', device)"
-    >
-      <Icon name="trash-2" :size="16" />
-    </button>
-  </div>
+    </td>
+    <td class="px-4 py-3 max-[700px]:block">
+      <span class="cell-field-label cell-field-label-sr sr-only">{{ t("c.dev.colStatus") }}</span>
+      <span class="device-status inline-flex items-center gap-1.5 text-xs text-muted-foreground">
+        <span class="live-dot" :class="{ 'is-unknown': !pres.knownState }" />{{ t(pres.labelKey) }}
+      </span>
+    </td>
+    <td class="px-4 py-3 max-[700px]:block">
+      <span class="cell-field-label mb-1 block text-[10px] font-medium tracking-wide text-muted-foreground uppercase min-[701px]:hidden">{{ t("c.dev.colPeople") }}</span>
+      <span class="device-access flex items-center gap-2 text-xs text-muted-foreground">
+        {{ device.guestCount === 0 ? t("c.dev.noPerms") : device.guestCount === 1 ? t("c.dev.people.one") : t("c.dev.people.many", { n: device.guestCount }) }}
+        <span v-if="device.guestCount === 0" class="mini-avatars"><i>—</i></span>
+      </span>
+    </td>
+    <td class="px-4 py-3 max-[700px]:block">
+      <span class="cell-field-label mb-1 block text-[10px] font-medium tracking-wide text-muted-foreground uppercase min-[701px]:hidden">{{ t("c.dev.colConnection") }}</span>
+      <span v-if="detailed" class="device-connection inline-flex items-center gap-1.5 text-xs text-muted-foreground"><span class="live-dot" /> {{ t("c.dev.connected") }}</span>
+    </td>
+    <td class="px-4 py-3 max-[700px]:block">
+      <div class="flex items-center justify-end gap-1">
+        <Button
+          v-if="!editing"
+          variant="ghost"
+          size="icon"
+          class="more-action"
+          type="button"
+          :title="`${t('c.dev.rename')}: ${device.name}`"
+          :aria-label="`${t('c.dev.rename')}: ${device.name}`"
+          @click="startEdit"
+        >
+          <Icon name="pencil" :size="16" />
+        </Button>
+        <Button
+          v-else
+          variant="ghost"
+          size="icon"
+          class="more-action"
+          type="button"
+          :title="t('c.dev.saveName')"
+          :aria-label="t('c.dev.saveName')"
+          @click="saveEdit"
+        >
+          <Icon name="check" :size="16" />
+        </Button>
+        <Button
+          variant="ghost"
+          size="icon"
+          class="more-action text-muted-foreground hover:text-destructive"
+          type="button"
+          :title="t('c.dev.remove')"
+          :aria-label="`${t('c.dev.remove')}: ${device.name}`"
+          @click="$emit('remove', device)"
+        >
+          <Icon name="trash-2" :size="16" />
+        </Button>
+      </div>
+    </td>
+  </tr>
+  <tr v-if="editing" class="device-payload-row border-t bg-muted/40">
+    <td colspan="5" class="px-4 py-3">
+      <div class="device-payload-edit grid gap-1.5">
+        <label class="text-sm font-medium"
+          >{{ t("c.dev.payloadLabel") }}<Textarea
+            v-model="payloadDraft"
+            class="device-payload-input mt-1.5 font-mono"
+            rows="3"
+            spellcheck="false"
+            :placeholder="t('c.dev.payloadPh')"
+            :aria-invalid="payloadError ? 'true' : undefined"
+            @input="payloadError = null"
+            @blur="onPayloadBlur"
+        /></label>
+        <p v-if="payloadError" class="field-error m-0 text-xs text-destructive" role="alert">
+          {{ t(`c.dev.payloadErr.${payloadError}`) }}
+        </p>
+        <small class="field-hint text-xs text-muted-foreground">{{ t("c.dev.payloadNote") }}</small>
+      </div>
+    </td>
+  </tr>
 </template>

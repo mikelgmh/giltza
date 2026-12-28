@@ -4,7 +4,8 @@ import "../styles/giltza.css";
 // SSR language from the `lang` cookie (same rule as index.astro): the
 // client i18n module still corrects documentElement.lang on hydration
 // when no cookie is set (browser-language fallback).
-const lang = Astro.cookies.get("lang")?.value === "en" ? "en" : "es";
+const cookieLang = Astro.cookies.get("lang")?.value ?? "";
+const lang = (["es", "en", "pt", "it", "fr", "de", "eu", "zh", "ja"] as const).includes(cookieLang as never) ? cookieLang : "es";
 const copy = {
   es: {
     title: "Giltza — accesos para tu casa",
@@ -26,7 +27,7 @@ const copy = {
     <meta name="description" content={copy.description} />
     <link rel="icon" type="image/svg+xml" href="/giltza.svg" />
     <link rel="manifest" href="manifest.webmanifest" />
-    <meta name="theme-color" content="#2F4A63" />
+    <meta name="theme-color" content="#171717" />
     <link rel="apple-touch-icon" href="icons/apple-touch-icon.png" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />

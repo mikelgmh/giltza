@@ -91,14 +91,21 @@ function onDocumentKeydown(e: KeyboardEvent): void {
     // diálogo (o abría su confirmación) en fase burbuja, antes de que
     // el navegador procesara el cierre del picker. No se llama a
     // preventDefault: el cierre del picker es la acción por defecto.
-    const selectOpen = Array.from(top.container.querySelectorAll("select")).some((el) => {
+    const openSelect = Array.from(top.container.querySelectorAll("select")).find((el) => {
       try {
         return el.matches(":open");
       } catch {
         return false;
       }
     });
-    if (selectOpen) return;
+    if (openSelect) {
+      // Headless Chromium does not always apply the UA popup-close on
+      // Escape when a document-level listener saw the keydown first;
+      // blur closes the popup deterministically, then focus returns.
+      openSelect.blur();
+      openSelect.focus({ preventScroll: true });
+      return;
+    }
     top.onEscape?.();
     return;
   }

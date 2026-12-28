@@ -113,6 +113,7 @@ test("admin (no-preference): view/dialog/toast entrances animate, button press s
   await page.emulateMedia({ colorScheme: "light", reducedMotion: "no-preference" });
   await mockAdminApi(page);
   await page.goto("/", { waitUntil: "networkidle" });
+  await page.locator(".nav-item").nth(1).click();
   await expect(page.locator(".person-row").first()).toBeVisible();
 
   // View entrance (accesos mounts metrics/people-section) + press recipe present.
@@ -149,18 +150,18 @@ test("admin (no-preference): view/dialog/toast entrances animate, button press s
   await expect(newBtn).toBeFocused();
 
   // Toast entrance.
-  await page.locator(".icon-button").first().click();
+  await page.locator(".person-row .more-action").nth(1).click();
   await expect(page.locator(".toast")).toBeVisible();
   const toastAnim = await animOf(page, ".toast");
   expect(toastAnim.animationName).toBe("giltza-toast-enter");
 
   // View switch still works and animates; filter still filters.
   // Nav order is accesos/dispositivos/actividad/ajustes (locale-independent).
-  await page.locator(".nav-item").nth(1).click();
+  await page.locator(".nav-item").nth(2).click();
   await expect(page.locator(".view-panel").first()).toBeVisible();
   const panelAnim = await animOf(page, ".devices-view .view-panel");
   expect(panelAnim.animationName).toBe("giltza-enter");
-  await page.locator(".nav-item").nth(0).click();
+  await page.locator(".nav-item").nth(1).click();
   await expect(page.locator(".person-row").first()).toBeVisible();
   await expect(page.locator(".person-row")).toHaveCount(3);
   await page.locator(".filter-tab").nth(1).click();
@@ -173,9 +174,10 @@ test("admin 390: view entrance present, no new horizontal overflow after switchi
   await page.emulateMedia({ colorScheme: "light", reducedMotion: "no-preference" });
   await mockAdminApi(page);
   await page.goto("/", { waitUntil: "networkidle" });
+  await page.locator(".nav-item").nth(1).click();
   await expect(page.locator(".person-row").first()).toBeVisible();
   expect(await hOverflow(page)).toBeLessThanOrEqual(1);
-  await page.locator(".nav-item").nth(2).click();
+  await page.locator(".nav-item").nth(3).click();
   await expect(page.locator(".activity-panel .act-filters")).toBeVisible();
   const panelAnim = await animOf(page, ".activity-panel");
   expect(panelAnim.animationName).toBe("giltza-enter");
@@ -187,6 +189,7 @@ test("admin reduced-motion: entrances compute to none and press transform stays 
   await page.emulateMedia({ colorScheme: "light", reducedMotion: "reduce" });
   await mockAdminApi(page);
   await page.goto("/", { waitUntil: "networkidle" });
+  await page.locator(".nav-item").nth(1).click();
   await expect(page.locator(".person-row").first()).toBeVisible();
   expect((await animOf(page, ".metrics")).animationName).toBe("none");
   expect((await animOf(page, ".people-section")).animationName).toBe("none");

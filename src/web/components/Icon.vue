@@ -1,10 +1,20 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import activity from "lucide-static/icons/activity.svg?raw";
+import house from "lucide-static/icons/house.svg?raw";
+import calendarDays from "lucide-static/icons/calendar-days.svg?raw";
 import arrowDownRight from "lucide-static/icons/arrow-down-right.svg?raw";
 import arrowUpRight from "lucide-static/icons/arrow-up-right.svg?raw";
 import check from "lucide-static/icons/check.svg?raw";
 import chevronDown from "lucide-static/icons/chevron-down.svg?raw";
+import chevronLeft from "lucide-static/icons/chevron-left.svg?raw";
+import chevronsLeft from "lucide-static/icons/chevrons-left.svg?raw";
+import chevronsRight from "lucide-static/icons/chevrons-right.svg?raw";
+import panelLeft from "lucide-static/icons/panel-left.svg?raw";
+import arrowRight from "lucide-static/icons/arrow-right.svg?raw";
+import database from "lucide-static/icons/database.svg?raw";
+import chevronRight from "lucide-static/icons/chevron-right.svg?raw";
+import chevronsUpDown from "lucide-static/icons/chevrons-up-down.svg?raw";
 import circleHelp from "lucide-static/icons/circle-help.svg?raw";
 import clock3 from "lucide-static/icons/clock-3.svg?raw";
 import copy from "lucide-static/icons/copy.svg?raw";
@@ -52,6 +62,16 @@ const sources: Record<string, string> = {
   "arrow-up-right": arrowUpRight,
   check,
   "chevron-down": chevronDown,
+  house,
+  "calendar-days": calendarDays,
+  "chevron-left": chevronLeft,
+  "chevrons-left": chevronsLeft,
+  "chevrons-right": chevronsRight,
+  "panel-left": panelLeft,
+  "arrow-right": arrowRight,
+  database,
+  "chevron-right": chevronRight,
+  "chevrons-up-down": chevronsUpDown,
   "circle-help": circleHelp,
   "clock-3": clock3,
   copy,

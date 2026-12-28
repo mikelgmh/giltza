@@ -130,23 +130,20 @@ test("Formulario admin 390/320: todos los campos visibles computan >=16px, sin o
   await page.route("**photon.komoot.io/**", (route) => route.abort());
   await mockAdmin(page);
   await page.goto("/", { waitUntil: "networkidle" });
+  await page.locator(".nav-item", { hasText: "Access" }).click();
   await expect(page.locator(".person-row").first()).toBeVisible();
 
   await page.locator(".page-heading .primary-button").first().click();
   await expect(page.locator("#guest-name-input")).toBeVisible();
   // Expiry "custom" reveals the schedule section; then expand every
   // advanced section (schedule, limits, multi-password, geo).
-  await page.locator(".form-grid > label select").nth(1).selectOption("custom");
-  const toggles = page.locator(".adv-toggle");
-  for (let i = 0; i < (await toggles.count()); i++) {
-    await toggles.nth(i).click();
-    await page.waitForTimeout(200);
-  }
+  await page.locator(".form-dialog [data-slot='toggle-group']").nth(1).locator("button").last().click();
   // Device, multi-device and geo checkboxes reveal their dependent fields
   // (limit + reset, both passwords, geo search + lat/lng/radius).
-  await page.locator(".device-choice", { hasText: "Front door" }).locator("input[type='checkbox']").check();
-  await page.locator(".device-choice", { hasText: "Allow more than one device" }).locator("input[type='checkbox']").check();
-  await page.locator(".device-choice", { hasText: "Restrict by location" }).locator("input[type='checkbox']").check();
+  const frontDoorSwitch = page.getByRole("switch", { name: "Front door" });
+  if ((await frontDoorSwitch.getAttribute("aria-checked")) !== "true") await frontDoorSwitch.click();
+  await page.getByRole("switch", { name: "Allow more than one device" }).click();
+  await page.getByRole("switch", { name: "Restrict by location" }).click();
   await page.waitForTimeout(600);
   await expect(page.locator("#guest-geo-radius")).toBeVisible();
 
@@ -155,7 +152,7 @@ test("Formulario admin 390/320: todos los campos visibles computan >=16px, sin o
   // Sanity: the walk really opened every section (name, relation, expiry,
   // schedule mode + dates/times, device, limit, reset, multi passwords,
   // geo search + lat/lng/radius, toolbar search).
-  expect(fields.length).toBeGreaterThanOrEqual(18);
+  expect(fields.length).toBeGreaterThanOrEqual(17);
   const descs = fields.map((f) => f.desc).join(" ");
   for (const id of ["guest-name-input", "guest-sch-start-date", "guest-limit-1", "guest-multi-password", "guest-multi-password-confirm", "guest-geo-lat", "guest-geo-lng", "guest-geo-radius"]) {
     expect(descs, `admin-form 390: #${id} present`).toContain(`#${id}`);
@@ -184,6 +181,7 @@ test("Admin 390: buscadores de Personas/Actividad/Descubrimiento, fechas, ajuste
   await page.setViewportSize({ width: 390, height: 900 });
   await mockAdmin(page);
   await page.goto("/", { waitUntil: "networkidle" });
+  await page.locator(".nav-item", { hasText: "Access" }).click();
   await expect(page.locator(".person-row").first()).toBeVisible();
   await expectAllFieldsAtLeast16(page, ".table-toolbar .search-box input", "personas-search 390");
 
@@ -198,6 +196,8 @@ test("Admin 390: buscadores de Personas/Actividad/Descubrimiento, fechas, ajuste
   await page.locator(".discover-button").click();
   await expect(page.locator(".device-search input")).toBeVisible();
   await expectAllFieldsAtLeast16(page, ".device-search input", "discovery-search 390");
+  await page.getByRole("button", { name: "Close search" }).click();
+  await expect(page.locator(".discovery-panel")).toBeHidden();
   await page.locator(".device-row .more-action").first().click();
   await expect(page.locator(".device-payload-input")).toBeVisible();
   await expectAllFieldsAtLeast16(page, ".device-name-input, .device-payload-input", "device-edit 390");

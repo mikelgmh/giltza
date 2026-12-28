@@ -3,6 +3,8 @@ import { computed, ref } from "vue";
 import { apiUrl } from "../lib/api";
 import { useI18n } from "../lib/i18n";
 import Icon from "./Icon.vue";
+import { Button } from "./ui/button";
+import { Input } from "./ui/input";
 import { isValidTrustedProxies } from "@/shared/trusted-proxies";
 import { isValidLocalPassword, isValidLocalUsername } from "@/shared/local-account";
 import type { SetupValues } from "@/shared/setup";
@@ -321,23 +323,26 @@ function stepFields(s: Step): string[] {
 </script>
 
 <template>
-  <div class="setup-overlay" role="dialog" aria-modal="true" :aria-label="t('c.setup.title')">
-    <div class="setup-card">
-      <button v-if="dismissible" type="button" class="close-button setup-close" :aria-label="t('c.setup.close')" @click="emit('close')">
+  <div class="setup-overlay fixed inset-0 z-50 grid place-items-center overflow-auto bg-muted p-4" role="dialog" aria-modal="true" :aria-label="t('c.setup.title')">
+    <div class="setup-card relative grid w-full max-w-lg gap-5 rounded-2xl border bg-card p-6 shadow-sm">
+      <Button v-if="dismissible" variant="ghost" size="icon" type="button" class="close-button setup-close absolute top-4 right-4" :aria-label="t('c.setup.close')" @click="emit('close')">
         <Icon name="x" :size="18" />
-      </button>
+      </Button>
       <template v-if="!saved">
-        <p class="eyebrow">GILTZA <span>·</span> {{ t("c.setup.stepOf", { n: stepIdx + 1, total: steps.length }) }}</p>
-        <h2>{{ t("c.setup.title") }}</h2>
-        <p class="setup-sub">{{ t("c.setup.sub") }}</p>
-        <ol class="setup-steps">
+        <div>
+          <p class="eyebrow m-0 text-xs text-muted-foreground">GILTZA <span>·</span> {{ t("c.setup.stepOf", { n: stepIdx + 1, total: steps.length }) }}</p>
+          <h2 class="m-0 mt-1 text-2xl font-semibold tracking-tight">{{ t("c.setup.title") }}</h2>
+          <p class="setup-sub mt-1 mb-0 text-sm text-muted-foreground">{{ t("c.setup.sub") }}</p>
+        </div>
+        <ol class="setup-steps m-0 flex list-none flex-wrap gap-2 p-0" aria-hidden="false">
           <li
             v-for="(s, i) in steps"
             :key="s"
-            :class="i === stepIdx ? 'current' : i < stepIdx ? 'done' : ''"
+            class="flex items-center gap-1.5 text-xs font-medium"
+            :class="i === stepIdx ? 'current text-foreground' : i < stepIdx ? 'done text-muted-foreground' : 'text-muted-foreground'"
             :aria-current="i === stepIdx ? 'step' : undefined"
           >
-            <span class="setup-step-num">
+            <span class="setup-step-num grid size-6 place-items-center rounded-full border text-[11px]" :class="i === stepIdx ? 'border-primary bg-primary text-primary-foreground' : i < stepIdx ? 'border-primary bg-primary text-primary-foreground' : 'border-border bg-muted text-muted-foreground'">
               <Icon v-if="i < stepIdx" name="check" :size="13" :stroke-width="2.5" />
               <template v-else>{{ i + 1 }}</template>
             </span>
@@ -345,21 +350,21 @@ function stepFields(s: Step): string[] {
             <span>{{ t(`c.setup.step.${s}`) }}</span>
           </li>
         </ol>
+        <div class="flex gap-2" aria-hidden="true"><span v-for="(s, i) in steps" :key="s" class="h-1.5 flex-1 rounded-full" :class="i <= stepIdx ? 'bg-primary' : 'bg-muted'" /></div>
 
-        <!-- Step 1: local administrator account (standalone, first run) -->
-        <section v-if="step === 'account'" class="setup-pane">
-          <div class="setup-pane-head">
-            <span class="lock-icon"><Icon name="users" :size="16" /></span>
+        <section v-if="step === 'account'" class="setup-pane grid gap-4">
+          <div class="setup-pane-head flex items-center gap-3">
+            <span class="lock-icon grid size-10 shrink-0 place-items-center rounded-xl bg-primary text-primary-foreground"><Icon name="users" :size="16" /></span>
             <div>
-              <strong>{{ t("c.setup.localSection") }}</strong>
-              <p>{{ t("c.setup.localNote") }}</p>
+              <strong class="text-base font-semibold">{{ t("c.setup.localSection") }}</strong>
+              <p class="m-0 text-xs text-muted-foreground">{{ t("c.setup.localNote") }}</p>
             </div>
           </div>
-          <p class="setup-note">
+          <p class="setup-note m-0 flex items-start gap-2 rounded-lg bg-secondary p-3 text-xs text-secondary-foreground">
             <Icon name="shield-check" :size="14" /> {{ t("c.setup.publishWarning") }}
           </p>
-          <label class="setup-field">{{ t("c.auth.username") }}
-            <input
+          <label class="setup-field grid gap-1.5 text-sm font-medium">{{ t("c.auth.username") }}
+            <Input
               v-model="localUsername"
               type="text"
               autocomplete="username"
@@ -367,22 +372,22 @@ function stepFields(s: Step): string[] {
               @input="clearFieldError('localUsername')"
             />
           </label>
-          <p v-if="fieldErrors.localUsername" class="setup-error" role="alert">
+          <p v-if="fieldErrors.localUsername" class="setup-error m-0 flex items-center gap-1.5 text-xs text-destructive" role="alert">
             <Icon name="x" :size="14" /> {{ fieldErrors.localUsername }}
           </p>
-          <label class="setup-field">{{ t("c.auth.password") }}
-            <input
+          <label class="setup-field grid gap-1.5 text-sm font-medium">{{ t("c.auth.password") }}
+            <Input
               v-model="localPassword"
               type="password"
               autocomplete="new-password"
               @input="clearFieldError('localPassword')"
             />
           </label>
-          <p v-if="fieldErrors.localPassword" class="setup-error" role="alert">
+          <p v-if="fieldErrors.localPassword" class="setup-error m-0 flex items-center gap-1.5 text-xs text-destructive" role="alert">
             <Icon name="x" :size="14" /> {{ fieldErrors.localPassword }}
           </p>
-          <label class="setup-field">{{ t("c.auth.confirmPassword") }}
-            <input
+          <label class="setup-field grid gap-1.5 text-sm font-medium">{{ t("c.auth.confirmPassword") }}
+            <Input
               v-model="localPasswordConfirm"
               type="password"
               autocomplete="new-password"
@@ -390,22 +395,21 @@ function stepFields(s: Step): string[] {
               @keyup.enter="next"
             />
           </label>
-          <p v-if="fieldErrors.localPasswordConfirm" class="setup-error" role="alert">
+          <p v-if="fieldErrors.localPasswordConfirm" class="setup-error m-0 flex items-center gap-1.5 text-xs text-destructive" role="alert">
             <Icon name="x" :size="14" /> {{ fieldErrors.localPasswordConfirm }}
           </p>
         </section>
 
-        <!-- Home Assistant (standalone only) -->
-        <section v-if="step === 'ha'" class="setup-pane">
-          <div class="setup-pane-head">
-            <span class="lock-icon"><Icon name="link-2" :size="16" /></span>
+        <section v-if="step === 'ha'" class="setup-pane grid gap-4">
+          <div class="setup-pane-head flex items-center gap-3">
+            <span class="lock-icon grid size-10 shrink-0 place-items-center rounded-xl bg-primary text-primary-foreground"><Icon name="link-2" :size="16" /></span>
             <div>
-              <strong>{{ t("c.setup.step.ha") }}</strong>
-              <p>{{ t("c.setup.haNote") }}</p>
+              <strong class="text-base font-semibold">{{ t("c.setup.step.ha") }}</strong>
+              <p class="m-0 text-xs text-muted-foreground">{{ t("c.setup.haNote") }}</p>
             </div>
           </div>
-          <label class="setup-field">{{ t("c.setup.haUrlLabel") }}
-            <input
+          <label class="setup-field grid gap-1.5 text-sm font-medium">{{ t("c.setup.haUrlLabel") }}
+            <Input
               v-model="haUrl"
               type="url"
               autocomplete="off"
@@ -415,11 +419,11 @@ function stepFields(s: Step): string[] {
               @input="clearFieldError('haUrl')"
             />
           </label>
-          <p v-if="fieldErrors.haUrl" class="setup-error" role="alert">
+          <p v-if="fieldErrors.haUrl" class="setup-error m-0 flex items-center gap-1.5 text-xs text-destructive" role="alert">
             <Icon name="x" :size="14" /> {{ fieldErrors.haUrl }}
           </p>
-          <label class="setup-field">{{ t("c.setup.haTokenLabel") }}
-            <input
+          <label class="setup-field grid gap-1.5 text-sm font-medium">{{ t("c.setup.haTokenLabel") }}
+            <Input
               v-model="haToken"
               type="password"
               autocomplete="off"
@@ -427,11 +431,12 @@ function stepFields(s: Step): string[] {
               @input="clearFieldError('haToken')"
             />
           </label>
-          <p v-if="fieldErrors.haToken" class="setup-error" role="alert">
+          <p v-if="fieldErrors.haToken" class="setup-error m-0 flex items-center gap-1.5 text-xs text-destructive" role="alert">
             <Icon name="x" :size="14" /> {{ fieldErrors.haToken }}
           </p>
-          <div class="setup-row">
-            <button
+          <div class="setup-row flex flex-wrap items-center gap-3">
+            <Button
+              variant="outline"
               type="button"
               class="subtle-button"
               :disabled="!haUrlOk || !haTokenOk || haTesting"
@@ -439,28 +444,27 @@ function stepFields(s: Step): string[] {
             >
               <Icon name="activity" :size="14" />
               {{ haTesting ? t("c.setup.haTesting") : t("c.setup.haTest") }}
-            </button>
-            <span v-if="haVersion" class="setup-ok">
+            </Button>
+            <span v-if="haVersion" class="setup-ok inline-flex items-center gap-1.5 text-xs text-green-700">
               <Icon name="check" :size="14" /> {{ t("c.setup.haOk", { version: haVersion }) }}
             </span>
-            <span v-else-if="haUrlOk && haTokenOk" class="setup-hint">{{ t("c.setup.untestedNote") }}</span>
+            <span v-else-if="haUrlOk && haTokenOk" class="setup-hint text-xs text-muted-foreground">{{ t("c.setup.untestedNote") }}</span>
           </div>
-          <p class="setup-note">
+          <p class="setup-note m-0 flex items-start gap-2 rounded-lg bg-secondary p-3 text-xs text-secondary-foreground">
             <Icon name="key-round" :size="14" /> {{ t("c.setup.haLoginNote") }}
           </p>
         </section>
 
-        <!-- Public URL -->
-        <section v-if="step === 'web'" class="setup-pane">
-          <div class="setup-pane-head">
-            <span class="lock-icon"><Icon name="external-link" :size="16" /></span>
+        <section v-if="step === 'web'" class="setup-pane grid gap-4">
+          <div class="setup-pane-head flex items-center gap-3">
+            <span class="lock-icon grid size-10 shrink-0 place-items-center rounded-xl bg-primary text-primary-foreground"><Icon name="external-link" :size="16" /></span>
             <div>
-              <strong>{{ t("c.setup.step.web") }}</strong>
-              <p>{{ t("c.setup.extNote") }}</p>
+              <strong class="text-base font-semibold">{{ t("c.setup.step.web") }}</strong>
+              <p class="m-0 text-xs text-muted-foreground">{{ t("c.setup.extNote") }}</p>
             </div>
           </div>
-          <label class="setup-field">{{ t("c.setup.extLabel") }}
-            <input
+          <label class="setup-field grid gap-1.5 text-sm font-medium">{{ t("c.setup.extLabel") }}
+            <Input
               v-model="externalUrl"
               type="url"
               autocomplete="off"
@@ -470,11 +474,11 @@ function stepFields(s: Step): string[] {
               @input="clearFieldError('externalUrl')"
             />
           </label>
-          <p v-if="fieldErrors.externalUrl" class="setup-error" role="alert">
+          <p v-if="fieldErrors.externalUrl" class="setup-error m-0 flex items-center gap-1.5 text-xs text-destructive" role="alert">
             <Icon name="x" :size="14" /> {{ fieldErrors.externalUrl }}
           </p>
-          <label class="setup-field">{{ t("c.setup.trustLabel") }}
-            <input
+          <label class="setup-field grid gap-1.5 text-sm font-medium">{{ t("c.setup.trustLabel") }}
+            <Input
               v-model="trustedProxies"
               type="text"
               autocomplete="off"
@@ -484,25 +488,25 @@ function stepFields(s: Step): string[] {
               @input="clearFieldError('trustedProxies')"
             />
           </label>
-          <p v-if="fieldErrors.trustedProxies" class="setup-error" role="alert">
+          <p v-if="fieldErrors.trustedProxies" class="setup-error m-0 flex items-center gap-1.5 text-xs text-destructive" role="alert">
             <Icon name="x" :size="14" /> {{ fieldErrors.trustedProxies }}
           </p>
-          <div v-if="trustSuggestion" class="setup-suggest">
-            <p class="setup-hint">{{ t("c.setup.trustSuggest", { ip: trustSuggestion }) }}</p>
-            <button type="button" class="subtle-button" @click="applyTrustSuggestion">
+          <div v-if="trustSuggestion" class="setup-suggest flex flex-wrap items-center gap-2">
+            <p class="setup-hint m-0 text-xs text-muted-foreground">{{ t("c.setup.trustSuggest", { ip: trustSuggestion }) }}</p>
+            <Button variant="outline" size="sm" type="button" class="subtle-button" @click="applyTrustSuggestion">
               <Icon name="plus" :size="14" /> {{ t("c.setup.trustUse", { ip: trustSuggestion }) }}
-            </button>
+            </Button>
           </div>
-          <p class="setup-hint">{{ t("c.setup.extHow") }}</p>
+          <p class="setup-hint m-0 text-xs text-muted-foreground">{{ t("c.setup.extHow") }}</p>
         </section>
 
-        <p v-if="error" class="setup-error" role="alert"><Icon name="x" :size="14" /> {{ error }}</p>
+        <p v-if="error" class="setup-error m-0 flex items-center gap-1.5 text-sm text-destructive" role="alert"><Icon name="x" :size="14" /> {{ error }}</p>
 
-        <div class="setup-actions">
-          <button type="button" class="subtle-button" :disabled="stepIdx === 0" @click="back">
+        <div class="setup-actions flex items-center justify-between gap-2">
+          <Button variant="ghost" type="button" class="subtle-button" :disabled="stepIdx === 0" @click="back">
             {{ t("c.setup.back") }}
-          </button>
-          <button
+          </Button>
+          <Button
             v-if="stepIdx < steps.length - 1"
             type="button"
             class="primary-button"
@@ -510,288 +514,40 @@ function stepFields(s: Step): string[] {
             @click="next"
           >
             {{ creatingAccount ? t("c.auth.creating") : t("c.setup.next") }} <Icon name="arrow-up-right" :size="15" />
-          </button>
-          <span v-else class="setup-actions-right">
-            <button type="button" class="subtle-button" :disabled="saving || saved" @click="skip">
+          </Button>
+          <span v-else class="setup-actions-right flex gap-2">
+            <Button variant="outline" type="button" class="subtle-button" :disabled="saving || saved" @click="skip">
               {{ t("c.setup.skip") }}
-            </button>
-            <button type="button" class="primary-button" :disabled="!canSave" @click="save">
+            </Button>
+            <Button type="button" class="primary-button" :disabled="!canSave" @click="save">
               <Icon name="check" :size="15" />
               {{ saving ? t("c.setup.saving") : t("c.setup.save") }}
-            </button>
+            </Button>
           </span>
         </div>
       </template>
 
-      <!-- Post-save -->
       <template v-else>
-        <div class="setup-pane-head">
-          <span class="lock-icon lock-icon-ok"><Icon name="shield-check" :size="16" /></span>
+        <div class="grid justify-items-center gap-3 text-center">
+          <div class="setup-pane-head flex items-center gap-3">
+            <span class="lock-icon lock-icon-ok soft grid size-14 place-items-center rounded-full"><Icon name="shield-check" :size="22" /></span>
+          </div>
           <div>
-            <h2>{{ t("c.setup.doneTitle") }}</h2>
-            <p class="setup-sub">{{ t("c.setup.doneSub") }}</p>
+            <h2 class="m-0 text-2xl font-semibold tracking-tight">{{ t("c.setup.doneTitle") }}</h2>
+            <p class="setup-sub mt-1 mb-0 text-sm text-muted-foreground">{{ t("c.setup.doneSub") }}</p>
           </div>
         </div>
-        <p v-if="haVersion" class="setup-ok"><Icon name="check" :size="14" /> {{ t("c.setup.haOk", { version: haVersion }) }}</p>
-        <p v-if="localCreated" class="setup-ok"><Icon name="check" :size="14" /> {{ t("c.setup.localCreated") }}</p>
-        <div class="setup-actions">
-          <span />
-          <span class="setup-actions-right">
-            <button type="button" class="primary-button" @click="emit('add-first-door')">
-              {{ t("c.setup.addFirstDoor") }}
-            </button>
-            <button type="button" class="subtle-button" @click="emit('done')">
-              {{ t("c.setup.continue") }}
-            </button>
-          </span>
+        <p v-if="haVersion" class="setup-ok m-0 flex items-center justify-center gap-1.5 text-sm text-green-700"><Icon name="check" :size="14" /> {{ t("c.setup.haOk", { version: haVersion }) }}</p>
+        <p v-if="localCreated" class="setup-ok m-0 flex items-center justify-center gap-1.5 text-sm text-green-700"><Icon name="check" :size="14" /> {{ t("c.setup.localCreated") }}</p>
+        <div class="setup-actions flex flex-wrap items-center justify-center gap-2">
+          <Button type="button" class="primary-button" @click="emit('add-first-door')">
+            {{ t("c.setup.addFirstDoor") }}
+          </Button>
+          <Button variant="ghost" type="button" class="subtle-button" @click="emit('done')">
+            {{ t("c.setup.continue") }}
+          </Button>
         </div>
       </template>
     </div>
   </div>
 </template>
-
-<style scoped>
-.setup-overlay {
-  position: fixed;
-  inset: 0;
-  z-index: 60;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 1rem;
-  background: rgb(15 18 25 / 0.55);
-  backdrop-filter: blur(6px);
-}
-.setup-card {
-  position: relative;
-  width: min(36rem, 100%);
-  max-height: min(90vh, 52rem);
-  overflow: auto;
-  background: var(--card, #fff);
-  color: var(--foreground, #131B2B);
-  border: 1px solid var(--border, #D8E1E8);
-  border-radius: 12px;
-  padding: 1.5rem;
-  box-shadow: 0 24px 64px rgb(0 0 0 / 0.25);
-}
-.setup-card .setup-close {
-  position: absolute;
-  top: 0.75rem;
-  right: 0.75rem;
-}
-.setup-card .eyebrow {
-  color: #82908a;
-  letter-spacing: 1.1px;
-  font-size: 10px;
-  font-weight: 700;
-  text-transform: uppercase;
-  margin: 0 0 0.35rem;
-}
-.setup-card .eyebrow span {
-  color: #b4bfba;
-  padding: 0 5px;
-}
-.setup-card h2 {
-  margin: 0 0 0.25rem;
-  font-size: 22px;
-  letter-spacing: -0.5px;
-  line-height: 1.2;
-  font-weight: 700;
-}
-.setup-sub {
-  margin: 0 0 1rem;
-  color: #7c8783;
-  font-size: 13px;
-}
-.setup-steps {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.4rem;
-  list-style: none;
-  margin: 0 0 1.25rem;
-  padding: 0;
-}
-.setup-steps li {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.4rem;
-  font-size: 11px;
-  font-weight: 600;
-  color: #85908b;
-  padding: 0.35rem 0.7rem 0.35rem 0.35rem;
-  border-radius: 999px;
-  border: 1px solid var(--border, #D8E1E8);
-  background: #F3F7FA;
-}
-.setup-steps li svg {
-  color: #7A8A99;
-}
-.setup-step-num {
-  display: inline-grid;
-  place-items: center;
-  width: 1.35rem;
-  height: 1.35rem;
-  border-radius: 50%;
-  background: #E8EDF1;
-  color: #85908b;
-  font-size: 11px;
-  font-weight: 700;
-}
-.setup-steps li.current {
-  color: #2F4A63;
-  border-color: #2F4A63;
-  background: #fff;
-  font-weight: 700;
-}
-.setup-steps li.current svg {
-  color: #2F4A63;
-}
-.setup-steps li.current .setup-step-num {
-  background: #2F4A63;
-  color: #fff;
-}
-.setup-steps li.done {
-  color: #2F4A63;
-  border-color: #C9D6E2;
-  background: #EFF3F6;
-}
-.setup-steps li.done svg {
-  color: #2F4A63;
-}
-.setup-steps li.done .setup-step-num {
-  background: #5B91A3;
-  color: #fff;
-}
-.setup-pane {
-  display: grid;
-  gap: 0.75rem;
-  margin-bottom: 1.25rem;
-  padding: 1rem;
-  border: 1px solid var(--border, #D8E1E8);
-  border-radius: 9px;
-  background: #fff;
-}
-.setup-pane-head {
-  display: flex;
-  align-items: center;
-  gap: 0.6rem;
-}
-.setup-pane-head > div {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-}
-.setup-pane-head strong {
-  font-size: 13px;
-}
-.setup-pane-head p {
-  margin: 0.1rem 0 0;
-  font-size: 11px;
-  color: #7c8783;
-}
-.setup-pane-head .lock-icon {
-  flex-shrink: 0;
-}
-.setup-field {
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-  color: #4A5A6E;
-  font-weight: 600;
-  font-size: 11px;
-}
-.setup-field input {
-  height: 38px;
-  padding: 0 10px;
-  border: 1px solid #D8E1E8;
-  border-radius: 6px;
-  background: #fff;
-  color: #34433d;
-  font-size: 13px;
-  font-weight: 400;
-  width: 100%;
-  box-sizing: border-box;
-}
-.setup-field input[aria-invalid="true"] {
-  border-color: #b42318;
-  background: #fffafa;
-}
-.setup-field input:disabled {
-  background: #EFF3F6;
-  color: #7A8A99;
-}
-.setup-hint {
-  margin: 0;
-  font-size: 11px;
-  color: #7c8783;
-}
-.setup-suggest {
-  display: grid;
-  gap: 0.4rem;
-  justify-items: start;
-}
-.setup-hint a {
-  color: #2F4A63;
-  font-weight: 600;
-}
-.setup-note {
-  margin: 0;
-  font-size: 12px;
-  padding: 0.6rem 0.75rem;
-  border-radius: 6px;
-  background: #E8EDF1;
-  color: #2F4A63;
-  display: flex;
-  align-items: center;
-  gap: 0.4rem;
-}
-.setup-row {
-  display: flex;
-  align-items: center;
-  gap: 0.6rem;
-  flex-wrap: wrap;
-}
-.setup-ok {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.3rem;
-  font-size: 12px;
-  font-weight: 600;
-  color: #2F4A63;
-}
-.setup-error {
-  display: flex;
-  align-items: center;
-  gap: 0.35rem;
-  margin: 0;
-  font-size: 12px;
-  font-weight: 600;
-  color: #b42318;
-  background: #fdf0ef;
-  border: 1px solid #f3c7c2;
-  border-radius: 6px;
-  padding: 0.5rem 0.65rem;
-}
-.setup-actions {
-  display: flex;
-  justify-content: space-between;
-  gap: 0.6rem;
-  margin-top: 0.25rem;
-}
-.setup-actions-right {
-  display: flex;
-  gap: 0.6rem;
-}
-.setup-actions .primary-button:disabled,
-.setup-row .subtle-button:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
-.lock-icon-ok {
-  background: #E8EDF1;
-  color: #2F4A63;
-}
-.panel-spacer {
-  flex: 1;
-}
-</style>

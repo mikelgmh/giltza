@@ -339,8 +339,8 @@ async function expectCompleteRing(
     expect(p.y, `${where} ${p.side} ${p.layer} sample inside track`).toBeLessThan(g.track.height - border);
   }
 
-  const primary = parseRgb(styles.knobBg);
-  const card = parseRgb(styles.knobBorder);
+  const primary = parseRgb(styles.knobBorder);
+  const card = parseRgb(styles.knobBg);
   const pixels = await sampleScreenshotPixels(page, png, g.track.width, g.track.height, points);
   points.forEach((p, i) => {
     const expected = p.layer === "interior" ? primary : card;
@@ -562,14 +562,14 @@ test("knob distinguible del relleno al 50% en claro: borde contra el relleno, su
   await holdKnobAt(page, 0.5);
 
   const s = await sliderStyles(page);
-  // Single-surface redesign: the knob surface shares --primary with the
-  // fill in light, so the segment over the fill is traced by the single
-  // 2px --card border (9,21:1) and the segment ahead is traced by the
-  // surface itself against the track (7,81:1). No exterior halo ring:
-  // the only shadow is the soft diffuse elevation (no spread ring).
-  expect(parseRgb(s.knobBg)).toEqual(parseRgb(s.fillBg));
-  expect(contrast(parseRgb(s.knobBorder), parseRgb(s.fillBg))).toBeGreaterThanOrEqual(3);
-  expect(contrast(parseRgb(s.knobBg), parseRgb(s.trackBg))).toBeGreaterThanOrEqual(3);
+  // Square rounded knob redesign: --card surface with a 2px --primary
+  // border and a right-arrow icon. The surface stands out from the blue
+  // fill behind it (5,75:1) and the border traces the knob against the
+  // light track ahead (5,23:1). No exterior halo ring: the only shadow
+  // is the soft diffuse elevation (no spread ring).
+  expect(parseRgb(s.knobBg)).not.toEqual(parseRgb(s.fillBg));
+  expect(contrast(parseRgb(s.knobBg), parseRgb(s.fillBg))).toBeGreaterThanOrEqual(3);
+  expect(contrast(parseRgb(s.knobBorder), parseRgb(s.trackBg))).toBeGreaterThanOrEqual(3);
   expect(contrast(parseRgb(s.knobColor), parseRgb(s.knobBg))).toBeGreaterThanOrEqual(3);
   expect(parseFloat(s.knobBorderWidth)).toBe(2);
   expect(s.knobShadow).not.toContain("0px 0px 0px");
@@ -597,13 +597,13 @@ test("knob distinguible del relleno al 50% en oscuro: borde contra el relleno, s
   await holdKnobAt(page, 0.5);
 
   const s = await sliderStyles(page);
-  // Same single-surface segment logic in dark: the --card border against
-  // the light fill (13,40:1) and the --primary surface against the dark
-  // track ahead (5,09:1); icon --primary-foreground on the surface
-  // (7,35:1). No exterior halo ring (soft diffuse shadow only).
+  // Same square-knob logic in dark: the dark --card surface stands out
+  // from the light fill (17,18:1) and the light --primary border traces
+  // the knob against the dark track ahead (12,01:1); arrow icon in
+  // --primary on the surface. No exterior halo ring (soft diffuse only).
   expect(parseRgb(s.knobBorder)).not.toEqual(parseRgb(s.knobBg));
-  expect(contrast(parseRgb(s.knobBorder), parseRgb(s.fillBg))).toBeGreaterThanOrEqual(3);
-  expect(contrast(parseRgb(s.knobBg), parseRgb(s.trackBg))).toBeGreaterThanOrEqual(3);
+  expect(contrast(parseRgb(s.knobBg), parseRgb(s.fillBg))).toBeGreaterThanOrEqual(3);
+  expect(contrast(parseRgb(s.knobBorder), parseRgb(s.trackBg))).toBeGreaterThanOrEqual(3);
   expect(contrast(parseRgb(s.knobColor), parseRgb(s.knobBg))).toBeGreaterThanOrEqual(3);
   expect(parseFloat(s.knobBorderWidth)).toBe(2);
   expect(s.knobShadow).not.toContain("0px 0px 0px");
@@ -859,8 +859,8 @@ test("spinner busy: aria-busy mas arco solido >=3:1; el atenuado al 30% no llega
         faded: sc.borderLeftColor,
       };
     });
-    // Solid arc (--primary-foreground, the semantic part with aria-busy)
-    // vs the knob surface (--primary): 9,21:1 light / 7,35:1 dark.
+    // Solid arc (--primary, the semantic part with aria-busy)
+    // vs the knob surface (--card): 5,75:1 light / 12,01:1 dark.
     expect(contrast(parseColorValue(m.solid).rgb, parseRgb(m.knobBg))).toBeGreaterThanOrEqual(3);
     // Faded 30% arc composited over the knob surface stays under 3:1 in
     // both schemes: decorative trail only, as documented in giltza.css
@@ -923,9 +923,11 @@ for (const viewportWidth of [1024, 390] as const) {
       // --card (the knob border); the diffuse elevation shadow follows
       // beneath both with no spread. No outline duplicating the ring.
       // Witness ratios, recomputed from the computed styles, must stay
-      // exactly: exterior --card vs fill 9,21:1 light / 13,40:1 dark and
-      // interior --primary vs track 7,81:1 light / 5,09:1 dark.
-      const witness = scheme === "light" ? { exterior: 9.21, interior: 7.81 } : { exterior: 13.4, interior: 5.09 };
+      // exactly: exterior --card vs fill 5,75:1 light / 17,18:1 dark and
+      // interior --primary vs track 5,23:1 light / 12,01:1 dark.
+      // (Tema del prototipo shadcn: primario azul #1565c0 en claro; dark
+      // neutro #e5e5e5/#262626. Todos los pares ≥5:1, sobre el mínimo 3:1.)
+      const witness = scheme === "light" ? { exterior: 5.75, interior: 5.23 } : { exterior: 17.18, interior: 12.01 };
       const expectRingStyles = (styles: SliderStyles, where: string) => {
         expect(styles.knobOutlineStyle).toBe("none");
         expect(styles.knobShadow.match(/0px 0px 0px 2px/g)).toHaveLength(1);
@@ -933,8 +935,8 @@ for (const viewportWidth of [1024, 390] as const) {
         expect(styles.knobShadow).toContain("0px 1px 4px 0px");
         const colours = shadowColours(styles.knobShadow);
         expect(colours).toHaveLength(3);
-        expect(colours[0]).toEqual(parseRgb(styles.knobBg));
-        expect(colours[1]).toEqual(parseRgb(styles.knobBorder));
+        expect(colours[0]).toEqual(parseRgb(styles.knobBorder));
+        expect(colours[1]).toEqual(parseRgb(styles.knobBg));
         const exteriorRatio = contrast(colours[1], parseRgb(styles.fillBg));
         const interiorRatio = contrast(colours[0], parseRgb(styles.trackBg));
         expect(Number(exteriorRatio.toFixed(2)), `${scheme} ${where} exterior --card vs fill`).toBe(witness.exterior);
@@ -947,6 +949,11 @@ for (const viewportWidth of [1024, 390] as const) {
       };
 
       const captureAndCheckRing = async (where: string, shotName: string, atEnd = false) => {
+        // Let the state-swap entrance animation (giltza-swap-in, 180ms) settle:
+        // mid-animation the track is scaled and ring pixels/boxes are transient.
+        await page.locator(".slide-track").evaluate(async (el) => {
+          await Promise.all(el.getAnimations().map((a) => a.finished.catch(() => undefined)));
+        });
         const styles = await sliderStyles(page);
         expectRingStyles(styles, where);
         const shot = await page.locator(".slide-track").screenshot({ path: testInfo.outputPath(shotName) });

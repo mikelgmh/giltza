@@ -93,6 +93,7 @@ async function openConsole(page: Page, width: number): Promise<void> {
   await page.setViewportSize({ width, height: 950 });
   await mockApi(page);
   await page.goto("/", { waitUntil: "networkidle" });
+  await page.locator(".nav-item", { hasText: "Accesos" }).click();
   await expect(page.locator(".person-row").first()).toBeVisible();
 }
 

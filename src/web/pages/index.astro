@@ -7,7 +7,8 @@ import shieldCheck from "lucide-static/icons/shield-check.svg?raw";
 
 const ingressPath = Astro.request.headers.get("X-Ingress-Path") || "";
 const serveConsole = shouldServeConsole({ isAddon: IS_ADDON, ingressPath });
-const lang = Astro.cookies.get("lang")?.value === "en" ? "en" : "es";
+const cookieLang = Astro.cookies.get("lang")?.value ?? "";
+const lang = (["es", "en", "pt", "it", "fr", "de", "eu", "zh", "ja"] as const).includes(cookieLang as never) ? cookieLang : "es";
 const copy = {
   es: {
     title: "Acceso de invitados",
@@ -30,22 +31,22 @@ const copy = {
   {serveConsole ? (
     <AccessConsole client:load />
   ) : (
-    <main class="guest-page">
-      <header class="guest-header">
-        <a class="brand" href="/" aria-label={copy.brandHome}><img class="brand-logo" src="/giltza.svg" alt="giltza" width="32" height="32" /><span>giltza<span class="brand-dot">.</span></span></a>
-        <span class="secure-label"><span set:html={shieldCheck} /> {copy.title}</span>
+    <main class="guest-page flex min-h-dvh flex-col bg-background text-foreground">
+      <header class="guest-header mx-auto flex w-full max-w-md items-center justify-between px-4 pt-5 pb-2">
+        <a class="brand flex items-center gap-2 text-lg font-semibold tracking-tight text-foreground no-underline" href="/" aria-label={copy.brandHome}><img class="brand-logo brand-logo-light size-8" src="/giltza.svg" alt="giltza" width="32" height="32" /><img class="brand-logo brand-logo-dark size-8" src="/giltza-dark.svg" alt="" aria-hidden="true" width="32" height="32" /><span>giltza<span class="text-primary">.</span></span></a>
+        <span class="secure-label inline-flex items-center gap-1.5 text-xs text-muted-foreground [&>svg]:size-4"><span set:html={shieldCheck} /> {copy.title}</span>
       </header>
-      <section class="guest-content">
-        <div class="guest-home-label"><span class="live-dot" /> {copy.title}</div>
-        <h1>{copy.title}</h1>
-        <p class="guest-lead">{copy.lead}</p>
-        <div id="saved-links" class="guest-card" hidden>
+      <section class="guest-content mx-auto grid w-full max-w-md flex-1 content-start gap-4 px-4 pt-6 pb-10">
+        <div class="guest-home-label flex items-center gap-2 text-xs font-medium tracking-wide text-muted-foreground uppercase"><span class="live-dot" /> {copy.title}</div>
+        <h1 class="m-0 text-2xl font-semibold tracking-tight">{copy.title}</h1>
+        <p class="guest-lead m-0 text-sm text-muted-foreground">{copy.lead}</p>
+        <div id="saved-links" class="guest-card grid gap-3 rounded-xl border bg-card p-5 shadow-xs" hidden>
           <div class="guest-card-head">
-            <span><strong>{copy.choose}</strong></span>
+            <span><strong class="text-sm">{copy.choose}</strong></span>
           </div>
-          <div id="saved-links-list"></div>
+          <div id="saved-links-list" class="grid gap-2"></div>
         </div>
-        <p id="no-links" class="guest-note" hidden>{copy.none}</p>
+        <p id="no-links" class="guest-note m-0 text-sm text-muted-foreground" hidden>{copy.none}</p>
       </section>
       <script>
         (function () {
@@ -83,8 +84,13 @@ const copy = {
               box.hidden = false;
               alive.forEach(function (item) {
                 var a = document.createElement("a");
-                a.className = "guest-link-item";
+                a.className =
+                  "guest-link-item flex items-center justify-between rounded-md border px-3 py-2.5 text-sm font-medium text-foreground no-underline transition-colors hover:bg-accent";
                 a.textContent = item.name;
+                var arrow = document.createElement("span");
+                arrow.setAttribute("aria-hidden", "true");
+                arrow.textContent = "→";
+                a.appendChild(arrow);
                 a.href = "/guest/" + encodeURIComponent(item.slug);
                 list.appendChild(a);
               });
@@ -94,16 +100,7 @@ const copy = {
           });
         })();
       </script>
-      <style>
-        #saved-links-list { display: flex; flex-direction: column; gap: 10px; margin-top: 14px; }
-        .guest-link-item {
-          display: flex; align-items: center; justify-content: space-between;
-          padding: 12px 14px; border: 1px solid var(--border); border-radius: 6px;
-          color: var(--foreground); text-decoration: none; font-size: 12px; font-weight: 600;
-        }
-        .guest-link-item:hover { background: var(--secondary); }
-        .guest-link-item::after { content: "→"; color: var(--muted-foreground); }
-      </style>
+
     </main>
   )}
 </GiltzaLayout>

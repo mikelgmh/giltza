@@ -1,0 +1,21 @@
+{
+  "$schema": "https://shadcn-vue.com/schema.json",
+  "style": "new-york",
+  "typescript": true,
+  "font": "inter",
+  "iconLibrary": "lucide",
+  "aliases": {
+    "components": "@/web/components/ui",
+    "composables": "@/web/lib/composables",
+    "utils": "@/web/lib/utils",
+    "ui": "@/web/components/ui",
+    "lib": "@/web/lib"
+  },
+  "tailwind": {
+    "config": "",
+    "css": "src/web/styles/giltza.css",
+    "baseColor": "neutral",
+    "cssVariables": true,
+    "prefix": ""
+  }
+}

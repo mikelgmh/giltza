@@ -120,8 +120,7 @@ async function openActivity(page: Page, sendTotal = true, width = 1024): Promise
 }
 
 async function eventIds(page: Page): Promise<number[]> {
-  const texts = await page.locator(".activity-panel .event-row").allInnerTexts();
-  return texts.map((t) => Number(t.match(/EVT-(\d+)/)?.[1]));
+  return page.locator(".event-row").evaluateAll((els) => els.map((el) => Number(el.getAttribute("data-event-id"))));
 }
 
 const prevBtn = (page: Page) => page.getByRole("button", { name: "Anterior" });

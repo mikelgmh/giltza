@@ -84,6 +84,12 @@ export function presentDevice(device: PresentableDevice): DevicePresentation {
     knownState: false,
   };
 
+  // Sin estado en vivo (null/undefined: chips de permisos, filas de actividad):
+  // icono del dominio con etiqueta desconocida. Un estado real de HA
+  // "unknown"/"unavailable"/vacío sí se presenta con ayuda (nunca listo).
+  if (device.state == null) {
+    return base;
+  }
   if (!state || state === "unknown" || state === "unavailable") {
     return { ...base, icon: "circle-help" };
   }

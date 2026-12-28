@@ -293,13 +293,13 @@ const GeoBridge = defineComponent({
             id: FILL,
             type: "fill",
             source: SRC,
-            paint: { "fill-color": "#2F4A63", "fill-opacity": 0.14 },
+            paint: { "fill-color": "#171717", "fill-opacity": 0.08 },
           });
           m.addLayer({
             id: LINE,
             type: "line",
             source: SRC,
-            paint: { "line-color": "#2F4A63", "line-width": 2, "line-opacity": 0.7 },
+            paint: { "line-color": "#171717", "line-width": 1.5 },
           });
         } else {
           src.setData(data);

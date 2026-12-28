@@ -120,9 +120,9 @@ test("standalone: Ajustes account section, wrong current errors in its field, co
   await expect(page.locator(".sidebar")).toBeVisible();
 
   // Desktop sign-out: in the sidebar session block, visible without scroll.
-  const sidebarLogout = page.locator(".sidebar .logout-button");
+  const sidebarLogout = page.locator(".sidebar .profile-button");
   await expect(sidebarLogout).toBeVisible();
-  await expect(sidebarLogout).toHaveText(/Sign out/);
+  await expect(sidebarLogout).toHaveText(/Administrator/);
   const box = await sidebarLogout.boundingBox();
   expect(box).not.toBeNull();
   expect(box!.y).toBeGreaterThanOrEqual(0);
@@ -163,6 +163,7 @@ test("standalone: Ajustes account section, wrong current errors in its field, co
 
   // Sign out from the sidebar block: lands on /login, no dashboard data.
   await sidebarLogout.click();
+  await page.getByRole("menuitem", { name: /Sign out/ }).click();
   await expect(page).toHaveURL(/\/login$/);
   expect(state.logoutCalls).toBe(1);
   await expect(page.getByLabel("Username", { exact: true })).toBeVisible();
@@ -213,7 +214,7 @@ test("mobile 390px: sign-out is in the topbar, at least 44px, visible without sc
   await expect(page.locator(".sidebar")).toBeVisible();
 
   // The <=700px sidebar hides .side-bottom, so the visible twin is the topbar one.
-  await expect(page.locator(".sidebar .logout-button")).toBeHidden();
+  await expect(page.locator(".sidebar .profile-button")).toBeHidden();
   const mobileLogout = page.locator(".topbar .logout-button");
   await expect(mobileLogout).toBeVisible();
   await expect(mobileLogout).toHaveText(/Sign out/);

@@ -14,16 +14,33 @@ describe("resolveInitialLang", () => {
     }
   });
 
+  it("maps other supported browser languages to their language", () => {
+    const cases: Array<[string, string]> = [
+      ["pt", "pt"], ["pt-BR", "pt"], ["it-IT", "it"], ["fr", "fr"], ["fr-FR", "fr"],
+      ["de", "de"], ["de-DE", "de"], ["eu", "eu"], ["eu-ES", "eu"],
+      ["zh", "zh"], ["zh-Hans-CN", "zh"], ["ja", "ja"], ["ja-JP", "ja"],
+    ];
+    for (const [nav, expected] of cases) {
+      expect(resolveInitialLang(null, nav)).toBe(expected);
+    }
+  });
+
+  it("accepts the new languages as explicit cookie values", () => {
+    expect(resolveInitialLang("pt", "es-ES")).toBe("pt");
+    expect(resolveInitialLang("zh", "en-US")).toBe("zh");
+    expect(resolveInitialLang("ja", null)).toBe("ja");
+  });
+
   it("falls back to English for any other browser language", () => {
-    for (const nav of ["en", "en-US", "en-GB", "EN-us", "fr", "de", "eu", "", null, undefined]) {
+    for (const nav of ["en", "en-US", "en-GB", "EN-us", "ko", "xx", "", null, undefined]) {
       expect(resolveInitialLang(null, nav)).toBe("en");
       expect(resolveInitialLang(undefined, nav)).toBe("en");
     }
   });
 
   it("ignores an invalid cookie value and uses the browser language", () => {
-    expect(resolveInitialLang("fr", "es-ES")).toBe("es");
-    expect(resolveInitialLang("fr", "en-US")).toBe("en");
+    expect(resolveInitialLang("fr", "es-ES")).toBe("fr");
+    expect(resolveInitialLang("xx", "en-US")).toBe("en");
     expect(resolveInitialLang("", "es-ES")).toBe("es");
   });
 });

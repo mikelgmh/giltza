@@ -1,28 +1,58 @@
 import { ref } from "vue";
 import es from "../i18n/es.json";
 import en from "../i18n/en.json";
+import pt from "../i18n/pt.json";
+import it from "../i18n/it.json";
+import fr from "../i18n/fr.json";
+import de from "../i18n/de.json";
+import eu from "../i18n/eu.json";
+import zh from "../i18n/zh.json";
+import ja from "../i18n/ja.json";
 
-export type Lang = "es" | "en";
+export type Lang = "es" | "en" | "pt" | "it" | "fr" | "de" | "eu" | "zh" | "ja";
 
-const dicts: Record<Lang, Record<string, string>> = { es, en };
+export const SUPPORTED_LANGS: Lang[] = ["es", "en", "pt", "it", "fr", "de", "eu", "zh", "ja"];
+
+/** Native names for the language selector (no i18n needed: endonyms). */
+export const LANGUAGE_OPTIONS: Array<{ code: Lang; label: string }> = [
+  { code: "es", label: "Español" },
+  { code: "en", label: "English" },
+  { code: "pt", label: "Português" },
+  { code: "it", label: "Italiano" },
+  { code: "fr", label: "Français" },
+  { code: "de", label: "Deutsch" },
+  { code: "eu", label: "Euskara" },
+  { code: "zh", label: "中文" },
+  { code: "ja", label: "日本語" },
+];
+
+const dicts: Record<Lang, Record<string, string>> = { es, en, pt, it, fr, de, eu, zh, ja };
+
+export function isSupportedLang(value: string | null | undefined): value is Lang {
+  return typeof value === "string" && (SUPPORTED_LANGS as string[]).includes(value);
+}
 
 /**
  * Pure resolver for the initial language (tested in `tests/giltza/`):
- * explicit `lang` cookie wins; otherwise the browser language decides
- * (`es*` → Spanish, anything else → English, the default).
+ * explicit `lang` cookie wins; otherwise the browser language's primary
+ * subtag decides when supported (`es-ES` → es, `pt-BR` → pt, …) and
+ * anything else falls back to English.
  */
 export function resolveInitialLang(
   cookie: string | null | undefined,
   navigatorLang: string | null | undefined,
 ): Lang {
-  if (cookie === "en" || cookie === "es") return cookie;
-  if (typeof navigatorLang === "string" && navigatorLang.toLowerCase().startsWith("es")) return "es";
+  if (isSupportedLang(cookie)) return cookie;
+  if (typeof navigatorLang === "string") {
+    const primary = navigatorLang.toLowerCase().split(/[-_]/)[0];
+    if (isSupportedLang(primary)) return primary;
+  }
   return "en";
 }
 
 function readCookieLang(): string | null {
   try {
-    const m = document.cookie.match(/(?:^|;\s*)lang=(es|en)/);
+    const m = document.cookie.match(/(?:^|;\s*)lang=(es|en|pt|it|fr|de|eu|zh|ja)(?:;|$)/);
     return m?.[1] ?? null;
   } catch {
     return null; /* cookies unavailable (SSR): fall through to the default. */
@@ -64,8 +94,8 @@ function interpolate(template: string, vars?: Record<string, string | number>): 
 
 /**
  * Minimal reactive i18n (no external deps). Language comes from the `lang`
- * cookie (`en` default) and can be toggled from the UI; `t()` falls back
- * to English and then to the key itself.
+ * cookie (browser-language detection, English default) and can be changed
+ * from the UI; `t()` falls back to English and then to the key itself.
  */
 export function useI18n() {
   const t = (key: string, vars?: Record<string, string | number>): string => {
@@ -81,6 +111,9 @@ export function useI18n() {
       /* non-DOM environment: keep in-memory value only. */
     }
   };
-  const toggleLang = (): void => setLang(lang.value === "es" ? "en" : "es");
+  const toggleLang = (): void => {
+    const idx = SUPPORTED_LANGS.indexOf(lang.value);
+    setLang(SUPPORTED_LANGS[(idx + 1) % SUPPORTED_LANGS.length] ?? "en");
+  };
   return { lang, t, setLang, toggleLang };
 }

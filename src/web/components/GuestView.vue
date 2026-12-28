@@ -8,10 +8,16 @@ import { codedError, errorText } from "../lib/errors";
 import { openOutcomeFromBody } from "../lib/open-outcome";
 import { activateModalTrap, type ModalTrapHandle } from "../lib/focus-trap";
 import { presentDevice, type DevicePresentation } from "../lib/device-presentation";
+import { Button } from "./ui/button";
+import { Input } from "./ui/input";
+import { Textarea } from "./ui/textarea";
+import { NativeSelect } from "./ui/native-select";
+import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from "./ui/select";
+import { LANGUAGE_OPTIONS, type Lang } from "../lib/i18n";
 
 const props = defineProps<{ slug: string }>();
 
-const { t, lang, toggleLang } = useI18n();
+const { t, lang, setLang } = useI18n();
 const logoUrl = computed(() => apiUrl("/giltza.svg"));
 
 interface GuestEntity {
@@ -177,6 +183,7 @@ const sliding = ref<Record<string, boolean>>({});
 const sliderTrack = ref<Record<string, HTMLElement | null>>({});
 const openedTimer = ref<Record<string, number | undefined>>({});
 const armTimers = ref<Record<string, number | undefined>>({});
+const armEpoch = ref<Record<string, number>>({});
 const armButtonRefs = ref<Record<string, HTMLButtonElement | null>>({});
 const sliderKnobRefs = ref<Record<string, HTMLElement | null>>({});
 const openedButtonRefs = ref<Record<string, HTMLButtonElement | null>>({});
@@ -211,6 +218,7 @@ function clearArmTimer(entityId: string): void {
 
 function startArmTimer(entityId: string): void {
   clearArmTimer(entityId);
+  armEpoch.value[entityId] = (armEpoch.value[entityId] ?? 0) + 1;
   armTimers.value[entityId] = window.setTimeout(() => {
     if (sliderMode(entityId) === "armed" && !opening.value[entityId]) {
       cancelSlider(entityId, "timeout");
@@ -943,7 +951,9 @@ function remainingText(entity: GuestEntity): string {
 
 /** G08: etiqueta/icono/tono por dominio+estado desde el mapper centralizado. */
 function entityPres(entity: GuestEntity): DevicePresentation {
-  return presentDevice(entity);
+  // Fallback: si la API no trae dominio, derivarlo del entity_id ("lock.x" → lock)
+  // en vez de caer al icono de ayuda genérico.
+  return presentDevice({ ...entity, domain: entity.domain ?? entity.entity_id.split(".")[0] ?? "" });
 }
 
 const showEntities = computed(
@@ -1037,94 +1047,97 @@ async function retryGeoReading(): Promise<void> {
 </script>
 
 <template>
-  <main class="guest-page">
-    <header class="guest-header">
-      <a class="brand" :href="apiUrl('/')" :aria-label="t('g.brand.home')"><img class="brand-logo brand-logo-light" :src="logoUrl" alt="giltza" width="32" height="32" /><img class="brand-logo brand-logo-dark" :src="apiUrl('/giltza-dark.svg')" alt="" aria-hidden="true" width="32" height="32" /><span>giltza<span class="brand-dot">.</span></span></a>
-      <span class="secure-label"><Icon name="shield-check" :size="15" /> {{ t("g.demo") }}</span>
+  <main class="guest-page flex min-h-dvh flex-col bg-background text-foreground">
+    <header class="mx-auto flex w-full max-w-md items-center justify-between px-4 pt-5 pb-2">
+      <a class="brand flex items-center gap-2 text-lg font-semibold tracking-tight text-foreground no-underline" :href="apiUrl('/')" :aria-label="t('g.brand.home')"><img class="brand-logo brand-logo-light size-8" :src="logoUrl" alt="giltza" width="32" height="32" /><img class="brand-logo brand-logo-dark size-8" :src="apiUrl('/giltza-dark.svg')" alt="" aria-hidden="true" width="32" height="32" /><span>giltza<span class="text-primary">.</span></span></a>
+      <span class="secure-label inline-flex items-center gap-1.5 text-xs text-muted-foreground"><Icon name="shield-check" :size="15" /> {{ t("g.demo") }}</span>
     </header>
-    <section class="guest-content">
-      <div v-if="loading || retrying" class="guest-card">
-        <h1>{{ t("g.loading") }}</h1>
+    <section class="guest-content mx-auto grid w-full max-w-md flex-1 content-start gap-4 px-4 pt-6 pb-10">
+      <div v-if="loading || retrying" class="guest-card rounded-2xl border bg-card p-6 shadow-xs">
+        <h1 class="m-0 text-xl font-semibold">{{ t("g.loading") }}</h1>
       </div>
-      <div v-else-if="notFound" class="guest-card">
-        <span class="guest-icon denied"><Icon name="link-2" :size="22" /></span>
-        <h1>{{ t("g.notfound.title") }}</h1>
-        <p>{{ t("g.notfound.body") }}</p>
+      <div v-else-if="notFound" class="guest-card grid justify-items-center gap-3 rounded-2xl border bg-card p-6 text-center shadow-xs">
+        <span class="guest-icon denied grid size-11 place-items-center rounded-full bg-muted text-muted-foreground"><Icon name="link-2" :size="22" /></span>
+        <h1 class="m-0 text-xl font-semibold">{{ t("g.notfound.title") }}</h1>
+        <p class="m-0 text-sm text-muted-foreground">{{ t("g.notfound.body") }}</p>
       </div>
-      <div v-else-if="loadError" class="guest-card">
-        <span class="guest-icon denied"><Icon name="lock-keyhole" :size="22" /></span>
-        <h1>{{ t("g.loadError.title") }}</h1>
-        <p role="alert">{{ loadError }}</p>
-        <button class="unlock-button" type="button" :disabled="retrying || loadRetryLeft > 0" @click="retryLoad">
+      <div v-else-if="loadError" class="guest-card grid justify-items-center gap-3 rounded-2xl border bg-card p-6 text-center shadow-xs">
+        <span class="guest-icon denied grid size-11 place-items-center rounded-full bg-muted text-muted-foreground"><Icon name="lock-keyhole" :size="22" /></span>
+        <h1 class="m-0 text-xl font-semibold">{{ t("g.loadError.title") }}</h1>
+        <p class="m-0 text-sm text-muted-foreground" role="alert">{{ loadError }}</p>
+        <Button class="unlock-button w-full" type="button" :disabled="retrying || loadRetryLeft > 0" @click="retryLoad">
           {{ loadRetryLeft > 0 ? t("g.retry.wait", { n: loadRetryLeft }) : retrying ? t("g.loading") : t("g.retry") }}
-        </button>
+        </Button>
       </div>
-      <div v-else-if="showRevoked" class="guest-card">
-        <span class="guest-icon denied"><Icon name="shield-off" :size="22" /></span>
-        <h1>{{ t("g.revoked.title") }}</h1>
-        <p>{{ t("g.revoked.body") }}</p>
+      <div v-else-if="showRevoked" class="guest-card grid justify-items-center gap-3 rounded-2xl border bg-card p-6 text-center shadow-xs">
+        <span class="guest-icon denied grid size-11 place-items-center rounded-full bg-muted text-muted-foreground"><Icon name="shield-off" :size="22" /></span>
+        <h1 class="m-0 text-xl font-semibold">{{ t("g.revoked.title") }}</h1>
+        <p class="m-0 text-sm text-muted-foreground">{{ t("g.revoked.body") }}</p>
       </div>
-      <div v-else-if="showExpired" class="guest-card">
-        <span class="guest-icon denied"><Icon name="clock-3" :size="22" /></span>
-        <h1>{{ t("g.expired.title") }}</h1>
-        <p>{{ t("g.expired.body") }}</p>
+      <div v-else-if="showExpired" class="guest-card grid justify-items-center gap-3 rounded-2xl border bg-card p-6 text-center shadow-xs">
+        <span class="guest-icon denied grid size-11 place-items-center rounded-full bg-muted text-muted-foreground"><Icon name="clock-3" :size="22" /></span>
+        <h1 class="m-0 text-xl font-semibold">{{ t("g.expired.title") }}</h1>
+        <p class="m-0 text-sm text-muted-foreground">{{ t("g.expired.body") }}</p>
       </div>
-      <div v-else-if="showScheduled" class="guest-card">
-        <span class="guest-icon denied"><Icon name="clock-3" :size="22" /></span>
-        <h1>{{ t("g.scheduled.title") }}</h1>
-        <p>{{ t("g.scheduled.body") }}</p>
+      <div v-else-if="showScheduled" class="guest-card grid justify-items-center gap-3 rounded-2xl border bg-card p-6 text-center shadow-xs">
+        <span class="guest-icon denied grid size-11 place-items-center rounded-full bg-muted text-muted-foreground"><Icon name="clock-3" :size="22" /></span>
+        <h1 class="m-0 text-xl font-semibold">{{ t("g.scheduled.title") }}</h1>
+        <p class="m-0 text-sm text-muted-foreground">{{ t("g.scheduled.body") }}</p>
       </div>
-      <div v-else-if="showOutsideSchedule" class="guest-card">
-        <span class="guest-icon denied"><Icon name="lock-keyhole" :size="22" /></span>
-        <h1>{{ t("g.outsideSchedule.title") }}</h1>
-        <p>{{ t("g.outsideSchedule.body") }}</p>
+      <div v-else-if="showOutsideSchedule" class="guest-card grid justify-items-center gap-3 rounded-2xl border bg-card p-6 text-center shadow-xs">
+        <span class="guest-icon denied grid size-11 place-items-center rounded-full bg-muted text-muted-foreground"><Icon name="lock-keyhole" :size="22" /></span>
+        <h1 class="m-0 text-xl font-semibold">{{ t("g.outsideSchedule.title") }}</h1>
+        <p class="m-0 text-sm text-muted-foreground">{{ t("g.outsideSchedule.body") }}</p>
       </div>
-      <div v-else-if="showTaken" class="guest-card">
-        <span class="guest-icon denied"><Icon name="smartphone" :size="22" /></span>
-        <h1>{{ t("g.taken.title") }}</h1>
-        <p>{{ t("g.taken.body") }}</p>
-        <button class="unlock-button" type="button" @click="copyTakenMessage">
+      <div v-else-if="showTaken" class="guest-card grid justify-items-center gap-3 rounded-2xl border bg-card p-6 text-center shadow-xs">
+        <span class="guest-icon denied grid size-11 place-items-center rounded-full bg-muted text-muted-foreground"><Icon name="smartphone" :size="22" /></span>
+        <h1 class="m-0 text-xl font-semibold">{{ t("g.taken.title") }}</h1>
+        <p class="m-0 text-sm text-muted-foreground">{{ t("g.taken.body") }}</p>
+        <Button class="unlock-button w-full" type="button" @click="copyTakenMessage">
           <Icon name="copy" :size="17" /> {{ t("g.taken.copyAdminMsg") }}
-        </button>
-        <p v-if="takenCopied" role="status">{{ t("g.taken.copied") }}</p>
-        <textarea
+        </Button>
+        <p v-if="takenCopied" class="m-0 text-sm text-muted-foreground" role="status">{{ t("g.taken.copied") }}</p>
+        <Textarea
           v-if="takenCopyFallback"
           class="guest-taken-fallback"
           readonly
           rows="4"
-          :value="takenAdminMessage"
+          :model-value="takenAdminMessage"
           @focus="(e) => (e.currentTarget as HTMLTextAreaElement).select()"
         />
       </div>
       <template v-else-if="showContent && info">
-        <h1>{{ t("g.hello", { name: info.guestName }) }}</h1>
-        <p class="guest-lead">{{ t("g.lead") }}</p>
-        <div v-if="info.hasGeo" class="guest-geo" :class="`geo-${geoStatus}`">
+        <div>
+          <h1 class="m-0 text-2xl font-semibold tracking-tight">{{ t("g.hello", { name: info.guestName }) }}</h1>
+          <p class="guest-lead mt-1 mb-0 text-sm text-muted-foreground">{{ t("g.lead") }}</p>
+        </div>
+        <div v-if="info.hasGeo" class="guest-geo flex items-center gap-2 rounded-lg px-3 py-2.5 text-xs font-medium" :class="`geo-${geoStatus} ${geoStatus === 'denied' ? 'bg-destructive/10 text-destructive' : 'bg-secondary text-secondary-foreground'}`">
           <span v-if="geoStatus === 'loading'" class="scan-indicator" aria-hidden="true" />
           <Icon v-else-if="geoStatus === 'granted'" name="check" :size="15" />
           <Icon v-else-if="geoStatus === 'denied'" name="x" :size="15" />
           <Icon v-else name="map-pin" :size="14" />
           <span :role="geoStatus === 'denied' ? 'alert' : 'status'">{{ geoBannerText }}</span>
-          <button v-if="geoStatus === 'denied'" class="text-button" type="button" @click="requestGeo()">{{ t("g.geo.retry") }}</button>
+          <Button v-if="geoStatus === 'denied'" variant="ghost" size="sm" class="text-button ml-auto" type="button" @click="requestGeo()">{{ t("g.geo.retry") }}</Button>
         </div>
-        <div v-if="showLinkWarning" class="guest-card">
-          <div class="guest-card-head">
-            <span class="guest-icon denied"><Icon name="shield-check" :size="21" /></span>
-            <span><strong>{{ t("g.unlinked.title") }}</strong><small>{{ t("g.unlinked.body") }}</small></span>
+        <div v-if="showLinkWarning" class="guest-card grid gap-3 rounded-2xl border bg-card p-5 shadow-xs">
+          <div class="guest-card-head flex items-center gap-3">
+            <span class="guest-icon denied grid size-11 shrink-0 place-items-center rounded-full bg-muted text-muted-foreground"><Icon name="shield-check" :size="21" /></span>
+            <span class="grid"><strong class="text-sm">{{ t("g.unlinked.title") }}</strong><small class="text-xs text-muted-foreground">{{ t("g.unlinked.body") }}</small></span>
           </div>
-          <button class="unlock-button" type="button" :disabled="linking || linkCooldownLeft > 0" @click="linkDevice()">
+          <Button class="unlock-button w-full" type="button" :disabled="linking || linkCooldownLeft > 0" @click="linkDevice()">
             <Icon name="key-round" :size="17" /> {{ linkCooldownLeft > 0 ? t("g.unlinked.wait", { n: linkCooldownLeft }) : linking ? t("g.pairing") : t("g.unlinked.link") }}
-          </button>
-          <div v-if="linkError" class="guest-expiry guest-entity-msg guest-msg-error" role="alert"><span>{{ linkError }}</span></div>
+          </Button>
+          <div v-if="linkError" class="guest-expiry guest-entity-msg guest-msg-error flex items-center gap-1.5 text-xs" role="alert"><span>{{ linkError }}</span></div>
         </div>
-        <div v-if="showMultiLink" class="guest-card">
-          <div class="guest-card-head">
-            <span class="guest-icon"><Icon name="key-round" :size="21" /></span>
-            <span><strong>{{ t("g.multi.title") }}</strong><small>{{ t("g.multi.body") }}</small></span>
+        <div v-if="showMultiLink" class="guest-card grid gap-3 rounded-2xl border bg-card p-5 shadow-xs">
+          <div class="guest-card-head flex items-center gap-3">
+            <span class="guest-icon soft grid size-11 shrink-0 place-items-center rounded-full"><Icon name="key-round" :size="21" /></span>
+            <span class="grid"><strong class="text-sm">{{ t("g.multi.title") }}</strong><small class="text-xs text-muted-foreground">{{ t("g.multi.body") }}</small></span>
           </div>
-          <label class="guest-pw-field">{{ t("g.multi.pwLabel") }}
-            <input
+          <label class="guest-pw-field grid gap-1.5 text-sm font-medium">{{ t("g.multi.pwLabel") }}
+            <Input
               v-model="multiPassword"
+              class="md:text-[13px]"
               :type="showMultiPw ? 'text' : 'password'"
               autocomplete="current-password"
               :placeholder="t('g.multi.pwPh')"
@@ -1134,31 +1147,33 @@ async function retryGeoReading(): Promise<void> {
               @keyup.enter="linkDevice(multiPassword)"
             />
           </label>
-          <button
+          <Button
+            variant="ghost"
+            size="sm"
             type="button"
-            class="text-button guest-pw-toggle"
+            class="guest-pw-toggle text-button justify-self-start px-0"
             :aria-pressed="showMultiPw"
             @click="showMultiPw = !showMultiPw"
           >
             {{ showMultiPw ? t("g.multi.pwHide") : t("g.multi.pwShow") }}
-          </button>
-          <button class="unlock-button" type="button" :disabled="linking || linkCooldownLeft > 0 || !multiPassword" @click="linkDevice(multiPassword)">
+          </Button>
+          <Button class="unlock-button w-full" type="button" :disabled="linking || linkCooldownLeft > 0 || !multiPassword" @click="linkDevice(multiPassword)">
             <Icon name="key-round" :size="17" /> {{ linkCooldownLeft > 0 ? t("g.multi.wait", { n: linkCooldownLeft }) : linking ? t("g.pairing") : t("g.multi.link") }}
-          </button>
-          <div v-if="linkError" id="guest-pw-error" class="guest-expiry guest-entity-msg guest-msg-error" role="alert"><span>{{ linkError }}</span></div>
+          </Button>
+          <div v-if="linkError" id="guest-pw-error" class="guest-expiry guest-entity-msg guest-msg-error flex items-center gap-1.5 text-xs" role="alert"><span>{{ linkError }}</span></div>
         </div>
         <template v-if="showEntities">
-        <div v-for="entity in info!.entities" :key="entity.entity_id" class="guest-card">
-          <div class="guest-card-head">
-            <span class="guest-icon"><Icon :name="entityPres(entity).icon" :size="21" /></span>
-            <span><strong>{{ entity.name }}</strong><span :class="`guest-ready tone-${entityPres(entity).tone}`"><span class="live-dot" :class="{ 'is-unknown': !entityPres(entity).knownState }" /> {{ t(entityPres(entity).labelKey) }}</span></span>
+        <div v-for="entity in info!.entities" :key="entity.entity_id" class="guest-card grid gap-1 rounded-2xl border bg-card p-5 shadow-xs">
+          <div class="guest-card-head flex items-center gap-3">
+            <span class="guest-icon soft grid size-11 shrink-0 place-items-center rounded-full"><Icon :name="entityPres(entity).icon" :size="21" /></span>
+            <span class="grid min-w-0"><strong class="truncate text-sm">{{ entity.name }}</strong><span :class="`guest-ready tone-${entityPres(entity).tone} inline-flex items-center gap-1.5 text-xs`"><span class="live-dot" :class="{ 'is-unknown': !entityPres(entity).knownState }" /> {{ t(entityPres(entity).labelKey) }}</span></span>
           </div>
-          <div v-if="isExhausted(entity)" class="guest-expiry"><span>{{ exhaustedText(entity) }}</span></div>
-          <div v-else-if="typeof entity.maxUses === 'number' && (entity.remaining ?? 0) > 0" class="guest-expiry"><span>{{ remainingText(entity) }}</span></div>
+          <div v-if="isExhausted(entity)" class="guest-expiry flex items-center gap-1.5 text-xs text-muted-foreground"><span>{{ exhaustedText(entity) }}</span></div>
+          <div v-else-if="typeof entity.maxUses === 'number' && (entity.remaining ?? 0) > 0" class="guest-expiry flex items-center gap-1.5 text-xs text-muted-foreground"><span>{{ remainingText(entity) }}</span></div>
           <button
             v-if="sliderMode(entity.entity_id) === 'idle'"
             :ref="(el) => { armButtonRefs[entity.entity_id] = el as HTMLButtonElement | null }"
-            class="unlock-button"
+            class="unlock-button swap-in mt-[19px] mb-3 inline-flex h-[60px] w-full items-center justify-center gap-2 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground shadow-xs transition-colors hover:bg-primary/90 disabled:pointer-events-none disabled:opacity-50"
             type="button"
             :disabled="!!opening[entity.entity_id] || (!info.deviceRegistered && !linkDone) || (info.hasGeo && geoStatus !== 'granted') || isExhausted(entity) || openCooldownLeft > 0"
             @click="armSlider(entity.entity_id)"
@@ -1168,11 +1183,12 @@ async function retryGeoReading(): Promise<void> {
           <template v-else-if="sliderMode(entity.entity_id) === 'armed' && !isExhausted(entity)">
           <div
             :ref="(el) => { sliderTrack[entity.entity_id] = el as HTMLElement | null }"
-            class="slide-track"
+            class="slide-track swap-in"
             :class="{ sliding: !!sliding[entity.entity_id] }"
             :style="{ '--slide-fill': `${slideFillWidth(entity.entity_id)}px` }"
             @keydown.esc.prevent="cancelSlider(entity.entity_id)"
           >
+            <div class="arm-timer" aria-hidden="true" :key="armEpoch[entity.entity_id] ?? 0"><span /></div>
             <div class="slide-fill" :style="{ width: `${slideFillWidth(entity.entity_id)}px` }"></div>
             <span class="slide-label" aria-hidden="true">{{ t("g.slide") }}</span>
             <span class="slide-label slide-label-fill" aria-hidden="true">{{ t("g.slide") }}</span>
@@ -1197,23 +1213,25 @@ async function retryGeoReading(): Promise<void> {
               @pointercancel="() => slideEnd(entity.entity_id)"
             >
               <span v-if="!!opening[entity.entity_id]" class="slide-spinner" aria-hidden="true" />
-              <Icon v-else :name="entityPres(entity).icon" :size="18" />
+              <Icon v-else name="arrow-right" :size="20" />
             </div>
           </div>
-          <button
+          <Button
+            variant="ghost"
+            size="sm"
             type="button"
-            class="text-button slide-cancel"
+            class="slide-cancel swap-in text-button justify-self-start"
             :disabled="!!opening[entity.entity_id]"
             @click="cancelSlider(entity.entity_id)"
             @keydown.esc.prevent="cancelSlider(entity.entity_id)"
           >
             {{ t("g.slideCancel") }}
-          </button>
+          </Button>
           </template>
           <button
             v-else
             :ref="(el) => { openedButtonRefs[entity.entity_id] = el as HTMLButtonElement | null }"
-            class="unlock-button"
+            class="unlock-button swap-in mt-[19px] mb-3 inline-flex h-[60px] w-full items-center justify-center gap-2 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground shadow-xs transition-colors hover:bg-primary/90"
             type="button"
             tabindex="-1"
             aria-disabled="true"
@@ -1222,7 +1240,7 @@ async function retryGeoReading(): Promise<void> {
           </button>
           <div
             v-if="entityMessages[entity.entity_id]"
-            class="guest-expiry guest-entity-msg"
+            class="guest-expiry guest-entity-msg flex items-center gap-1.5"
             :class="entityMessages[entity.entity_id]!.kind === 'error' ? 'guest-msg-error' : entityMessages[entity.entity_id]!.kind === 'ok' ? 'guest-msg-ok' : 'guest-msg-neutral'"
             :role="entityMessages[entity.entity_id]!.kind === 'error' ? 'alert' : 'status'"
           >
@@ -1230,83 +1248,82 @@ async function retryGeoReading(): Promise<void> {
           </div>
         </div>
         </template>
-        <div v-if="localizedExpiryLabel" class="guest-expiry guest-expiry-page"><Icon name="clock-3" :size="14" /><span>{{ localizedExpiryLabel }}</span></div>
-        <div class="guest-trust">
-          <span class="trust-mark"><Icon name="check" :size="14" /></span>
-          <span
+        <div v-if="localizedExpiryLabel" class="guest-expiry guest-expiry-page flex items-center justify-center gap-1.5 text-xs text-muted-foreground"><Icon name="clock-3" :size="14" /><span>{{ localizedExpiryLabel }}</span></div>
+        <div class="guest-trust flex items-center gap-3 rounded-2xl border bg-card p-4 shadow-xs">
+          <span class="trust-mark grid size-8 shrink-0 place-items-center rounded-full bg-secondary text-secondary-foreground"><Icon name="check" :size="14" /></span>
+          <span class="grid text-sm"
             ><strong>{{ info.deviceRegistered || linkDone ? t("g.paired") : t("g.pairing") }}</strong
-            ><small>{{ linkDone ? t("g.unlinked.done") : t("g.pairNote") }}</small></span
+            ><small class="text-xs text-muted-foreground">{{ linkDone ? t("g.unlinked.done") : t("g.pairNote") }}</small></span
           >
         </div>
-        <div v-if="showInstallPrompt" class="guest-card guest-install">
-          <h2>{{ t("g.pwa.title") }}</h2>
-          <p v-if="isIOSDevice">{{ t("g.pwa.iosBody") }}</p>
-          <p v-else>{{ t("g.pwa.body") }}</p>
-          <div class="guest-install-actions">
-            <button v-if="deferredInstallPrompt" class="unlock-button guest-install-button" type="button" @click="promptInstall">
+        <div v-if="showInstallPrompt" class="guest-card guest-install grid gap-2 rounded-2xl border bg-card p-5 shadow-xs">
+          <h2 class="m-0 text-base font-semibold">{{ t("g.pwa.title") }}</h2>
+          <p v-if="isIOSDevice" class="m-0 text-sm text-muted-foreground">{{ t("g.pwa.iosBody") }}</p>
+          <p v-else class="m-0 text-sm text-muted-foreground">{{ t("g.pwa.body") }}</p>
+          <div class="guest-install-actions flex items-center gap-3">
+            <Button v-if="deferredInstallPrompt" class="unlock-button guest-install-button flex-1" type="button" @click="promptInstall">
               {{ t("g.pwa.install") }}
-            </button>
-            <button class="text-button guest-install-dismiss" type="button" @click="dismissInstallPrompt">{{ t("g.pwa.dismiss") }}</button>
+            </Button>
+            <Button variant="ghost" size="sm" class="text-button guest-install-dismiss" type="button" @click="dismissInstallPrompt">{{ t("g.pwa.dismiss") }}</Button>
           </div>
         </div>
       </template>
     </section>
-    <div v-if="geoAlert" class="qr-overlay" @click.self="geoAlert = false">
+    <div v-if="geoAlert" class="qr-overlay fixed inset-0 z-50 grid place-items-center overflow-auto bg-black/40 p-4" @click.self="geoAlert = false">
       <div
         ref="geoDialogRef"
-        class="qr-dialog"
+        class="qr-dialog grid w-full max-w-sm gap-4 rounded-2xl border bg-background p-6 shadow-lg"
         role="alertdialog"
         aria-modal="true"
         tabindex="-1"
         :aria-label="t('g.geo.outsideTitle')"
       >
-        <div class="qr-heading">
+        <div class="qr-heading flex items-start justify-between gap-4">
           <div>
-            <strong>{{ t("g.geo.outsideTitle") }}</strong>
-            <p>{{ t("g.geo.outsideBody") }}</p>
+            <strong class="text-base">{{ t("g.geo.outsideTitle") }}</strong>
+            <p class="mt-1 mb-0 text-sm text-muted-foreground">{{ t("g.geo.outsideBody") }}</p>
           </div>
-          <button class="close-button" type="button" :aria-label="t('g.geo.closeNotice')" @click="geoAlert = false"><Icon name="x" :size="18" /></button>
+          <Button variant="ghost" size="icon" class="close-button shrink-0" type="button" :aria-label="t('g.geo.closeNotice')" @click="geoAlert = false"><Icon name="x" :size="18" /></Button>
         </div>
-        <div class="qr-actions">
-          <button class="primary-button" type="button" data-focus-initial :aria-label="t('g.geo.okLabel')" @click="geoAlert = false">{{ t("g.geo.ok") }}</button>
+        <div class="qr-actions flex justify-end gap-2">
+          <Button class="primary-button" type="button" data-focus-initial :aria-label="t('g.geo.okLabel')" @click="geoAlert = false">{{ t("g.geo.ok") }}</Button>
         </div>
       </div>
     </div>
-    <div v-if="geoAccuracyAlert" class="qr-overlay" @click.self="geoAccuracyAlert = false">
+    <div v-if="geoAccuracyAlert" class="qr-overlay fixed inset-0 z-50 grid place-items-center overflow-auto bg-black/40 p-4" @click.self="geoAccuracyAlert = false">
       <div
         ref="geoAccuracyDialogRef"
-        class="qr-dialog"
+        class="qr-dialog grid w-full max-w-sm gap-4 rounded-2xl border bg-background p-6 shadow-lg"
         role="alertdialog"
         aria-modal="true"
         tabindex="-1"
         :aria-label="t('g.geo.lowAccuracyTitle')"
       >
-        <div class="qr-heading">
+        <div class="qr-heading flex items-start justify-between gap-4">
           <div>
-            <strong>{{ t("g.geo.lowAccuracyTitle") }}</strong>
-            <p>{{ t("g.geo.lowAccuracyBody") }}</p>
+            <strong class="text-base">{{ t("g.geo.lowAccuracyTitle") }}</strong>
+            <p class="mt-1 mb-0 text-sm text-muted-foreground">{{ t("g.geo.lowAccuracyBody") }}</p>
           </div>
-          <button class="close-button" type="button" :aria-label="t('g.geo.closeNotice')" @click="geoAccuracyAlert = false"><Icon name="x" :size="18" /></button>
+          <Button variant="ghost" size="icon" class="close-button shrink-0" type="button" :aria-label="t('g.geo.closeNotice')" @click="geoAccuracyAlert = false"><Icon name="x" :size="18" /></Button>
         </div>
-        <div class="qr-actions">
-          <button class="primary-button" type="button" data-focus-initial :disabled="geoRetrying" @click="retryGeoReading">{{ t("g.geo.retryReading") }}</button>
+        <div class="qr-actions flex justify-end gap-2">
+          <Button class="primary-button" type="button" data-focus-initial :disabled="geoRetrying" @click="retryGeoReading">{{ t("g.geo.retryReading") }}</Button>
         </div>
       </div>
     </div>
-    <footer class="guest-footer">
+    <footer class="guest-footer mx-auto flex w-full max-w-md items-center justify-between px-4 py-4 text-xs text-muted-foreground">
       <span>
-        <button
-          type="button"
-          class="text-button"
-          :title="t('g.lang.switch')"
-          :aria-label="t('g.lang.switch')"
-          @click="toggleLang"
-        >
-          {{ lang === "es" ? "EN" : "ES" }}
-        </button>
+        <Select :model-value="lang" @update:model-value="(v: string | number) => setLang(String(v) as Lang)">
+            <SelectTrigger class="h-8 w-[140px] text-xs" :aria-label="t('g.lang.switch')">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem v-for="l in LANGUAGE_OPTIONS" :key="l.code" :value="l.code">{{ l.label }}</SelectItem>
+            </SelectContent>
+          </Select>
       </span>
       <span>
-        <span>Powered by <a href="https://github.com/mikelgmh/giltza" target="_blank" rel="noopener"><strong>giltza.</strong></a></span>
+        <span>Powered by <a class="font-semibold text-foreground no-underline hover:underline" href="https://github.com/mikelgmh/giltza" target="_blank" rel="noopener">giltza.</a></span>
       </span>
     </footer>
   </main>
