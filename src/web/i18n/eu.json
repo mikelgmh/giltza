@@ -462,6 +462,7 @@
   "g.opened": "{name} irekita dago.",
   "g.openSent": "Irekiera-agindua bidalita {name}(r)i.",
   "g.openFail": "Ezin izan da ireki: {error}",
+  "g.openCheckDoor": "{name}: ezin izan dugu irekiera baieztatu. Egiaztatu atea berriro saiatu aurretik.",
   "g.exhausted": "Erabilera-muga lortuta ({used} / {max})",
   "g.exhaustedDay": "Gaurko muga lortuta ({used} / {max})",
   "g.exhaustedWeek": "Asteko muga lortuta ({used} / {max})",

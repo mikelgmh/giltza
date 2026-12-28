@@ -1144,6 +1144,45 @@ function isConfirmedOpenState(entityId: string, state: string | undefined): bool
   return false;
 }
 
+/** T18: guest open timeout (ms). The server's documented worst-case open
+ *  budget is 37.5 s (HA action 30 s + prior-state fetch 2 s + verification
+ *  2.5 s + admin notification 3 s — see OPEN_SERVER_BUDGET_MS in
+ *  `@/shared/ha-client`, mirrored server-side as OPEN_CLIENT_TIMEOUT_MS).
+ *  50 s keeps a slow-but-successful opening from looking like a failure. */
+const OPEN_TIMEOUT_MS = 50_000;
+
+/** Fresh Idempotency-Key for one tap attempt (never reused across taps). */
+function newIdempotencyKey(): string {
+  try {
+    return crypto.randomUUID();
+  } catch {
+    return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}-${Math.random().toString(36).slice(2)}`;
+  }
+}
+
+/** Transport-level failure (timeout abort / network error): the request
+ *  MAY have reached the server, so its outcome is unknown — the only safe
+ *  retry is the automatic, same-key replay of this very attempt. */
+function isTransportFailure(e: unknown): boolean {
+  if ((e as { name?: string } | null)?.name === "AbortError") return true;
+  return e instanceof TypeError;
+}
+
+async function postOpenAttempt(bodyJson: string, idempotencyKey: string): Promise<Response> {
+  const ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
+  const timer = ctrl ? window.setTimeout(() => ctrl.abort(), OPEN_TIMEOUT_MS) : undefined;
+  try {
+    return await fetch(apiUrl("/api/giltza/open"), {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "Idempotency-Key": idempotencyKey },
+      body: bodyJson,
+      signal: ctrl?.signal,
+    });
+  } finally {
+    if (timer !== undefined) window.clearTimeout(timer);
+  }
+}
+
 /** Actuate one entity. Returns "confirmed" when the opening is verified —
  *  by the server's B05 `verified`/`verification` 200 fields when present
  *  (source of truth: `accepted_unverified` is never claimed as open), else
@@ -1199,19 +1238,40 @@ async function unlock(entityId: string): Promise<"confirmed" | "sent" | false> {
         return false;
       }
     }
-    const res = await fetch(apiUrl("/api/giltza/open"), {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        slug: slug.value,
-        deviceKey: deviceKey.value,
-        entity_id: entityId,
-        ...(webauthnAssertion ? { webauthn: webauthnAssertion } : {}),
-        ...(coords
-          ? { lat: coords.lat, lng: coords.lng, ...(coords.accuracy !== null ? { accuracy: coords.accuracy } : {}) }
-          : {}),
-      }),
+    // T18: ONE Idempotency-Key and ONE serialized body per tap attempt.
+    // The key is reused ONLY for the automatic retry of this same attempt
+    // below; the next tap mints a fresh key. Reusing the body verbatim
+    // (passkey assertion included) is safe: if the first attempt reached
+    // the server, the stored result replays without re-verifying or
+    // re-actuating; if it never arrived, the assertion is still unused.
+    const openBodyJson = JSON.stringify({
+      slug: slug.value,
+      deviceKey: deviceKey.value,
+      entity_id: entityId,
+      ...(webauthnAssertion ? { webauthn: webauthnAssertion } : {}),
+      ...(coords
+        ? { lat: coords.lat, lng: coords.lng, ...(coords.accuracy !== null ? { accuracy: coords.accuracy } : {}) }
+        : {}),
     });
+    const idempotencyKey = newIdempotencyKey();
+    let res: Response;
+    try {
+      res = await postOpenAttempt(openBodyJson, idempotencyKey);
+    } catch (firstError) {
+      if (!isTransportFailure(firstError)) throw firstError;
+      // Automatic retry of THIS attempt with the same key: the server
+      // replays the stored result when the first try actually completed.
+      try {
+        res = await postOpenAttempt(openBodyJson, idempotencyKey);
+      } catch {
+        // Outcome unknown — the door may already be open. Show the
+        // non-retryable check-your-door state instead of the generic
+        // inviting "could not open" error: no success claim, no further
+        // automatic attempts; the guest must look at the door first.
+        setEntityMessage(entityId, t("g.openCheckDoor", { name: entityName }), "error");
+        return false;
+      }
+    }
     const body = await res.json().catch(() => ({}));
     if (!res.ok) {
       const code = typeof (body as { code?: unknown }).code === "string"

@@ -462,6 +462,7 @@
   "g.opened": "{name} が開きました。",
   "g.openSent": "{name} に開門コマンドを送信しました。",
   "g.openFail": "開けませんでした：{error}",
+  "g.openCheckDoor": "{name}：開錠を確認できませんでした。再試行する前にドアを確認してください。",
   "g.exhausted": "使用回数の上限に達しました（{used}/{max}）",
   "g.exhaustedDay": "今日の上限に達しました（{used}/{max}）",
   "g.exhaustedWeek": "今週の上限に達しました（{used}/{max}）",

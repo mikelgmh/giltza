@@ -462,6 +462,7 @@
   "g.opened": "{name} 已打开。",
   "g.openSent": "已向 {name} 发送开门指令。",
   "g.openFail": "无法开门：{error}",
+  "g.openCheckDoor": "{name}：无法确认开门。请先检查门再重试。",
   "g.exhausted": "使用次数已达上限（{used}/{max}）",
   "g.exhaustedDay": "今日上限已达（{used}/{max}）",
   "g.exhaustedWeek": "本周上限已达（{used}/{max}）",

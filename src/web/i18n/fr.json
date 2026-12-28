@@ -462,6 +462,7 @@
   "g.opened": "{name} est ouverte.",
   "g.openSent": "Ordre d'ouverture envoyé à {name}.",
   "g.openFail": "Impossible d'ouvrir : {error}",
+  "g.openCheckDoor": "{name} : nous n'avons pas pu confirmer l'ouverture. Vérifiez la porte avant de réessayer.",
   "g.exhausted": "Limite d'utilisations atteinte ({used} sur {max})",
   "g.exhaustedDay": "Limite du jour atteinte ({used} sur {max})",
   "g.exhaustedWeek": "Limite de la semaine atteinte ({used} sur {max})",
