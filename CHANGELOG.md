@@ -1,3 +1,10 @@
+# [2.32.0](https://github.com/mikelgmh/giltza/compare/v2.31.2...v2.32.0) (2026-12-28)
+
+
+### Features
+
+* **guest:** full guest screen redesign, UTC timestamp parsing fix and opaque PWA icons ([e9a6237](https://github.com/mikelgmh/giltza/commit/e9a623798521b6f2b3d9b374cc6cfca870cf065e))
+
 ## [2.31.2](https://github.com/mikelgmh/giltza/compare/v2.31.1...v2.31.2) (2026-12-28)
 
 
