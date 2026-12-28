@@ -1,3 +1,15 @@
+# [2.28.0](https://github.com/mikelgmh/giltza/compare/v2.27.0...v2.28.0) (2026-12-28)
+
+
+### Bug Fixes
+
+* **ci:** include custom-link route in OpenAPI spec test and open mobile drawer in activity pagination e2e ([ac1eec2](https://github.com/mikelgmh/giltza/commit/ac1eec2d37604ad65e7d9e88bcf5f8d3c9c09a23))
+
+
+### Features
+
+* **guests:** personalised links, 5-minute first-bind window and global rate-limit budgets ([337beb3](https://github.com/mikelgmh/giltza/commit/337beb3a9724bbc6974f2fcccb4a6e24e2845648))
+
 # [2.27.0](https://github.com/mikelgmh/giltza/compare/v2.26.0...v2.27.0) (2026-12-28)
 
 
