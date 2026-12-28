@@ -181,7 +181,7 @@ Open http://localhost:8099 and complete the first-run wizard. Step 1 creates you
 docker compose up -d
 ```
 
-This builds and starts the `bot` service. The SQLite database is stored in the `bot-data` Docker volume at `/app/data/bot.sqlite`.
+This builds and starts the `bot` service, which publishes port `8099` on the host (`8099:8099` in `docker-compose.yml`). Open http://localhost:8099 and complete the first-run wizard. The SQLite database is stored in the `bot-data` Docker volume at `/app/data/bot.sqlite`. The published port makes the console reachable beyond the host as well, so finish the wizard on a trusted network before exposing it further (see [First-run setup risk](#first-run-setup-risk)).
 
 ### PostgreSQL
 
@@ -189,7 +189,16 @@ This builds and starts the `bot` service. The SQLite database is stored in the `
 docker compose --profile pg up -d
 ```
 
-This starts a PostgreSQL container (`postgres:16-alpine`) and an app instance (`bot-pg`) configured for PostgreSQL. Set a strong `DB_PASSWORD` in `.env` first; there is no default password, and an empty or `changeme` value fails fast at boot (see [Transport and deployment hardening](#transport-and-deployment-hardening)).
+The `pg` profile does not replace the default SQLite service: it adds a PostgreSQL container (`postgres:16-alpine`, service `db`) and a second app instance (`bot-pg`) configured for PostgreSQL alongside `bot`, so the command above starts all three services. The two app instances are separate installations with separate databases. `bot` (SQLite) publishes `8099:8099` and `bot-pg` (PostgreSQL) publishes `8100:8099`, so both can run side by side without colliding: open http://localhost:8099 for the SQLite instance or http://localhost:8100 for the PostgreSQL instance. The PostgreSQL port itself is not published on the host; `db` is reachable only on the Compose network. Set a strong `DB_PASSWORD` in `.env` first; there is no default password, and an empty or `changeme` value fails fast at boot (see [Transport and deployment hardening](#transport-and-deployment-hardening)).
+
+To run only the PostgreSQL stack, stop the default `bot` service if it is running and name `bot-pg` explicitly (this starts `bot-pg` and its `db` dependency, not `bot`):
+
+```bash
+docker compose stop bot
+docker compose --profile pg up -d bot-pg
+```
+
+Open http://localhost:8100 for the PostgreSQL instance.
 
 Stop with:
 
@@ -201,8 +210,10 @@ docker compose --profile pg down
 
 ```bash
 docker build -t giltza .
-docker run --env-file .env -v bot-data:/app/data giltza
+docker run -p 8099:8099 --env-file .env -v bot-data:/app/data giltza
 ```
+
+The `-p 8099:8099` publishes the app port on the host. Open http://localhost:8099 and complete the first-run wizard.
 
 ## Configuration and environment variables
 

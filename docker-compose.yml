@@ -7,6 +7,8 @@ services:
       - DATABASE_URL=/app/data/bot.sqlite
     volumes:
       - bot-data:/app/data
+    ports:
+      - "8099:8099"
     restart: unless-stopped
 
   bot-pg:
@@ -22,6 +24,10 @@ services:
       - NODE_ENV=production
       - DATABASE_PROVIDER=postgres
       - DATABASE_URL=postgres://home_unlock:${DB_PASSWORD:-}@db:5432/home_unlock
+    # Different host port than the default bot service (8099): the pg profile
+    # adds bot-pg alongside bot, and both cannot bind the same host port.
+    ports:
+      - "8100:8099"
     depends_on:
       db:
         condition: service_healthy
@@ -30,6 +36,7 @@ services:
       - pg
 
   db:
+    # No published port: PostgreSQL is reachable only on the Compose network.
     image: postgres:16-alpine
     environment:
       POSTGRES_DB: home_unlock
