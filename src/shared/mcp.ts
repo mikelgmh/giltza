@@ -107,7 +107,7 @@ function registerTools(server: McpServer, scope: ApiTokenScope): void {
       description: "Create a new guest pass. Same fields as the console form: expiryPreset (24h|today22|7d|permanent|custom), entityIds of granted doors, optional per-door use limits/resets, schedule, geo fence, and multi-device password.",
       inputSchema: {
         name: z.string().min(1),
-        customSlug: z.string().min(1).optional().describe("Optional personalised link slug (e.g. 'mikel' -> /guest/mikel) instead of the generated one"),
+        customSlug: z.string().min(1).optional().describe("Optional personalised link slug instead of the generated one. The link itself is the credential, so it must be hard to guess: 16-50 chars, lowercase letters/digits/hyphens, mixing at least one letter and one digit (e.g. a multi-word passphrase with numbers). Short or bare-name slugs are rejected; prefer omitting it and using the generated link"),
         relation: z.string().optional(),
         expiryPreset: z.enum(["24h", "today22", "7d", "permanent", "custom"]).optional(),
         expiresAt: z.string().optional().describe("Required for custom preset: YYYY-MM-DD HH:MM:SS"),
@@ -145,8 +145,8 @@ function registerTools(server: McpServer, scope: ApiTokenScope): void {
   server.registerTool(
     "set_custom_link",
     {
-      description: "Set a personalised link slug for a guest (e.g. customSlug 'mikel' makes the link /guest/mikel). Grants follow, device bindings are dropped and the 5-minute first-bind window restarts.",
-      inputSchema: { slug: slugSchema, customSlug: z.string().min(1).describe("Desired slug: 3-50 chars, lowercase letters, digits and hyphens") },
+      description: "Set a personalised link slug for a guest. The slug itself is the public credential, so it must be hard to guess: 16-50 chars mixing letters and digits; short or predictable slugs are rejected and the generated link is safer. Grants follow, device bindings are dropped and the 5-minute first-bind window restarts.",
+      inputSchema: { slug: slugSchema, customSlug: z.string().min(1).describe("Desired slug: 16-50 chars, lowercase letters, digits and hyphens, at least one letter and one digit, hard to guess") },
     },
     async ({ slug, customSlug }) => fromCore(await setCustomGuestSlug(slug, customSlug)),
   );

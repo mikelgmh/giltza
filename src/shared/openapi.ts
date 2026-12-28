@@ -156,7 +156,7 @@ export const openapiSpec = {
         tags: ["Guests"],
         summary: "Set a personalised link slug",
         description:
-          "Changes the guest link to `/guest/<customSlug>` (3-50 chars: lowercase letters, digits, hyphens). Grants follow the guest, device bindings are dropped and the 5-minute first-bind window restarts.",
+          "Changes the guest link to `/guest/<customSlug>` (16-50 chars: lowercase letters, digits, hyphens, mixing at least one letter and one digit; the link itself is the credential, so short or guessable slugs are rejected). Grants follow the guest, device bindings are dropped and the 5-minute first-bind window restarts.",
         operationId: "setCustomGuestLink",
         requestBody: {
           required: true,
@@ -166,7 +166,7 @@ export const openapiSpec = {
                 type: "object",
                 required: ["slug"],
                 properties: {
-                  slug: { type: "string", example: "mikel", description: "Desired slug (without the /guest/ prefix)" },
+                  slug: { type: "string", example: "familia-visita-2026", description: "Desired slug (without the /guest/ prefix): 16-50 chars mixing letters and digits, hard to guess" },
                 },
               },
             },
@@ -343,7 +343,7 @@ export const openapiSpec = {
         required: ["name"],
         properties: {
           name: { type: "string" },
-          customSlug: { type: "string", description: "Optional personalised link slug; the guest URL becomes /guest/<customSlug> (3-50 chars, lowercase/digits/hyphens; 409 slug_taken when occupied)" },
+          customSlug: { type: "string", description: "Optional personalised link slug; the guest URL becomes /guest/<customSlug> (16-50 chars, lowercase/digits/hyphens, at least one letter and one digit — the link itself is the credential, so short or guessable slugs are rejected; 409 slug_taken when occupied)" },
           relation: { type: "string", default: "Visita" },
           expiryPreset: { type: "string", enum: ["24h", "today22", "7d", "permanent", "custom"], default: "permanent" },
           expiresAt: { type: "string", description: "Required when expiryPreset is `custom`: `YYYY-MM-DD HH:MM:SS`" },

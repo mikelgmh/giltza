@@ -4,7 +4,8 @@ import { json } from "@/shared/giltza";
 import { setCustomGuestSlug } from "@/shared/guest-api";
 
 /**
- * Admin: set a personalised link slug (e.g. /guest/mikel). Grants follow,
+ * Admin: set a personalised link slug (/guest/<custom-slug>; 16-50 chars
+ * mixing letters and digits — see validateCustomSlug). Grants follow,
  * device bindings are dropped and the 5-minute first-bind window restarts.
  * Body: { slug: string } (also accepts `customSlug`).
  */

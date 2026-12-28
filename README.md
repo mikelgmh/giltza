@@ -309,7 +309,7 @@ Regeneration (link rotation) mints a fresh generated slug, moves the guest's ent
 
 Personalised (custom) slugs:
 
-- Format: 3 to 50 characters, lowercase letters, digits, and hyphens, starting and ending with a letter or digit. A fixed reserved list is rejected (covering internal routes such as `api`, `login`, `docs`, `mcp`, `guest`, `admin`, `setup`, and `settings`, plus internal view identifiers). An occupied slug returns HTTP 409 `slug_taken`.
+- Format: 16 to 50 characters, lowercase letters, digits, and hyphens, starting and ending with a letter or digit, mixing at least one letter and one digit. A fixed reserved list is rejected (covering internal routes such as `api`, `login`, `docs`, `mcp`, `guest`, `admin`, `setup`, and `settings`, plus internal view identifiers). An occupied slug returns HTTP 409 `slug_taken`. The minimum applies to newly set custom slugs only; custom slugs issued before this policy keep working.
 - Setting a custom slug follows the same move as regeneration: grants follow the guest, device bindings are dropped, and the first-bind window restarts.
 - Trade-off: a custom slug has no random suffix, so its guessing resistance is exactly the unpredictability of the string you choose. A bare predictable name such as `/guest/mikel` is guessable by anyone who can guess the name. If you use a custom slug, choose a long, hard-to-guess value (for example a multi-word passphrase with digits). Otherwise prefer the generated slug.
 
@@ -551,7 +551,7 @@ Revoking is immediate. Treat tokens like passwords. A leaked `write` token can m
 | `GET /api/v1/guests/{slug}` | read | One guest |
 | `PATCH /api/v1/guests/{slug}` | write | `{"active": true/false}` to activate or deactivate (reversible) |
 | `POST /api/v1/guests/{slug}/regenerate` | write | Rotate the guest link (old one stops working, bindings dropped) |
-| `POST /api/v1/guests/{slug}/custom-link` | write | Set a personalised slug (for example `/guest/mikel`); drops bindings and starts a fresh bind window |
+| `POST /api/v1/guests/{slug}/custom-link` | write | Set a personalised slug (16-50 chars mixing letters and digits); drops bindings and starts a fresh bind window |
 | `GET /api/v1/devices` | read | Linked doors/devices with live Home Assistant state (`unknown` if Home Assistant is unreachable) |
 | `GET /api/v1/activity` | read | Access log: combinable filters, `X-Total-Count` header, CSV via `format=csv` |
 | `GET /api/v1/status` | read | Home Assistant connectivity and version, app version, public URL, counters |

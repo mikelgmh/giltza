@@ -5063,7 +5063,7 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
                   <h2 class="m-0 text-sm font-medium">{{ t("c.link.title") }}</h2>
                   <div class="flex items-center gap-1 rounded-lg border bg-secondary/40 px-3">
                     <span class="shrink-0 font-mono text-xs text-muted-foreground">{{ linkPrefix }}</span>
-                    <Input id="guest-custom-slug" v-model="customSlugInput" class="min-w-0 flex-1 border-0 bg-transparent px-0 font-mono text-xs shadow-none focus-visible:border-transparent focus-visible:ring-0 sm:text-xs" placeholder="mikel" maxlength="50" autocomplete="off" spellcheck="false" :aria-label="t('c.link.customLabel')" @keyup.enter="applyCustomSlug" />
+                    <Input id="guest-custom-slug" v-model="customSlugInput" class="min-w-0 flex-1 border-0 bg-transparent px-0 font-mono text-xs shadow-none focus-visible:border-transparent focus-visible:ring-0 sm:text-xs" placeholder="familia-visita-2026" maxlength="50" autocomplete="off" spellcheck="false" :aria-label="t('c.link.customLabel')" @keyup.enter="applyCustomSlug" />
                     <span v-if="isEditing" class="flex shrink-0 items-center gap-1">
                       <Button variant="ghost" size="icon" type="button" class="size-7" :aria-label="t('c.qr.copy')" :title="t('c.qr.copy')" @click="copyLink(editingSlug ?? '')"><Icon name="link-2" :size="14" /></Button>
                       <Button variant="ghost" size="icon" type="button" class="size-7" :aria-label="t('c.qr.title')" :title="t('c.qr.title')" @click="openQr(editingSlug ?? '')"><Icon name="qr-code" :size="14" /></Button>

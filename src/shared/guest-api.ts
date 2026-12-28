@@ -269,15 +269,43 @@ const RESERVED_SLUGS = new Set([
   "settings", "ajustes", "accesos", "dispositivos", "actividad", "datos", "inicio",
 ]);
 
+export const CUSTOM_SLUG_MIN_LENGTH = 16;
+export const CUSTOM_SLUG_MAX_LENGTH = 50;
+
+/**
+ * T4: a custom slug IS the public credential, so it must not be short or
+ * guessable like a bare name (the generated slug carries 128 bits; a custom
+ * one has no random suffix). Policy for NEW custom slugs only — already
+ * issued slugs (custom or generated) keep working untouched: 16-50 chars of
+ * lowercase letters/digits/hyphens, starting and ending alphanumeric, with
+ * at least one letter and at least one digit. The error spells the policy
+ * out so the console/MCP/API UIs can surface it verbatim as the warning.
+ */
 export function validateCustomSlug(
   raw: unknown,
 ): { ok: true; slug: string } | { ok: false; error: string; code: string } {
   const slug = typeof raw === "string" ? raw.trim().toLowerCase() : "";
-  if (!/^[a-z0-9](?:[a-z0-9-]{1,48}[a-z0-9])?$/.test(slug)) {
-    return { ok: false, error: "Invalid slug (3-50 chars: lowercase letters, digits and hyphens)", code: "invalid_slug" };
+  if (!/^[a-z0-9](?:[a-z0-9-]{0,48}[a-z0-9])?$/.test(slug) || slug.length > CUSTOM_SLUG_MAX_LENGTH) {
+    return { ok: false, error: "Invalid slug (16-50 chars: lowercase letters, digits and hyphens, starting and ending with a letter or digit)", code: "invalid_slug" };
   }
   if (RESERVED_SLUGS.has(slug)) {
     return { ok: false, error: "That slug is reserved", code: "invalid_slug" };
+  }
+  if (slug.length < CUSTOM_SLUG_MIN_LENGTH) {
+    return {
+      ok: false,
+      error:
+        "Custom slug too short: use 16-50 characters with letters and digits (a short or predictable link can be guessed), or leave it empty for the generated link",
+      code: "invalid_slug",
+    };
+  }
+  if (!/[a-z]/.test(slug) || !/[0-9]/.test(slug)) {
+    return {
+      ok: false,
+      error:
+        "Custom slug must mix letters and digits (16-50 chars): a guessable link can be opened by anyone who finds it, or leave it empty for the generated link",
+      code: "invalid_slug",
+    };
   }
   return { ok: true, slug };
 }

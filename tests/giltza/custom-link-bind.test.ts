@@ -81,6 +81,18 @@ describe("custom link + first-bind window", () => {
     expect(linkBindDeadline({ linkIssuedAt: "2026-12-28 13:12:28" })?.getTime()).toBe(Date.UTC(2026, 11, 28, 13, 17, 28));
   });
 
+  it("T4 policy: compliant passphrases and generated-style slugs pass; short or digit-less fail", async () => {
+    const { validateCustomSlug } = await import("@/shared/guest-api");
+    expect(validateCustomSlug("familia-visita-2026")).toEqual({ ok: true, slug: "familia-visita-2026" });
+    expect(validateCustomSlug("clave-2026-xxxx1").ok).toBe(true); // exactly 16 chars, letter+digit
+    // A generated slug (name + 128-bit hex suffix) is unaffected by the policy.
+    expect(validateCustomSlug("invitado-0123456789abcdef0123456789abcdef").ok).toBe(true);
+    expect(validateCustomSlug("mikel").ok).toBe(false); // bare name
+    expect(validateCustomSlug("mikel-custom").ok).toBe(false); // short, no digit
+    expect(validateCustomSlug("abcdefghijklmnop").ok).toBe(false); // 16 chars but no digit
+    expect(validateCustomSlug("clave-2026-xxxx").ok).toBe(false); // 15 chars with digit: still too short
+  });
+
   let db: typeof import("@/db");
   let cookies: Cookies;
 
@@ -95,18 +107,18 @@ describe("custom link + first-bind window", () => {
     await db.grantGuestEntity(guest.slug, door.id);
     expect((await bindDevice(guest.slug, "device-key-alpha-1")).status).toBe(201);
 
-    const res = await postCustomLink(guest.slug, { slug: "mikel-custom" }, cookies);
+    const res = await postCustomLink(guest.slug, { slug: "mikel-custom-77x" }, cookies);
     expect(res.status).toBe(200);
-    expect(res.body.slug).toBe("mikel-custom");
+    expect(res.body.slug).toBe("mikel-custom-77x");
     expect(res.body.entities.map((e: any) => e.id)).toEqual([door.id]);
     expect(await db.getGuestBySlug(guest.slug)).toBeNull();
     // Bindings dropped (fresh first bind) and window restarted.
-    expect(await db.countGuestDevices("mikel-custom")).toBe(0);
-    const stored = (await db.getGuestBySlug("mikel-custom"))!;
+    expect(await db.countGuestDevices("mikel-custom-77x")).toBe(0);
+    const stored = (await db.getGuestBySlug("mikel-custom-77x"))!;
     expect(stored.linkIssuedAt).toBeString();
     expect(Date.now() - Date.parse(stored.linkIssuedAt!.replace(" ", "T"))).toBeLessThan(60_000);
     // The new link binds immediately.
-    expect((await bindDevice("mikel-custom", "device-key-beta-22")).status).toBe(201);
+    expect((await bindDevice("mikel-custom-77x", "device-key-beta-22")).status).toBe(201);
   });
 
   it("validates custom slugs: format, reserved words, taken and unchanged", async () => {
@@ -115,10 +127,17 @@ describe("custom link + first-bind window", () => {
     expect((await postCustomLink(guest.slug, { slug: "BAD SLUG!" }, cookies)).status).toBe(400);
     expect((await postCustomLink(guest.slug, { slug: "ab" }, cookies)).body.code).toBe("invalid_slug");
     expect((await postCustomLink(guest.slug, { slug: "login" }, cookies)).body.code).toBe("invalid_slug");
-    expect((await postCustomLink(guest.slug, { slug: "mikel-custom" }, cookies)).status).toBe(409);
-    expect((await postCustomLink(guest.slug, { slug: "mikel-custom" }, cookies)).body.code).toBe("slug_taken");
+    // T4: short / predictable custom slugs are rejected (the link is the
+    // credential): a bare name, a short hyphenated name with no digit, and
+    // a digits-only value all fail with the same invalid_slug code.
+    expect((await postCustomLink(guest.slug, { slug: "mikel" }, cookies)).body.code).toBe("invalid_slug");
+    expect((await postCustomLink(guest.slug, { slug: "mikel-custom" }, cookies)).body.code).toBe("invalid_slug");
+    expect((await postCustomLink(guest.slug, { slug: "familia-visita" }, cookies)).body.code).toBe("invalid_slug");
+    expect((await postCustomLink(guest.slug, { slug: "1234567890123456" }, cookies)).body.code).toBe("invalid_slug");
+    expect((await postCustomLink(guest.slug, { slug: "mikel-custom-77x" }, cookies)).status).toBe(409);
+    expect((await postCustomLink(guest.slug, { slug: "mikel-custom-77x" }, cookies)).body.code).toBe("slug_taken");
     expect((await postCustomLink(guest.slug, { slug: guest.slug }, cookies)).status).toBe(400);
-    expect((await postCustomLink("no-existe-0000", { slug: "whatever-1" }, cookies)).status).toBe(404);
+    expect((await postCustomLink("no-existe-0000", { slug: "whatever-12-xyz9" }, cookies)).status).toBe(404);
   });
 
   it("blocks the first bind after the 5-minute window; bound devices unaffected", async () => {
@@ -158,13 +177,13 @@ describe("custom link + first-bind window", () => {
         })) as Response,
       );
 
-    const created = await mk({ name: "Alta Custom", customSlug: "alta-custom-1" }, cookies);
+    const created = await mk({ name: "Alta Custom", customSlug: "alta-custom-123x" }, cookies);
     expect(created.status).toBe(201);
-    expect(created.body.slug).toBe("alta-custom-1");
+    expect(created.body.slug).toBe("alta-custom-123x");
     expect(created.body.linkIssuedAt).toBeString();
-    expect((await bindDevice("alta-custom-1", "device-key-alta-1")).status).toBe(201);
+    expect((await bindDevice("alta-custom-123x", "device-key-alta-1")).status).toBe(201);
 
-    const taken = await mk({ name: "Alta Custom Dos", customSlug: "alta-custom-1" }, cookies);
+    const taken = await mk({ name: "Alta Custom Dos", customSlug: "alta-custom-123x" }, cookies);
     expect(taken.status).toBe(409);
     expect(taken.body.code).toBe("slug_taken");
 
