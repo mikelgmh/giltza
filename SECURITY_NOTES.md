@@ -9,9 +9,12 @@ Remediation pass: 2026-12-05 — all H/M/L findings below were fixed in code
 (`bun test`: 162 pass, `bun run build:web`: ok). Each item carries a
 **Status** line describing what changed and any accepted residual risk.
 
-Severity scale: **High** = directly weakens the lock-opening authorization or the
-admin gate under realistic conditions. **Medium** = weakens a defense layer or
-enables an attack combined with another step. **Low** = hardening / minor impact.
+> **Audit snapshot notice (added later):** this file is the dated
+> 2026-12-05 audit snapshot and is superseded in part. The update below
+> (fix batch 1, 2026-12-28) and the current code and README take
+> precedence where they differ from the original findings. The findings
+> are kept unchanged as the historical record — do not read them as a
+> description of current behaviour without checking the later notes.
 
 Severity scale: **High** = directly weakens the lock-opening authorization or the
 admin gate under realistic conditions. **Medium** = weakens a defense layer or
@@ -218,10 +221,13 @@ the findings below are unchanged as the historical audit record:
   is kept as a thin wrapper (tests/back-compat).
 - **Status (2026-12-05): ✅ MITIGATED.** Overshoot is bounded to at most one
   extra actuation in the exact race window (both pass the pre-check, both
-  actuate, one wins the increment) instead of unbounded `uses` drift. Future
-  per-window (daily/weekly) use resets belong in `consumeGuestEntityUse` — the
-  single choke point, which already accepts an (unused) `now` param for that —
-  and are deliberately NOT implemented yet.
+  actuate, one wins the increment) instead of unbounded `uses` drift.
+  Correction (later than the 2026-12-05 audit): the per-window (daily/weekly)
+  use resets anticipated here shipped in 2.15.0 (see CHANGELOG.md,
+  “per-entity usage windows with daily and weekly reset”), implemented at
+  the same `consumeGuestEntityUse` choke point. The original statement
+  that they were deliberately not implemented yet described the audit
+  moment only and no longer applies.
 - **Impact before:** Two concurrent opens could both pass the `isGrantExhausted` check and
   both actuate, exceeding `maxUses` by N-1. Impact was limited to extra physical
   actuations (no privilege escalation).

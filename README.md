@@ -2,6 +2,8 @@
 
 Giltza is a web console for managing home access through Home Assistant. An administrator creates a personal guest link for each person and grants that link specific Home Assistant entities (locks, buttons, switches, and similar devices discovered from Home Assistant) for a defined period or schedule. Guests open granted doors from a mobile web page. Every open attempt is checked on the server and recorded in an activity log. Giltza runs as a Home Assistant add-on (through Supervisor ingress) or as a standalone service, locally or in Docker. The console is available in nine interface languages, and a token-authenticated REST API and MCP server expose the same operations to Home Assistant automations, scripts, and AI clients.
 
+> **Please read before exposing Giltza:** Giltza is not a certified access-control system. No penetration test and no dependency CVE scan were performed as part of the 2026-12-05 audit recorded in [SECURITY_NOTES.md](SECURITY_NOTES.md) — run `bun audit` on your deployment and verify the items listed there. HTTPS is mandatory for any publicly reachable install: plain HTTP is for LAN use on a trusted network only.
+
 ## Contents
 
 - [Features](#features)
@@ -33,6 +35,8 @@ Giltza is a web console for managing home access through Home Assistant. An admi
   - [Administrator authentication](#administrator-authentication)
     - [Add-on mode: Supervisor ingress](#add-on-mode-supervisor-ingress)
     - [Standalone mode: local administrator account](#standalone-mode-local-administrator-account)
+    - [Administrator passkeys (standalone only)](#administrator-passkeys-standalone-only)
+    - [Pocket ID / OIDC sign-in (standalone only)](#pocket-id--oidc-sign-in-standalone-only)
     - [Legacy migration behind websocket-blocking proxies](#legacy-migration-behind-websocket-blocking-proxies)
     - [First-run setup risk](#first-run-setup-risk)
   - [API and MCP tokens](#api-and-mcp-tokens)
@@ -128,6 +132,10 @@ Outside the add-on, the administrator signs in at `/login` with the local accoun
 
 - A Home Assistant instance, either as a Supervisor add-on or standalone with a Long-Lived Access Token for Giltza.
 - [Bun](https://bun.sh) for development, or [Docker](https://docker.com) for deployment.
+- For passkeys (guest passkeys and administrator passkeys), an `https` public URL whose host is a registrable domain. Browsers will not create or sign WebAuthn credentials for plain-HTTP origins or IP literals; loopback is allowed for local development only (see [Passkeys (WebAuthn)](#passkeys-webauthn) and [Administrator passkeys (standalone only)](#administrator-passkeys-standalone-only)).
+- For public guest links away from home, the server port reachable from outside plus a reverse proxy or tunnel terminating HTTPS in front of it, with that public address saved as the public URL. Inside your LAN the links work with the local address (see [Exposing the console publicly](#exposing-the-console-publicly)).
+- Home Assistant entities in these discoverable domains, each with the default service used to open it: `button` (`press`), `lock` (`open`), `switch` (`turn_on`), `cover` (`open`), `scene` (`turn_on`), `automation` (`trigger`), `input_boolean` (`turn_on`), `script` (`turn_on`), `valve` (`open`), and `input_button` (`press`). Of these, the momentary domains — `button`, `input_button`, `automation`, `scene`, and `script` — have no reliable resulting state to observe, so openings through them actuate and are accepted without state verification; the remaining domains (`lock`, `cover`, `switch`, `input_boolean`, `valve`) are verified against the expected state where the service supports it.
+- Bun version note (known inconsistency, not a requirement to reconcile by hand): the Docker image pins `oven/bun:1.4`, while the GitHub Actions workflows install Bun as `latest`. Development and CI may therefore run a newer Bun than the shipped image.
 
 ## Install as a Home Assistant add-on
 
@@ -233,6 +241,10 @@ Configuration precedence: an explicit environment value wins. The database `conf
 | `TRUSTED_PROXIES` | No | Loopback only | Comma-separated socket-peer IPs trusted to supply `X-Forwarded-For` for rate limiting. Needed when the reverse proxy runs on another host. The environment value wins; otherwise set it in Settings or the setup wizard, with no restart needed. |
 | `EXTERNAL_URL` | No | - | Public base URL (for example `https://doors.example.com`, no trailing slash) used to copy absolute public guest links. Can also be set in the wizard or Settings. If the environment value is not an `https` URL, the server warns at boot (see [Transport and deployment hardening](#transport-and-deployment-hardening)). |
 | `PORT` | No | `8099` | HTTP port for the web console. In add-on mode the configured add-on port option is propagated as `PORT`. |
+| `OIDC_ENABLED` | No (Pocket ID sign-in) | Unset (disabled) | Enables Pocket ID / OIDC sign-in (standalone only). Accepts `1`, `true`, or `yes` (case-insensitive). Normally configured in the web console (Settings); the environment value wins over the console value. See [Pocket ID / OIDC sign-in (standalone only)](#pocket-id--oidc-sign-in-standalone-only). |
+| `OIDC_ISSUER_URL` | No (Pocket ID sign-in) | Unset | OIDC issuer URL for Pocket ID; the discovery-document suffix is accepted and stripped. Normally configured in Settings; environment wins. |
+| `OIDC_CLIENT_ID` | No (Pocket ID sign-in) | Unset | OIDC client ID issued by Pocket ID. Normally configured in Settings; environment wins. |
+| `OIDC_CLIENT_SECRET` | No (Pocket ID sign-in) | Unset | OIDC client secret issued by Pocket ID. Normally configured in Settings; environment wins. Never returned by the setup API (only whether one is stored). The callback URL to register on the Pocket ID client is `<EXTERNAL_URL>/api/giltza/auth/oidc/callback` (see [Pocket ID / OIDC sign-in (standalone only)](#pocket-id--oidc-sign-in-standalone-only)); linking itself always happens in the console, never via environment variables. |
 | `ALLOW_DEV_ADMIN` | No, development only | Unset | Local-development bypass only: with `ALLOW_DEV_ADMIN=1` and no `SUPERVISOR_TOKEN`, the console skips the login check so it can be browsed locally. Never set this in production. It is hard-disabled when `NODE_ENV=production` (fatal log plus boot refusal). |
 
 Copy `.env.example` to `.env` and fill in your values.
@@ -422,6 +434,22 @@ There are two admin authentication modes. Add-on mode needs no Giltza login. Sta
 - Same-origin check (second CSRF layer): state-changing requests (`POST`, `PUT`, `PATCH`, `DELETE`) to `/api/giltza/*` that carry a `session` cookie and are not ingress-authenticated must be same-origin. When the browser sends `Origin` (or, failing that, `Referer`), its host must match one of: the request URL host, the `Host` header, or the host of the configured `EXTERNAL_URL`. Requests with neither header (non-browser clients such as curl) are allowed. An unparseable source or request URL is denied. `X-Forwarded-Host` is deliberately not trusted in this check, because client code can control it; operators behind a reverse proxy must preserve `Host` (the `EXTERNAL_URL` host covers proxies that rewrite it to an internal name).
 - Why Astro `checkOrigin` is disabled under ingress: `astro.config.ts` sets `security.checkOrigin: false`. The Supervisor ingress proxy rewrites `Host` while the browser sends the public Home Assistant `Origin`, so Astro's Origin-versus-Host check would reject legitimate console `POST`/`PATCH`/`DELETE` requests. Enforcement instead lives in `src/web/middleware.ts` using `isSameOriginRequest` above. Ingress-authenticated (peer-verified) requests skip this check, and public guest endpoints carry no session cookie, so they are unaffected.
 
+#### Administrator passkeys (standalone only)
+
+Administrator passkeys are an alternative way to sign in to a standalone console. They are not needed in add-on mode, where Supervisor ingress is the identity; the passkey endpoints refuse add-on installs.
+
+- Enrollment: while signed in with the local administrator session, enrolling a passkey additionally requires the current administrator password (step-up, checked under the shared login rate limits). Only the credential public key is stored, never private key material, which never leaves the authenticator. Requires an `https` public URL with a registrable domain (loopback allowed for local development), for the same WebAuthn reason as guest passkeys.
+- Sign-in: on the `/login` page, a fresh passkey assertion with user verification issues the ordinary admin session cookie — the same session a password sign-in mints. Attempts share the login rate-limit buckets, and a successful sign-in resets them like a password login.
+- Revocation: an administrator passkey can be revoked individually from the signed-in console. Password sign-in is unaffected, so revoking the last passkey is safe; the local username and password always remain as a fallback.
+
+#### Pocket ID / OIDC sign-in (standalone only)
+
+Pocket ID sign-in via OpenID Connect is an alternative way to sign in to a standalone console. It is not needed in add-on mode, where Supervisor ingress is the identity; the OIDC endpoints refuse add-on installs. Configuration (enabled flag, issuer URL, client ID, and client secret) is normally saved in Settings, with the `OIDC_*` environment variables as the equivalent that wins over the console (see [Configuration and environment variables](#configuration-and-environment-variables)). The linked identity itself is never configured by environment: linking is always a deliberate in-console action, and only the linked identity is stored (in the database configuration).
+
+- Linking: from Settings, while signed in, linking requires an admin session plus the current local password (step-up, checked under the shared login rate limits). The browser is then sent to the Pocket ID provider to sign in there. The provider redirects back to `<EXTERNAL_URL>/api/giltza/auth/oidc/callback` (register exactly that address as the callback URL on the Pocket ID client; when no public URL is configured, the request origin is used instead). The callback still requires the same admin session to be present, then stores the verified Pocket ID subject (`sub`) and email as the linked identity and returns to the console. The email is display-only; the subject is the identity that matters.
+- Sign-in: only the linked Pocket ID subject can sign in with Pocket ID. A Pocket ID account that authenticates at the provider but is not the linked one is refused at the callback (with a generic redirect back to sign-in, never a reason oracle). On success the ordinary admin session cookie is issued and the browser lands on the console. Username-and-password sign-in remains available as a fallback whether or not Pocket ID is linked.
+- Unlinking: from Settings, while signed in, the linked Pocket ID identity can be removed. Pocket ID sign-in then stops being available until an identity is linked again; password sign-in is unaffected.
+
 #### Legacy migration behind websocket-blocking proxies
 
 Installs created before local accounts existed migrate once: the operator signs in one last time with the stored Home Assistant token (body `haToken` only; any caller-supplied `haUrl` is ignored and the stored effective Home Assistant URL is always used). The token is validated live against that Home Assistant, including a websocket `auth/current_user` probe, and migration additionally requires a proven Home Assistant administrator (`isAdmin` must be true). Success issues a narrow migration session (subject `ha-migration`, 10-minute TTL) that authenticates nothing except creating the first local account, and it dies as soon as a local account exists. Once a local account exists, this migration mode is refused.
@@ -450,7 +478,11 @@ Programmatic access (`/api/v1/*` and `/mcp`) uses dedicated bearer tokens, creat
 - Scopes: `read` allows list and inspect operations (guests, devices, activity, status). `write` includes everything `read` does, plus exactly these extra operations: create a guest pass, activate or deactivate a guest (`PATCH /api/v1/guests/{slug}` with `{"active": ...}`), regenerate a guest link, and set a personalised link (`POST /api/v1/guests/{slug}/custom-link`). The same split applies to MCP tools (see [MCP server](#mcp-server)).
 - What even a `write` token cannot do: the v1 and MCP surfaces expose no endpoints for Home Assistant connection settings, door/entity definitions, API-token administration, or administrator accounts. A leaked `write` token can manage guest passes within the exposed surface; it cannot reconfigure the Home Assistant connection, redefine doors, create or revoke tokens, or change admin credentials. Those remain session/ingress-admin operations in the console.
 - Revocation is immediate: a revoked token is rejected on every subsequent call (`token_revoked`). Each use stamps `lastUsedAt` on a best-effort basis, at most once per minute per token.
-- Errors: missing token returns HTTP 401 `token_missing`; unknown token returns HTTP 401 `token_invalid`; revoked token returns HTTP 401 `token_revoked`; a `read` token attempting a write returns HTTP 403 `forbidden_scope`.
+- Expiry: every token minted through the console always carries an expiry — 90 days by default, selectable at creation (a relative lifetime of 1 to 3650 days, or an explicit future timestamp). An expired token is rejected (`token_expired`). Tokens minted before expiry existed have no expiry stored and keep working until revoked (or until the password-change invalidation below); new tokens cannot be minted without one.
+- Write-token step-up: minting a `write` token from a standalone local administrator session requires re-authentication — the current password or a fresh administrator passkey assertion. Minting a `read` token needs no step-up. Sessions authenticated through Supervisor ingress (add-on mode) mint without step-up, because Home Assistant already authenticated that user; a standalone session with no local account to step up against fails closed and cannot mint write tokens.
+- Password-change invalidation: changing the local administrator password invalidates every API/MCP token minted before the change (they are rejected with `token_epoch_mismatch`); tokens minted afterwards work normally.
+- Read-scope payloads are minimised: a `read` token never receives guest slugs or exact geofence coordinates (`geoLat`/`geoLng`) in guest payloads — the slug is itself a bearer credential — and activity rows for `read` tokens omit the guest slug as well. The geofence radius is still returned. `write` tokens and the console keep the full payload. See [Programmatic API v1](#programmatic-api-v1) for endpoints.
+- Errors: missing token returns HTTP 401 `token_missing`; unknown token returns HTTP 401 `token_invalid`; revoked token returns HTTP 401 `token_revoked`; expired token returns HTTP 401 `token_expired`; a token minted before the last administrator password change returns HTTP 401 `token_epoch_mismatch`; a `read` token attempting a write returns HTTP 403 `forbidden_scope`.
 - Never reuse the standalone admin session cookie or the Home Assistant long-lived token as an API token. Create a separate token per client, with the least scope that client needs (see [Programmatic API v1](#programmatic-api-v1)).
 
 ### Rate limiting
@@ -554,7 +586,7 @@ Create and revoke tokens in the console's API view. A token is shown once at cre
 - `read`: list and inspect guests, devices, activity, and status.
 - `write`: everything above, plus creating passes, activating or deactivating them, regenerating links, and setting personalised links.
 
-Revoking is immediate. Treat tokens like passwords. A leaked `write` token can manage passes within the exposed surface, but it cannot change Home Assistant connection settings, door definitions, or admin accounts. Never use the admin session cookie or your Home Assistant token as an API token. See [API and MCP tokens](#api-and-mcp-tokens) for storage, error codes, and limits.
+Revoking is immediate. New tokens expire by default after 90 days (selectable at creation), minting a `write` token from a standalone session requires password or passkey step-up, and changing the administrator password invalidates earlier tokens; legacy tokens without an expiry keep working until revoked. Treat tokens like passwords. A leaked `write` token can manage passes within the exposed surface, but it cannot change Home Assistant connection settings, door definitions, or admin accounts. Never use the admin session cookie or your Home Assistant token as an API token. See [API and MCP tokens](#api-and-mcp-tokens) for storage, expiry, step-up, read-scope minimisation, and limits.
 
 ### Endpoints
 
@@ -585,7 +617,7 @@ Errors are JSON objects with `error` and `code` fields:
 
 | HTTP status | Codes | Meaning |
 |---|---|---|
-| 401 | `token_missing`, `token_invalid`, `token_revoked` | No token, unknown token, or revoked token |
+| 401 | `token_missing`, `token_invalid`, `token_revoked`, `token_expired`, `token_epoch_mismatch` | No token, unknown token, revoked token, expired token, or token minted before the last administrator password change |
 | 403 | `forbidden_scope` | A `read` token attempted a write operation |
 | 400 | `invalid_body`, `weak_password`, `invalid_slug`, `not_found` | Invalid request body or referenced entity |
 | 404 | `guest_not_found` | No guest with that slug |
