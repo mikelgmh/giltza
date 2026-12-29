@@ -11,6 +11,15 @@ import {
   setConfig,
   createApiToken,
   getGuestEntities,
+  listApprovalTokens,
+  hashApprovalToken,
+  generateApprovalToken,
+  verifyApprovalToken,
+  createApprovalToken,
+  createOpenRequest,
+  hashPollToken,
+  generatePollToken,
+  isOpenRequestExpired,
   type Guest,
   type Entity,
 } from "@/db";
@@ -21,9 +30,9 @@ import { resetNotifyDedupeForTests } from "@/shared/admin-notify";
 //  - create validations (approval_not_required, device, geo), no actuation
 //  - dedupe: second tap returns the same pending request, one notification
 //  - polling token auth (wrong token 401)
-//  - approve (console + write token) executes exactly once through /open path
-//  - double approve idempotent; deny terminal; expired approve rejected
-//  - read-scope token callback rejected (403 forbidden_scope)
+//  - approve (console + per-device approval token) executes exactly once
+//  - first decision wins across devices; deny terminal; expired rejected
+//  - polling/read/write tokens cannot approve (generic approval_link_invalid)
 //  - direct /open on an approval guest refuses (409 approval_required)
 //  - notification payload: actions/tag only for mobile_app targets
 
@@ -147,13 +156,14 @@ async function callStatus(id: number, token: string, ip: string) {
   return { status: res.status, body: (await res.json()) as any };
 }
 
-async function callDecide(s: Setup, id: number, verb: "approve" | "deny", opts: { cookies?: Cookies; bearer?: string } = {}) {
+async function callDecide(s: Setup, id: number, verb: "approve" | "deny", opts: { cookies?: Cookies; bearer?: string; service?: string } = {}) {
   const mod = await import(`@/web/pages/api/giltza/open-requests/[id]/${verb}`);
   const req = new Request(`http://localhost/api/giltza/open-requests/${id}/${verb}`, {
     method: "POST",
     headers: {
       "content-type": "application/json",
       ...(opts.bearer ? { authorization: `Bearer ${opts.bearer}` } : {}),
+      ...(opts.service ? { "x-approval-service": opts.service } : {}),
     },
     body: "{}",
   });
@@ -163,6 +173,25 @@ async function callDecide(s: Setup, id: number, verb: "approve" | "deny", opts: 
     params: { id: String(id) },
     clientAddress: s.ip,
   } as any)) as Response;
+  return { status: res.status, body: (await res.json()) as any };
+}
+
+/** Extract the fragment token (and device) from a notification URI action. */
+function uriParts(uri: string): { token: string; intent: string; device: string } {
+  const hash = uri.split("#")[1] ?? "";
+  const params = new URLSearchParams(hash);
+  return { token: params.get("token") ?? "", intent: params.get("intent") ?? "", device: params.get("device") ?? "" };
+}
+
+async function callApprovalInfo(id: number, token: string, ip: string, service?: string) {
+  const { GET } = await import("@/web/pages/api/giltza/open-requests/[id]/approval-info");
+  const req = new Request(`http://localhost/api/giltza/open-requests/${id}/approval-info`, {
+    headers: {
+      ...(token ? { authorization: `Bearer ${token}` } : {}),
+      ...(service ? { "x-approval-service": service } : {}),
+    },
+  });
+  const res = (await GET({ request: req, params: { id: String(id) }, clientAddress: ip } as any)) as Response;
   return { status: res.status, body: (await res.json()) as any };
 }
 
@@ -213,7 +242,7 @@ describe("approval flag persistence", () => {
 });
 
 describe("request creation", () => {
-  test("202 pending with polling token, no HA actuation, mobile payload carries tag+actions", async () => {
+  test("202 pending with polling token, no HA actuation, mobile payload carries URI actions with fragment token", async () => {
     const s = await makeSetup({ notifyService: "notify/mobile_app_phone" });
     try {
       const created = await callCreate(s);
@@ -221,15 +250,39 @@ describe("request creation", () => {
       expect(created.body.status).toBe("pending");
       expect(typeof created.body.pollingToken).toBe("string");
       expect(created.body.pollingToken.length).toBeGreaterThan(20);
+      // The approval token is NEVER returned to the guest client.
+      expect(created.body.approvalToken).toBeUndefined();
+      expect(JSON.stringify(created.body)).not.toContain("approval");
       expect(serviceCalls).toBe(0);
       expect(notifyCalls).toHaveLength(1);
       expect(notifyCalls[0].url).toBe(`${STUB_BASE}/api/services/notify/mobile_app_phone`);
       expect(notifyCalls[0].body.data.tag).toBe(String(created.body.id));
-      expect(notifyCalls[0].body.data.actions).toEqual([
-        { action: "giltza_approve_open", title: "Approve" },
-        { action: "giltza_deny_open", title: "Deny" },
-      ]);
-      // The stored row keeps only the token hash (checked via status auth below).
+      const actions = notifyCalls[0].body.data.actions;
+      expect(actions).toHaveLength(2);
+      // Companion URI shape (Android requires action "URI"; iOS goes
+      // foreground with uri/activationMode). NO event actions remain.
+      expect(actions[0].action).toBe("URI");
+      expect(actions[0].title).toBe("Approve");
+      expect(actions[0].activationMode).toBe("foreground");
+      expect(actions[1].action).toBe("URI");
+      expect(actions[1].title).toBe("Deny");
+      expect(actions[1].destructive).toBe(true);
+      const approve = uriParts(actions[0].uri);
+      const deny = uriParts(actions[1].uri);
+      expect(actions[0].uri.startsWith(`http://localhost/approval/${created.body.id}#token=`)).toBe(true);
+      expect(actions[0].uri).not.toContain("?");
+      expect(approve.token.length).toBeGreaterThanOrEqual(43); // 32 random bytes, base64url
+      expect(approve.token).toBe(deny.token); // same device token, intent differs
+      expect(approve.intent).toBe("approve");
+      expect(deny.intent).toBe("deny");
+      expect(approve.device).toBe("notify/mobile_app_phone");
+      // Only the SHA-256 hash is stored, bound to (request, target).
+      const rows = await listApprovalTokens(created.body.id);
+      expect(rows).toHaveLength(1);
+      expect(rows[0].notifyService).toBe("notify/mobile_app_phone");
+      expect(rows[0].tokenHash).toBe(hashApprovalToken(approve.token));
+      expect(rows[0].tokenHash).not.toBe(approve.token);
+      // The stored row keeps only the polling-token hash (checked via status auth below).
       const wrong = await callStatus(created.body.id, "not-the-token", s.ip);
       expect(wrong.status).toBe(401);
       const right = await callStatus(created.body.id, created.body.pollingToken, s.ip);
@@ -255,7 +308,7 @@ describe("request creation", () => {
     }
   });
 
-  test("fan-out: one actionable notification per selected target, same tag/actions on every device", async () => {
+  test("fan-out: one actionable notification per selected target, DISTINCT token per device, same tag", async () => {
     const s = await makeSetup({ notifyServices: ["notify/mobile_app_phone", "notify/mobile_app_tablet"] });
     try {
       const created = await callCreate(s);
@@ -265,13 +318,27 @@ describe("request creation", () => {
         `${STUB_BASE}/api/services/notify/mobile_app_phone`,
         `${STUB_BASE}/api/services/notify/mobile_app_tablet`,
       ]);
+      const tokens = new Map<string, string>();
       for (const call of notifyCalls) {
         expect(call.body.data.tag).toBe(String(created.body.id));
-        expect(call.body.data.actions).toEqual([
-          { action: "giltza_approve_open", title: "Approve" },
-          { action: "giltza_deny_open", title: "Deny" },
-        ]);
+        expect(call.body.data.actions).toHaveLength(2);
+        const service = call.url.split("/api/services/")[1]!.replace("/", "/");
+        const { token, device } = uriParts(call.body.data.actions[0].uri);
+        expect(token.length).toBeGreaterThanOrEqual(43);
+        expect(device).toContain(service.split("/")[1]!);
+        tokens.set(service, token);
+        // Both buttons of one device share that device's token.
+        expect(uriParts(call.body.data.actions[1].uri).token).toBe(token);
       }
+      // Per-device credentials: phone and tablet tokens/hashes differ.
+      const phoneToken = tokens.get("notify/mobile_app_phone")!;
+      const tabletToken = tokens.get("notify/mobile_app_tablet")!;
+      expect(phoneToken).not.toBe(tabletToken);
+      const rows = await listApprovalTokens(created.body.id);
+      expect(rows).toHaveLength(2);
+      expect(rows.map((r) => r.notifyService).sort()).toEqual(["notify/mobile_app_phone", "notify/mobile_app_tablet"]);
+      expect(rows.find((r) => r.notifyService === "notify/mobile_app_phone")!.tokenHash).toBe(hashApprovalToken(phoneToken));
+      expect(rows.find((r) => r.notifyService === "notify/mobile_app_tablet")!.tokenHash).toBe(hashApprovalToken(tabletToken));
       expect(serviceCalls).toBe(0);
       // The stored request snapshot carries every selected target.
       const { getOpenRequestById } = await import("@/db/open-requests");
@@ -310,9 +377,26 @@ describe("request creation", () => {
       deviceLabel: null,
       serviceOverrides: ["notify/mobile_app_phone", "notify/mobile_app_tablet"],
       consoleUrl: "https://giltza.example",
+      approvalBaseUrl: "https://giltza.example",
+      approvalTokensByService: {
+        "notify/mobile_app_phone": "phone-token-for-test-0123456789abcdef",
+        "notify/mobile_app_tablet": "tablet-token-for-test-0123456789abcde",
+        "notify/mobile_app_extra": "extra-token-for-test-0123456789abcdef",
+      },
     };
     expect(await notifyApprovalRequest(info)).toBe(true);
     expect(notifyCalls).toHaveLength(2);
+    // Each device received ONLY its own token in its URI fragment.
+    for (const call of notifyCalls) {
+      const uri = call.body.data.actions[0].uri as string;
+      if (call.url.includes("mobile_app_phone")) {
+        expect(uri).toContain("phone-token-for-test");
+        expect(uri).not.toContain("tablet-token");
+      } else {
+        expect(uri).toContain("tablet-token-for-test");
+        expect(uri).not.toContain("phone-token");
+      }
+    }
     // Same request + same targets inside the window: nothing re-sent.
     expect(await notifyApprovalRequest(info)).toBe(false);
     expect(notifyCalls).toHaveLength(2);
@@ -416,31 +500,124 @@ describe("decisions", () => {
     }
   });
 
-  test("deny is terminal and never actuates; approve after deny is 409", async () => {
-    const s = await makeSetup({});
+  test("deny via approval token is terminal and never actuates; other device token then rejected; console approve after deny is 409", async () => {
+    const s = await makeSetup({ notifyServices: ["notify/mobile_app_phone", "notify/mobile_app_tablet"] });
     try {
       const created = await callCreate(s);
-      const readToken = await createApiToken("apr-read", "read");
-      const readAttempt = await callDecide(s, created.body.id, "deny", { bearer: readToken.token });
-      expect(readAttempt.status).toBe(403);
-      expect(readAttempt.body.code).toBe("forbidden_scope");
+      const phoneUri = notifyCalls.find((c) => c.url.includes("mobile_app_phone"))!.body.data.actions[0].uri;
+      const tabletUri = notifyCalls.find((c) => c.url.includes("mobile_app_tablet"))!.body.data.actions[0].uri;
+      const phoneToken = uriParts(phoneUri).token;
+      const tabletToken = uriParts(tabletUri).token;
 
-      const writeToken = await createApiToken("apr-write", "write");
-      const denied = await callDecide(s, created.body.id, "deny", { bearer: writeToken.token });
+      const denied = await callDecide(s, created.body.id, "deny", { bearer: phoneToken, service: "notify/mobile_app_phone" });
       expect(denied.status).toBe(200);
       expect(denied.body.status).toBe("denied");
-      expect(denied.body.decidedBy).toBe("mobile_automation");
+      expect(denied.body.decidedBy).toBe("approval_link");
+      expect(denied.body.decidedVia).toBe("notify/mobile_app_phone");
       expect(serviceCalls).toBe(0);
 
-      const lateApprove = await callDecide(s, created.body.id, "approve", { bearer: writeToken.token });
-      expect(lateApprove.status).toBe(409);
-      expect(lateApprove.body.code).toBe("request_not_pending");
+      // Single-decision: the other device's token now authorizes nothing.
+      const lateApprove = await callDecide(s, created.body.id, "approve", { bearer: tabletToken, service: "notify/mobile_app_tablet" });
+      expect(lateApprove.status).toBe(403);
+      expect(lateApprove.body.code).toBe("approval_link_invalid");
       expect(serviceCalls).toBe(0);
+
+      // Console path unchanged: approve of a denied request is a 409.
+      const consoleLate = await callDecide(s, created.body.id, "approve", { cookies: adminCookies });
+      expect(consoleLate.status).toBe(409);
+      expect(consoleLate.body.code).toBe("request_not_pending");
 
       const status = await callStatus(created.body.id, created.body.pollingToken, s.ip);
       expect(status.body.status).toBe("denied");
     } finally {
       await cleanup(s);
+    }
+  });
+
+  test("approve via per-device token executes exactly once, attributed to that device; second device token rejected after", async () => {
+    const s = await makeSetup({ notifyServices: ["notify/mobile_app_phone", "notify/mobile_app_tablet"] });
+    try {
+      const created = await callCreate(s);
+      const phoneToken = uriParts(notifyCalls.find((c) => c.url.includes("mobile_app_phone"))!.body.data.actions[0].uri).token;
+      const tabletToken = uriParts(notifyCalls.find((c) => c.url.includes("mobile_app_tablet"))!.body.data.actions[0].uri).token;
+
+      const approved = await callDecide(s, created.body.id, "approve", { bearer: tabletToken, service: "notify/mobile_app_tablet" });
+      expect(approved.status).toBe(200);
+      expect(approved.body.status).toBe("approved");
+      expect(approved.body.decidedBy).toBe("approval_link");
+      expect(approved.body.decidedVia).toBe("notify/mobile_app_tablet");
+      expect(approved.body.result.success).toBe(true);
+      expect(serviceCalls).toBe(1);
+      const grants = await getGuestEntities(s.guest.slug);
+      expect(grants.find((g) => g.entityId === s.entity.entity_id)?.uses).toBe(1);
+
+      // First decision wins: the other device's token executes nothing again.
+      const second = await callDecide(s, created.body.id, "approve", { bearer: phoneToken, service: "notify/mobile_app_phone" });
+      expect(second.status).toBe(403);
+      expect(second.body.code).toBe("approval_link_invalid");
+      expect(serviceCalls).toBe(1);
+    } finally {
+      await cleanup(s);
+    }
+  });
+
+  test("approval-info: valid token gets sanitized details; wrong/cross-device/cross-request/polling tokens get generic 403 without leaks", async () => {
+    const s = await makeSetup({ notifyServices: ["notify/mobile_app_phone", "notify/mobile_app_tablet"] });
+    const other = await makeSetup({ notifyServices: ["notify/mobile_app_phone"] });
+    try {
+      const created = await callCreate(s);
+      const otherCreated = await callCreate(other);
+      const phoneToken = uriParts(notifyCalls.find((c) => c.requestId === undefined && c.url.includes("mobile_app_phone"))?.body.data.actions[0].uri ?? notifyCalls[0].body.data.actions[0].uri).token;
+      const tabletToken = uriParts(notifyCalls.find((c) => c.url.includes("mobile_app_tablet"))!.body.data.actions[0].uri).token;
+
+      const ok = await callApprovalInfo(created.body.id, phoneToken, s.ip, "notify/mobile_app_phone");
+      expect(ok.status).toBe(200);
+      expect(ok.body.guestName).toBe("APR Guest");
+      expect(ok.body.entityName).toBeTruthy();
+      expect(ok.body.deviceLabel).toBe("Móvil APR");
+      expect(ok.body.requestedAt).toBeTruthy();
+      expect(ok.body.expiresAt).toBeTruthy();
+      expect(ok.body.approvalService).toBe("notify/mobile_app_phone");
+      // Sanitization: no slug credential, IPs, polling/approval hashes.
+      expect(ok.body.guestSlug).toBeUndefined();
+      expect(ok.body.ip).toBeUndefined();
+      expect(ok.body.pollTokenHash).toBeUndefined();
+      expect(ok.body.tokenHash).toBeUndefined();
+      expect(JSON.stringify(ok.body)).not.toContain(phoneToken);
+
+      // Wrong token (with device header): same generic response.
+      const wrong = await callApprovalInfo(created.body.id, "not-a-real-token-0123456789", s.ip, "notify/mobile_app_phone");
+      expect(wrong.status).toBe(403);
+      expect(wrong.body).toEqual({ error: "Invalid or expired approval link", code: "approval_link_invalid" });
+
+      // Cross-device binding: phone token presented AS the tablet → rejected.
+      const crossDevice = await callApprovalInfo(created.body.id, phoneToken, s.ip, "notify/mobile_app_tablet");
+      expect(crossDevice.status).toBe(403);
+      expect(crossDevice.body.code).toBe("approval_link_invalid");
+
+      // Cross-request: this request's token against another request → rejected.
+      const crossRequest = await callApprovalInfo(otherCreated.body.id, phoneToken, other.ip, "notify/mobile_app_phone");
+      expect(crossRequest.status).toBe(403);
+      expect(crossRequest.body.code).toBe("approval_link_invalid");
+
+      // Guest polling token must never serve as an approval token.
+      const pollAsApproval = await callApprovalInfo(created.body.id, created.body.pollingToken, s.ip, "notify/mobile_app_phone");
+      expect(pollAsApproval.status).toBe(403);
+      const pollApprove = await callDecide(s, created.body.id, "approve", { bearer: created.body.pollingToken, service: "notify/mobile_app_phone" });
+      expect(pollApprove.status).toBe(403);
+      expect(pollApprove.body.code).toBe("approval_link_invalid");
+      expect(serviceCalls).toBe(0);
+
+      // Former broad credentials no longer decide: read/write API tokens → generic.
+      const writeToken = await createApiToken("apr-write-removed", "write");
+      const writeAttempt = await callDecide(s, created.body.id, "approve", { bearer: writeToken.token });
+      expect(writeAttempt.status).toBe(403);
+      expect(writeAttempt.body.code).toBe("approval_link_invalid");
+      expect(serviceCalls).toBe(0);
+      expect(tabletToken.length).toBeGreaterThanOrEqual(43);
+    } finally {
+      await cleanup(s);
+      await cleanup(other);
     }
   });
 
@@ -456,6 +633,83 @@ describe("decisions", () => {
       const approved = await callDecide(s, created.body.id, "approve", { cookies: adminCookies });
       expect(approved.status).toBe(409);
       expect(approved.body.code).toBe("request_expired");
+      expect(serviceCalls).toBe(0);
+    } finally {
+      await cleanup(s);
+    }
+  });
+});
+
+describe("approval token expiry boundary (token expiry == request expiresAt)", () => {
+  test("unit: token generation/hash/verify and isOpenRequestExpired at the exact instant", async () => {
+    const t1 = generateApprovalToken();
+    const t2 = generateApprovalToken();
+    expect(t1).not.toBe(t2);
+    // 32 random bytes → 43 base64url chars.
+    expect(t1.length).toBe(43);
+    expect(verifyApprovalToken(t1, hashApprovalToken(t1))).toBe(true);
+    expect(verifyApprovalToken(t1, hashApprovalToken(t2))).toBe(false);
+    expect(verifyApprovalToken(t1, null)).toBe(false);
+    expect(verifyApprovalToken("", hashApprovalToken(t1))).toBe(false);
+
+    const exp = new Date("2026-12-29T10:05:00Z");
+    const fakeReq = { expiresAt: "2026-12-29 10:05:00" } as Parameters<typeof isOpenRequestExpired>[0];
+    expect(isOpenRequestExpired(fakeReq, new Date(exp.getTime() - 1))).toBe(false); // usable just before
+    expect(isOpenRequestExpired(fakeReq, exp)).toBe(true); // rejected AT expiry
+    expect(isOpenRequestExpired(fakeReq, new Date(exp.getTime() + 1))).toBe(true);
+  });
+
+  test("endpoint-level: tokens usable before the request expiresAt and generic-rejected at/after it (approve and deny, per device)", async () => {
+    const s = await makeSetup({ notifyServices: ["notify/mobile_app_phone", "notify/mobile_app_tablet"] });
+    try {
+      const { getApprovalInfo } = await import("@/shared/open-request-service");
+      const poll = generatePollToken();
+      // Request expiring in ~60s (crafted now): both device tokens work.
+      const soon = await createOpenRequest({
+        guestSlug: s.guest.slug,
+        entityId: s.entity.entity_id,
+        pollTokenHash: hashPollToken(poll),
+        deviceLabel: "Móvil APR",
+        notifyServices: ["notify/mobile_app_phone", "notify/mobile_app_tablet"],
+        now: new Date(Date.now() - 4 * 60_000), // expiresAt = now + 60s
+      });
+      const phoneToken = generateApprovalToken();
+      const tabletToken = generateApprovalToken();
+      await createApprovalToken(soon.id, "notify/mobile_app_phone", hashApprovalToken(phoneToken));
+      await createApprovalToken(soon.id, "notify/mobile_app_tablet", hashApprovalToken(tabletToken));
+      const infoPhone = await getApprovalInfo(soon.id, phoneToken, "notify/mobile_app_phone");
+      expect(infoPhone?.approvalService).toBe("notify/mobile_app_phone");
+      const infoTablet = await getApprovalInfo(soon.id, tabletToken, "notify/mobile_app_tablet");
+      expect(infoTablet?.approvalService).toBe("notify/mobile_app_tablet");
+
+      // Same tokens against a request already past its expiresAt → null (generic upstream).
+      const past = await createOpenRequest({
+        guestSlug: s.guest.slug,
+        entityId: s.entity.entity_id,
+        pollTokenHash: hashPollToken(generatePollToken()),
+        notifyServices: ["notify/mobile_app_phone", "notify/mobile_app_tablet"],
+        now: new Date(Date.now() - 10 * 60_000), // expiresAt 5 min in the past
+      });
+      const pastPhone = generateApprovalToken();
+      const pastTablet = generateApprovalToken();
+      await createApprovalToken(past.id, "notify/mobile_app_phone", hashApprovalToken(pastPhone));
+      await createApprovalToken(past.id, "notify/mobile_app_tablet", hashApprovalToken(pastTablet));
+      expect(await getApprovalInfo(past.id, pastPhone, "notify/mobile_app_phone")).toBeNull();
+      const denyPast = await callDecide(s, past.id, "deny", { bearer: pastTablet, service: "notify/mobile_app_tablet" });
+      expect(denyPast.status).toBe(403);
+      expect(denyPast.body.code).toBe("approval_link_invalid");
+      const approvePast = await callDecide(s, past.id, "approve", { bearer: pastPhone, service: "notify/mobile_app_phone" });
+      expect(approvePast.status).toBe(403);
+      expect(approvePast.body.code).toBe("approval_link_invalid");
+      expect(serviceCalls).toBe(0);
+      // And the usable-before-expiry request still decides normally via token.
+      const denySoon = await callDecide(s, soon.id, "deny", { bearer: phoneToken, service: "notify/mobile_app_phone" });
+      expect(denySoon.status).toBe(200);
+      expect(denySoon.body.decidedVia).toBe("notify/mobile_app_phone");
+      // After that decision, the other device token is rejected too.
+      const lateTablet = await callDecide(s, soon.id, "approve", { bearer: tabletToken, service: "notify/mobile_app_tablet" });
+      expect(lateTablet.status).toBe(403);
+      expect(lateTablet.body.code).toBe("approval_link_invalid");
       expect(serviceCalls).toBe(0);
     } finally {
       await cleanup(s);

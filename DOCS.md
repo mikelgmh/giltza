@@ -171,7 +171,10 @@ Security notes:
 
 An access can require administrator approval (`requireApproval`, editor switch
 **Request opening from the administrator** / "Solicitar apertura al
-administrador") instead of opening directly:
+administrador") instead of opening directly. No Home Assistant automation,
+no `rest_command`, and no `configuration.yaml` step are involved: the
+notification buttons are plain URI actions that open a Giltza approval
+page.
 
 1. Enable the switch when creating/editing the access. The expanded section
    lets you pick **several notification devices** (checkbox list of HA
@@ -213,261 +216,94 @@ administrador") instead of opening directly:
    A direct `POST /api/giltza/open` on an approval access is refused
    server-side with `409 approval_required`.
 3. The administrator is notified through HA — on **every** selected
-   device (same `tag` = request id and the same Approve/Deny action ids
-   per device, so the one HA automation below serves all phones; on iOS
-   the actionable-notification category caveat in the manual fallback
-   applies per device). On a `mobile_app_*` target the notification is
-   actionable (HA Companion buttons **Approve** / **Deny**). Any other
-   target (e.g. `persistent_notification`) can only show title/message —
-   the message carries a console deep link instead; choose a Companion
-   device for the buttons.
-4. Approving (`POST /api/giltza/open-requests/{id}/approve`) re-validates
-   the guest/grant at execution time and runs the stored request through
-   the shared open execution exactly once (one HA actuation, B05
-   verification, atomic use consume, audit row, post-open notification).
-   A second approve replays the stored result; approving after expiry is
-   rejected (`request_expired`); deny is terminal. Device/passkey/geo were
-   proven at request time and are not re-verified (a passkey assertion is
+   device. At request creation Giltza generates a **distinct random
+   approval token per notification device** (the single resolved global
+   target when none is selected), stores only each token's SHA-256 hash
+   bound to that (request, target) pair in `open_request_approval_tokens`,
+   and embeds each device's own token only in that device's notification.
+   On a `mobile_app_*` target (register the phone in the Companion app
+   first: it appears as a `notify.mobile_app_*` service) the notification
+   carries two URI buttons, **Approve** and **Deny** — Android requires
+   `action: "URI"` with a `uri`, and iOS opens foreground when a `uri` is
+   present (`activationMode: "foreground"` is sent explicitly) — both
+   pointing at the approval page
+   `https://<your Giltza public URL>/approval/<requestId>#token=<that device's token>&intent=…&device=<that target>`
+   with `tag` = request id (per-device dedupe/replacement). The token is
+   in the URL **fragment**, never the query string, so it is not sent to
+   servers or written to logs. Any other target (e.g.
+   `persistent_notification`) cannot render buttons, so it receives only
+   title/message plus a console deep link and **no token-bearing URL** —
+   use the console Opening requests screen (step 5) for those.
+4. Tapping a notification button opens the **Giltza approval page**
+   (`/approval/<id>`, public but `noindex`). Opening the page — like the
+   notification tap itself — executes **nothing**: link scanners,
+   prefetch and accidental taps stay harmless. The page reads the token
+   from the fragment, strips it from the address bar, and fetches
+   sanitized details (`GET /api/giltza/open-requests/{id}/approval-info`,
+   Bearer token + `X-Approval-Service` device header): guest name, door,
+   device label, requested-at and an expiry countdown. Only the explicit
+   **Approve and open** / **Deny** click POSTs the decision
+   (`POST …/approve|deny` with the same Bearer + device header). The
+   fragment `intent` merely pre-highlights the tapped button. Approving
+   re-validates the guest/grant at execution time and runs the stored
+   request through the shared open execution exactly once (one HA
+   actuation, B05 verification, atomic use consume, audit row, post-open
+   notification); deny is terminal. Device/passkey/geo were proven at
+   request time and are not re-verified (a passkey assertion is
    single-use).
 5. **Console fallback:** the dedicated **Opening requests** screen
    (drawer navigation, with a pending-count badge) lists pending
    requests — guest, door, device, requested time and remaining
    validity — with Approve/Deny buttons, so the flow works with no
-   phone at all. The Security view keeps its rate-limit sections (and
-   the automation-sync warning state, when a save-time sync failed).
+   phone at all.
 
-Trust level of decisions: approve/deny accept (a) an admin session
-(console), (b) the dedicated automation callback credential below, or
-(c) a **write-scope** Giltza API token used from HA. Read-scope tokens are
-rejected (`forbidden_scope`). Credentials (b)/(c) can do nothing else in
-Giltza besides deciding these requests — treat them like passwords anyway.
+Trust level of decisions — exactly two auth modes remain:
 
-### Creating the automation in Home Assistant
+- (a) an **admin session** (console / HA ingress) → `decidedBy: "console"`;
+- (b) the **per-device approval token** → `decidedBy: "approval_link"`,
+  with `decidedVia` recording which notify target decided, for audit.
 
-The phone buttons only fire an HA event; something in HA must call Giltza
-back. There is **no direct Giltza-to-phone approval channel**.
+That is all. The former dedicated HA-automation callback secret and the
+write-scope API-token decision path were removed with the automation
+machinery (nothing external calls these endpoints anymore; the approval
+page POSTs the token directly, and a broad write token should not double
+as a door-opening credential). The guest polling token is a separate
+credential and can never approve.
 
-**How the callback works — and the one-time `rest_command:` prerequisite.**
-Home Assistant core has no generic `http_request` automation action (that
-name belongs to ESPHome device actions): an automation using it is rejected
-by HA (`Service http_request does not match format <domain>.<name>`, plus
-`extra_keys_not_allowed` for its `method`/`url`/`headers` keys). The
-standard core mechanism is the **RESTful Command** integration: each entry
-under `rest_command:` in `configuration.yaml` exposes a
-`rest_command.<name>` action with a templated `url`, `headers`, `payload`,
-`content_type` and `timeout`, and HA renders those templates with the data
-passed when the action is called (in HA 2026.12 core,
-`components/rest_command/services.py` renders url/payload/headers with
-`variables=service.data`). The integration has **no config flow or UI
-creation in HA 2026.12** (its manifest declares none), so the two
-definitions below are one-time manual YAML in `configuration.yaml` — there
-is no HA API to create them through, and Giltza does not fake one.
+Token lifecycle/security properties:
 
-**Do this once, whichever path you use:** add the `rest_command:` block for
-your flavour (managed flavour below, or the manual flavour in the manual
-fallback) to HA `configuration.yaml`, then reload the REST commands
-(Developer tools → YAML → REST commands, i.e. the `rest_command.reload`
-action) or restart Home Assistant, and check in Developer tools → Actions
-that `rest_command.giltza_approve_open` and `rest_command.giltza_deny_open`
-now exist. Giltza preflights exactly that (`GET /api/services`) before
-creating, updating or confirming the automation as unchanged: on an HA
-with no such block yet, the sync fails with **`ha_rest_command_missing`** —
-the access itself is still saved, the console warning links to these
-instructions, and nothing is POSTed to HA. Add the block, reload/restart,
-then retry (the warning's **Retry automation** button) or simply save the
-access again.
+- 32 random bytes per (request, device), base64url; only the SHA-256
+  hash is stored. The plaintext exists only inside that device's
+  notification URI — it is never returned to the guest client, logged,
+  or included in any API response.
+- A token authorizes exactly one decision for that one request via that
+  one device: the hash is verified (constant-time) against the
+  `(request_id, notify_service)` row, the request must still be
+  pending, and the **first decision wins** — once another device (or the
+  console) has decided, every remaining device token for that request
+  authorizes nothing and executes nothing again. Admin-session decisions
+  keep their previous idempotent replay; token decisions do not replay.
+- Expiry is the request's own: every device token dies at the request's
+  `expiresAt` (created + 5 minutes, rejected at/after that instant).
+  Tokens have no independent TTL. The approval page switches to an
+  expired state at that instant instead of keeping usable buttons.
+- Wrong, expired, used, cross-device or cross-request tokens all get
+  the same generic `403 approval_link_invalid` ("Invalid or expired
+  approval link") with no guest/entity details — approval-info behaves
+  the same way, so probing reveals nothing.
+- Treat a notification link like a credential until it expires: anyone
+  holding it can decide that one request (once) from the approval page
+  until the 5-minute expiry. The page is public (no login) by design —
+  the token is the credential.
 
-**Managed creation (recommended).** Saving an access with **Request
-opening from the administrator** switched on — creating or editing it,
-including changing the selected notification devices — automatically
-creates/updates the automation: after the save succeeds, Giltza uses the
-already configured HA URL/token server-side to sync one automation with
-the fixed id **`giltza_open_approvals`**
-(`POST /api/config/automation/config/giltza_open_approvals`), alias
-`Giltza: open approvals` and the description marker
-`Managed by Giltza (giltza_open_approvals)`. There is no button to press
-in the normal path; the save itself must succeed even if the sync fails
-(the create/edit response carries the outcome as `approvalAutomation`).
-When the sync fails, the access modal **stays open** (the access itself
-is already saved) showing the warning with a **Retry automation**
-button and a **Copy automation** button that copies the manual-fallback
-bundle below — only the automation is pending, never the access. An
-explicit `POST /api/giltza/approval/ha-automation` remains only as that
-retry inside the failure warning.
-
-Before the first managed sync can succeed, add the **managed-flavour**
-`rest_command:` block to `configuration.yaml` once (with your Giltza
-public URL — it must be reachable **from HA**), then reload/restart HA:
-
-```yaml
-# configuration.yaml — managed-automation flavour (add once; reload REST commands or restart HA afterwards)
-rest_command:
-  giltza_approve_open:
-    url: "https://YOUR_GILTZA_PUBLIC_URL/api/giltza/open-requests/{{ request_id }}/approve"
-    method: "post"
-    headers:
-      Authorization: "{{ authorization }}"
-      Content-Type: "application/json"
-    payload: "{}"
-    content_type: "application/json"
-    timeout: 20
-  giltza_deny_open:
-    url: "https://YOUR_GILTZA_PUBLIC_URL/api/giltza/open-requests/{{ request_id }}/deny"
-    method: "post"
-    headers:
-      Authorization: "{{ authorization }}"
-      Content-Type: "application/json"
-    payload: "{}"
-    content_type: "application/json"
-    timeout: 20
-```
-
-- GET first, idempotently: no automation at that id → create it; ours
-  (marker present) already in the current `rest_command.*` shape with its
-  embedded callback secret still matching the stored hash → **left
-  unchanged** (not rewritten on every save); ours still carrying the old
-  broken `http_request` actions → recognised as legacy and **rewritten**
-  to the `rest_command.*` shape on the next sync (reusing the matching
-  secret) instead of being treated as unchanged; foreign/user content at
-  that id → refused (`409 ha_automation_conflict`), never overwritten.
-  Concurrent saves are serialized in-process, so duplicates cannot be
-  created. The status endpoint likewise never reports `ok` for a legacy
-  `http_request`-shaped automation.
-- **The configured Home Assistant token must be allowed to create
-  automations** (an administrator token). Permission failures map to
-  `ha_token_cannot_create_automation` (401/403 from HA); missing
-  `rest_command` actions map to `ha_rest_command_missing`; the console
-  shows the warning plus a link to these manual instructions **only**
-  when a sync actually failed for a genuinely-cannot-create reason
-  (permission, foreign-id conflict, missing rest_command block, or
-  unsupported endpoint) — never in the normal success/unchanged state,
-  and it disappears after a later save syncs successfully. Other
-  failures map to `ha_unreachable` / `ha_token_missing`. On a failed
-  save the access modal stays open with the warning, the **Retry
-  automation** button and a **Copy automation** button (which copies the
-  manual bundle below — two clearly separated blocks, with no real
-  credential — so you can paste them into HA yourself); the same
-  affordances appear in the Security warning surface and when reopening
-  an approval access whose last sync failed.
-- Credential (managed): creation generates a fresh secret scoped to
-  approve/deny only. Giltza stores only its SHA-256 hash (config
-  `approval_callback_secret_hash`); the plaintext is embedded **only in
-  the auto-created automation config Giltza writes into your own HA**
-  (the same trust domain that already holds the HA token), as the
-  `data.authorization` value (`Bearer …`) it passes to
-  `rest_command.giltza_*`, which the managed-flavour definition above
-  renders into the `Authorization` header via `"{{ authorization }}"`.
-  It is never returned by the API or shown in the UI. The automatic
-  sync does not rotate a matching secret; only the explicit retry
-  re-creates it. Anyone who can read that HA automation config can read
-  the secret, so protect HA admin access accordingly; the manual path
-  below (your own write token in HA `secrets.yaml`) is the alternative.
-- The callback URL now lives in the `rest_command:` block (templated
-  with the `{{ request_id }}` passed by the automation), not in the
-  automation config. If your Giltza public URL changes, edit the two
-  `url:` lines in `configuration.yaml` and reload/restart HA — no
-  automation rewrite is needed for that.
-
-**Manual fallback.** Register the phone as a Home Assistant Companion
-device first (Settings → Devices & services → Home Assistant Companion on
-the phone; the `notify.mobile_app_*` service appears). On Android the
-action buttons then work directly; on iOS, actionable notifications
-additionally require notification categories configured in the Companion
-app (see the HA Companion notification documentation for your app
-version). Then set the automation up yourself — the **Copy automation**
-button in the sync-failure warning copies exactly the two blocks below
-for you, clearly separated and labelled with where each goes:
-
-1. Put a Giltza **write-scope** API token into HA `secrets.yaml` (the
-   full header value, space included — never commit it):
-
-```yaml
-# secrets.yaml
-giltza_approval_auth: "Bearer gz_REPLACE_WITH_YOUR_WRITE_TOKEN"
-```
-
-2. Add the **manual-flavour** `rest_command:` block to `configuration.yaml`
-   (this is the only place the `!secret` reference belongs), then reload
-   the REST commands or restart HA and verify the two actions exist:
-
-```yaml
-# configuration.yaml — manual flavour (Authorization from the HA secret)
-rest_command:
-  giltza_approve_open:
-    url: "https://YOUR_GILTZA_PUBLIC_URL/api/giltza/open-requests/{{ request_id }}/approve"
-    method: "post"
-    headers:
-      Authorization: !secret giltza_approval_auth
-      Content-Type: "application/json"
-    payload: "{}"
-    content_type: "application/json"
-    timeout: 20
-  giltza_deny_open:
-    url: "https://YOUR_GILTZA_PUBLIC_URL/api/giltza/open-requests/{{ request_id }}/deny"
-    method: "post"
-    headers:
-      Authorization: !secret giltza_approval_auth
-      Content-Type: "application/json"
-    payload: "{}"
-    content_type: "application/json"
-    timeout: 20
-```
-
-3. Add the automation below to your HA automations — via the UI editor
-   (Settings → Automations & scenes) paste/create it there. This block
-   contains **no `!secret` and no credential at all** (the HA UI editor
-   rejects `!secret` tags inside `automations.yaml`, which is why the
-   Authorization header lives in the `configuration.yaml` block above);
-   it only calls the two `rest_command` actions with the request id from
-   the notification event tag:
-
-```yaml
-# automations.yaml / UI editor — manual copy (no secrets in this block)
-- id: "giltza_open_approvals"
-  alias: "Giltza: open approvals"
-  description: "Manual copy of the Giltza-managed automation"
-  triggers:
-    - trigger: "event"
-      event_type: "mobile_app_notification_action"
-      event_data:
-        action: "giltza_approve_open"
-    - trigger: "event"
-      event_type: "mobile_app_notification_action"
-      event_data:
-        action: "giltza_deny_open"
-  conditions: []
-  actions:
-    - choose:
-        - conditions:
-            - condition: "template"
-              value_template: "{{ trigger.event.data.action == 'giltza_approve_open' }}"
-          sequence:
-            - action: "rest_command.giltza_approve_open"
-              data:
-                request_id: "{{ trigger.event.data.tag }}"
-        - conditions:
-            - condition: "template"
-              value_template: "{{ trigger.event.data.action == 'giltza_deny_open' }}"
-          sequence:
-            - action: "rest_command.giltza_deny_open"
-              data:
-                request_id: "{{ trigger.event.data.tag }}"
-  mode: "single"
-```
-
-Credential (manual): the **automation block embeds no credential**; the
-`configuration.yaml` `rest_command:` block references the HA secret
-`giltza_approval_auth`, which holds your **write-scope** Giltza API token
-(`"Bearer gz_…"`). That is the alternative to the managed path's dedicated
-callback secret, which is embedded only in the auto-created automation.
-The two flavours share the `rest_command.giltza_approve_open` /
-`giltza_deny_open` names but have different definitions — install the
-flavour matching how your automation was created, and if you switch from
-manual to managed (or back), swap the block accordingly and reload/restart
-HA. `YOUR_GILTZA_PUBLIC_URL` must be reachable **from HA**. The
-notification `tag` Giltza sends is the numeric request id: the automation
-passes it as `request_id`, and the `rest_command` templates interpolate it
-into the callback URL.
+Upgrading from the automation-based approval flow: notifications no
+longer send the old `giltza_approve_open`/`giltza_deny_open` event
+actions, so any `giltza_open_approvals` automation (or manual copy) you
+created in Home Assistant earlier is now inert — Giltza never reads or
+edits it, and you can simply delete it in HA. `rest_command` blocks you
+added for those callbacks are likewise no longer needed for approvals.
+**Do not** file a separate `automations-giltza.yaml` include for
+approvals anymore; there is nothing to include.
 
 ## Telegram migration note (v1.2)
 
