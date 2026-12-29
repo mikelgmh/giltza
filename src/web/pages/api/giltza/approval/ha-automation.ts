@@ -5,8 +5,11 @@ import { getEffectiveConfig } from "@/shared/setup";
 import {
   createOrUpdateApprovalAutomation,
   getApprovalAutomationState,
+  getApprovalAutomationSyncState,
+  recordApprovalAutomationSync,
   hasApprovalCallbackSecret,
   HaAutomationError,
+  APPROVAL_AUTOMATION_WARNING_CODES,
   APPROVAL_AUTOMATION_ID,
 } from "@/shared/ha-automation";
 
@@ -17,20 +20,40 @@ async function requireAdmin(request: Request, cookies: any, clientAddress?: stri
   return null;
 }
 
-function automationBody(state: { exists: boolean; managed: boolean; haReachable: boolean }, callbackSecretSet: boolean) {
+function automationBody(
+  state: { exists: boolean; managed: boolean; haReachable: boolean },
+  callbackSecretSet: boolean,
+  sync: { status: string; code: string | null; warning: boolean },
+) {
   return {
     automationId: APPROVAL_AUTOMATION_ID,
     exists: state.exists,
     managed: state.managed,
     haReachable: state.haReachable,
     callbackSecretSet,
+    // Last automatic save-sync outcome (persisted): the console warning
+    // shows only when this failed for a genuinely-cannot-create reason.
+    automationSync: syncBody(sync),
+  };
+}
+
+function syncBody(sync: { status: string; code: string | null; warning: boolean }) {
+  return {
+    status: sync.status,
+    automationId: APPROVAL_AUTOMATION_ID,
+    ...(sync.code ? { code: sync.code } : {}),
+    warning: sync.warning,
   };
 }
 
 /**
  * Admin-session only. GET: does our managed automation exist (and does a
- * callback secret hash exist)? POST: deliberately create/update it in HA
- * (explicit console button — never a side effect of saving a guest).
+ * callback secret hash exist), plus the persisted outcome of the last
+ * automatic save-sync (`automationSync`, warning only for
+ * genuinely-cannot-create failures). POST: explicit retry used only
+ * inside the console failure warning — the normal path creates/updates
+ * the automation automatically when an approval guest is saved (see
+ * `syncApprovalAutomationOnSave`).
  * Body: `{ giltzaBaseUrl?: string }` — base HA can reach Giltza at
  * (defaults to the configured public URL, else the request origin);
  * validated as a bare http(s) origin. Error codes:
@@ -44,7 +67,7 @@ export const GET: APIRoute = async ({ request, cookies, clientAddress }) => {
   if (denied) return denied;
   const { url, token } = await resolveHaConfig();
   const state = await getApprovalAutomationState(url, token);
-  return json(automationBody(state, await hasApprovalCallbackSecret()));
+  return json(automationBody(state, await hasApprovalCallbackSecret(), await getApprovalAutomationSyncState()));
 };
 
 export const POST: APIRoute = async ({ request, cookies, clientAddress }) => {
@@ -91,11 +114,30 @@ export const POST: APIRoute = async ({ request, cookies, clientAddress }) => {
   const { url, token } = await resolveHaConfig();
   try {
     const result = await createOrUpdateApprovalAutomation({ haUrl: url, haToken: token, giltzaBaseUrl });
+    await recordApprovalAutomationSync({
+      status: result.created ? "created" : "updated",
+      automationId: result.automationId,
+      warning: false,
+    });
     return json({ automationId: result.automationId, created: result.created, updated: result.updated }, 201);
   } catch (e) {
     if (e instanceof HaAutomationError) {
+      await recordApprovalAutomationSync({
+        status: "failed",
+        automationId: APPROVAL_AUTOMATION_ID,
+        code: e.code,
+        error: e.message,
+        warning: APPROVAL_AUTOMATION_WARNING_CODES.has(e.code),
+      });
       return json({ error: e.message, code: e.code }, e.status);
     }
+    await recordApprovalAutomationSync({
+      status: "failed",
+      automationId: APPROVAL_AUTOMATION_ID,
+      code: "ha_automation_unsupported",
+      error: "Home Assistant automation could not be created",
+      warning: true,
+    });
     return json({ error: "Home Assistant automation could not be created", code: "ha_automation_unsupported" }, 502);
   }
 };

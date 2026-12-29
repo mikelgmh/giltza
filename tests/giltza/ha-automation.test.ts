@@ -3,9 +3,12 @@ import { setConfig, getConfig } from "@/db/config";
 import {
   APPROVAL_AUTOMATION_ID,
   APPROVAL_AUTOMATION_MARKER,
+  APPROVAL_AUTOMATION_SYNC_CONFIG_KEY,
   buildApprovalAutomationConfig,
   createOrUpdateApprovalAutomation,
   getApprovalAutomationState,
+  getApprovalAutomationSyncState,
+  syncApprovalAutomationOnSave,
   isManagedApprovalAutomation,
   HaAutomationError,
 } from "@/shared/ha-automation";
@@ -43,6 +46,7 @@ function mockFetch(handler: (call: CapturedCall) => Promise<Response> | Response
 
 afterAll(async () => {
   await setConfig(APPROVAL_CALLBACK_SECRET_CONFIG_KEY, "").catch(() => {});
+  await setConfig(APPROVAL_AUTOMATION_SYNC_CONFIG_KEY, "").catch(() => {});
 });
 
 describe("buildApprovalAutomationConfig", () => {
@@ -157,5 +161,103 @@ describe("createOrUpdateApprovalAutomation (mocked HA)", () => {
       throw new Error("down");
     }) as any);
     expect(down.haReachable).toBe(false);
+  });
+});
+
+describe("syncApprovalAutomationOnSave (automatic, idempotent)", () => {
+  // Stateful fake HA: GET returns whatever the last POST stored (or 404).
+  function statefulHa(calls: CapturedCall[], stored: { config: any }) {
+    return mockFetch((call) => {
+      if (call.method === "GET") {
+        return stored.config
+          ? new Response(JSON.stringify(stored.config), { status: 200 })
+          : new Response("{}", { status: 404 });
+      }
+      stored.config = call.body;
+      return new Response("{}", { status: 200 });
+    }, calls);
+  }
+
+  test("absent -> created; second sync with matching secret+base -> unchanged (GET only, no rewrite)", async () => {
+    await setConfig(APPROVAL_CALLBACK_SECRET_CONFIG_KEY, "");
+    await setConfig(APPROVAL_AUTOMATION_SYNC_CONFIG_KEY, "");
+    const calls: CapturedCall[] = [];
+    const stored: { config: any } = { config: null };
+    const fetchFn = statefulHa(calls, stored);
+    const opts = { haUrl: HA, haToken: "t", giltzaBaseUrl: "https://doors.example.com", fetchFn };
+
+    const first = await syncApprovalAutomationOnSave(opts);
+    expect(first).toMatchObject({ status: "created", automationId: APPROVAL_AUTOMATION_ID, warning: false });
+    expect(calls.filter((c) => c.method === "POST")).toHaveLength(1);
+
+    calls.length = 0;
+    const second = await syncApprovalAutomationOnSave(opts);
+    expect(second).toMatchObject({ status: "unchanged", warning: false });
+    expect(calls.filter((c) => c.method === "POST")).toHaveLength(0);
+    expect(await getApprovalAutomationSyncState()).toEqual({ status: "ok", code: null, warning: false });
+  });
+
+  test("base URL moved -> updated reusing the SAME secret (no rotation)", async () => {
+    const calls: CapturedCall[] = [];
+    const stored: { config: any } = { config: null };
+    const fetchFn = statefulHa(calls, stored);
+    await syncApprovalAutomationOnSave({ haUrl: HA, haToken: "t", giltzaBaseUrl: "https://old.example.com", fetchFn });
+    const firstSecret = calls.find((c) => c.method === "POST")!.body.actions[0].choose[0].sequence[0].headers.Authorization;
+    calls.length = 0;
+    const moved = await syncApprovalAutomationOnSave({
+      haUrl: HA,
+      haToken: "t",
+      giltzaBaseUrl: "https://new.example.com",
+      fetchFn,
+    });
+    expect(moved).toMatchObject({ status: "updated", warning: false });
+    const posts = calls.filter((c) => c.method === "POST");
+    expect(posts).toHaveLength(1);
+    expect(posts[0].body.actions[0].choose[0].sequence[0].headers.Authorization).toBe(firstSecret);
+    expect(posts[0].body.actions[0].choose[0].sequence[0].url).toContain("https://new.example.com/");
+  });
+
+  test("foreign automation at our id -> failed ha_automation_conflict with warning, never POSTs", async () => {
+    await setConfig(APPROVAL_AUTOMATION_SYNC_CONFIG_KEY, "");
+    const calls: CapturedCall[] = [];
+    const foreign = { id: APPROVAL_AUTOMATION_ID, alias: "Mine", description: "hand made", triggers: [], actions: [] };
+    const fetchFn = mockFetch(() => new Response(JSON.stringify(foreign), { status: 200 }), calls);
+    const result = await syncApprovalAutomationOnSave({ haUrl: HA, haToken: "t", giltzaBaseUrl: "https://d.example", fetchFn });
+    expect(result).toMatchObject({ status: "failed", code: "ha_automation_conflict", warning: true });
+    expect(calls.every((c) => c.method === "GET")).toBe(true);
+    expect(await getApprovalAutomationSyncState()).toEqual({
+      status: "failed",
+      code: "ha_automation_conflict",
+      warning: true,
+    });
+  });
+
+  test("HA 403 -> failed ha_token_cannot_create_automation with warning; missing token -> failed without warning; no base -> skipped without fetch", async () => {
+    const forbidden = mockFetch(() => new Response("no", { status: 403 }), []);
+    const denied = await syncApprovalAutomationOnSave({ haUrl: HA, haToken: "t", giltzaBaseUrl: "https://d.example", fetchFn: forbidden });
+    expect(denied).toMatchObject({ status: "failed", code: "ha_token_cannot_create_automation", warning: true });
+
+    const missing = await syncApprovalAutomationOnSave({ haUrl: "", haToken: "", giltzaBaseUrl: "https://d.example", fetchFn: forbidden });
+    expect(missing).toMatchObject({ status: "failed", code: "ha_token_missing", warning: false });
+
+    let fetched = 0;
+    const counting = (async () => {
+      fetched++;
+      return new Response("{}", { status: 200 });
+    }) as any;
+    const skipped = await syncApprovalAutomationOnSave({ haUrl: HA, haToken: "t", giltzaBaseUrl: "", fetchFn: counting });
+    expect(skipped).toMatchObject({ status: "skipped", warning: false });
+    expect(fetched).toBe(0);
+  });
+
+  test("concurrent syncs serialize: two saves racing an absent automation create it exactly once", async () => {
+    await setConfig(APPROVAL_CALLBACK_SECRET_CONFIG_KEY, "");
+    const calls: CapturedCall[] = [];
+    const stored: { config: any } = { config: null };
+    const fetchFn = statefulHa(calls, stored);
+    const opts = { haUrl: HA, haToken: "t", giltzaBaseUrl: "https://doors.example.com", fetchFn };
+    const [a, b] = await Promise.all([syncApprovalAutomationOnSave(opts), syncApprovalAutomationOnSave(opts)]);
+    expect([a.status, b.status].sort()).toEqual(["created", "unchanged"]);
+    expect(calls.filter((c) => c.method === "POST")).toHaveLength(1);
   });
 });
