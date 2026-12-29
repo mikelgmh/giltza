@@ -5,9 +5,11 @@ import AccessConsole from "../../web/components/AccessConsole.vue";
 // Demo landing/console entry (NOT the production index.astro inline
 // script): the same AccessConsole island serves the saved-access guest
 // landing when signed out and the admin console when the demo session
-// flag is set (mocked /api/giltza/auth/status).
+// flag is set (mocked /api/giltza/auth/status). The demo login prefill
+// is installed here too, so the login inputs are filled if the gate
+// ever renders at this route; signed out today it shows the guest home.
 ---
 
-<DemoLayout>
+<DemoLayout prefillLoginCredentials={true}>
   <AccessConsole client:load />
 </DemoLayout>

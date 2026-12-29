@@ -8,7 +8,8 @@ const {
   lang = "es",
   manifestHref,
   showCredentials = false,
-} = Astro.props as { lang?: string; manifestHref?: string; showCredentials?: boolean };
+  prefillLoginCredentials = false,
+} = Astro.props as { lang?: string; manifestHref?: string; showCredentials?: boolean; prefillLoginCredentials?: boolean };
 // Normalize BASE_URL to exactly one trailing slash so concatenations
 // can never produce paths like /giltzamanifest... regardless of how the
 // base is configured.
@@ -66,6 +67,12 @@ const copy = {
       import { installDemoMock } from "../lib/mock";
       installDemoMock();
     </script>
+    {prefillLoginCredentials && (
+      <script>
+        import { installDemoLoginPrefill } from "../lib/prefill-login";
+        installDemoLoginPrefill();
+      </script>
+    )}
     <script is:inline>
       document.addEventListener("click", function (event) {
         var target = event.target;
