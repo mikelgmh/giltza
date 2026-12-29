@@ -109,6 +109,19 @@ function clearPasskeyLinkedHere(): void {
     /* storage unavailable: nothing to clear */
   }
 }
+
+/** Reconcile the persisted passkey-linked flag against a fresh access
+ *  payload: the flag only stays valid while the server still reports a
+ *  passkey access with an enrolled credential. When the credential is gone
+ *  (admin unlink/revoke) or passkey mode is off, forget the local link so
+ *  the enroll/bind card comes back instead of dead doors; never resurrect
+ *  a cleared flag from a payload. Runs on every successful access fetch
+ *  (initial load, retry, silent refresh, post-link refetch). */
+function reconcilePasskeyLinkedHere(payload: AccessInfo): void {
+  const stillLinkedHere =
+    Boolean(payload.requirePasskey) && payload.passkeyEnrolled === true;
+  if (!stillLinkedHere && passkeyLinkedHere.value) clearPasskeyLinkedHere();
+}
 const linkError = ref("");
 const passwordInvalid = ref(false);
 const multiPassword = ref("");
@@ -388,6 +401,7 @@ async function fetchAccessOnce(slug: string, key: string): Promise<void> {
   }
   if (!res.ok) throw codedError(await res.text().catch(() => ""), `HTTP ${res.status}`, res.status);
   info.value = (await res.json()) as AccessInfo;
+  reconcilePasskeyLinkedHere(info.value);
   // A successful (re)load clears the not-found and load-error states.
   notFound.value = false;
   loadError.value = "";
