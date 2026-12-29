@@ -1,3 +1,10 @@
+# [2.40.0](https://github.com/mikelgmh/giltza/compare/v2.39.2...v2.40.0) (2026-12-29)
+
+
+### Features
+
+* **approval:** per-device approval tokens and public approval page ([bf7dcfa](https://github.com/mikelgmh/giltza/commit/bf7dcfa1e99798b0441413ccd4db92fb88bec1b3))
+
 ## [2.39.2](https://github.com/mikelgmh/giltza/compare/v2.39.1...v2.39.2) (2026-12-29)
 
 
