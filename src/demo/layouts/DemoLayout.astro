@@ -1,0 +1,99 @@
+---
+import "../../web/styles/giltza.css";
+
+// Demo layout (static): mirrors the production head but with /giltza
+// prefixed assets, a visible DEMO banner, and the mock fetch interceptor
+// installed from a head script before any Vue island hydrates.
+const {
+  lang = "es",
+  manifestHref,
+  showCredentials = false,
+} = Astro.props as { lang?: string; manifestHref?: string; showCredentials?: boolean };
+const baseUrl = import.meta.env.BASE_URL; // "/giltza/"
+const manifest = manifestHref ?? `${baseUrl}manifest.webmanifest`;
+const copy = {
+  es: {
+    title: "Giltza — accesos para tu casa (DEMO)",
+    description: "Demo estática de Giltza: datos ficticios y API simulada en el navegador.",
+    banner: "DEMO — datos ficticios · la API está simulada en tu navegador, no se guarda nada en un servidor",
+    reset: "Reset demo data",
+    creds: "Usuario demo: demo-admin · Contraseña demo: DemoAdmin1!",
+    ana: "Puerta invitada: Ana DEMO",
+    nadia: "Puerta invitada: Nadia DEMO",
+  },
+  en: {
+    title: "Giltza — guest access for your home (DEMO)",
+    description: "Static Giltza demo: fictional data and a browser-simulated API.",
+    banner: "DEMO — fictional data · the API is simulated in your browser, nothing is stored on a server",
+    reset: "Reset demo data",
+    creds: "Demo user: demo-admin · Demo password: DemoAdmin1!",
+    ana: "Guest pass: Ana DEMO",
+    nadia: "Guest pass: Nadia DEMO",
+  },
+}[lang] ?? {
+  title: "Giltza — accesos para tu casa (DEMO)",
+  description: "Demo estática de Giltza: datos ficticios y API simulada en el navegador.",
+  banner: "DEMO — datos ficticios · la API está simulada en tu navegador, no se guarda nada en un servidor",
+  reset: "Reset demo data",
+  creds: "Usuario demo: demo-admin · Contraseña demo: DemoAdmin1!",
+  ana: "Puerta invitada: Ana DEMO",
+  nadia: "Puerta invitada: Nadia DEMO",
+};
+---
+
+<!doctype html>
+<html lang={lang}>
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <base href="/giltza/" />
+    <title>{copy.title}</title>
+    <meta name="description" content={copy.description} />
+    <link rel="icon" type="image/svg+xml" href={`${baseUrl}giltza.svg`} />
+    <link rel="manifest" href={manifest} />
+    <meta name="theme-color" content="#171717" />
+    <link rel="apple-touch-icon" sizes="180x180" href={`${baseUrl}apple-icon-180.png`} />
+    <meta name="apple-mobile-web-app-title" content="Giltza" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <script>
+      import { installDemoMock } from "../lib/mock";
+      installDemoMock();
+    </script>
+    <script is:inline>
+      document.addEventListener("click", function (event) {
+        var target = event.target;
+        if (!target || target.id !== "giltza-demo-reset") return;
+        try {
+          var keys = [];
+          for (var i = 0; i < localStorage.length; i++) {
+            var k = localStorage.key(i);
+            if (k && (k.indexOf("giltza.demo.") === 0 || k.indexOf("giltza.device.") === 0 || k.indexOf("giltza.passkey.") === 0 || k.indexOf("giltza.pwa.") === 0)) {
+              keys.push(k);
+            }
+          }
+          keys.forEach(function (k) { localStorage.removeItem(k); });
+        } catch (e) {}
+        window.location.reload();
+      });
+    </script>
+  </head>
+  <body>
+    <div
+      id="giltza-demo-banner"
+      class="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-amber-300 bg-amber-100 px-4 py-2 text-xs font-medium text-amber-900 dark:border-amber-700 dark:bg-amber-950 dark:text-amber-200"
+      role="note"
+    >
+      <span class="rounded bg-amber-500 px-1.5 py-0.5 font-bold tracking-wide text-white">DEMO</span>
+      <span>{copy.banner}</span>
+      {showCredentials && <span class="font-semibold">{copy.creds}</span>}
+      <span class="ms-auto inline-flex flex-wrap items-center gap-x-3 gap-y-1">
+        <a class="underline" href="/giltza/guest/ana-demo-00112233445566778899aabbccddeeff/">{copy.ana}</a>
+        <a class="underline" href="/giltza/guest/nadia-demo-55556666777788889999aaaabbbbcccc/">{copy.nadia}</a>
+        <button id="giltza-demo-reset" type="button" class="rounded border border-current px-2 py-0.5 font-semibold">{copy.reset}</button>
+      </span>
+    </div>
+    <slot />
+  </body>
+</html>

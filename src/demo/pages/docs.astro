@@ -1,0 +1,28 @@
+---
+import DemoLayout from "../layouts/DemoLayout.astro";
+
+// Minimal demo docs stub (no Scalar bundle in the static demo): explains
+// what is simulated and where the machine-readable demo OpenAPI lives.
+---
+
+<DemoLayout>
+  <main class="mx-auto grid w-full max-w-3xl gap-4 px-4 pt-8 pb-12">
+    <h1 class="m-0 text-2xl font-semibold tracking-tight">Giltza API — demo</h1>
+    <p class="m-0 text-sm text-muted-foreground">
+      Esta página de documentación es un resumen estático de la demo. La referencia Scalar de producción no se
+      incluye en la build estática. Las llamadas API (/api/giltza/**, /api/v1/** y /mcp) están simuladas en el
+      navegador por el interceptor de la demo: los datos viven en localStorage y se resetean con el botón
+      «Reset demo data» del banner.
+    </p>
+    <ul class="grid gap-2 text-sm">
+      <li>Panel de administración demo: <a class="underline" href="/giltza/login">/login</a> (demo-admin / DemoAdmin1!)</li>
+      <li>Puerta de invitada (feliz): <a class="underline" href="/giltza/guest/ana-demo-00112233445566778899aabbccddeeff/">Ana DEMO</a></li>
+      <li>Puerta multi-dispositivo: <a class="underline" href="/giltza/guest/nadia-demo-55556666777788889999aaaabbbbcccc/">Nadia DEMO</a> (contraseña de visita: DemoVisita1!)</li>
+      <li>OpenAPI de la demo: <code>GET /giltza/api/v1/openapi.json</code> (respuesta simulada por el interceptor)</li>
+      <li>Token API de lectura sembrado: <code>gz_DEMOtokenDEMOtokenDEMOtokenDEMOtokenDEMO123</code></li>
+    </ul>
+    <p class="m-0 text-sm">
+      <a class="font-medium underline" href="/giltza/">Volver al inicio de la demo</a>
+    </p>
+  </main>
+</DemoLayout>

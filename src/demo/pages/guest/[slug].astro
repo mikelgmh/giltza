@@ -1,0 +1,17 @@
+---
+import DemoLayout from "../../layouts/DemoLayout.astro";
+import GuestView from "../../../web/components/GuestView.vue";
+
+export function getStaticPaths() {
+  return [
+    { params: { slug: "ana-demo-00112233445566778899aabbccddeeff" } },
+    { params: { slug: "nadia-demo-55556666777788889999aaaabbbbcccc" } },
+  ];
+}
+
+const { slug } = Astro.params;
+---
+
+<DemoLayout manifestHref={`/giltza/guest/${slug ?? ""}/manifest.webmanifest`}>
+  <GuestView client:load slug={slug ?? ""} />
+</DemoLayout>

@@ -1,0 +1,37 @@
+---
+import DemoLayout from "../layouts/DemoLayout.astro";
+import GuestShell from "../components/GuestShell.vue";
+
+// Static-host fallback: only act as the guest shell when the path really
+// is /giltza/guest/<slug> (curated slugs have their own static pages; any
+// other single segment lands here). Everything else shows a demo home
+// link instead of mounting the guest view.
+---
+
+<DemoLayout>
+  <div id="demo-guest-shell" hidden>
+    <GuestShell client:load />
+  </div>
+  <main id="demo-not-guest" class="mx-auto grid w-full max-w-md gap-4 px-4 pt-10 pb-10">
+    <h1 class="m-0 text-2xl font-semibold tracking-tight">Giltza <span class="text-primary">.</span></h1>
+    <p class="m-0 text-sm text-muted-foreground">
+      La página que buscas no existe en esta demo. Los accesos de invitada disponibles son
+      <a class="underline" href="/giltza/guest/ana-demo-00112233445566778899aabbccddeeff/">Ana DEMO</a> y
+      <a class="underline" href="/giltza/guest/nadia-demo-55556666777788889999aaaabbbbcccc/">Nadia DEMO</a>.
+    </p>
+    <p class="m-0 text-sm">
+      <a class="font-medium underline" href="/giltza/">Ir al inicio de la demo</a>
+    </p>
+  </main>
+  <script is:inline>
+    (function () {
+      var slugMatch = /^\/giltza\/guest\/([^/]+)\/?$/.exec(window.location.pathname);
+      var shell = document.getElementById("demo-guest-shell");
+      var fallback = document.getElementById("demo-not-guest");
+      if (slugMatch && shell) {
+        shell.hidden = false;
+        if (fallback) fallback.hidden = true;
+      }
+    })();
+  </script>
+</DemoLayout>

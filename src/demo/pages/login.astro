@@ -1,0 +1,13 @@
+---
+import DemoLayout from "../layouts/DemoLayout.astro";
+import AccessConsole from "../../web/components/AccessConsole.vue";
+
+// Demo sign-in: same login entry as production, with the fake demo
+// credentials shown in the DEMO banner (demo-admin / DemoAdmin1!). A
+// successful sign-in hands over to the console route (/giltza/) exactly
+// like production.
+---
+
+<DemoLayout showCredentials={true}>
+  <AccessConsole client:load entry="login" />
+</DemoLayout>

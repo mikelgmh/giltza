@@ -14,6 +14,8 @@
     "dev:seed": "bun scripts/dev-seed.ts",
     "dev:cron": "bun --watch src/cron.ts",
     "build:web": "bunx --bun astro build",
+    "build:demo": "bunx --bun astro build --config astro.config.demo.ts",
+    "preview:demo": "bunx --bun astro preview --config astro.config.demo.ts",
     "test": "bun test",
     "test:e2e": "playwright test",
     "db:generate": "drizzle-kit generate",
