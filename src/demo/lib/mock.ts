@@ -976,13 +976,19 @@ function openRequestsRouter(ctx: Ctx, seg: string[]): Response | null {
       const tok = approvalTokensPlain[service] ?? "";
       const device = encodeURIComponent(service);
       const mobile = /^notify\/mobile_app_/i.test(service);
+      // Demo parity with production: iOS-named targets get OPEN buttons,
+      // others URI; body tap always carries url (iOS) + clickAction
+      // (Android) with this device's fragment token and no intent.
+      const iosNamed = /(?:^|_)(iphone\d*|ipad\d*|ios|macos|macbook\w*|imac\w*|macmini\w*|mac)(?:_|$)/i.test(service);
+      const buttonAction = iosNamed ? "OPEN" : "URI";
       const actions =
         mobile && tok
           ? [
-              { action: "URI", title: "Approve", uri: `${page}#token=${tok}&intent=approve&device=${device}`, activationMode: "foreground" },
-              { action: "URI", title: "Deny", uri: `${page}#token=${tok}&intent=deny&device=${device}`, activationMode: "foreground", destructive: true },
+              { action: buttonAction, title: "Approve", uri: `${page}#token=${tok}&intent=approve&device=${device}`, activationMode: "foreground" },
+              { action: buttonAction, title: "Deny", uri: `${page}#token=${tok}&intent=deny&device=${device}`, activationMode: "foreground", destructive: true },
             ]
           : undefined;
+      const bodyUrl = mobile && tok ? `${page}#token=${tok}&device=${device}` : undefined;
       store.notifications.push({
         id: store.nextNotificationId++,
         requestId: rec.id,
@@ -991,6 +997,8 @@ function openRequestsRouter(ctx: Ctx, seg: string[]): Response | null {
         message: `${entityId} · solicitud #${rec.id} · ${guest.name} (${slug})`,
         createdAt: fmtDb(new Date()),
         actions,
+        url: bodyUrl,
+        clickAction: bodyUrl,
         approvalUri: actions?.[0]?.uri,
       });
     }

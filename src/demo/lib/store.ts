@@ -124,6 +124,9 @@ export interface DemoNotification {
   createdAt: string;
   /** URI actions as sent to a mobile_app device (demo parity payload). */
   actions?: Array<{ action: string; title: string; uri?: string; activationMode?: string; destructive?: boolean }>;
+  /** Body-tap URLs as sent to a mobile_app device (iOS `url` / Android `clickAction`). */
+  url?: string;
+  clickAction?: string;
   /** Captured approve-button URI (demo smoke entry point). */
   approvalUri?: string;
 }
