@@ -1,3 +1,10 @@
+# [2.37.0](https://github.com/mikelgmh/giltza/compare/v2.36.0...v2.37.0) (2026-12-29)
+
+
+### Features
+
+* **demo:** prefill demo login credentials ([2672b42](https://github.com/mikelgmh/giltza/commit/2672b428bc135833656ae3570c22621dc87da5fb))
+
 # [2.36.0](https://github.com/mikelgmh/giltza/compare/v2.35.1...v2.36.0) (2026-12-29)
 
 
