@@ -1,3 +1,22 @@
+# [2.36.0](https://github.com/mikelgmh/giltza/compare/v2.35.1...v2.36.0) (2026-12-29)
+
+
+### Bug Fixes
+
+* **ci:** pin bun 1.5.0 and add github-pages environment (B1) ([5cfd5a3](https://github.com/mikelgmh/giltza/commit/5cfd5a34d281967a868b6636b637f02e55f0faa3))
+* **demo:** block unparseable URLs and persist created demo credentials (B3, I1) ([5c3ed85](https://github.com/mikelgmh/giltza/commit/5c3ed859d226be994f825151d064269da58e21b1))
+* **demo:** exclude the static demo from search indexing (M1) ([c0f614c](https://github.com/mikelgmh/giltza/commit/c0f614c3b8ddf7f85650b61edaf5a2311cdb5202))
+* **demo:** give the demo its own PWA manifest and normalize BASE_URL (B2) ([038d332](https://github.com/mikelgmh/giltza/commit/038d3322eed9b08e47ba78cec202404c4f95df7b))
+* **demo:** prefix prerendered logo URLs via BASE_URL fallback shim ([be77ef1](https://github.com/mikelgmh/giltza/commit/be77ef1eae519db8937f8524abca9279c6382c22))
+* **demo:** set 404-shell slug on mount to keep hydration clean ([5765578](https://github.com/mikelgmh/giltza/commit/5765578f6c41509733e178edc87bd359020168ef))
+* **demo:** skip-link first, passing badge contrast and banner lang (A1, A3, B1) ([73530dd](https://github.com/mikelgmh/giltza/commit/73530ddb7e509c01bbebae73a8a67ac6d8818a91)), closes [#main-content](https://github.com/mikelgmh/giltza/issues/main-content) [section#main-content](https://github.com/section/issues/main-content)
+
+
+### Features
+
+* **demo:** in-browser mock API interceptor with seeded fixtures ([2d6729c](https://github.com/mikelgmh/giltza/commit/2d6729cf003087528088de936442c3953a87586c))
+* **demo:** static GitHub Pages config, layout and page wrappers ([4be3d94](https://github.com/mikelgmh/giltza/commit/4be3d94e200fb83f5386af6989f6c34cf1f21081))
+
 ## [2.35.1](https://github.com/mikelgmh/giltza/compare/v2.35.0...v2.35.1) (2026-12-29)
 
 
