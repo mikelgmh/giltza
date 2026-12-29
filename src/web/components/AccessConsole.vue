@@ -5550,12 +5550,13 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
                     </span>
                   </div>
                   <div class="flex items-center justify-between gap-4 text-sm font-medium">
-                    <span class="grid gap-0.5">{{ t("c.form.approvalLabel") }}<span class="text-xs font-normal text-muted-foreground">{{ t("c.form.approvalHint") }}</span></span>
+                    <span>{{ t("c.form.approvalLabel") }}</span>
                     <span class="flex shrink-0 flex-col items-end gap-1">
                       <Switch v-model="requireApproval" :aria-label="t('c.form.approvalLabel')" @update:model-value="onApprovalToggle" />
                     </span>
                   </div>
                   <div v-if="requireApproval" class="grid gap-3">
+                    <p class="m-0 text-xs font-normal text-muted-foreground">{{ t("c.form.approvalHint") }}</p>
                     <label class="grid gap-1.5 text-sm font-medium"><span class="field-label">{{ t("c.form.approvalNotifyLabel") }}</span>
                       <select v-if="notifyServices.length > 0" id="guest-approval-notify" v-model="approvalNotifyService" class="h-10 w-full rounded-md border bg-background px-3 text-sm" :aria-label="t('c.form.approvalNotifyLabel')">
                         <option value="">{{ t("c.form.approvalNotifyDefault") }}</option>
