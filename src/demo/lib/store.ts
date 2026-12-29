@@ -51,6 +51,8 @@ export interface DemoGuest {
   allowMultiDevice: number;
   requirePasskey: boolean;
   requirePasskeyToOpen: boolean;
+  requireApproval: boolean;
+  approvalNotifyService: string | null;
   password: string | null;
   geoLat: number | null;
   geoLng: number | null;
@@ -110,6 +112,25 @@ export interface DemoIdempotency {
   createdAt: number;
 }
 
+export interface DemoOpenRequest {
+  id: number;
+  guestSlug: string;
+  entityId: string;
+  token: string;
+  deviceLabel: string | null;
+  ip: string;
+  geoLat: number | null;
+  geoLng: number | null;
+  geoAccuracy: number | null;
+  status: "pending" | "approved" | "denied" | "expired";
+  notifyService: string | null;
+  decidedBy: string | null;
+  result: { success: boolean; verified: boolean | null; verification: string | null; code: string } | null;
+  createdAt: string;
+  expiresAt: string;
+  decidedAt: string | null;
+}
+
 export interface DemoStore {
   version: 1;
   seededAt: string;
@@ -122,6 +143,7 @@ export interface DemoStore {
   activity: DemoActivity[];
   tokens: DemoToken[];
   idempotency: DemoIdempotency[];
+  openRequests: DemoOpenRequest[];
   setup: {
     haUrl: string;
     haTokenSet: boolean;
@@ -138,6 +160,7 @@ export interface DemoStore {
   nextTokenId: number;
   nextBindId: number;
   nextActivityId: number;
+  nextRequestId: number;
 }
 
 // ── date helpers (DB wall format "YYYY-MM-DD HH:MM:SS", local) ──
@@ -194,6 +217,8 @@ function seedStore(): DemoStore {
     allowMultiDevice: 0,
     requirePasskey: false,
     requirePasskeyToOpen: false,
+    requireApproval: false,
+    approvalNotifyService: null,
     password: null,
     geoLat: null,
     geoLng: null,
@@ -389,6 +414,7 @@ function seedStore(): DemoStore {
       },
     ],
     idempotency: [],
+    openRequests: [],
     setup: {
       haUrl: "https://ha-demo.invalid",
       haTokenSet: true,
@@ -405,6 +431,7 @@ function seedStore(): DemoStore {
     nextTokenId: 2,
     nextBindId: 2,
     nextActivityId: activity.length + 1,
+    nextRequestId: 1,
   };
 }
 
@@ -419,6 +446,12 @@ export function loadStore(): DemoStore {
     if (raw) {
       const parsed = JSON.parse(raw) as DemoStore;
       if (parsed && parsed.version === 1 && Array.isArray(parsed.guests)) {
+        if (!Array.isArray(parsed.openRequests)) parsed.openRequests = [];
+        if (typeof parsed.nextRequestId !== "number") parsed.nextRequestId = 1;
+        for (const g of parsed.guests) {
+          g.requireApproval = g.requireApproval === true;
+          g.approvalNotifyService = typeof g.approvalNotifyService === "string" && g.approvalNotifyService.trim() !== "" ? g.approvalNotifyService : null;
+        }
         cache = parsed;
         return cache;
       }
@@ -555,6 +588,8 @@ export function guestRow(g: DemoGuest) {
     allowMultiDevice: g.allowMultiDevice,
     requirePasskey: g.requirePasskey,
     requirePasskeyToOpen: g.requirePasskeyToOpen,
+    requireApproval: g.requireApproval,
+    approvalNotifyService: g.approvalNotifyService,
     hasPassword: g.password !== null,
     geoLat: g.geoLat,
     geoLng: g.geoLng,
@@ -651,6 +686,7 @@ export function accessPayload(store: DemoStore, g: DemoGuest, deviceKey: string)
     needsPassword: binds.length > 0 && allowMulti && hasPassword,
     requirePasskey: false,
     requirePasskeyToOpen: false,
+    requireApproval: g.requireApproval,
     passkeyEnrolled: false,
     passkeyCount: 0,
     linkable: binds.length === 0 ? true : allowMulti,

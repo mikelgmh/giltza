@@ -258,6 +258,13 @@ function createGuestCore(store: Store, body: any): Core<any> {
       resets[id] = v as string | null;
     }
   }
+  const requireApproval = body?.requireApproval === true;
+  let approvalNotifyService: string | null = null;
+  if (requireApproval && body?.approvalNotifyService !== undefined && body?.approvalNotifyService !== null && String(body.approvalNotifyService).trim() !== "") {
+    const raw = String(body.approvalNotifyService).trim();
+    if (!/^[a-z0-9_]+\/[a-z0-9_]+$/i.test(raw)) return fail(400, "approvalNotifyService must look like domain/service (e.g. notify/mobile_app_my_phone)", "invalid_body");
+    approvalNotifyService = raw.toLowerCase();
+  }
   const requirePasskey = body?.requirePasskey === true;
   if (requirePasskey) return fail(400, "Passkeys require an https public URL with a domain (not an IP or plain http)", "passkey_not_configured");
   const allowMulti = body?.allowMultiDevice === true;
@@ -297,6 +304,8 @@ function createGuestCore(store: Store, body: any): Core<any> {
     allowMultiDevice: allowMulti ? 1 : 0,
     requirePasskey: false,
     requirePasskeyToOpen: false,
+    requireApproval,
+    approvalNotifyService,
     password,
     geoLat,
     geoLng,
@@ -365,7 +374,7 @@ function updateGuestCore(store: Store, slug: string, body: any): Core<any> {
   if (!g) return fail(404, "Guest not found", "guest_not_found");
   if (!body || typeof body !== "object" || Array.isArray(body)) return fail(400, "Invalid JSON body", "invalid_body");
   const has = (k: string) => body[k] !== undefined;
-  if (!["name", "relation", "expiryPreset", "schedule", "entityIds", "entityLimits", "entityResets", "active", "allowMultiDevice", "requirePasskey", "requirePasskeyToOpen", "password"].some(has) && !(has("geoLat") || has("geoLng") || has("geoRadiusM"))) {
+  if (!["name", "relation", "expiryPreset", "schedule", "entityIds", "entityLimits", "entityResets", "active", "allowMultiDevice", "requirePasskey", "requirePasskeyToOpen", "requireApproval", "approvalNotifyService", "password"].some(has) && !(has("geoLat") || has("geoLng") || has("geoRadiusM"))) {
     return fail(400, "Nothing to update", "invalid_body");
   }
   if (has("requirePasskey") && body.requirePasskey === true) {
@@ -442,6 +451,21 @@ function updateGuestCore(store: Store, slug: string, body: any): Core<any> {
       if (body.entityResets && gr.entityId in newResets) gr.resetPolicy = newResets[gr.entityId] ?? null;
     }
   }
+  if (has("requireApproval")) {
+    if (typeof body.requireApproval !== "boolean") return fail(400, "requireApproval must be boolean", "invalid_body");
+    g.requireApproval = body.requireApproval;
+    if (!body.requireApproval) g.approvalNotifyService = null;
+  }
+  if (has("approvalNotifyService")) {
+    if (body.approvalNotifyService === null || (typeof body.approvalNotifyService === "string" && body.approvalNotifyService.trim() === "")) {
+      g.approvalNotifyService = null;
+    } else {
+      const raw = String(body.approvalNotifyService).trim();
+      if (!/^[a-z0-9_]+\/[a-z0-9_]+$/i.test(raw)) return fail(400, "approvalNotifyService must look like domain/service (e.g. notify/mobile_app_my_phone)", "invalid_body");
+      g.approvalNotifyService = g.requireApproval ? raw.toLowerCase() : null;
+    }
+  }
+  if (!g.requireApproval) g.approvalNotifyService = null;
   if (has("active")) {
     if (typeof body.active !== "boolean") return fail(400, "active (boolean) required", "invalid_body");
     g.active = body.active ? 1 : 0;
@@ -582,6 +606,7 @@ async function executeOpen(ctx: Ctx, p: { slug: string; deviceKey: string; entit
   };
 
   if (!guest) return failOpen(404, "Guest not found", "guest_not_found");
+  if (guest.requireApproval) return failOpen(409, "This access requires administrator approval", "approval_required");
   if (!guest.active) return failOpen(403, "Access not valid", "guest_inactive");
   if (!isGuestValid(guest)) {
     const exp = guest.expiresAt ? parseDbLocal(guest.expiresAt) : null;
@@ -767,6 +792,186 @@ function tokenRow(t: Store["tokens"][number]) {
     lastUsedAt: t.lastUsedAt,
     revokedAt: t.revokedAt,
   };
+}
+
+
+// ── approval requests (demo parity: same pending lifecycle as production) ──
+
+function demoRequestPublic(store: Store, r: Store["openRequests"][number]) {
+  const guest = findGuest(store, r.guestSlug);
+  return {
+    id: r.id,
+    status: r.status,
+    guestSlug: r.guestSlug,
+    guestName: guest?.name ?? null,
+    entityId: r.entityId,
+    deviceLabel: r.deviceLabel,
+    expiresAt: r.expiresAt,
+    createdAt: r.createdAt,
+    decidedAt: r.decidedAt,
+    decidedBy: r.decidedBy,
+    result: r.result,
+  };
+}
+
+function demoExpireStale(store: Store): void {
+  const now = Date.now();
+  for (const r of store.openRequests) {
+    if (r.status === "pending") {
+      const exp = parseDbLocal(r.expiresAt);
+      if (exp && exp.getTime() <= now) {
+        r.status = "expired";
+        r.decidedAt = fmtDb(new Date());
+      }
+    }
+  }
+}
+
+function openRequestsRouter(ctx: Ctx, seg: string[]): Response | null {
+  const store = ctx.store;
+  const m = ctx.method;
+  if (seg.length === 1 && m === "POST") {
+    if (!ctx.bodyOk || !ctx.body || typeof ctx.body !== "object") return errRes("Invalid JSON body", "invalid_body", 400);
+    const b = ctx.body;
+    const slug = typeof b.slug === "string" ? b.slug.trim() : "";
+    const deviceKey = typeof b.deviceKey === "string" && b.deviceKey ? b.deviceKey : typeof b.device_key === "string" ? b.device_key : "";
+    const entityId = typeof b.entity_id === "string" ? b.entity_id.trim() : "";
+    if (!slug) return errRes("slug required", "invalid_body", 400);
+    if (!deviceKey) return errRes("deviceKey required", "invalid_body", 400);
+    if (!entityId) return errRes("entity_id required", "invalid_body", 400);
+    const guest = findGuest(store, slug);
+    if (!guest) return errRes("Guest not found", "guest_not_found", 404);
+    if (!guest.requireApproval) return errRes("This access does not require administrator approval", "approval_not_required", 400);
+    if (!guest.active) return errRes("Access not valid", "guest_inactive", 403);
+    if (!isGuestValid(guest)) {
+      const exp = guest.expiresAt ? parseDbLocal(guest.expiresAt) : null;
+      if (exp && new Date() > exp) return errRes("Access not valid", "guest_expired", 403);
+      return errRes("Access not valid", "outside_schedule", 403);
+    }
+    const grant = guest.grants.find((gr) => store.entities.find((e) => e.id === gr.entityId)?.entity_id === entityId);
+    if (!grant) return errRes("Entity not granted to this guest", "entity_not_granted", 403);
+    if (grantRemaining(grant) !== null && (grantRemaining(grant) ?? 0) <= 0) return errRes("Entity usage limit reached", "entity_exhausted", 403);
+    if (!isDeviceBound(store, guest, deviceKey)) return errRes("Device not registered", "device_not_registered", 403);
+    const lat = b.lat !== undefined && b.lat !== null ? Number(b.lat) : null;
+    const lng = b.lng !== undefined && b.lng !== null ? Number(b.lng) : null;
+    const accuracy = b.accuracy !== undefined && b.accuracy !== null && Number.isFinite(Number(b.accuracy)) ? Number(b.accuracy) : null;
+    if (guestHasGeo(guest)) {
+      if (lat === null || lng === null) return errRes("Location required", "outside_area", 403);
+      const radius = guest.geoRadiusM ?? 0;
+      if (accuracy !== null && accuracy > Math.max(1000, 5 * radius)) return errRes("Location accuracy too low", "gps_inaccurate", 403);
+      if (haversineMeters(guest.geoLat!, guest.geoLng!, lat, lng) > radius) return errRes("Outside allowed area", "outside_area", 403);
+    }
+    demoExpireStale(store);
+    const existing = store.openRequests.find((r) => r.guestSlug === slug && r.entityId === entityId && r.status === "pending");
+    if (existing) {
+      saveStore(store);
+      return jsonRes({ id: existing.id, status: "pending", expiresAt: existing.expiresAt, deduped: true }, 202);
+    }
+    const matched = guestBinds(store, slug).find((x) => x.deviceKey === deviceKey);
+    const rec: Store["openRequests"][number] = {
+      id: store.nextRequestId++,
+      guestSlug: slug,
+      entityId,
+      token: randomHex(32),
+      deviceLabel: matched?.label ?? null,
+      ip: "203.0.113.10",
+      geoLat: lat,
+      geoLng: lng,
+      geoAccuracy: accuracy,
+      status: "pending",
+      notifyService: guest.approvalNotifyService,
+      decidedBy: null,
+      result: null,
+      createdAt: fmtDb(new Date()),
+      expiresAt: fmtDb(new Date(Date.now() + 5 * 60_000)),
+      decidedAt: null,
+    };
+    store.openRequests.push(rec);
+    saveStore(store);
+    return jsonRes({ id: rec.id, status: "pending", pollingToken: rec.token, expiresAt: rec.expiresAt }, 202);
+  }
+  if (seg.length === 1 && m === "GET") {
+    const denied = needAdmin(ctx);
+    if (denied) return denied;
+    demoExpireStale(store);
+    saveStore(store);
+    const requests = store.openRequests.filter((r) => r.status === "pending").map((r) => demoRequestPublic(store, r));
+    return jsonRes({ requests });
+  }
+  const id = Number(seg[1]);
+  if (!Number.isInteger(id)) return errRes("Open request not found", "request_not_found", 404);
+  const rec = store.openRequests.find((r) => r.id === id);
+  if (!rec) return errRes("Open request not found", "request_not_found", 404);
+  if (seg.length === 2 && m === "GET") {
+    const bearer = /^Bearer\s+(.+)$/i.exec((ctx.headers.get("authorization") ?? "").trim())?.[1]?.trim() ?? "";
+    const token = bearer || (ctx.headers.get("x-polling-token") ?? "").trim();
+    if (token !== rec.token) return errRes("Invalid polling token", "request_token_invalid", 401);
+    demoExpireStale(store);
+    saveStore(store);
+    return jsonRes({ id: rec.id, status: rec.status, expiresAt: rec.expiresAt, decidedAt: rec.decidedAt, result: rec.result });
+  }
+  if (seg.length === 3 && (seg[2] === "approve" || seg[2] === "deny") && m === "POST") {
+    const bearer = /^Bearer\s+(.+)$/i.exec((ctx.headers.get("authorization") ?? "").trim())?.[1]?.trim() ?? "";
+    const writeToken = store.tokens.find((t) => t.token === bearer && t.scope === "write" && !t.revokedAt);
+    const admin = isDemoAdmin();
+    if (!admin && !writeToken) {
+      if (bearer) {
+        const anyToken = store.tokens.find((t) => t.token === bearer);
+        if (anyToken && anyToken.scope === "read") return errRes("API token scope is read-only", "forbidden_scope", 403);
+        return errRes("Invalid API token", "token_invalid", 401);
+      }
+      return forbidden();
+    }
+    const decidedBy = admin ? "console" : "mobile_automation";
+    demoExpireStale(store);
+    if (seg[2] === "deny") {
+      if (rec.status === "pending") {
+        rec.status = "denied";
+        rec.decidedBy = decidedBy;
+        rec.decidedAt = fmtDb(new Date());
+        saveStore(store);
+        return jsonRes(demoRequestPublic(store, rec));
+      }
+      saveStore(store);
+      if (rec.status === "denied") return jsonRes(demoRequestPublic(store, rec));
+      if (rec.status === "expired") return errRes("Open request has expired", "request_expired", 409, demoRequestPublic(store, rec));
+      return errRes("Open request already decided", "request_not_pending", 409, demoRequestPublic(store, rec));
+    }
+    // approve
+    if (rec.status === "approved") return jsonRes(demoRequestPublic(store, rec));
+    if (rec.status === "denied") return errRes("Open request already decided", "request_not_pending", 409, demoRequestPublic(store, rec));
+    if (rec.status === "expired") return errRes("Open request has expired", "request_expired", 409, demoRequestPublic(store, rec));
+    const guest = findGuest(store, rec.guestSlug);
+    const entity = store.entities.find((e) => e.entity_id === rec.entityId);
+    if (!guest || !entity) {
+      rec.status = "approved";
+      rec.decidedBy = decidedBy;
+      rec.decidedAt = fmtDb(new Date());
+      rec.result = { success: false, verified: null, verification: null, code: "not_found" };
+      saveStore(store);
+      return jsonRes(demoRequestPublic(store, rec));
+    }
+    const grant = guest.grants.find((gr) => gr.entityId === entity.id);
+    const expected = expectedStateAfter(entity.domain, entity.service);
+    const prior = entity.state;
+    let verified = false;
+    if (expected) {
+      entity.state = expected;
+      verified = prior !== expected && prior !== "unknown" && prior !== "unavailable";
+    }
+    if (grant) {
+      grant.uses = effectiveUses(grant) + 1;
+      grant.usesResetAt = fmtDay(new Date());
+    }
+    appendActivity(store, { guestSlug: rec.guestSlug, entityId: rec.entityId, success: true, errorCode: verified ? "ok_verified" : "ok_unverified", deviceLabel: rec.deviceLabel, ip: rec.ip });
+    rec.status = "approved";
+    rec.decidedBy = decidedBy;
+    rec.decidedAt = fmtDb(new Date());
+    rec.result = { success: true, verified, verification: verified ? "verified" : "accepted_unverified", code: verified ? "ok_verified" : "ok_unverified" };
+    saveStore(store);
+    return jsonRes(demoRequestPublic(store, rec));
+  }
+  return null;
 }
 
 function giltzaRouter(ctx: Ctx, seg: string[]): Response | null {
@@ -1011,6 +1216,35 @@ function giltzaRouter(ctx: Ctx, seg: string[]): Response | null {
       }
       return jsonRes({ success: true });
     }
+  }
+
+  // approval requests (demo parity lifecycle)
+  if (a === "open-requests") {
+    const handled = openRequestsRouter(ctx, seg);
+    if (handled) return handled;
+    return errRes("Not found", "not_found", 404);
+  }
+
+  // notify-services picker (demo HA)
+  if (a === "notify-services" && m === "GET" && seg.length === 1) {
+    const denied = needAdmin(ctx);
+    if (denied) return denied;
+    return jsonRes({
+      services: [
+        { domain: "notify", service: "mobile_app_demo_phone", mobileApp: true },
+        { domain: "notify", service: "persistent_notification", mobileApp: false },
+      ],
+      defaultService: "notify/persistent_notification",
+      haReachable: true,
+    });
+  }
+
+  // managed HA automation (demo: pretend HA accepted it)
+  if (a === "approval" && b === "ha-automation" && seg.length === 2) {
+    const denied = needAdmin(ctx);
+    if (denied) return denied;
+    if (m === "GET") return jsonRes({ automationId: "giltza_open_approvals", exists: true, managed: true, haReachable: true, callbackSecretSet: true });
+    if (m === "POST") return jsonRes({ automationId: "giltza_open_approvals", created: true, updated: false }, 201);
   }
 
   // guests
