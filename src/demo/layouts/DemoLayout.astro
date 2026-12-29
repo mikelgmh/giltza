@@ -85,20 +85,55 @@ const copy = {
     </script>
   </head>
   <body>
+    <a href="#main-content" class="skip-link" lang="es">Saltar al contenido principal</a>
     <div
       id="giltza-demo-banner"
       class="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-amber-300 bg-amber-100 px-4 py-2 text-xs font-medium text-amber-900 dark:border-amber-700 dark:bg-amber-950 dark:text-amber-200"
       role="note"
     >
-      <span class="rounded bg-amber-500 px-1.5 py-0.5 font-bold tracking-wide text-white">DEMO</span>
-      <span>{copy.banner}</span>
-      {showCredentials && <span class="font-semibold">{copy.creds}</span>}
+      <span class="rounded bg-amber-100 px-1.5 py-0.5 font-bold tracking-wide text-amber-900 ring-1 ring-amber-600">DEMO</span>
+      <span lang="es">{copy.banner}</span>
+      {showCredentials && <span class="font-semibold" lang="es">{copy.creds}</span>}
       <span class="ms-auto inline-flex flex-wrap items-center gap-x-3 gap-y-1">
-        <a class="underline" href="/giltza/guest/ana-demo-00112233445566778899aabbccddeeff/">{copy.ana}</a>
-        <a class="underline" href="/giltza/guest/nadia-demo-55556666777788889999aaaabbbbcccc/">{copy.nadia}</a>
+        <a class="underline" lang="es" href="/giltza/guest/ana-demo-00112233445566778899aabbccddeeff/">{copy.ana}</a>
+        <a class="underline" lang="es" href="/giltza/guest/nadia-demo-55556666777788889999aaaabbbbcccc/">{copy.nadia}</a>
         <button id="giltza-demo-reset" type="button" class="rounded border border-current px-2 py-0.5 font-semibold">{copy.reset}</button>
       </span>
     </div>
-    <slot />
+    <div id="main-content" tabindex="-1">
+      <slot />
+    </div>
+    <script is:inline>
+      // The production console renders its own section#main-content once
+      // signed in; drop the demo wrapper id then so ids never duplicate
+      // (on login/guest/404 states the wrapper stays the skip target).
+      (function () {
+        // With <base href="/giltza/"> a bare "#main-content" href would
+        // resolve against the base and navigate away on deep routes;
+        // focus the target in-page instead (href stays semantic).
+        var skip = document.querySelector("a.skip-link");
+        if (skip) {
+          skip.addEventListener("click", function (event) {
+            var target = document.getElementById("main-content");
+            if (target) {
+              event.preventDefault();
+              target.focus();
+            }
+          });
+        }
+        var wrap = document.getElementById("main-content");
+        if (!wrap) return;
+        var strip = function () {
+          if (wrap.querySelector("section#main-content")) {
+            wrap.removeAttribute("id");
+            wrap.removeAttribute("tabindex");
+            observer.disconnect();
+          }
+        };
+        var observer = new MutationObserver(strip);
+        observer.observe(wrap, { childList: true, subtree: true });
+        strip();
+      })();
+    </script>
   </body>
 </html>
