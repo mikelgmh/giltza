@@ -9,8 +9,12 @@ const {
   manifestHref,
   showCredentials = false,
 } = Astro.props as { lang?: string; manifestHref?: string; showCredentials?: boolean };
-const baseUrl = import.meta.env.BASE_URL; // "/giltza/"
-const manifest = manifestHref ?? `${baseUrl}manifest.webmanifest`;
+// Normalize BASE_URL to exactly one trailing slash so concatenations
+// can never produce paths like /giltzamanifest... regardless of how the
+// base is configured.
+const basePath = (import.meta.env.BASE_URL || "/giltza").replace(/\/+$/, "");
+const baseUrl = `${basePath}/`;
+const manifest = manifestHref ?? `${baseUrl}demo.webmanifest`;
 const copy = {
   es: {
     title: "Giltza — accesos para tu casa (DEMO)",
