@@ -23,7 +23,6 @@ import { isValidGeo } from "@/shared/geo";
 import { getEffectiveConfig } from "@/shared/setup";
 import { isWebAuthnExternalUrlUsable } from "@/shared/webauthn";
 import { validateApprovalNotifyServices } from "@/shared/ha-client";
-import { syncApprovalAutomationOnSave, type ApprovalAutomationSyncResult } from "@/shared/ha-automation";
 
 const PRESETS: ExpiryPreset[] = ["24h", "today22", "7d", "permanent", "custom"];
 
@@ -380,33 +379,10 @@ export const PUT: APIRoute = async ({ request, cookies, params, clientAddress })
   }
 
   const updated = await getGuestBySlug(slug);
-  // Approval ON: automatically sync the managed HA automation after the
-  // save succeeds (idempotent no-op when unchanged). Best-effort: a sync
-  // failure never fails the edit; it rides along as `approvalAutomation`.
-  let approvalAutomation: ApprovalAutomationSyncResult | undefined;
-  if (updated?.requireApproval) {
-    try {
-      let externalUrl = "";
-      try {
-        externalUrl = (await getEffectiveConfig()).externalUrl;
-      } catch {}
-      const base = externalUrl && externalUrl.trim() !== "" ? externalUrl.trim().replace(/\/+$/, "") : new URL(request.url).origin;
-      approvalAutomation = await syncApprovalAutomationOnSave({ giltzaBaseUrl: base });
-    } catch {
-      approvalAutomation = {
-        status: "failed",
-        automationId: "giltza_open_approvals",
-        code: "ha_automation_unsupported",
-        error: "Home Assistant automation could not be synced",
-        warning: true,
-      };
-    }
-  }
   return json({
     ...updated,
     valid: isGuestAccessValid(updated!),
     entities: await getGuestEntities(slug),
-    ...(approvalAutomation ? { approvalAutomation } : {}),
   });
 };
 

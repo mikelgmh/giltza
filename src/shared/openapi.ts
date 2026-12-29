@@ -334,7 +334,7 @@ export const openapiSpec = {
           allowMultiDevice: { type: "integer", enum: [0, 1] },
           requirePasskey: { type: "boolean", description: "Passkey enrollment model (linking proof) instead of device-key/password binding" },
           requirePasskeyToOpen: { type: "boolean", description: "When true (default with requirePasskey), every opening also requires a WebAuthn assertion; when false the passkey only gates linking and openings use the bound device key" },
-          requireApproval: { type: "boolean", description: "Approval mode: guest taps create a pending request an admin must approve (console or HA Companion notification action) before anything actuates" },
+          requireApproval: { type: "boolean", description: "Approval mode: guest taps create a pending request an admin must approve (console, or the per-device approval link in the HA Companion notification) before anything actuates" },
           approvalNotifyService: { type: ["string", "null"], description: "Legacy alias: first chosen HA notify target as domain/service (e.g. notify/mobile_app_my_phone), or null when none chosen (= global notify config / persistent_notification default). Cleared when requireApproval is off" },
           approvalNotifyServices: { type: "array", items: { type: "string" }, description: "Chosen HA notify targets as domain/service list (at most 10, deduped); empty = global notify config / persistent_notification default. Cleared when requireApproval is off" },
           hasPassword: { type: "boolean" },

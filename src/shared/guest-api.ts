@@ -23,7 +23,6 @@ import { isStrongGuestPassword } from "@/shared/guest-password";
 import { isValidGeo } from "@/shared/geo";
 import { getEffectiveConfig } from "@/shared/setup";
 import { validateApprovalNotifyServices } from "@/shared/ha-client";
-import { syncApprovalAutomationOnSave, type ApprovalAutomationSyncResult } from "@/shared/ha-automation";
 import { isWebAuthnExternalUrlUsable } from "@/shared/webauthn";
 
 /**
@@ -251,28 +250,6 @@ export async function createGuestFromBody(
     geoRadiusM,
   });
   await setGuestEntities(guest.slug, normalizeEntityGrants(entityIds, limitsParsed.limits, resetsParsed.resets));
-  // Approval ON: automatically sync the managed HA automation after the
-  // save succeeds. Best-effort and non-breaking: a sync failure never
-  // fails the creation; the outcome rides along as `approvalAutomation`.
-  let approvalAutomation: ApprovalAutomationSyncResult | undefined;
-  if (requireApproval) {
-    try {
-      let externalUrl = "";
-      try {
-        externalUrl = (await getEffectiveConfig()).externalUrl;
-      } catch {}
-      const base = externalUrl?.trim() ? externalUrl.trim() : (opts?.requestOrigin ?? "");
-      approvalAutomation = await syncApprovalAutomationOnSave({ giltzaBaseUrl: base });
-    } catch {
-      approvalAutomation = {
-        status: "failed",
-        automationId: "giltza_open_approvals",
-        code: "ha_automation_unsupported",
-        error: "Home Assistant automation could not be synced",
-        warning: true,
-      };
-    }
-  }
   return {
     ok: true,
     status: 201,
@@ -280,7 +257,6 @@ export async function createGuestFromBody(
       ...guest,
       valid: isGuestAccessValid(guest),
       entities: await getGuestEntities(guest.slug),
-      ...(approvalAutomation ? { approvalAutomation } : {}),
     },
   };
 }
