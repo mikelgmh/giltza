@@ -263,7 +263,11 @@ export async function callHaAction(
 export interface NotifyAction {
   action: string;
   title: string;
-  /** URI opened on tap (Companion URI actions; Android requires action "URI"). */
+  /**
+   * URI opened on tap (Companion URI actions; Android requires
+   * action "URI", iOS opens an external page in the default browser
+   * with action "OPEN").
+   */
   uri?: string;
   /** iOS: "foreground" launches the app/browser on tap; auto-set when uri is present. */
   activationMode?: string;
@@ -274,8 +278,13 @@ export interface NotifyAction {
 export interface NotifyPayload {
   title: string;
   message: string;
-  /** HA Companion actionable-notification data (tag/actions); mobile_app only. */
-  data?: { tag?: string; actions?: NotifyAction[] };
+  /**
+   * HA Companion notification data; mobile_app only. `url` is the iOS
+   * body-tap URL and `clickAction` the Android one (Companion "Opening a
+   * URL" docs: each accepts a full external https URL; the other platform
+   * ignores the field, so both can be sent in one payload).
+   */
+  data?: { tag?: string; actions?: NotifyAction[]; url?: string; clickAction?: string };
 }
 
 export async function notifyHaService(
@@ -497,6 +506,29 @@ export function validateApprovalNotifyServices(value: unknown): ApprovalNotifySe
 /** Only mobile_app notify services can render actionable buttons. */
 export function isMobileAppNotifyTarget(target: { domain: string; service: string }): boolean {
   return target.domain === "notify" && target.service.startsWith("mobile_app_");
+}
+
+/**
+ * Best-effort iOS detection for a mobile_app notify target.
+ *
+ * Giltza knows a notify target only by its HA service name
+ * (`notify/mobile_app_<device_id>`), which Companion derives from the
+ * device name. The payload is built per target without the device OS,
+ * and duplicating every action button per platform is not an option
+ * (Android shows at most 3 actions), so the action id differs by a
+ * NAME heuristic: a service token matching iphone/ipad/ios (or a Mac
+ * name — macOS follows the iOS semantics) is treated as iOS.
+ *
+ * Limitation: an iPhone/iPad renamed without any of those tokens keeps
+ * the Android semantics (`action: "URI"`); its body tap still works
+ * because `data.url` is always sent. Conversely, only a device actually
+ * named with one of those tokens can be misclassified as iOS.
+ */
+export function isIosMobileAppNotifyTarget(target: { domain: string; service: string }): boolean {
+  if (!isMobileAppNotifyTarget(target)) return false;
+  return /(?:^|_)(iphone\d*|ipad\d*|ios|macos|macbook\w*|imac\w*|macmini\w*|mac)(?:_|$)/.test(
+    target.service.toLowerCase(),
+  );
 }
 
 /**

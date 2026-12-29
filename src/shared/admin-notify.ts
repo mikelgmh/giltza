@@ -6,6 +6,7 @@ import {
   parseNotifyTargetString,
   parseStoredApprovalNotifyServices,
   isMobileAppNotifyTarget,
+  isIosMobileAppNotifyTarget,
   type NotifyPayload,
 } from "./ha-client";
 
@@ -153,8 +154,9 @@ export interface ApprovalNotifyInfo {
   /**
    * Plaintext per-device approval tokens keyed by notify target
    * ("domain/service"). Each device's token is embedded ONLY in that
-   * device's mobile_app notification URI actions (URL fragment); never
-   * sent to other devices' notifications, returned by any API, or logged.
+   * device's mobile_app notification (URI actions and body-tap URL,
+   * both in the URL fragment); never sent to other devices'
+   * notifications, returned by any API, or logged.
    */
   approvalTokensByService?: Record<string, string> | null;
   /** Effective public Giltza base URL the approval-page URI is built on. */
@@ -170,14 +172,33 @@ export async function resolveDefaultNotifyTargetKey(): Promise<string> {
 /**
  * Pure payload builder for an approval-request notification.
  *
- * mobile_app targets get two URI buttons (Companion docs: Android
- * requires `action: "URI"` + `uri`; iOS treats a `uri` action as
- * foreground — `activationMode: "foreground"` is also sent explicitly).
+ * mobile_app targets get two buttons PLUS body-tap URLs. Body tap:
+ * `data.url` for iOS and `data.clickAction` for Android BOTH always
+ * point at the SAME approval page (Companion "Opening a URL" docs
+ * accept full external https URLs; each platform ignores the other's
+ * field, so both coexist harmlessly). Without them a plain tap on the
+ * notification body falls back to the Companion default (opening the
+ * HA app). The body URL carries the device's fragment token but NO
+ * `intent`, so a body tap is a neutral view of the page.
+ *
+ * Buttons: Android requires `action: "URI"` + `uri`; on iOS an
+ * external page in the default browser uses `action: "OPEN"` + `uri`
+ * (`activationMode: "foreground"` is auto-set with a `uri`; we also
+ * send it explicitly) — on iOS `URI` is not the documented way to
+ * launch the default browser. The OS is not
+ * known per target and duplicating buttons per platform would double
+ * the visible buttons (and exceed Android's 3-action limit), so
+ * `isIosMobileAppNotifyTarget` picks the action id from the service
+ * NAME (iphone/ipad/ios tokens): iOS-detected targets get `OPEN`,
+ * every other target keeps `URI` — an Android device with an
+ * unrecognisable name therefore keeps correct Android behaviour,
+ * while an iOS device renamed without those tokens would keep `URI`
+ * on its buttons (its body tap still opens the page via `data.url`).
  * Both buttons open the SAME approval page (`/approval/<id>#token=…`);
- * the fragment `intent` only pre-highlights a button — nothing executes
- * until the approver confirms on the page, so link scanners, prefetch
- * and accidental taps cannot open a door. Tag stays the request id for
- * per-device dedupe/replacement.
+ * the fragment `intent` only pre-highlights a button — nothing
+ * executes until the approver confirms on the page, so link scanners,
+ * prefetch and accidental taps cannot open a door. Tag stays the
+ * request id for per-device dedupe/replacement.
  *
  * Other targets (e.g. persistent_notification) get title/message only —
  * they cannot render buttons, so no token-bearing URL is sent to them;
@@ -206,15 +227,24 @@ export function buildApprovalNotifyPayload(
     if (base && token) {
       const page = `${base}/approval/${info.requestId}`;
       const device = encodeURIComponent(`${target.domain}/${target.service}`);
+      // Body tap: iOS reads `url`, Android reads `clickAction`; each
+      // platform ignores the other's field, so always send both.
+      const bodyUrl = `${page}#token=${encodeURIComponent(token)}&device=${device}`;
+      payload.data.url = bodyUrl;
+      payload.data.clickAction = bodyUrl;
+      // Buttons: OPEN for iOS-detected targets (external page in the
+      // default browser), URI otherwise (Android requires it). See
+      // isIosMobileAppNotifyTarget for the name heuristic + limitation.
+      const buttonAction = isIosMobileAppNotifyTarget(target) ? "OPEN" : "URI";
       payload.data.actions = [
         {
-          action: "URI",
+          action: buttonAction,
           title: "Approve",
           uri: `${page}#token=${encodeURIComponent(token)}&intent=approve&device=${device}`,
           activationMode: "foreground",
         },
         {
-          action: "URI",
+          action: buttonAction,
           title: "Deny",
           uri: `${page}#token=${encodeURIComponent(token)}&intent=deny&device=${device}`,
           activationMode: "foreground",

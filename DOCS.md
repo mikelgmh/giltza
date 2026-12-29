@@ -222,15 +222,38 @@ page.
    bound to that (request, target) pair in `open_request_approval_tokens`,
    and embeds each device's own token only in that device's notification.
    On a `mobile_app_*` target (register the phone in the Companion app
-   first: it appears as a `notify.mobile_app_*` service) the notification
-   carries two URI buttons, **Approve** and **Deny** — Android requires
-   `action: "URI"` with a `uri`, and iOS opens foreground when a `uri` is
-   present (`activationMode: "foreground"` is sent explicitly) — both
-   pointing at the approval page
-   `https://<your Giltza public URL>/approval/<requestId>#token=<that device's token>&intent=…&device=<that target>`
-   with `tag` = request id (per-device dedupe/replacement). The token is
-   in the URL **fragment**, never the query string, so it is not sent to
-   servers or written to logs. Any other target (e.g.
+   first: it appears as a `notify.mobile_app_*` service) **tapping the
+   notification body — or either of its two buttons — opens the Giltza
+   approval page on the phone**. The body tap uses the Companion
+   documented fields for full external URLs: `data.url` on iOS and
+   `data.clickAction` on Android (each platform ignores the other's
+   field, so both are sent in the same payload; without them a plain
+   tap would fall back to opening the Home Assistant app). The buttons
+   are **Approve** and **Deny**: Android requires `action: "URI"` with
+   a `uri`, while on iOS an external page in the default browser uses
+   `action: "OPEN"` with a `uri` (`activationMode: "foreground"` is
+   sent explicitly either way). Giltza does not know a target's OS and
+   duplicating every button per platform would double the visible
+   buttons and exceed Android's 3-action limit, so the action id is
+   picked from the target's service **name**: a `mobile_app_*` name
+   containing an `iphone`/`ipad`/`ios` token (Companion derives the
+   service name from the device name, e.g. `mobile_app_iphone_15`)
+   gets `OPEN` buttons, and every other target keeps `URI` — so an
+   Android phone with an unrecognisable name keeps correct Android
+   behaviour, while an iPhone renamed without those tokens would keep
+   `URI` on its buttons (its body tap still opens the page via
+   `data.url`). On iOS the action buttons are revealed by pressing and
+   holding (long-press) the
+   notification — in the lock screen, swipe right-to-left and press
+   **View** — while on Android they are shown inline. All three entry
+   points (body, Approve, Deny) point at the approval page
+   `https://<your Giltza public URL>/approval/<requestId>#token=<that device's token>&device=<that target>`
+   (the buttons add `&intent=approve|deny`, which only pre-highlights a
+   button; the body-tap URL carries no intent and is a neutral view),
+   with `tag` = request id (per-device dedupe/replacement). The token
+   is in the URL **fragment**, never the query string, so it is not sent
+   to servers or written to logs, and it dies with the request after
+   **5 minutes** (step 4). Any other target (e.g.
    `persistent_notification`) cannot render buttons, so it receives only
    title/message plus a console deep link and **no token-bearing URL** —
    use the console Opening requests screen (step 5) for those.

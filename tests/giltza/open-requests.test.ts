@@ -34,7 +34,8 @@ import { resetNotifyDedupeForTests } from "@/shared/admin-notify";
 //  - first decision wins across devices; deny terminal; expired rejected
 //  - polling/read/write tokens cannot approve (generic approval_link_invalid)
 //  - direct /open on an approval guest refuses (409 approval_required)
-//  - notification payload: actions/tag only for mobile_app targets
+//  - notification payload: actions/tag + body-tap url/clickAction carrying
+//    that device's fragment token only for mobile_app targets
 
 let n = 0;
 const uniq = (p: string) => `${p}-${Date.now()}-${n++}`;
@@ -276,6 +277,13 @@ describe("request creation", () => {
       expect(approve.intent).toBe("approve");
       expect(deny.intent).toBe("deny");
       expect(approve.device).toBe("notify/mobile_app_phone");
+      // Body tap: iOS `url` + Android `clickAction`, same approval URL
+      // with THIS device's fragment token, no `intent`, no query string.
+      const bodyUrl = `http://localhost/approval/${created.body.id}#token=${encodeURIComponent(approve.token)}&device=${encodeURIComponent("notify/mobile_app_phone")}`;
+      expect(notifyCalls[0].body.data.url).toBe(bodyUrl);
+      expect(notifyCalls[0].body.data.clickAction).toBe(bodyUrl);
+      expect(notifyCalls[0].body.data.url).not.toContain("?");
+      expect(notifyCalls[0].body.data.url).not.toContain("intent=");
       // Only the SHA-256 hash is stored, bound to (request, target).
       const rows = await listApprovalTokens(created.body.id);
       expect(rows).toHaveLength(1);
@@ -329,6 +337,12 @@ describe("request creation", () => {
         tokens.set(service, token);
         // Both buttons of one device share that device's token.
         expect(uriParts(call.body.data.actions[1].uri).token).toBe(token);
+        // Body-tap URLs carry ONLY that device's own token too.
+        expect(call.body.data.url).toBe(call.body.data.clickAction);
+        expect(uriParts(call.body.data.url).token).toBe(token);
+        expect(uriParts(call.body.data.url).device).toBe(service);
+        expect(call.body.data.url).not.toContain("intent=");
+        expect(call.body.data.url).not.toContain("?");
       }
       // Per-device credentials: phone and tablet tokens/hashes differ.
       const phoneToken = tokens.get("notify/mobile_app_phone")!;
@@ -386,15 +400,22 @@ describe("request creation", () => {
     };
     expect(await notifyApprovalRequest(info)).toBe(true);
     expect(notifyCalls).toHaveLength(2);
-    // Each device received ONLY its own token in its URI fragment.
+    // Each device received ONLY its own token in its URI fragment AND
+    // in its body-tap url/clickAction (never the query string).
     for (const call of notifyCalls) {
       const uri = call.body.data.actions[0].uri as string;
+      expect(call.body.data.url).toBe(call.body.data.clickAction);
+      expect(call.body.data.url).not.toContain("?");
       if (call.url.includes("mobile_app_phone")) {
         expect(uri).toContain("phone-token-for-test");
         expect(uri).not.toContain("tablet-token");
+        expect(call.body.data.url).toContain("phone-token-for-test");
+        expect(call.body.data.url).not.toContain("tablet-token");
       } else {
         expect(uri).toContain("tablet-token-for-test");
         expect(uri).not.toContain("phone-token");
+        expect(call.body.data.url).toContain("tablet-token-for-test");
+        expect(call.body.data.url).not.toContain("phone-token");
       }
     }
     // Same request + same targets inside the window: nothing re-sent.
@@ -714,5 +735,110 @@ describe("approval token expiry boundary (token expiry == request expiresAt)", (
     } finally {
       await cleanup(s);
     }
+  });
+});
+
+describe("buildApprovalNotifyPayload body-tap URLs (unit)", () => {
+  test("iOS detection heuristic: iphone/ipad/ios service names are iOS, other mobile_app names are not", async () => {
+    const { isIosMobileAppNotifyTarget } = await import("@/shared/ha-client");
+    const ios = (service: string) => isIosMobileAppNotifyTarget({ domain: "notify", service });
+    expect(ios("mobile_app_iphone")).toBe(true);
+    expect(ios("mobile_app_iphone_15_pro")).toBe(true);
+    expect(ios("mobile_app_ipad")).toBe(true);
+    expect(ios("mobile_app_johns_ios")).toBe(true);
+    // Unrecognisable names keep Android semantics (documented limitation).
+    expect(ios("mobile_app_my_phone")).toBe(false);
+    expect(ios("mobile_app_pixel_8")).toBe(false);
+    expect(ios("mobile_app_tablet")).toBe(false);
+    expect(isIosMobileAppNotifyTarget({ domain: "notify", service: "persistent_notification" })).toBe(false);
+  });
+
+  test("Android/other mobile target: URI buttons + url&clickAction equal that device approval URL (fragment token, no query, no intent)", async () => {
+    const { buildApprovalNotifyPayload } = await import("@/shared/admin-notify");
+    const info = {
+      requestId: 42,
+      slug: "unit-guest",
+      guestName: "Unit",
+      entityId: "lock.unit",
+      consoleUrl: "https://giltza.example",
+      approvalBaseUrl: "https://giltza.example",
+      approvalTokensByService: { "notify/mobile_app_phone": "phone-token-for-test-0123456789abcdef" },
+    };
+    const payload = buildApprovalNotifyPayload(info, { domain: "notify", service: "mobile_app_phone" });
+    const expectedBody =
+      "https://giltza.example/approval/42#token=phone-token-for-test-0123456789abcdef&device=notify%2Fmobile_app_phone";
+    expect(payload.data?.url).toBe(expectedBody);
+    expect(payload.data?.clickAction).toBe(expectedBody);
+    expect(payload.data?.url).not.toContain("?");
+    expect(payload.data?.tag).toBe("42");
+    expect(payload.data?.actions).toHaveLength(2);
+    expect(payload.data?.actions?.[0]).toEqual({
+      action: "URI",
+      title: "Approve",
+      uri: "https://giltza.example/approval/42#token=phone-token-for-test-0123456789abcdef&intent=approve&device=notify%2Fmobile_app_phone",
+      activationMode: "foreground",
+    });
+    expect(payload.data?.actions?.[1]).toEqual({
+      action: "URI",
+      title: "Deny",
+      uri: "https://giltza.example/approval/42#token=phone-token-for-test-0123456789abcdef&intent=deny&device=notify%2Fmobile_app_phone",
+      activationMode: "foreground",
+      destructive: true,
+    });
+  });
+
+  test("iOS-named mobile target: OPEN buttons + uri + url (and clickAction, harmless on iOS), own fragment token", async () => {
+    const { buildApprovalNotifyPayload } = await import("@/shared/admin-notify");
+    const info = {
+      requestId: 45,
+      slug: "unit-guest",
+      guestName: "Unit",
+      entityId: "lock.unit",
+      consoleUrl: "https://giltza.example",
+      approvalBaseUrl: "https://giltza.example",
+      approvalTokensByService: { "notify/mobile_app_iphone_15": "iphone-token-for-test-0123456789abcd" },
+    };
+    const payload = buildApprovalNotifyPayload(info, { domain: "notify", service: "mobile_app_iphone_15" });
+    const expectedBody =
+      "https://giltza.example/approval/45#token=iphone-token-for-test-0123456789abcd&device=notify%2Fmobile_app_iphone_15";
+    expect(payload.data?.url).toBe(expectedBody);
+    expect(payload.data?.clickAction).toBe(expectedBody);
+    expect(payload.data?.url).not.toContain("?");
+    expect(payload.data?.actions).toHaveLength(2);
+    expect(payload.data?.actions?.[0]).toEqual({
+      action: "OPEN",
+      title: "Approve",
+      uri: "https://giltza.example/approval/45#token=iphone-token-for-test-0123456789abcd&intent=approve&device=notify%2Fmobile_app_iphone_15",
+      activationMode: "foreground",
+    });
+    expect(payload.data?.actions?.[1]?.action).toBe("OPEN");
+    expect(payload.data?.actions?.[1]?.destructive).toBe(true);
+    expect(uriParts(payload.data!.actions![0]!.uri!).token).toBe("iphone-token-for-test-0123456789abcd");
+    expect(uriParts(payload.data!.url!).token).toBe("iphone-token-for-test-0123456789abcd");
+  });
+
+  test("non-mobile target: no data at all (neither url nor clickAction, no token-bearing URL)", async () => {
+    const { buildApprovalNotifyPayload } = await import("@/shared/admin-notify");
+    const info = {
+      requestId: 43,
+      slug: "unit-guest",
+      guestName: "Unit",
+      entityId: "lock.unit",
+      consoleUrl: "https://giltza.example",
+      approvalBaseUrl: "https://giltza.example",
+      approvalTokensByService: { "notify/persistent_notification": "phone-token-for-test-0123456789abcdef" },
+    };
+    const payload = buildApprovalNotifyPayload(info, { domain: "notify", service: "persistent_notification" });
+    expect(payload.data).toBeUndefined();
+    expect(JSON.stringify(payload)).not.toContain("phone-token-for-test");
+  });
+
+  test("mobile target without token/base: tag only, never an unsigned body URL", async () => {
+    const { buildApprovalNotifyPayload } = await import("@/shared/admin-notify");
+    const payload = buildApprovalNotifyPayload(
+      { requestId: 44, slug: "unit-guest", entityId: "lock.unit" },
+      { domain: "notify", service: "mobile_app_phone" },
+    );
+    expect(payload.data).toEqual({ tag: "44" });
   });
 });
