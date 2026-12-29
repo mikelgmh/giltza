@@ -95,7 +95,7 @@ const luis = await ensureGuest("Luis Ejemplo", "Visita", async (slug) => {
   await db.grantGuestEntity(slug, frontDoor.id);
 });
 
-await ensureGuest("Marta Ejemplo", "Limpieza", async (slug) => {
+const marta = await ensureGuest("Marta Ejemplo", "Limpieza", async (slug) => {
   await db.grantGuestEntity(slug, frontDoor.id);
   await db.setGuestActive(slug, false);
 });
