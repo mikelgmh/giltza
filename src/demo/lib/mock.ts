@@ -880,6 +880,9 @@ function giltzaRouter(ctx: Ctx, seg: string[]): Response | null {
       if (!strongPassword(password)) {
         return errRes("password must be 8+ characters with upper, lower, number and symbol", "invalid_body", 400, { field: "localPassword" });
       }
+      store.adminUsername = u.toLowerCase();
+      store.adminPassword = password;
+      saveStore(store);
       setDemoAdmin(true);
       return jsonRes({ ok: true, username: u.toLowerCase() });
     }
@@ -1520,7 +1523,8 @@ export function installDemoMock(): void {
     try {
       url = new URL(urlStr, window.location.href);
     } catch {
-      return original(input as RequestInfo, init);
+      console.warn("[giltza-demo] blocked unparseable request URL:", urlStr);
+      return jsonRes({ error: "Blocked by the Giltza demo mock (unparseable request URL)", code: "demo_blocked" }, 403);
     }
     const { kind, seg } = splitPath(url.pathname);
     const isApi = kind !== null;
