@@ -551,6 +551,9 @@ function startArmTimer(entityId: string): void {
  *  role=status live region so screen-reader users hear why it closed. */
 function cancelSlider(entityId: string, reason?: "timeout"): void {
   if (opening.value[entityId]) return;
+  // A pending approval request pins the knob at the far end: Escape and
+  // the arm timeout must not disarm it back to the idle button.
+  if (pendingRequests.value[entityId]) return;
   if (reason === "timeout") setEntityMessage(entityId, t("g.slideTimeout"), "neutral");
   clearArmTimer(entityId);
   sliding.value = { ...sliding.value, [entityId]: false };
@@ -586,6 +589,7 @@ function findEntity(entityId: string): GuestEntity | undefined {
 
 function armSlider(entityId: string): void {
   if (openCooldownLeft.value > 0) return;
+  if (pendingRequests.value[entityId]) return;
   const ent = findEntity(entityId);
   if (ent && isExhausted(ent)) return;
   window.clearTimeout(openedTimer.value[entityId]);
@@ -608,7 +612,7 @@ function slidePercent(entityId: string): number {
 }
 
 function slideStart(entityId: string, e: PointerEvent): void {
-  if (sliderMode(entityId) !== "armed" || !!opening.value[entityId]) return;
+  if (sliderMode(entityId) !== "armed" || !!opening.value[entityId] || !!pendingRequests.value[entityId]) return;
   startArmTimer(entityId);
   sliding.value = { ...sliding.value, [entityId]: true };
   try {
@@ -636,7 +640,7 @@ function slideMove(entityId: string, e: PointerEvent): void {
  *  Home/End jump to the ends. Reaching the same 90 % threshold as the touch
  *  gesture confirms the slide. */
 function slideKeydown(entityId: string, e: KeyboardEvent): void {
-  if (sliderMode(entityId) !== "armed" || !!opening.value[entityId]) return;
+  if (sliderMode(entityId) !== "armed" || !!opening.value[entityId] || !!pendingRequests.value[entityId]) return;
   let p = slideP.value[entityId] ?? 0;
   switch (e.key) {
     case "ArrowRight":
@@ -686,10 +690,11 @@ async function slideConfirmed(entityId: string): Promise<void> {
   window.clearTimeout(openedTimer.value[entityId]);
   if (result === "pending") {
     // Approval mode: the request is pending; polling continues in the
-    // background and paints the outcome when the admin decides.
-    sliderState.value = { ...sliderState.value, [entityId]: "idle" };
-    slideP.value = { ...slideP.value, [entityId]: 0 };
-    nextTick(() => focusRef(armButtonRefs.value[entityId]));
+    // background and paints the outcome when the admin decides. The knob
+    // stays pinned at the far end (armed at 100%, hourglass) as the one
+    // pending control — it does not fall back to the idle arm button.
+    sliderState.value = { ...sliderState.value, [entityId]: "armed" };
+    slideP.value = { ...slideP.value, [entityId]: 1 };
   } else if (result === "confirmed" || result === "sent") {
     // El haptic sigue siendo solo para el éxito verificado; la pausa verde
     // de 5 s es para ambos éxitos (confirmado y orden aceptada), como en
@@ -771,7 +776,9 @@ const AUTO_REFRESH_THROTTLE_MS = 10_000;
 
 function sliderBusy(): boolean {
   return (
-    Object.values(sliderState.value).some((s) => s === "armed") ||
+    // A pending approval knob is armed at the far end but inert: it must
+    // not pause the silent access refresh (the request poll owns it).
+    Object.entries(sliderState.value).some(([id, s]) => s === "armed" && !pendingRequests.value[id]) ||
     Object.values(opening.value).some(Boolean)
   );
 }
@@ -1264,6 +1271,7 @@ async function pollPendingRequest(entityId: string): Promise<void> {
       clearPendingRequest(entityId);
       setEntityMessage(entityId, t("g.request.expired"), "error");
       sliderState.value = { ...sliderState.value, [entityId]: "idle" };
+      slideP.value = { ...slideP.value, [entityId]: 0 };
     }
     return;
   }
@@ -1293,9 +1301,11 @@ async function pollPendingRequest(entityId: string): Promise<void> {
   } else if (status === "denied") {
     setEntityMessage(entityId, t("g.request.denied"), "error");
     sliderState.value = { ...sliderState.value, [entityId]: "idle" };
+    slideP.value = { ...slideP.value, [entityId]: 0 };
   } else {
     setEntityMessage(entityId, t("g.request.expired"), "error");
     sliderState.value = { ...sliderState.value, [entityId]: "idle" };
+    slideP.value = { ...slideP.value, [entityId]: 0 };
   }
 }
 
@@ -1311,6 +1321,10 @@ function resumePendingRequests(): void {
     const stored = scheduledPendingRequest(entity.entity_id);
     if (stored) {
       persistPendingRequest(entity.entity_id, stored);
+      // Same pending end-state as a fresh creation: knob pinned at the
+      // far end with the hourglass, never the idle arm button.
+      sliderState.value = { ...sliderState.value, [entity.entity_id]: "armed" };
+      slideP.value = { ...slideP.value, [entity.entity_id]: 1 };
       setEntityMessage(entity.entity_id, t("g.request.waiting"), "neutral");
       startPendingPoll(entity.entity_id);
     }
@@ -1835,7 +1849,8 @@ async function retryGeoReading(): Promise<void> {
               <span class="slide-label absolute inset-0 grid place-items-center pl-10 text-sm font-medium" :class="isSuccessMode(entity.entity_id) || isErrorMode(entity.entity_id) ? 'pop text-white' : 'text-muted-foreground'" :style="{ opacity: isSuccessMode(entity.entity_id) || isErrorMode(entity.entity_id) ? 1 : Math.max(0, 1 - (slideP[entity.entity_id] ?? 0) * 1.4), transition: 'opacity .3s' }" aria-hidden="true">
                 <template v-if="sliderMode(entity.entity_id) === 'opened'">{{ t("g.door.opened") }}</template>
                 <template v-else-if="sliderMode(entity.entity_id) === 'sent'">{{ t("g.door.sent") }}</template>
-                <template v-else-if="opening[entity.entity_id]">{{ t("g.opening") }}</template>
+                <template v-else-if="opening[entity.entity_id]">{{ info.requireApproval ? t("g.request.sending") : t("g.opening") }}</template>
+                <template v-else-if="pendingRequests[entity.entity_id]">{{ t("g.request.waitShort") }}</template>
                 <template v-else-if="isErrorMode(entity.entity_id)">{{ t("g.door.couldNotOpen") }}</template>
                 <span v-else class="nudge flex items-center gap-2">{{ info.requireApproval ? t("g.slideRequest") : t("g.slide") }}<Icon name="arrow-right" :size="16" /></span>
               </span>
@@ -1855,17 +1870,17 @@ async function retryGeoReading(): Promise<void> {
                 v-else
                 :ref="(el) => { sliderKnobRefs[entity.entity_id] = el as HTMLElement | null }"
                 class="slide-knob absolute top-1.5 grid size-14 cursor-pointer touch-none place-items-center overflow-hidden rounded-full shadow-md outline-none focus-visible:ring-4 focus-visible:ring-ring/40 active:cursor-grabbing"
-                :class="[isSuccessMode(entity.entity_id) ? 'bg-white text-green-700' : isErrorMode(entity.entity_id) ? 'bg-white text-red-700' : 'bg-primary text-primary-foreground', sliding[entity.entity_id] ? 'scale-105' : 'transition-all duration-500 ease-[cubic-bezier(.3,1.5,.5,1)]']"
+                :class="[isSuccessMode(entity.entity_id) ? 'bg-white text-green-700' : isErrorMode(entity.entity_id) ? 'bg-white text-red-700' : 'bg-primary text-primary-foreground', sliding[entity.entity_id] ? 'scale-105' : 'transition-all duration-500 ease-[cubic-bezier(.3,1.5,.5,1)]', pendingRequests[entity.entity_id] && info.requireApproval ? 'slide-knob-pending pointer-events-none' : '']"
                 :style="{ left: `calc(6px + ${slideP[entity.entity_id] ?? 0} * (100% - 68px))` }"
-                :tabindex="opening[entity.entity_id] ? -1 : 0"
+                :tabindex="opening[entity.entity_id] || pendingRequests[entity.entity_id] ? -1 : 0"
                 role="slider"
-                :aria-label="t('g.door.slideFor', { name: entity.name })"
+                :aria-label="info.requireApproval && opening[entity.entity_id] ? `${t('g.door.slideFor', { name: entity.name })} — ${t('g.request.sending')}` : info.requireApproval && pendingRequests[entity.entity_id] ? `${t('g.door.slideFor', { name: entity.name })} — ${t('g.request.waitShort')}` : t('g.door.slideFor', { name: entity.name })"
                 :aria-busy="!!opening[entity.entity_id]"
-                :aria-disabled="opening[entity.entity_id] ? 'true' : undefined"
+                :aria-disabled="opening[entity.entity_id] || pendingRequests[entity.entity_id] ? 'true' : undefined"
                 :aria-valuemin="0"
                 :aria-valuemax="100"
                 :aria-valuenow="slidePercent(entity.entity_id)"
-                :aria-valuetext="`${slidePercent(entity.entity_id)}%`"
+                :aria-valuetext="info.requireApproval && pendingRequests[entity.entity_id] && !opening[entity.entity_id] ? t('g.request.waitShort') : info.requireApproval && opening[entity.entity_id] ? `${t('g.request.sending')} ${slidePercent(entity.entity_id)}%` : `${slidePercent(entity.entity_id)}%`"
                 @keydown="(e) => slideKeydown(entity.entity_id, e)"
                 @pointerdown="(e) => slideStart(entity.entity_id, e)"
                 @pointermove="(e) => slideMove(entity.entity_id, e)"
@@ -1873,18 +1888,20 @@ async function retryGeoReading(): Promise<void> {
                 @pointercancel="() => slideEnd(entity.entity_id)"
               >
                 <span v-if="!!opening[entity.entity_id]" class="slide-spinner animate-spin"><Icon name="loader-circle" :size="20" /></span>
+                <span v-else-if="pendingRequests[entity.entity_id] && info.requireApproval" class="pending-hourglass"><Icon name="hourglass" :size="20" /></span>
                 <Icon v-else-if="isSuccessMode(entity.entity_id)" name="check" :size="20" class="pop" />
                 <Icon v-else-if="isErrorMode(entity.entity_id)" name="x" :size="20" class="pop" />
                 <Icon v-else name="arrow-right" :size="20" class="pop" />
               </div>
             </div>
-            <button v-if="sliderMode(entity.entity_id) === 'armed' && !opening[entity.entity_id]" type="button" class="h-6 justify-self-start text-xs text-muted-foreground underline-offset-4 transition-all duration-300 hover:underline" :aria-label="`${t('g.slideCancel')}: ${entity.name}`" @click="cancelSlider(entity.entity_id)">{{ t("g.slideCancel") }}</button>
+            <button v-if="sliderMode(entity.entity_id) === 'armed' && !opening[entity.entity_id] && !pendingRequests[entity.entity_id]" type="button" class="h-6 justify-self-start text-xs text-muted-foreground underline-offset-4 transition-all duration-300 hover:underline" :aria-label="`${t('g.slideCancel')}: ${entity.name}`" @click="cancelSlider(entity.entity_id)">{{ t("g.slideCancel") }}</button>
           </div>
           <div
             v-if="entityMessages[entity.entity_id]"
             class="guest-expiry guest-entity-msg flex items-center gap-1.5"
             :class="entityMessages[entity.entity_id]!.kind === 'error' ? 'guest-msg-error' : entityMessages[entity.entity_id]!.kind === 'ok' ? 'guest-msg-ok' : 'guest-msg-neutral'"
             :role="entityMessages[entity.entity_id]!.kind === 'error' ? 'alert' : 'status'"
+            aria-atomic="true"
           >
             <span>{{ entityMessages[entity.entity_id]!.text }}</span>
           </div>

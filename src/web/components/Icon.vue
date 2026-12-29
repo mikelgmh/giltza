@@ -28,6 +28,7 @@ import externalLink from "lucide-static/icons/external-link.svg?raw";
 import eye from "lucide-static/icons/eye.svg?raw";
 import eyeOff from "lucide-static/icons/eye-off.svg?raw";
 import gauge from "lucide-static/icons/gauge.svg?raw";
+import hourglass from "lucide-static/icons/hourglass.svg?raw";
 import keyRound from "lucide-static/icons/key-round.svg?raw";
 import link2 from "lucide-static/icons/link-2.svg?raw";
 import lockKeyhole from "lucide-static/icons/lock-keyhole.svg?raw";
@@ -95,6 +96,7 @@ const sources: Record<string, string> = {
   eye,
   "eye-off": eyeOff,
   gauge,
+  hourglass,
   "key-round": keyRound,
   "link-2": link2,
   "lock-keyhole": lockKeyhole,

@@ -98,7 +98,9 @@ interface Guest {
   requirePasskey?: number | boolean;
   requirePasskeyToOpen?: number | boolean;
   requireApproval?: number | boolean;
+  approvalNotifyServices?: string[] | null;
   approvalNotifyService?: string | null;
+  approvalAutomation?: { status: string; code?: string; warning?: boolean } | null;
   hasPassword?: boolean;
   geoLat?: number | null;
   geoLng?: number | null;
@@ -148,7 +150,7 @@ interface DiscoverCandidate {
 
 type ExpiryPreset = "24h" | "today22" | "7d" | "permanent" | "custom";
 type Filter = "all" | "active" | "expired" | "revoked";
-type View = "inicio" | "accesos" | "dispositivos" | "actividad" | "datos" | "integracion" | "mcp" | "seguridad" | "apidocs" | "ajustes";
+type View = "inicio" | "accesos" | "peticiones" | "dispositivos" | "actividad" | "datos" | "integracion" | "mcp" | "seguridad" | "apidocs" | "ajustes";
 
 const props = defineProps<{ entry?: "console" | "login" }>();
 /**
@@ -250,20 +252,93 @@ const allowMulti = ref(false);
 const requirePasskey = ref(false);
 const requirePasskeyToOpen = ref(true);
 const requireApproval = ref(false);
-const approvalNotifyService = ref("");
+const approvalNotifyServices = ref<string[]>([]);
+/** Manual fallback text (comma-separated domain/service entries) used when HA services cannot be listed. */
+const approvalNotifyManual = ref("");
 interface NotifyServiceOption { domain: string; service: string; mobileApp: boolean }
 const notifyServices = ref<NotifyServiceOption[]>([]);
 const notifyHaReachable = ref(true);
+const APPROVAL_NOTIFY_MAX = 10;
 const APPROVAL_MANUAL_URL = "https://github.com/mikelgmh/giltza/blob/main/DOCS.md#approval-requests";
+/**
+ * Automatic HA-automation sync state: saving an approval access syncs the
+ * managed automation server-side; the warning (+ manual link + retry)
+ * shows ONLY when that sync failed for a genuinely-cannot-create reason
+ * (`warning: true` from the server), never in the normal success path.
+ */
+interface ApprovalAutomationSyncState { status: string; code?: string; warning?: boolean }
+const approvalAutomationSync = ref<ApprovalAutomationSyncState | null>(null);
+const AUTOMATION_WARNING_CODES: ReadonlySet<string> = new Set([
+  "ha_token_cannot_create_automation",
+  "ha_automation_conflict",
+  "ha_automation_unsupported",
+]);
+const automationWarningVisible = computed(() => approvalAutomationSync.value?.warning === true);
+const automationWarningText = computed(() =>
+  approvalAutomationSync.value?.code === "ha_token_cannot_create_automation"
+    ? t("c.approval.automationWarning")
+    : t("c.approval.automationSyncFailed"),
+);
 const automationBusy = ref(false);
 const automationError = ref("");
-async function fetchNotifyServices(): Promise<void> {
+function notifyServiceKey(svc: { domain: string; service: string }): string {
+  return `${svc.domain}/${svc.service}`;
+}
+/** Discovered targets plus any already-selected target HA no longer lists (kept checkable so it round-trips). */
+const approvalNotifyOptions = computed<Array<NotifyServiceOption & { key: string }>>(() => {
+  const seen = new Set<string>();
+  const out: Array<NotifyServiceOption & { key: string }> = [];
+  for (const svc of notifyServices.value) {
+    const key = notifyServiceKey(svc);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push({ ...svc, key });
+  }
+  for (const key of approvalNotifyServices.value) {
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const [domain = "notify", service = key] = key.split("/");
+    out.push({ domain, service, mobileApp: service.startsWith("mobile_app_"), key });
+  }
+  return out;
+});
+function parseApprovalNotifyManual(text: string): string[] {
+  return text.split(",").map((s) => s.trim()).filter((s) => s !== "");
+}
+/** The list that will be saved: checkbox selection, or the parsed manual fallback. */
+const approvalNotifyEffectiveList = computed<string[]>(() => {
+  const list = [...approvalNotifyServices.value];
+  if (list.length > 0) return list;
+  return parseApprovalNotifyManual(approvalNotifyManual.value);
+});
+function toggleApprovalNotifyDevice(key: string, on: boolean): void {
+  if (on) {
+    if (!approvalNotifyServices.value.includes(key) && approvalNotifyServices.value.length < APPROVAL_NOTIFY_MAX) {
+      approvalNotifyServices.value = [...approvalNotifyServices.value, key];
+    }
+  } else {
+    approvalNotifyServices.value = approvalNotifyServices.value.filter((k) => k !== key);
+  }
+  clearFormErr("approvalNotify");
+}
+async function fetchNotifyServices(preselectDefault = false): Promise<void> {
   try {
     const data = await api<{ services: NotifyServiceOption[]; defaultService: string; haReachable: boolean }>("/api/giltza/notify-services");
     notifyServices.value = Array.isArray(data.services) ? data.services : [];
     notifyHaReachable.value = data.haReachable !== false;
-    if (requireApproval.value && approvalNotifyService.value.trim() === "" && data.defaultService) {
-      approvalNotifyService.value = data.defaultService;
+    if (notifyServices.value.length > 0 && approvalNotifyServices.value.length === 0 && approvalNotifyManual.value.trim() !== "") {
+      // Manual entries typed while HA was unreachable become checkbox selections.
+      approvalNotifyServices.value = parseApprovalNotifyManual(approvalNotifyManual.value).slice(0, APPROVAL_NOTIFY_MAX);
+      approvalNotifyManual.value = "";
+    }
+    if (
+      preselectDefault &&
+      requireApproval.value &&
+      approvalNotifyServices.value.length === 0 &&
+      approvalNotifyManual.value.trim() === "" &&
+      data.defaultService
+    ) {
+      approvalNotifyServices.value = [data.defaultService];
     }
   } catch {
     notifyServices.value = [];
@@ -273,12 +348,23 @@ async function fetchNotifyServices(): Promise<void> {
 function onApprovalToggle(v: boolean): void {
   formErrs.value = {};
   if (v) {
-    void fetchNotifyServices();
+    void fetchNotifyServices(true);
   } else {
-    approvalNotifyService.value = "";
+    approvalNotifyServices.value = [];
+    approvalNotifyManual.value = "";
   }
 }
-async function createApprovalAutomation(): Promise<void> {
+/** Refresh the persisted automation-sync warning state (Security view + modal). */
+async function loadApprovalAutomationSync(): Promise<void> {
+  try {
+    const data = await api<{ automationSync?: ApprovalAutomationSyncState }>("/api/giltza/approval/ha-automation");
+    if (data?.automationSync) approvalAutomationSync.value = data.automationSync;
+  } catch {
+    /* warning state is best-effort; a failed probe never invents a warning */
+  }
+}
+/** Retry affordance — rendered ONLY inside the automation failure warning. */
+async function retryApprovalAutomation(): Promise<void> {
   if (automationBusy.value) return;
   automationBusy.value = true;
   automationError.value = "";
@@ -288,9 +374,17 @@ async function createApprovalAutomation(): Promise<void> {
       method: "POST",
       body: JSON.stringify(base ? { giltzaBaseUrl: base } : {}),
     });
+    approvalAutomationSync.value = { status: "updated", warning: false };
     showNotice(t("c.approval.automationDone"), "success");
   } catch (e) {
+    const code = (e as Error & { code?: string })?.code;
+    approvalAutomationSync.value = {
+      status: "failed",
+      ...(code ? { code } : {}),
+      warning: code ? AUTOMATION_WARNING_CODES.has(code) : false,
+    };
     automationError.value = errorText(e, t);
+    if (!approvalAutomationSync.value.warning) showErrorNotice(automationError.value);
   } finally {
     automationBusy.value = false;
   }
@@ -377,6 +471,7 @@ const formErrorSummary = computed<Array<{ errKey: string; fieldId: string; messa
   push("passwordConfirm", "guest-multi-password-confirm");
   push("range", "guest-sch-end-date");
   push("days", "guest-sch-days");
+  push("approvalNotify", "guest-approval-notify");
   return out;
 });
 function focusFormError(fieldId: string): void {
@@ -421,7 +516,8 @@ function formStateSnapshot(): string {
     requirePasskey: requirePasskey.value,
     requirePasskeyToOpen: requirePasskeyToOpen.value,
     requireApproval: requireApproval.value,
-    approvalNotifyService: approvalNotifyService.value,
+    approvalNotifyServices: [...approvalNotifyServices.value],
+    approvalNotifyManual: approvalNotifyManual.value,
     multiPassword: multiPassword.value,
     multiPasswordConfirm: multiPasswordConfirm.value,
     geoEnabled: geoEnabled.value,
@@ -1861,7 +1957,7 @@ async function doCreateLocalAccount(): Promise<void> {
 
 async function loadAll(): Promise<void> {
   try {
-    await Promise.all([loadDevices(), loadGuests(), loadActivity(), loadStatus()]);
+    await Promise.all([loadDevices(), loadGuests(), loadActivity(), loadStatus(), loadOpenRequests(true)]);
     loadingError.value = false;
   } catch {
     loadingError.value = true;
@@ -2097,7 +2193,8 @@ function resetForm(): void {
   requirePasskey.value = false;
   requirePasskeyToOpen.value = true;
   requireApproval.value = false;
-  approvalNotifyService.value = "";
+  approvalNotifyServices.value = [];
+  approvalNotifyManual.value = "";
   automationError.value = "";
   multiPassword.value = "";
   multiPasswordConfirm.value = "";
@@ -2145,7 +2242,12 @@ function openEdit(person: Guest): void {
   if (requirePasskey.value) allowMulti.value = false;
   requirePasskeyToOpen.value = person.requirePasskeyToOpen === undefined ? Boolean(person.requirePasskey) : Boolean(person.requirePasskeyToOpen);
   requireApproval.value = Boolean(person.requireApproval);
-  approvalNotifyService.value = person.approvalNotifyService ?? "";
+  approvalNotifyServices.value = person.approvalNotifyServices?.length
+    ? [...person.approvalNotifyServices]
+    : person.approvalNotifyService
+      ? [person.approvalNotifyService]
+      : [];
+  approvalNotifyManual.value = "";
   automationError.value = "";
   multiPassword.value = "";
   multiPasswordConfirm.value = "";
@@ -2165,6 +2267,7 @@ function openEdit(person: Guest): void {
   showForm.value = true;
   void fetchNotifyServices();
   void refreshBindInfo(person.slug);
+  if (requireApproval.value) void loadApprovalAutomationSync();
 }
 
 /** A10: duplicate — preload a CREATE form (editingSlug stays null) with the
@@ -2201,7 +2304,12 @@ function openDuplicate(person: Guest): void {
   if (requirePasskey.value) allowMulti.value = false;
   requirePasskeyToOpen.value = person.requirePasskeyToOpen === undefined ? Boolean(person.requirePasskey) : Boolean(person.requirePasskeyToOpen);
   requireApproval.value = Boolean(person.requireApproval);
-  approvalNotifyService.value = person.approvalNotifyService ?? "";
+  approvalNotifyServices.value = person.approvalNotifyServices?.length
+    ? [...person.approvalNotifyServices]
+    : person.approvalNotifyService
+      ? [person.approvalNotifyService]
+      : [];
+  approvalNotifyManual.value = "";
   automationError.value = "";
   multiPassword.value = "";
   multiPasswordConfirm.value = "";
@@ -2359,7 +2467,8 @@ function cancelForm(): void {
   requirePasskey.value = false;
   requirePasskeyToOpen.value = true;
   requireApproval.value = false;
-  approvalNotifyService.value = "";
+  approvalNotifyServices.value = [];
+  approvalNotifyManual.value = "";
   automationError.value = "";
   multiPassword.value = "";
   multiPasswordConfirm.value = "";
@@ -2379,7 +2488,8 @@ function formHasUnsavedChanges(): boolean {
     requirePasskey.value ||
     (requirePasskey.value && !requirePasskeyToOpen.value) ||
     requireApproval.value ||
-    approvalNotifyService.value.trim() !== "" ||
+    approvalNotifyServices.value.length > 0 ||
+    approvalNotifyManual.value.trim() !== "" ||
     geoEnabled.value ||
     multiPassword.value !== "" ||
     multiPasswordConfirm.value !== "" ||
@@ -2539,6 +2649,14 @@ function validateForm(): boolean {
     errs.days = t("c.n.needDays");
     markFirst("guest-sch-days");
   }
+  if (requireApproval.value) {
+    const targets = approvalNotifyEffectiveList.value;
+    const badTarget = targets.find((target) => !/^[a-z0-9_]+\/[a-z0-9_]+$/i.test(target.trim()));
+    if (badTarget !== undefined || targets.length > APPROVAL_NOTIFY_MAX) {
+      errs.approvalNotify = t("c.form.approvalNotifyInvalid");
+      markFirst("guest-approval-notify");
+    }
+  }
   formErrs.value = errs;
   return Object.keys(errs).length === 0;
 }
@@ -2572,7 +2690,8 @@ async function createPerson() {
         requirePasskey: requirePasskey.value,
         requirePasskeyToOpen: requirePasskey.value && requirePasskeyToOpen.value,
         requireApproval: requireApproval.value,
-        approvalNotifyService: requireApproval.value && approvalNotifyService.value.trim() ? approvalNotifyService.value.trim() : null,
+        approvalNotifyServices: requireApproval.value ? [...approvalNotifyEffectiveList.value] : [],
+        approvalNotifyService: requireApproval.value ? (approvalNotifyEffectiveList.value[0] ?? null) : null,
         ...(allowMulti.value && !requirePasskey.value ? { password: multiPassword.value } : {}),
         ...(geo
           ? { geoLat: geo.lat, geoLng: geo.lng, geoRadiusM: geo.r }
@@ -2585,6 +2704,10 @@ async function createPerson() {
       await loadStatus();
     } catch {
       /* counts refresh is best-effort. */
+    }
+    if (created.approvalAutomation) {
+      approvalAutomationSync.value = created.approvalAutomation;
+      if (created.approvalAutomation.warning) showErrorNotice(automationWarningText.value);
     }
     // No toast / QR auto-open: the non-dismissable waiting modal supervises
     // the first-device bind inside its 5-minute window. Its back button
@@ -2624,7 +2747,8 @@ async function updatePerson() {
       requirePasskey: requirePasskey.value,
       requirePasskeyToOpen: requirePasskey.value && requirePasskeyToOpen.value,
       requireApproval: requireApproval.value,
-      approvalNotifyService: requireApproval.value && approvalNotifyService.value.trim() ? approvalNotifyService.value.trim() : null,
+      approvalNotifyServices: requireApproval.value ? [...approvalNotifyEffectiveList.value] : [],
+      approvalNotifyService: requireApproval.value ? (approvalNotifyEffectiveList.value[0] ?? null) : null,
     };
     if (allowMulti.value && !requirePasskey.value && multiPassword.value !== "") {
       body.password = multiPassword.value;
@@ -2650,8 +2774,14 @@ async function updatePerson() {
       /* counts refresh is best-effort. */
     }
     const displayName = updated.name;
+    const syncWarning = updated.approvalAutomation?.warning === true;
+    if (updated.approvalAutomation) approvalAutomationSync.value = updated.approvalAutomation;
     cancelForm();
-    showNotice(t("c.n.updated", { name: displayName }), "success");
+    // A failed automation sync must not be masked by the success toast:
+    // the persistent error notice carries the warning (link lives in the
+    // modal/Security warning block); a clean sync shows the usual toast.
+    if (syncWarning) showErrorNotice(automationWarningText.value);
+    else showNotice(t("c.n.updated", { name: displayName }), "success");
   } catch (e) {
     showNotice(t("c.n.updateError", { error: errorText(e, t) }), "error");
   }
@@ -3117,6 +3247,7 @@ const discRemaining = computed(() => availableDevices.value.length - DISC_PAGE);
 const navItems: Array<{ id: View; labelKey: string; icon: string }> = [
   { id: "inicio", labelKey: "c.nav.inicio", icon: "house" },
   { id: "accesos", labelKey: "c.nav.access", icon: "users" },
+  { id: "peticiones", labelKey: "c.nav.openRequests", icon: "door-open" },
   { id: "dispositivos", labelKey: "c.nav.devices", icon: "lock-keyhole" },
   { id: "actividad", labelKey: "c.nav.activity", icon: "activity" },
   { id: "datos", labelKey: "c.nav.data", icon: "database" },
@@ -3128,6 +3259,7 @@ const navItems: Array<{ id: View; labelKey: string; icon: string }> = [
 const titles = computed<Record<View, string>>(() => ({
   inicio: t("c.title.inicio"),
   accesos: t("c.title.access"),
+  peticiones: t("c.title.openRequests"),
   dispositivos: t("c.title.devices"),
   actividad: t("c.title.activity"),
   datos: t("c.title.data"),
@@ -3140,6 +3272,7 @@ const titles = computed<Record<View, string>>(() => ({
 const descriptions = computed<Record<View, string>>(() => ({
   inicio: t("c.desc.inicio"),
   accesos: t("c.desc.access"),
+  peticiones: t("c.desc.openRequests"),
   dispositivos: t("c.desc.devices"),
   actividad: t("c.desc.activity"),
   datos: t("c.desc.data"),
@@ -3152,6 +3285,7 @@ const descriptions = computed<Record<View, string>>(() => ({
 const eyebrows = computed<Record<View, string>>(() => ({
   inicio: t("c.nav.inicio").toUpperCase(),
   accesos: t("c.eyebrow.access"),
+  peticiones: t("c.nav.openRequests").toUpperCase(),
   dispositivos: t("c.nav.devices").toUpperCase(),
   actividad: t("c.nav.activity").toUpperCase(),
   datos: t("c.nav.data").toUpperCase(),
@@ -3360,6 +3494,15 @@ async function loadOpenRequests(silent = false): Promise<void> {
     if (!silent) showNotice(t("c.sec.loadError", { error: errorText(e, t) }), "error");
   }
 }
+/** Remaining validity of a pending request as m:ss (DB timestamps are UTC walls). */
+function openRequestRemaining(r: OpenRequestItem): string {
+  if (!r.expiresAt) return "";
+  const iso = r.expiresAt.includes("T") ? r.expiresAt : `${r.expiresAt.replace(" ", "T")}Z`;
+  const exp = new Date(iso);
+  if (Number.isNaN(exp.getTime())) return r.expiresAt;
+  const secs = Math.max(0, Math.floor((exp.getTime() - Date.now()) / 1000));
+  return `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, "0")}`;
+}
 async function decideOpenRequest(id: number, verb: "approve" | "deny"): Promise<void> {
   if (decidingRequestId.value !== null) return;
   decidingRequestId.value = id;
@@ -3398,9 +3541,14 @@ watch(view, (v) => {
   secTimer = undefined;
   if (v === "seguridad") {
     void loadSecurity();
-    void loadOpenRequests(true);
+    void loadApprovalAutomationSync();
     secTimer = window.setInterval(() => {
       void loadSecurity(true);
+    }, 5000);
+  }
+  if (v === "peticiones") {
+    void loadOpenRequests(true);
+    secTimer = window.setInterval(() => {
       void loadOpenRequests(true);
     }, 5000);
   }
@@ -3861,11 +4009,11 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
           variant="ghost"
           type="button"
           :class="`nav-item h-8 shrink-0 px-2 text-sm ${sidebarCollapsed ? 'md:justify-center' : 'justify-start'} ${view === item.id ? 'bg-primary font-medium text-primary-foreground hover:bg-primary hover:text-primary-foreground' : 'text-muted-foreground hover:text-foreground'}`"
-          :aria-label="t(item.labelKey)"
+          :aria-label="item.id === 'peticiones' && openRequests.length > 0 ? `${t(item.labelKey)} (${openRequests.length})` : t(item.labelKey)"
           :aria-current="view === item.id ? 'page' : undefined"
           @click="setViewAndTop(item.id)"
         >
-          <Icon :name="item.icon" :size="17" /><span :class="sidebarCollapsed ? 'md:hidden' : ''">{{ t(item.labelKey) }}</span><span v-if="item.id === 'accesos'" class="nav-count ml-auto rounded-full bg-secondary px-1.5 py-0.5 text-[11px] font-medium text-secondary-foreground tabular-nums" :class="[sidebarCollapsed ? 'md:hidden' : '', view === item.id ? 'bg-primary-foreground/20 text-primary-foreground' : '']">{{ activeCount }}</span>
+          <Icon :name="item.icon" :size="17" /><span :class="sidebarCollapsed ? 'md:hidden' : ''">{{ t(item.labelKey) }}</span><span v-if="item.id === 'accesos'" class="nav-count ml-auto rounded-full bg-secondary px-1.5 py-0.5 text-[11px] font-medium text-secondary-foreground tabular-nums" :class="[sidebarCollapsed ? 'md:hidden' : '', view === item.id ? 'bg-primary-foreground/20 text-primary-foreground' : '']">{{ activeCount }}</span><span v-else-if="item.id === 'peticiones' && openRequests.length > 0" class="nav-count ml-auto rounded-full bg-secondary px-1.5 py-0.5 text-[11px] font-medium text-secondary-foreground tabular-nums" :class="[sidebarCollapsed ? 'md:hidden' : '', view === item.id ? 'bg-primary-foreground/20 text-primary-foreground' : '']">{{ openRequests.length }}</span>
         </Button>
       </nav>
       <div class="mt-auto grid gap-2">
@@ -4826,27 +4974,46 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
           </section>
         </section>
 
+        <section v-if="view === 'peticiones'" class="view-panel grid gap-4">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <p class="m-0 max-w-xl text-sm text-muted-foreground">{{ t("c.desc.openRequests") }}</p>
+            <Button variant="outline" size="sm" type="button" @click="loadOpenRequests()"><Icon name="refresh-cw" :size="14" /> {{ t("c.sec.refresh") }}</Button>
+          </div>
+          <section class="rounded-2xl border bg-card shadow-xs">
+            <div class="flex flex-wrap items-center justify-between gap-2 border-b p-4">
+              <h2 class="m-0 text-sm font-medium">{{ t("c.sec.requestsTitle") }}</h2>
+            </div>
+            <div class="grid gap-3 p-4">
+              <p v-if="openRequests.length === 0" class="m-0 text-sm text-muted-foreground">{{ t("c.sec.requestsEmpty") }}</p>
+              <div v-for="r in openRequests" :key="r.id" class="flex flex-wrap items-center gap-3 rounded-lg border p-3">
+                <div class="grid min-w-0 flex-1 gap-0.5">
+                  <strong class="truncate text-sm font-medium">{{ r.guestName || r.guestSlug }} · {{ r.entityId }}</strong>
+                  <small class="truncate text-xs text-muted-foreground">{{ [r.deviceLabel, formatEventDate(r.createdAt), t("c.sec.requestExpiresIn", { time: openRequestRemaining(r) })].filter(Boolean).join(" · ") }}</small>
+                </div>
+                <Button size="sm" type="button" :disabled="decidingRequestId !== null" @click="decideOpenRequest(r.id, 'approve')">{{ t("c.sec.approve") }}</Button>
+                <Button variant="outline" size="sm" type="button" :disabled="decidingRequestId !== null" @click="decideOpenRequest(r.id, 'deny')">{{ t("c.sec.deny") }}</Button>
+              </div>
+            </div>
+          </section>
+        </section>
+
         <section v-if="view === 'seguridad'" class="view-panel grid gap-4">
           <div class="flex flex-wrap items-center justify-between gap-2">
             <p class="m-0 max-w-xl text-sm text-muted-foreground">{{ t("c.sec.intro") }}</p>
             <Button variant="outline" size="sm" type="button" :disabled="secLoading" @click="loadSecurity()"><Icon name="refresh-cw" :size="14" :class="secLoading ? 'animate-spin' : ''" /> {{ t("c.sec.refresh") }}</Button>
           </div>
-          <section class="rounded-2xl border bg-card shadow-xs">
-            <div class="flex flex-wrap items-center justify-between gap-2 border-b p-4">
-              <h2 class="m-0 text-sm font-medium">{{ t("c.sec.requestsTitle") }}</h2>
-              <Button variant="outline" size="sm" type="button" :disabled="automationBusy" @click="createApprovalAutomation"><Icon name="bot" :size="14" /> {{ t("c.approval.createAutomation") }}</Button>
-            </div>
+          <!-- Automation sync warning state stays in Security (the pending
+               requests list itself lives in Opening requests). Warning ONLY
+               after a failed automatic sync; retry lives only inside it. -->
+          <section v-if="automationWarningVisible" class="rounded-2xl border bg-card shadow-xs">
             <div class="grid gap-3 p-4">
-              <p class="m-0 text-xs text-muted-foreground">{{ t("c.approval.automationWarning") }} <a :href="APPROVAL_MANUAL_URL" target="_blank" rel="noopener noreferrer" class="font-medium underline underline-offset-4">{{ t("c.approval.automationManualLink") }}</a></p>
-              <p v-if="automationError" class="m-0 text-xs text-destructive" role="alert">{{ automationError }}</p>
-              <p v-if="openRequests.length === 0" class="m-0 text-sm text-muted-foreground">{{ t("c.sec.requestsEmpty") }}</p>
-              <div v-for="r in openRequests" :key="r.id" class="flex flex-wrap items-center gap-3 rounded-lg border p-3">
-                <div class="grid min-w-0 flex-1 gap-0.5">
-                  <strong class="truncate text-sm font-medium">{{ r.guestName || r.guestSlug }} · {{ r.entityId }}</strong>
-                  <small class="truncate text-xs text-muted-foreground">{{ [r.deviceLabel, r.createdAt, r.expiresAt].filter(Boolean).join(" · ") }}</small>
+              <div class="grid gap-2 rounded-lg border p-3" role="alert">
+                <p class="m-0 text-xs text-destructive">{{ automationWarningText }}</p>
+                <p v-if="automationError" class="m-0 text-xs text-destructive">{{ automationError }}</p>
+                <div class="flex flex-wrap items-center gap-3">
+                  <Button variant="outline" size="sm" type="button" :disabled="automationBusy" @click="retryApprovalAutomation"><Icon name="bot" :size="14" /> {{ t("c.approval.retryAutomation") }}</Button>
+                  <a :href="APPROVAL_MANUAL_URL" target="_blank" rel="noopener noreferrer" class="text-xs font-medium underline underline-offset-4">{{ t("c.approval.automationManualLink") }}</a>
                 </div>
-                <Button size="sm" type="button" :disabled="decidingRequestId !== null" @click="decideOpenRequest(r.id, 'approve')">{{ t("c.sec.approve") }}</Button>
-                <Button variant="outline" size="sm" type="button" :disabled="decidingRequestId !== null" @click="decideOpenRequest(r.id, 'deny')">{{ t("c.sec.deny") }}</Button>
               </div>
             </div>
           </section>
@@ -5557,19 +5724,56 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
                   </div>
                   <div v-if="requireApproval" class="grid gap-3">
                     <p class="m-0 text-xs font-normal text-muted-foreground">{{ t("c.form.approvalHint") }}</p>
-                    <label class="grid gap-1.5 text-sm font-medium"><span class="field-label">{{ t("c.form.approvalNotifyLabel") }}</span>
-                      <select v-if="notifyServices.length > 0" id="guest-approval-notify" v-model="approvalNotifyService" class="h-10 w-full rounded-md border bg-background px-3 text-sm" :aria-label="t('c.form.approvalNotifyLabel')">
-                        <option value="">{{ t("c.form.approvalNotifyDefault") }}</option>
-                        <option v-for="svc in notifyServices" :key="svc.domain + '/' + svc.service" :value="svc.domain + '/' + svc.service">{{ svc.domain }}/{{ svc.service }}</option>
-                      </select>
-                      <Input v-else id="guest-approval-notify" v-model="approvalNotifyService" type="text" autocomplete="off" spellcheck="false" :placeholder="t('c.form.approvalNotifyManual')" :aria-label="t('c.form.approvalNotifyManual')" />
-                    </label>
+                    <div class="grid gap-1.5 text-sm font-medium">
+                      <span class="field-label" id="guest-approval-notify-label">{{ t("c.form.approvalNotifyLabel") }}</span>
+                      <div
+                        v-if="approvalNotifyOptions.length > 0"
+                        id="guest-approval-notify"
+                        class="grid max-h-48 gap-1 overflow-y-auto rounded-md border bg-background p-2"
+                        role="group"
+                        aria-labelledby="guest-approval-notify-label"
+                        :aria-invalid="formErrs.approvalNotify ? 'true' : undefined"
+                        :aria-describedby="formErrs.approvalNotify ? 'guest-approval-notify-error' : undefined"
+                      >
+                        <label v-for="opt in approvalNotifyOptions" :key="opt.key" class="flex items-center gap-2 text-sm font-normal">
+                          <input
+                            type="checkbox"
+                            class="size-4 shrink-0 accent-primary"
+                            :checked="approvalNotifyServices.includes(opt.key)"
+                            :disabled="!approvalNotifyServices.includes(opt.key) && approvalNotifyServices.length >= APPROVAL_NOTIFY_MAX"
+                            @change="toggleApprovalNotifyDevice(opt.key, ($event.target as HTMLInputElement).checked)"
+                          />
+                          <span class="min-w-0 truncate">{{ opt.key }}</span>
+                        </label>
+                      </div>
+                      <Input
+                        v-else
+                        id="guest-approval-notify"
+                        v-model="approvalNotifyManual"
+                        type="text"
+                        autocomplete="off"
+                        spellcheck="false"
+                        :placeholder="t('c.form.approvalNotifyManual')"
+                        :aria-label="t('c.form.approvalNotifyManual')"
+                        :aria-invalid="formErrs.approvalNotify ? 'true' : undefined"
+                        :aria-describedby="formErrs.approvalNotify ? 'guest-approval-notify-error' : undefined"
+                        @input="clearFormErr('approvalNotify')"
+                      />
+                      <div class="flex flex-wrap items-baseline justify-between gap-2">
+                        <span class="approval-notify-count text-xs font-normal text-muted-foreground">{{ t("c.form.approvalNotifySelected", { n: approvalNotifyEffectiveList.length, max: APPROVAL_NOTIFY_MAX }) }}</span>
+                        <span v-if="approvalNotifyEffectiveList.length === 0" class="text-xs font-normal text-muted-foreground">{{ t("c.form.approvalNotifyDefault") }}</span>
+                      </div>
+                      <p v-if="formErrs.approvalNotify" id="guest-approval-notify-error" class="field-error m-0 text-xs text-destructive" role="alert">{{ formErrs.approvalNotify }}</p>
+                    </div>
                     <p class="m-0 text-xs font-normal text-muted-foreground">{{ t("c.form.approvalNotifyHint") }}</p>
-                    <div class="grid gap-2 rounded-lg border p-3">
-                      <Button variant="outline" size="sm" type="button" class="justify-self-start" :disabled="automationBusy" @click="createApprovalAutomation"><Icon name="bot" :size="15" /> {{ t("c.approval.createAutomation") }}</Button>
-                      <p class="m-0 text-xs text-muted-foreground">{{ t("c.approval.automationWarning") }}</p>
-                      <p v-if="automationError" class="field-error m-0 text-xs text-destructive" role="alert">{{ automationError }}</p>
-                      <a :href="APPROVAL_MANUAL_URL" target="_blank" rel="noopener noreferrer" class="text-xs font-medium underline underline-offset-4">{{ t("c.approval.automationManualLink") }}</a>
+                    <!-- Warning ONLY after a failed automatic sync on save; retry lives only here. -->
+                    <div v-if="automationWarningVisible" class="grid gap-2 rounded-lg border p-3" role="alert">
+                      <p class="m-0 text-xs text-destructive">{{ automationWarningText }}</p>
+                      <p v-if="automationError" class="m-0 text-xs text-destructive">{{ automationError }}</p>
+                      <div class="flex flex-wrap items-center gap-3">
+                        <Button variant="outline" size="sm" type="button" :disabled="automationBusy" @click="retryApprovalAutomation"><Icon name="bot" :size="15" /> {{ t("c.approval.retryAutomation") }}</Button>
+                        <a :href="APPROVAL_MANUAL_URL" target="_blank" rel="noopener noreferrer" class="text-xs font-medium underline underline-offset-4">{{ t("c.approval.automationManualLink") }}</a>
+                      </div>
                     </div>
                   </div>
                   <div class="flex items-center justify-between gap-4 text-sm font-medium">

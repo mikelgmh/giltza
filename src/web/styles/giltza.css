@@ -438,6 +438,19 @@ button {
 .guest-entity-msg {
   animation: giltza-fade-enter 180ms var(--ease-out) backwards;
 }
+/* Pending approval request: the knob waits at the far end with an
+ * hourglass that flips halfway through each 3s cycle and rests at both
+ * orientations in between (no motion under reduced-motion, below). */
+.slide-knob-pending .pending-hourglass {
+  display: inline-flex;
+  transform-origin: center;
+  animation: giltza-hourglass-flip 3s ease-in-out infinite;
+}
+@keyframes giltza-hourglass-flip {
+  0%, 40% { transform: rotate(0deg); }
+  50%, 90% { transform: rotate(180deg); }
+  100% { transform: rotate(360deg); }
+}
 .geo-search-results {
   animation: giltza-fade-enter 150ms var(--ease-out) backwards;
 }
@@ -448,7 +461,7 @@ button {
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
   }
-  .scan-indicator, .slide-spinner {
+  .scan-indicator, .slide-spinner, .slide-knob-pending .pending-hourglass {
     animation: none !important;
   }
   .view-panel, .metrics, .people-section, .guest-card, .discovery-panel,
