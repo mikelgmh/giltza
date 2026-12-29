@@ -261,7 +261,8 @@ in the normal path; the save itself must succeed even if the sync fails
 When the sync fails, the access modal **stays open** (the access itself
 is already saved) showing the warning with a **Retry automation**
 button and a **Copy automation** button that copies the manual-fallback
-YAML below — only the automation is pending, never the access. An
+separate-file YAML below — only the automation is pending, never the
+access. An
 explicit `POST /api/giltza/approval/ha-automation` remains only as that
 retry inside the failure warning.
 
@@ -282,9 +283,10 @@ retry inside the failure warning.
   `ha_token_missing`. On a failed save the access modal stays open with
   the warning, the **Retry automation** button and a **Copy automation**
   button (which copies the manual YAML below, with the `!secret`
-  reference instead of any real credential, so you can paste it into
-  HA yourself); the same affordances appear in the Security warning
-  surface and when reopening an approval access whose last sync failed.
+  reference instead of any real credential, to save as the separate
+  `automations-giltza.yaml` file described below); the same affordances
+  appear in the Security warning surface and when reopening an approval
+  access whose last sync failed.
 - Credential: creation generates a fresh secret scoped to approve/deny
   only. Giltza stores only its SHA-256 hash (config
   `approval_callback_secret_hash`); the plaintext is embedded only in the
@@ -302,19 +304,33 @@ the phone; the `notify.mobile_app_*` service appears). On Android the
 action buttons then work directly; on iOS, actionable notifications
 additionally require notification categories configured in the Companion
 app (see the HA Companion notification documentation for your app
-version). Then create an automation like the one Giltza creates — the
-**Copy automation** button in the sync-failure warning copies exactly
-this YAML for you. Put a Giltza **write-scope** API token into HA
-`secrets.yaml` (the full header value, space included — never commit
-it) and add the automation to your HA automations file:
+version). Then create an automation like the one Giltza creates, in a
+**separate file** — do not add it to the UI-managed automations file:
+HA does not support `!secret` in the UI YAML editor for automations, so
+a `!secret` there is rejected (`unknown scalar tag !<!secret>`) and
+breaks viewing/editing YAML automations in the UI (HA docs, "Secrets in
+automations and scripts"). The **Copy automation** button in the
+sync-failure warning copies exactly the separate-file YAML below for
+you.
+
+1. Put a Giltza **write-scope** API token into HA `secrets.yaml` (the
+   full header value, space included — never commit it):
+
+   ```yaml
+   # secrets.yaml
+   giltza_approval_auth: "Bearer gz_REPLACE_WITH_YOUR_WRITE_TOKEN"
+   ```
+
+2. Create `automations-giltza.yaml` in your Home Assistant configuration
+   directory containing exactly the copied YAML:
 
 ```yaml
-# secrets.yaml
-giltza_approval_auth: "Bearer gz_REPLACE_WITH_YOUR_WRITE_TOKEN"
-```
-
-```yaml
-# Giltza approval automation (manual copy) — paste into your HA automations.yaml.
+# Giltza approval automation (manual copy) — save this content as a separate file
+# in your Home Assistant configuration directory (suggested: automations-giltza.yaml).
+# Do not add it to the UI-managed automations file: HA does not support !secret there.
+# In configuration.yaml, alongside your existing UI automations include, add:
+#   automation giltza: !include automations-giltza.yaml
+# Then reload automations (Settings > Tools > YAML > Automations) or restart HA.
 # Requires the HA secret giltza_approval_auth (see the manual instructions in DOCS.md).
 - id: "giltza_open_approvals"
   alias: "Giltza: open approvals"
@@ -359,6 +375,30 @@ giltza_approval_auth: "Bearer gz_REPLACE_WITH_YOUR_WRITE_TOKEN"
               timeout: 20
   mode: "single"
 ```
+
+3. Include that file from `configuration.yaml`, next to your existing
+   automations include. Following the HA secrets example, write the
+   pair as two labelled blocks — if your existing line is the plain
+   `automation: !include automations.yaml`, relabel it to the `ui` form
+   shown here:
+
+   ```yaml
+   # The main automations editable in the UI
+   automation ui: !include automations.yaml
+
+   # These automations may contain secrets, and will be read-only in the UI
+   automation giltza: !include automations-giltza.yaml
+   ```
+
+4. Reload automations (Settings → Tools → YAML → Automations) or restart
+   HA.
+
+5. This automation is **read-only in the frontend UI by design** (that
+   is the point of the separate file: the rest of your automations stay
+   editable normally). Following the HA caution, note that secrets used
+   in automations are exposed to HA administrators when viewed in the
+   UI, such as in the YAML source viewer and the trace viewer — protect
+   HA admin access accordingly.
 
 `YOUR_GILTZA_PUBLIC_URL` must be reachable **from HA** (the managed button
 uses the configured public URL, or the console's origin, for exactly this).
