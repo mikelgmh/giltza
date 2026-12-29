@@ -1,6 +1,6 @@
 import { and, asc, eq, sql } from "drizzle-orm";
 import { createHash, randomBytes, scryptSync, timingSafeEqual } from "node:crypto";
-import { getDb, entitiesTable, guestsTable, guestDevicesTable, guestCredentialsTable, guestEntitiesTable, openIdempotencyTable, nowSql } from "./connection";
+import { getDb, entitiesTable, guestsTable, guestDevicesTable, guestCredentialsTable, guestEntitiesTable, openIdempotencyTable, openRequestsTable, nowSql } from "./connection";
 import { logAccess } from "./access-log";
 import { isStrongGuestPassword } from "@/shared/guest-password";
 
@@ -31,6 +31,10 @@ export interface Guest {
   requirePasskey: boolean;
   /** Effective only with requirePasskey: every opening needs an assertion. */
   requirePasskeyToOpen: boolean;
+  /** Approval mode: guest taps create a pending request an admin approves. */
+  requireApproval: boolean;
+  /** "domain/service" notify target chosen for approval requests, or null. */
+  approvalNotifyService: string | null;
   hasPassword: boolean;
   geoLat: number | null;
   geoLng: number | null;
@@ -323,6 +327,8 @@ export interface CreateGuestParams {
   allowMultiDevice?: boolean | number;
   requirePasskey?: boolean | number;
   requirePasskeyToOpen?: boolean | number;
+  requireApproval?: boolean | number;
+  approvalNotifyService?: string | null;
   passwordHash?: string | null;
   geoLat?: number | null;
   geoLng?: number | null;
@@ -382,6 +388,8 @@ function rowToGuest(row: any): Guest {
     allowMultiDevice: allowRaw ? 1 : 0,
     requirePasskey: Boolean(passkeyRaw),
     requirePasskeyToOpen: Boolean(passkeyRaw) && Boolean(passkeyToOpenRaw),
+    requireApproval: Boolean(row.requireApproval ?? row.require_approval ?? 0),
+    approvalNotifyService: (() => { const v = row.approvalNotifyService ?? row.approval_notify_service ?? null; return typeof v === "string" && v.trim() !== "" ? v.trim() : null; })(),
     hasPassword: typeof hashRaw === "string" && hashRaw.length > 0,
     geoLat: geoOk ? geoLat : null,
     geoLng: geoOk ? geoLng : null,
@@ -489,6 +497,13 @@ export async function createGuest(params: CreateGuestParams): Promise<Guest> {
   // Default: per-open verification follows the master switch unless the
   // caller explicitly turned it off (linking-only passkey mode).
   const requirePasskeyToOpen = requirePasskey && params.requirePasskeyToOpen !== false && params.requirePasskeyToOpen !== 0 ? 1 : 0;
+  const requireApproval = params.requireApproval ? 1 : 0;
+  // The chosen notify device is only meaningful in approval mode: cleared
+  // whenever the flag is off (stored choice never lingers ignored).
+  const approvalNotifyService =
+    requireApproval && typeof params.approvalNotifyService === "string" && params.approvalNotifyService.trim() !== ""
+      ? params.approvalNotifyService.trim()
+      : null;
   const passwordHash = params.passwordHash ?? null;
   const geoLat = params.geoLat ?? null;
   const geoLng = params.geoLng ?? null;
@@ -505,6 +520,8 @@ export async function createGuest(params: CreateGuestParams): Promise<Guest> {
     allowMultiDevice,
     requirePasskey,
     requirePasskeyToOpen,
+    requireApproval,
+    approvalNotifyService,
     passwordHash,
     geoLat,
     geoLng,
@@ -549,6 +566,8 @@ export interface UpdateGuestPatch {
   allowMultiDevice?: boolean | number;
   requirePasskey?: boolean | number;
   requirePasskeyToOpen?: boolean | number;
+  requireApproval?: boolean | number;
+  approvalNotifyService?: string | null;
   passwordHash?: string | null;
   geoLat?: number | null;
   geoLng?: number | null;
@@ -568,6 +587,17 @@ export async function updateGuest(slug: string, patch: UpdateGuestPatch): Promis
   if (patch.allowMultiDevice !== undefined) set.allowMultiDevice = patch.allowMultiDevice ? 1 : 0;
   if (patch.requirePasskey !== undefined) set.requirePasskey = patch.requirePasskey ? 1 : 0;
   if (patch.requirePasskeyToOpen !== undefined) set.requirePasskeyToOpen = patch.requirePasskeyToOpen ? 1 : 0;
+  if (patch.requireApproval !== undefined) {
+    set.requireApproval = patch.requireApproval ? 1 : 0;
+    // Turning approval off clears the stored notify choice (not just ignored).
+    if (!patch.requireApproval) set.approvalNotifyService = null;
+  }
+  if (patch.approvalNotifyService !== undefined) {
+    set.approvalNotifyService =
+      typeof patch.approvalNotifyService === "string" && patch.approvalNotifyService.trim() !== ""
+        ? patch.approvalNotifyService.trim()
+        : null;
+  }
   if (patch.passwordHash !== undefined) set.passwordHash = patch.passwordHash;
   if (patch.geoLat !== undefined) set.geoLat = patch.geoLat;
   if (patch.geoLng !== undefined) set.geoLng = patch.geoLng;
@@ -683,6 +713,7 @@ export async function deleteGuest(slug: string): Promise<void> {
   // T18: drop any live idempotency records for this guest so a deleted
   // access can never replay a stored open result within the TTL window.
   await db.delete(openIdempotencyTable).where(eq(openIdempotencyTable.guestSlug, slug));
+  await db.delete(openRequestsTable).where(eq(openRequestsTable.guestSlug, slug));
   await db.delete(guestCredentialsTable).where(eq(guestCredentialsTable.guestSlug, slug));
   await db.delete(guestDevicesTable).where(eq(guestDevicesTable.guestSlug, slug));
   await db.delete(guestEntitiesTable).where(eq(guestEntitiesTable.guestSlug, slug));
@@ -716,6 +747,7 @@ export async function regenerateGuestSlug(oldSlug: string): Promise<Guest | null
     .update(guestEntitiesTable)
     .set({ guestSlug: newSlug })
     .where(eq(guestEntitiesTable.guestSlug, oldSlug));
+  await db.update(openRequestsTable).set({ guestSlug: newSlug }).where(eq(openRequestsTable.guestSlug, oldSlug));
   // Device bindings are NOT carried over on purpose: the browser key lives
   // under the old slug in localStorage, so a moved binding could never match
   // again and the new link would look "already linked" forever. The new link
@@ -747,6 +779,7 @@ export async function setGuestCustomSlug(oldSlug: string, newSlug: string): Prom
     .update(guestEntitiesTable)
     .set({ guestSlug: newSlug })
     .where(eq(guestEntitiesTable.guestSlug, oldSlug));
+  await db.update(openRequestsTable).set({ guestSlug: newSlug }).where(eq(openRequestsTable.guestSlug, oldSlug));
   await db.delete(guestDevicesTable).where(eq(guestDevicesTable.guestSlug, oldSlug));
   await db.delete(guestCredentialsTable).where(eq(guestCredentialsTable.guestSlug, oldSlug));
   return getGuestBySlug(newSlug);

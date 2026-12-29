@@ -1,4 +1,4 @@
-import { sqliteTable, text, integer, real, primaryKey, unique } from "drizzle-orm/sqlite-core";
+import { sqliteTable, text, integer, real, primaryKey, unique, index } from "drizzle-orm/sqlite-core";
 import { sql } from "drizzle-orm";
 
 export const entities = sqliteTable("entities", {
@@ -52,6 +52,12 @@ export const guests = sqliteTable("guests", {
   // openings authorize with the deviceKey bound at link time. Default 1
   // mirrors the boot DDL in connection.ts (T20 drift test pins the parity).
   requirePasskeyToOpen: integer("require_passkey_to_open").notNull().default(1),
+  // Approval mode: guest openings become requests an admin must approve.
+  // approvalNotifyService is "domain/service" (e.g. "notify/mobile_app_x")
+  // chosen in the access modal; NULL = global notify config / default.
+  // Cleared when requireApproval is turned off. Default 0 mirrors boot DDL.
+  requireApproval: integer("require_approval").notNull().default(0),
+  approvalNotifyService: text("approval_notify_service"),
   passwordHash: text("password_hash"),
   geoLat: real("geo_lat"),
   geoLng: real("geo_lng"),
@@ -153,6 +159,34 @@ export const openIdempotency = sqliteTable("open_idempotency", {
   expiresAt: integer("expires_at").notNull(),
   createdAt: text("created_at").notNull().default(sql`(datetime('now'))`),
 });
+
+// Pending guest opening requests (requireApproval accesses): the guest
+// creates one instead of actuating HA; an admin (console or HA automation
+// via a write API token) approves/denies within 5 minutes. Only the SHA-256
+// hash of the per-request polling token is stored. Timestamps are DB text
+// (UTC wall, like created_at defaults); expiresAt is set explicitly (UTC).
+export const openRequests = sqliteTable("open_requests", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  guestSlug: text("guest_slug").notNull(),
+  entityId: text("entity_id").notNull(),
+  pollTokenHash: text("poll_token_hash").notNull(),
+  deviceLabel: text("device_label"),
+  ip: text("ip"),
+  geoLat: real("geo_lat"),
+  geoLng: real("geo_lng"),
+  geoAccuracy: real("geo_accuracy"),
+  status: text("status").notNull().default("pending"),
+  notifyService: text("notify_service"),
+  decidedBy: text("decided_by"),
+  openVerified: integer("open_verified"),
+  openVerification: text("open_verification"),
+  openErrorCode: text("open_error_code"),
+  createdAt: text("created_at").notNull().default(sql`(datetime('now'))`),
+  expiresAt: text("expires_at").notNull(),
+  decidedAt: text("decided_at"),
+}, (table) => ({
+  byGuestEntityStatus: index("open_requests_guest_entity_status_idx").on(table.guestSlug, table.entityId, table.status),
+}));
 
 export const guestDevices = sqliteTable("guest_devices", {
   id: integer("id").primaryKey({ autoIncrement: true }),

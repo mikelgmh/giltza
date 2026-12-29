@@ -1,4 +1,4 @@
-import { pgTable, text, integer, real, serial, primaryKey, unique } from "drizzle-orm/pg-core";
+import { pgTable, text, integer, real, serial, primaryKey, unique, index } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
 
 export const entities = pgTable("entities", {
@@ -45,6 +45,9 @@ export const guests = pgTable("guests", {
   requirePasskey: integer("require_passkey").notNull().default(0),
   // Default 1 mirrors the boot DDL in connection.ts (see schema-sqlite).
   requirePasskeyToOpen: integer("require_passkey_to_open").notNull().default(1),
+  // Approval mode (see schema-sqlite): 0 = direct opening, 1 = request first.
+  requireApproval: integer("require_approval").notNull().default(0),
+  approvalNotifyService: text("approval_notify_service"),
   passwordHash: text("password_hash"),
   geoLat: real("geo_lat"),
   geoLng: real("geo_lng"),
@@ -138,6 +141,30 @@ export const openIdempotency = pgTable("open_idempotency", {
   expiresAt: integer("expires_at").notNull(),
   createdAt: text("created_at").notNull().default(sql`TO_CHAR(NOW(), 'YYYY-MM-DD HH24:MI:SS')`),
 });
+
+// Pending guest opening requests (see schema-sqlite for the contract).
+export const openRequests = pgTable("open_requests", {
+  id: serial("id").primaryKey(),
+  guestSlug: text("guest_slug").notNull(),
+  entityId: text("entity_id").notNull(),
+  pollTokenHash: text("poll_token_hash").notNull(),
+  deviceLabel: text("device_label"),
+  ip: text("ip"),
+  geoLat: real("geo_lat"),
+  geoLng: real("geo_lng"),
+  geoAccuracy: real("geo_accuracy"),
+  status: text("status").notNull().default("pending"),
+  notifyService: text("notify_service"),
+  decidedBy: text("decided_by"),
+  openVerified: integer("open_verified"),
+  openVerification: text("open_verification"),
+  openErrorCode: text("open_error_code"),
+  createdAt: text("created_at").notNull().default(sql`TO_CHAR(NOW(), 'YYYY-MM-DD HH24:MI:SS')`),
+  expiresAt: text("expires_at").notNull(),
+  decidedAt: text("decided_at"),
+}, (table) => ({
+  byGuestEntityStatus: index("open_requests_guest_entity_status_idx").on(table.guestSlug, table.entityId, table.status),
+}));
 
 export const guestDevices = pgTable("guest_devices", {
   id: serial("id").primaryKey(),

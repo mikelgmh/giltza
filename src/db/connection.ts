@@ -22,6 +22,7 @@ export let localAccountsTable: any;
 export let adminCredentialsTable: any;
 export let apiTokensTable: any;
 export let openIdempotencyTable: any;
+export let openRequestsTable: any;
 export let nowSql: NowSql;
 
 async function createDb(prov: Dialect, url: string) {
@@ -86,10 +87,10 @@ function assertPgPassword(url: string): void {
 async function loadSchema(prov: Dialect) {
   if (prov === "postgres") {
     const mod = await import("./schema-pg");
-    return { entities: mod.entities, config: mod.config, accessLog: mod.accessLog, guests: mod.guests, guestEntities: mod.guestEntities, guestDevices: mod.guestDevices, guestCredentials: mod.guestCredentials, localAccounts: mod.localAccounts, adminCredentials: mod.adminCredentials, apiTokens: mod.apiTokens, openIdempotency: mod.openIdempotency };
+    return { entities: mod.entities, config: mod.config, accessLog: mod.accessLog, guests: mod.guests, guestEntities: mod.guestEntities, guestDevices: mod.guestDevices, guestCredentials: mod.guestCredentials, localAccounts: mod.localAccounts, adminCredentials: mod.adminCredentials, apiTokens: mod.apiTokens, openIdempotency: mod.openIdempotency, openRequests: mod.openRequests };
   }
   const mod = await import("./schema-sqlite");
-  return { entities: mod.entities, config: mod.config, accessLog: mod.accessLog, guests: mod.guests, guestEntities: mod.guestEntities, guestDevices: mod.guestDevices, guestCredentials: mod.guestCredentials, localAccounts: mod.localAccounts, adminCredentials: mod.adminCredentials, apiTokens: mod.apiTokens, openIdempotency: mod.openIdempotency };
+  return { entities: mod.entities, config: mod.config, accessLog: mod.accessLog, guests: mod.guests, guestEntities: mod.guestEntities, guestDevices: mod.guestDevices, guestCredentials: mod.guestCredentials, localAccounts: mod.localAccounts, adminCredentials: mod.adminCredentials, apiTokens: mod.apiTokens, openIdempotency: mod.openIdempotency, openRequests: mod.openRequests };
 }
 
 /** Tables dropped on boot (guest-links-only rewrite keeps no per-user tables). */
@@ -224,6 +225,7 @@ async function init() {
   adminCredentialsTable = schema.adminCredentials;
   apiTokensTable = schema.apiTokens;
   openIdempotencyTable = schema.openIdempotency;
+  openRequestsTable = schema.openRequests;
 
   if (prov === "postgres") {
     nowSql = sql`TO_CHAR(NOW(), 'YYYY-MM-DD HH24:MI:SS')`;
@@ -269,6 +271,8 @@ async function init() {
       allow_multi_device INTEGER NOT NULL DEFAULT 0,
       require_passkey INTEGER NOT NULL DEFAULT 0,
       require_passkey_to_open INTEGER NOT NULL DEFAULT 1,
+      require_approval INTEGER NOT NULL DEFAULT 0,
+      approval_notify_service TEXT NULL,
       password_hash TEXT NULL,
       geo_lat REAL NULL,
       geo_lng REAL NULL,
@@ -353,6 +357,28 @@ async function init() {
       expires_at INTEGER NOT NULL,
       created_at TEXT NOT NULL DEFAULT (datetime('now'))
     )`);
+    // Approval-mode pending requests (guest asks, admin approves/denies).
+    _db.run(sql`CREATE TABLE IF NOT EXISTS open_requests (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      guest_slug TEXT NOT NULL,
+      entity_id TEXT NOT NULL,
+      poll_token_hash TEXT NOT NULL,
+      device_label TEXT NULL,
+      ip TEXT NULL,
+      geo_lat REAL NULL,
+      geo_lng REAL NULL,
+      geo_accuracy REAL NULL,
+      status TEXT NOT NULL DEFAULT 'pending',
+      notify_service TEXT NULL,
+      decided_by TEXT NULL,
+      open_verified INTEGER NULL,
+      open_verification TEXT NULL,
+      open_error_code TEXT NULL,
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      expires_at TEXT NOT NULL,
+      decided_at TEXT NULL
+    )`);
+    _db.run(sql`CREATE INDEX IF NOT EXISTS open_requests_guest_entity_status_idx ON open_requests (guest_slug, entity_id, status)`);
     // Existing tables (pre-singleton) gain the column + unique index on
     // boot without losing rows. If a racing install already holds more
     // than one row the index cannot be built: fail LOUD in the log (the
@@ -372,6 +398,8 @@ async function init() {
     addColumn("guests.require_passkey", () => _db.run(sql`ALTER TABLE guests ADD COLUMN require_passkey INTEGER NOT NULL DEFAULT 0`));
     // DEFAULT 1: pre-existing passkey accesses keep per-open verification.
     addColumn("guests.require_passkey_to_open", () => _db.run(sql`ALTER TABLE guests ADD COLUMN require_passkey_to_open INTEGER NOT NULL DEFAULT 1`));
+    addColumn("guests.require_approval", () => _db.run(sql`ALTER TABLE guests ADD COLUMN require_approval INTEGER NOT NULL DEFAULT 0`));
+    addColumn("guests.approval_notify_service", () => _db.run(sql`ALTER TABLE guests ADD COLUMN approval_notify_service TEXT NULL`));
     addColumn("guests.password_hash", () => _db.run(sql`ALTER TABLE guests ADD COLUMN password_hash TEXT NULL`));
     addColumn("guests.geo_lat", () => _db.run(sql`ALTER TABLE guests ADD COLUMN geo_lat REAL NULL`));
     addColumn("guests.geo_lng", () => _db.run(sql`ALTER TABLE guests ADD COLUMN geo_lng REAL NULL`));
@@ -429,6 +457,8 @@ async function init() {
       allow_multi_device INTEGER NOT NULL DEFAULT 0,
       require_passkey INTEGER NOT NULL DEFAULT 0,
       require_passkey_to_open INTEGER NOT NULL DEFAULT 1,
+      require_approval INTEGER NOT NULL DEFAULT 0,
+      approval_notify_service TEXT NULL,
       password_hash TEXT NULL,
       geo_lat REAL NULL,
       geo_lng REAL NULL,
@@ -512,6 +542,28 @@ async function init() {
       expires_at BIGINT NOT NULL,
       created_at TEXT NOT NULL DEFAULT TO_CHAR(NOW(), 'YYYY-MM-DD HH24:MI:SS')
     )`);
+    // Approval-mode pending requests (see SQLite branch).
+    await _db.execute(sql`CREATE TABLE IF NOT EXISTS open_requests (
+      id SERIAL PRIMARY KEY,
+      guest_slug TEXT NOT NULL,
+      entity_id TEXT NOT NULL,
+      poll_token_hash TEXT NOT NULL,
+      device_label TEXT NULL,
+      ip TEXT NULL,
+      geo_lat REAL NULL,
+      geo_lng REAL NULL,
+      geo_accuracy REAL NULL,
+      status TEXT NOT NULL DEFAULT 'pending',
+      notify_service TEXT NULL,
+      decided_by TEXT NULL,
+      open_verified INTEGER NULL,
+      open_verification TEXT NULL,
+      open_error_code TEXT NULL,
+      created_at TEXT NOT NULL DEFAULT TO_CHAR(NOW(), 'YYYY-MM-DD HH24:MI:SS'),
+      expires_at TEXT NOT NULL,
+      decided_at TEXT NULL
+    )`);
+    await _db.execute(sql`CREATE INDEX IF NOT EXISTS open_requests_guest_entity_status_idx ON open_requests (guest_slug, entity_id, status)`);
     // Existing tables (pre-singleton) gain the column + unique index on
     // boot without losing rows (see the SQLite branch for the rationale).
     await addColumnAsync("local_accounts.singleton_key", () => _db.execute(sql`ALTER TABLE local_accounts ADD COLUMN IF NOT EXISTS singleton_key TEXT NOT NULL DEFAULT 'admin'`));
@@ -528,6 +580,8 @@ async function init() {
     await addColumnAsync("guests.allow_multi_device", () => _db.execute(sql`ALTER TABLE guests ADD COLUMN IF NOT EXISTS allow_multi_device INTEGER NOT NULL DEFAULT 0`));
     await addColumnAsync("guests.require_passkey", () => _db.execute(sql`ALTER TABLE guests ADD COLUMN IF NOT EXISTS require_passkey INTEGER NOT NULL DEFAULT 0`));
     await addColumnAsync("guests.require_passkey_to_open", () => _db.execute(sql`ALTER TABLE guests ADD COLUMN IF NOT EXISTS require_passkey_to_open INTEGER NOT NULL DEFAULT 1`));
+    await addColumnAsync("guests.require_approval", () => _db.execute(sql`ALTER TABLE guests ADD COLUMN IF NOT EXISTS require_approval INTEGER NOT NULL DEFAULT 0`));
+    await addColumnAsync("guests.approval_notify_service", () => _db.execute(sql`ALTER TABLE guests ADD COLUMN IF NOT EXISTS approval_notify_service TEXT NULL`));
     await addColumnAsync("guests.password_hash", () => _db.execute(sql`ALTER TABLE guests ADD COLUMN IF NOT EXISTS password_hash TEXT NULL`));
     await addColumnAsync("guests.geo_lat", () => _db.execute(sql`ALTER TABLE guests ADD COLUMN IF NOT EXISTS geo_lat REAL NULL`));
     await addColumnAsync("guests.geo_lng", () => _db.execute(sql`ALTER TABLE guests ADD COLUMN IF NOT EXISTS geo_lng REAL NULL`));

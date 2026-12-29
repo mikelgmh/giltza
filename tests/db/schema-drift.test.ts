@@ -31,6 +31,7 @@ const TABLES = [
   ["local_accounts", "localAccounts"],
   ["admin_credentials", "adminCredentials"],
   ["api_tokens", "apiTokens"],
+  ["open_requests", "openRequests"],
 ] as const;
 
 interface DdlColumn {

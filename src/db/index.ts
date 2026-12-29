@@ -84,6 +84,28 @@ export {
   deleteGuestCredential,
 } from "./guests";
 export type { Guest, GuestSchedule, GuestScheduleMode, GuestExpiryPreset, GuestEntityInfo, GuestEntityGrant, GuestDevice, GuestCredential, CreateGuestCredentialParams, CreateGuestParams, UpdateGuestPatch, RegisterDeviceOpts, ConsumeUseResult, ResetPolicy, GuestAccessStatus } from "./guests";
+export {
+  OPEN_REQUEST_TTL_MS,
+  createOpenRequest,
+  getOpenRequestById,
+  getPendingOpenRequest,
+  expireOpenRequest,
+  expireStaleOpenRequests,
+  listPendingOpenRequests,
+  claimOpenRequestApproval,
+  denyOpenRequest,
+  storeOpenRequestResult,
+  hashPollToken,
+  generatePollToken,
+  verifyPollToken,
+  formatDbUtc,
+  parseDbUtc,
+  isOpenRequestExpired,
+  type OpenRequest,
+  type OpenRequestStatus,
+  type OpenRequestDecidedBy,
+  type CreateOpenRequestParams,
+} from "./open-requests";
 export { createApiToken, listApiTokens, revokeApiToken, findApiTokenByHash, touchApiToken, hashApiToken, getApiTokenEpoch, bumpApiTokenEpoch, isApiTokenExpired, parseApiTokenTimestamp, DEFAULT_API_TOKEN_TTL_DAYS, MAX_API_TOKEN_TTL_DAYS, API_TOKEN_EPOCH_CONFIG_KEY, type ApiTokenScope, type ApiTokenRecord, type CreatedApiToken, type CreateApiTokenOptions } from "./api-tokens";
 export {
   createAdminCredential,
