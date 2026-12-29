@@ -2,6 +2,8 @@
 
 Giltza is a web console for managing home access through Home Assistant. An administrator creates a personal guest link for each person and grants that link specific Home Assistant entities (locks, buttons, switches, and similar devices discovered from Home Assistant) for a defined period or schedule. Guests open granted doors from a mobile web page. Every open attempt is checked on the server and recorded in an activity log. Giltza runs as a Home Assistant add-on (through Supervisor ingress) or as a standalone service, locally or in Docker. The console is available in nine interface languages, and a token-authenticated REST API and MCP server expose the same operations to Home Assistant automations, scripts, and AI clients.
 
+**Live demo:** [mikelgmh.github.io/giltza](https://mikelgmh.github.io/giltza/) — fully interactive mock data running entirely in your browser (no backend, no Home Assistant).
+
 > **Please read before exposing Giltza:** Giltza is not a certified access-control system. No penetration test and no dependency CVE scan were performed as part of the 2026-12-05 audit recorded in [SECURITY_NOTES.md](SECURITY_NOTES.md) — run `bun audit` on your deployment and verify the items listed there. HTTPS is mandatory for any publicly reachable install: plain HTTP is for LAN use on a trusted network only.
 
 ## Contents
