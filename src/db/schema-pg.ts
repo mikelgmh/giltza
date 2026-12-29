@@ -158,6 +158,8 @@ export const openRequests = pgTable("open_requests", {
   status: text("status").notNull().default("pending"),
   notifyService: text("notify_service"),
   decidedBy: text("decided_by"),
+  // Notify target whose approval token decided this request (see sqlite).
+  decidedVia: text("decided_via"),
   openVerified: integer("open_verified"),
   openVerification: text("open_verification"),
   openErrorCode: text("open_error_code"),
@@ -166,6 +168,16 @@ export const openRequests = pgTable("open_requests", {
   decidedAt: text("decided_at"),
 }, (table) => ({
   byGuestEntityStatus: index("open_requests_guest_entity_status_idx").on(table.guestSlug, table.entityId, table.status),
+}));
+
+// Per-(request, notify target) approval credentials (see schema-sqlite).
+export const openRequestApprovalTokens = pgTable("open_request_approval_tokens", {
+  requestId: integer("request_id").notNull(),
+  notifyService: text("notify_service").notNull(),
+  tokenHash: text("token_hash").notNull(),
+  createdAt: text("created_at").notNull().default(sql`TO_CHAR(NOW(), 'YYYY-MM-DD HH24:MI:SS')`),
+}, (table) => ({
+  pk: primaryKey({ columns: [table.requestId, table.notifyService] }),
 }));
 
 export const guestDevices = pgTable("guest_devices", {

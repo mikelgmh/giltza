@@ -90,6 +90,40 @@ function randomHex(bytes: number): string {
   return Array.from(arr, (b) => b.toString(16).padStart(2, "0")).join("");
 }
 
+/** Demo-only sync token hash (mirrors production SHA-256 storage shape). */
+function demoHashToken(token: string): string {
+  let h1 = 0xdeadbeef;
+  let h2 = 0x41c6ce57;
+  for (let i = 0; i < token.length; i++) {
+    const ch = token.charCodeAt(i);
+    h1 = Math.imul(h1 ^ ch, 2654435761);
+    h2 = Math.imul(h2 ^ ch, 1597334677);
+  }
+  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+  return `${(h2 >>> 0).toString(16).padStart(8, "0")}${(h1 >>> 0).toString(16).padStart(8, "0")}`;
+}
+
+function demoApprovalBase(): string {
+  try {
+    return `${window.location.origin}/giltza`;
+  } catch {
+    return "https://mikelgmh.github.io/giltza";
+  }
+}
+
+/** Resolve a demo approval token to its (request, device) binding. */
+function resolveDemoApprovalToken(store: Store, rec: Store["openRequests"][number], presented: string, service: string): string | null {
+  if (!presented) return null;
+  const rows = rec.approvalTokens ?? [];
+  if (service) {
+    const row = rows.find((r) => r.service === service);
+    return row && demoHashToken(presented) === row.tokenHash ? row.service : null;
+  }
+  const row = rows.find((r) => demoHashToken(presented) === r.tokenHash);
+  return row?.service ?? null;
+}
+
 function generateSlug(name: string): string {
   const base =
     name
@@ -336,10 +370,6 @@ function createGuestCore(store: Store, body: any): Core<any> {
       ...guestRow(guest),
       valid: isGuestValid(guest),
       entities: guestEntitiesInfo(store, guest),
-      // Demo auto-sync: always unchanged/success, no HA call (parity).
-      ...(requireApproval
-        ? { approvalAutomation: { status: "unchanged", automationId: "giltza_open_approvals", warning: false } }
-        : {}),
     },
   };
 }
@@ -536,9 +566,6 @@ function updateGuestCore(store: Store, slug: string, body: any): Core<any> {
       ...guestRow(g),
       valid: isGuestValid(g),
       entities: guestEntitiesInfo(store, g),
-      ...(g.requireApproval
-        ? { approvalAutomation: { status: "unchanged", automationId: "giltza_open_approvals", warning: false } }
-        : {}),
     },
   };
 }
@@ -847,6 +874,7 @@ function demoRequestPublic(store: Store, r: Store["openRequests"][number]) {
     createdAt: r.createdAt,
     decidedAt: r.decidedAt,
     decidedBy: r.decidedBy,
+    decidedVia: r.decidedVia ?? null,
     result: r.result,
   };
 }
@@ -905,11 +933,24 @@ function openRequestsRouter(ctx: Ctx, seg: string[]): Response | null {
       return jsonRes({ id: existing.id, status: "pending", expiresAt: existing.expiresAt, deduped: true }, 202);
     }
     const matched = guestBinds(store, slug).find((x) => x.deviceKey === deviceKey);
+    // Per-device approval tokens: one distinct token per notify target
+    // (selected list, else the single demo default). Expiry derives
+    // from the request expiresAt below (created + 5 min), no own TTL.
+    const notifyTargetsForTokens =
+      (guest.approvalNotifyServices?.length ?? 0) > 0 ? [...guest.approvalNotifyServices!] : [DEMO_DEFAULT_NOTIFY_SERVICE];
+    const approvalTokensPlain: Record<string, string> = {};
+    const approvalTokenRows = notifyTargetsForTokens.map((service) => {
+      const tok = randomHex(32);
+      approvalTokensPlain[service] = tok;
+      return { service, tokenHash: demoHashToken(tok) };
+    });
     const rec: Store["openRequests"][number] = {
       id: store.nextRequestId++,
       guestSlug: slug,
       entityId,
       token: randomHex(32),
+      approvalTokens: approvalTokenRows,
+      decidedVia: null,
       deviceLabel: matched?.label ?? null,
       ip: "203.0.113.10",
       geoLat: lat,
@@ -930,6 +971,18 @@ function openRequestsRouter(ctx: Ctx, seg: string[]): Response | null {
     const notifyTargets =
       rec.notifyServices.length > 0 ? rec.notifyServices : [DEMO_DEFAULT_NOTIFY_SERVICE];
     for (const service of notifyTargets) {
+      const base = demoApprovalBase();
+      const page = `${base}/approval/${rec.id}`;
+      const tok = approvalTokensPlain[service] ?? "";
+      const device = encodeURIComponent(service);
+      const mobile = /^notify\/mobile_app_/i.test(service);
+      const actions =
+        mobile && tok
+          ? [
+              { action: "URI", title: "Approve", uri: `${page}#token=${tok}&intent=approve&device=${device}`, activationMode: "foreground" },
+              { action: "URI", title: "Deny", uri: `${page}#token=${tok}&intent=deny&device=${device}`, activationMode: "foreground", destructive: true },
+            ]
+          : undefined;
       store.notifications.push({
         id: store.nextNotificationId++,
         requestId: rec.id,
@@ -937,6 +990,8 @@ function openRequestsRouter(ctx: Ctx, seg: string[]): Response | null {
         title: "Giltza: solicitud de apertura",
         message: `${entityId} · solicitud #${rec.id} · ${guest.name} (${slug})`,
         createdAt: fmtDb(new Date()),
+        actions,
+        approvalUri: actions?.[0]?.uri,
       });
     }
     saveStore(store);
@@ -962,24 +1017,46 @@ function openRequestsRouter(ctx: Ctx, seg: string[]): Response | null {
     saveStore(store);
     return jsonRes({ id: rec.id, status: rec.status, expiresAt: rec.expiresAt, decidedAt: rec.decidedAt, result: rec.result });
   }
+  if (seg.length === 3 && seg[2] === "approval-info" && m === "GET") {
+    const bearer = /^Bearer\s+(.+)$/i.exec((ctx.headers.get("authorization") ?? "").trim())?.[1]?.trim() ?? "";
+    const service = (ctx.headers.get("x-approval-service") ?? "").trim();
+    demoExpireStale(store);
+    const matchedService = rec.status === "pending" ? resolveDemoApprovalToken(store, rec, bearer, service) : null;
+    if (!matchedService) return errRes("Invalid or expired approval link", "approval_link_invalid", 403);
+    saveStore(store);
+    const guest = findGuest(store, rec.guestSlug);
+    const entity = store.entities.find((e) => e.entity_id === rec.entityId);
+    const exp = parseDbLocal(rec.expiresAt);
+    return jsonRes({
+      id: rec.id,
+      status: rec.status,
+      guestName: guest?.name ?? null,
+      entityId: rec.entityId,
+      entityName: entity?.name ?? rec.entityId,
+      deviceLabel: rec.deviceLabel,
+      requestedAt: rec.createdAt,
+      expiresAt: rec.expiresAt,
+      expiresAtMs: exp ? exp.getTime() : null,
+      approvalService: matchedService,
+    });
+  }
   if (seg.length === 3 && (seg[2] === "approve" || seg[2] === "deny") && m === "POST") {
     const bearer = /^Bearer\s+(.+)$/i.exec((ctx.headers.get("authorization") ?? "").trim())?.[1]?.trim() ?? "";
-    const writeToken = store.tokens.find((t) => t.token === bearer && t.scope === "write" && !t.revokedAt);
+    const service = (ctx.headers.get("x-approval-service") ?? "").trim();
     const admin = isDemoAdmin();
-    if (!admin && !writeToken) {
-      if (bearer) {
-        const anyToken = store.tokens.find((t) => t.token === bearer);
-        if (anyToken && anyToken.scope === "read") return errRes("API token scope is read-only", "forbidden_scope", 403);
-        return errRes("Invalid API token", "token_invalid", 401);
-      }
-      return forbidden();
+    demoExpireStale(store);
+    const matchedService = admin ? null : rec.status === "pending" ? resolveDemoApprovalToken(store, rec, bearer, service) : null;
+    if (!admin && !matchedService) {
+      return errRes("Invalid or expired approval link", "approval_link_invalid", 403);
     }
-    const decidedBy = admin ? "console" : "mobile_automation";
+    const decidedBy = admin ? "console" : "approval_link";
+    const decidedVia = admin ? null : matchedService;
     demoExpireStale(store);
     if (seg[2] === "deny") {
       if (rec.status === "pending") {
         rec.status = "denied";
         rec.decidedBy = decidedBy;
+        rec.decidedVia = decidedVia;
         rec.decidedAt = fmtDb(new Date());
         saveStore(store);
         return jsonRes(demoRequestPublic(store, rec));
@@ -998,6 +1075,7 @@ function openRequestsRouter(ctx: Ctx, seg: string[]): Response | null {
     if (!guest || !entity) {
       rec.status = "approved";
       rec.decidedBy = decidedBy;
+      rec.decidedVia = decidedVia;
       rec.decidedAt = fmtDb(new Date());
       rec.result = { success: false, verified: null, verification: null, code: "not_found" };
       saveStore(store);
@@ -1018,6 +1096,7 @@ function openRequestsRouter(ctx: Ctx, seg: string[]): Response | null {
     appendActivity(store, { guestSlug: rec.guestSlug, entityId: rec.entityId, success: true, errorCode: verified ? "ok_verified" : "ok_unverified", deviceLabel: rec.deviceLabel, ip: rec.ip });
     rec.status = "approved";
     rec.decidedBy = decidedBy;
+    rec.decidedVia = decidedVia;
     rec.decidedAt = fmtDb(new Date());
     rec.result = { success: true, verified, verification: verified ? "verified" : "accepted_unverified", code: verified ? "ok_verified" : "ok_unverified" };
     saveStore(store);
@@ -1290,27 +1369,6 @@ function giltzaRouter(ctx: Ctx, seg: string[]): Response | null {
       defaultService: "notify/persistent_notification",
       haReachable: true,
     });
-  }
-
-  // managed HA automation (demo: success/unchanged, never an HA call)
-  if (a === "approval" && b === "ha-automation" && seg.length === 2) {
-    const denied = needAdmin(ctx);
-    if (denied) return denied;
-    if (m === "GET")
-      return jsonRes({
-        automationId: "giltza_open_approvals",
-        exists: true,
-        managed: true,
-        haReachable: true,
-        legacyHttpRequest: false,
-        callbackSecretSet: true,
-        automationSync: { status: "unchanged", automationId: "giltza_open_approvals", warning: false },
-      });
-    if (m === "POST")
-      return jsonRes(
-        { automationId: "giltza_open_approvals", created: false, updated: false, unchanged: true },
-        200,
-      );
   }
 
   // guests

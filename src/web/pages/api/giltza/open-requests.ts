@@ -13,6 +13,9 @@ import {
   listPendingOpenRequests,
   generatePollToken,
   hashPollToken,
+  generateApprovalToken,
+  hashApprovalToken,
+  createApprovalToken,
 } from "@/db";
 import { verifyAuthentication, WebAuthnError } from "@/shared/webauthn";
 import {
@@ -22,7 +25,7 @@ import {
   getClientIp,
   json,
 } from "@/shared/giltza";
-import { notifyOpenResult, notifyApprovalRequest } from "@/shared/admin-notify";
+import { notifyOpenResult, notifyApprovalRequest, resolveDefaultNotifyTargetKey } from "@/shared/admin-notify";
 import { getEffectiveConfig } from "@/shared/setup";
 import { isFromHa, getAdminUserId } from "@/shared/admin-auth";
 import { toOpenRequestPublic } from "@/shared/open-request-service";
@@ -175,6 +178,19 @@ export const POST: APIRoute = async ({ request, clientAddress }) => {
   }
 
   const pollingToken = generatePollToken();
+  // Approval tokens are PER NOTIFICATION DEVICE: one distinct random
+  // token per selected target (or the single resolved global fallback
+  // target). Only SHA-256 hashes are stored, bound to (request, target)
+  // in open_request_approval_tokens; each plaintext goes exclusively
+  // into that device's notification URI actions (never to the guest,
+  // never in this response). Expiry is derived from the request row
+  // (created + 5 min) — no independent TTL.
+  const notifyTargets =
+    guest.approvalNotifyServices && guest.approvalNotifyServices.length > 0
+      ? [...guest.approvalNotifyServices]
+      : [await resolveDefaultNotifyTargetKey().catch(() => "notify/persistent_notification")];
+  const approvalTokensByService: Record<string, string> = {};
+  for (const target of notifyTargets) approvalTokensByService[target] = generateApprovalToken();
   const created = await createOpenRequest({
     guestSlug: slug,
     entityId: entity_id,
@@ -185,10 +201,13 @@ export const POST: APIRoute = async ({ request, clientAddress }) => {
     geoLng: lng ?? null,
     geoAccuracy: accuracy ?? null,
     notifyService: guest.approvalNotifyService,
-    notifyServices: guest.approvalNotifyServices,
+    notifyServices: notifyTargets,
   });
+  for (const [service, token] of Object.entries(approvalTokensByService)) {
+    await createApprovalToken(created.id, service, hashApprovalToken(token)).catch(() => {});
+  }
 
-  // Best-effort admin notification (actionable on mobile_app targets);
+  // Best-effort admin notification (URI buttons on mobile_app targets);
   // a notification failure never breaks request creation.
   let consoleUrl: string | null = null;
   try {
@@ -208,6 +227,8 @@ export const POST: APIRoute = async ({ request, clientAddress }) => {
     serviceOverride: guest.approvalNotifyService,
     serviceOverrides: guest.approvalNotifyServices,
     consoleUrl,
+    approvalTokensByService,
+    approvalBaseUrl: consoleUrl,
   }).catch(() => false);
 
   return json(

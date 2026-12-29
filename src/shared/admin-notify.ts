@@ -1,6 +1,5 @@
 import { getConfig, setConfig, listGuests } from "@/db";
 import { resolveHaConfig } from "./giltza";
-import { APPROVAL_ACTION_APPROVE, APPROVAL_ACTION_DENY } from "./approval-automation";
 import {
   notifyHaService,
   NOTIFY_TIMEOUT_MS,
@@ -135,11 +134,6 @@ export async function notifyOpenResult(info: OpenNotifyInfo): Promise<boolean> {
   }
 }
 
-/** HA Companion action ids for approval requests (see DOCS.md automation).
- *  Defined in the pure `./approval-automation` module (single source of
- *  truth shared with the HA automation builder); re-exported here. */
-export { APPROVAL_ACTION_APPROVE, APPROVAL_ACTION_DENY } from "./approval-automation";
-
 export interface ApprovalNotifyInfo {
   requestId: number;
   slug: string;
@@ -156,13 +150,38 @@ export interface ApprovalNotifyInfo {
   serviceOverrides?: string[] | null;
   /** Absolute console deep link base (external URL or request origin). */
   consoleUrl?: string | null;
+  /**
+   * Plaintext per-device approval tokens keyed by notify target
+   * ("domain/service"). Each device's token is embedded ONLY in that
+   * device's mobile_app notification URI actions (URL fragment); never
+   * sent to other devices' notifications, returned by any API, or logged.
+   */
+  approvalTokensByService?: Record<string, string> | null;
+  /** Effective public Giltza base URL the approval-page URI is built on. */
+  approvalBaseUrl?: string | null;
+}
+
+/** Global fallback notify target as "domain/service" (config or default). */
+export async function resolveDefaultNotifyTargetKey(): Promise<string> {
+  const t = await resolveNotifyTarget();
+  return `${t.domain}/${t.service}`;
 }
 
 /**
- * Pure payload builder for an approval-request notification: mobile_app
- * targets get actionable buttons (tag = request id, approve/deny actions);
- * other targets (e.g. persistent_notification) get title/message only, plus
- * a console deep link when one is known — they cannot render buttons.
+ * Pure payload builder for an approval-request notification.
+ *
+ * mobile_app targets get two URI buttons (Companion docs: Android
+ * requires `action: "URI"` + `uri`; iOS treats a `uri` action as
+ * foreground — `activationMode: "foreground"` is also sent explicitly).
+ * Both buttons open the SAME approval page (`/approval/<id>#token=…`);
+ * the fragment `intent` only pre-highlights a button — nothing executes
+ * until the approver confirms on the page, so link scanners, prefetch
+ * and accidental taps cannot open a door. Tag stays the request id for
+ * per-device dedupe/replacement.
+ *
+ * Other targets (e.g. persistent_notification) get title/message only —
+ * they cannot render buttons, so no token-bearing URL is sent to them;
+ * they rely on the console Opening requests screen instead.
  */
 export function buildApprovalNotifyPayload(
   info: ApprovalNotifyInfo,
@@ -181,13 +200,28 @@ export function buildApprovalNotifyPayload(
     message,
   };
   if (mobile) {
-    payload.data = {
-      tag: String(info.requestId),
-      actions: [
-        { action: APPROVAL_ACTION_APPROVE, title: "Approve" },
-        { action: APPROVAL_ACTION_DENY, title: "Deny" },
-      ],
-    };
+    const base = (info.approvalBaseUrl ?? info.consoleUrl ?? "").replace(/\/+$/, "");
+    const token = info.approvalTokensByService?.[`${target.domain}/${target.service}`] ?? "";
+    payload.data = { tag: String(info.requestId) };
+    if (base && token) {
+      const page = `${base}/approval/${info.requestId}`;
+      const device = encodeURIComponent(`${target.domain}/${target.service}`);
+      payload.data.actions = [
+        {
+          action: "URI",
+          title: "Approve",
+          uri: `${page}#token=${encodeURIComponent(token)}&intent=approve&device=${device}`,
+          activationMode: "foreground",
+        },
+        {
+          action: "URI",
+          title: "Deny",
+          uri: `${page}#token=${encodeURIComponent(token)}&intent=deny&device=${device}`,
+          activationMode: "foreground",
+          destructive: true,
+        },
+      ];
+    }
   }
   return payload;
 }
@@ -216,8 +250,9 @@ async function resolveApprovalNotifyTargets(
  * window still sends nothing. Sends run in parallel and are best-effort
  * per target: one unreachable device never blocks the others or the
  * request creation. Returns true when at least one target accepted.
- * Never throws. Tag/action ids are unchanged per device, so the single
- * HA automation serves every selected phone.
+ * Never throws. The tag is unchanged per device; each device's URI
+ * actions carry that device's OWN approval token (per-target storage,
+ * first decision wins across devices).
  */
 export async function notifyApprovalRequest(info: ApprovalNotifyInfo): Promise<boolean> {
   try {

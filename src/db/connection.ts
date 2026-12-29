@@ -23,6 +23,7 @@ export let adminCredentialsTable: any;
 export let apiTokensTable: any;
 export let openIdempotencyTable: any;
 export let openRequestsTable: any;
+export let openRequestApprovalTokensTable: any;
 export let nowSql: NowSql;
 
 async function createDb(prov: Dialect, url: string) {
@@ -87,10 +88,10 @@ function assertPgPassword(url: string): void {
 async function loadSchema(prov: Dialect) {
   if (prov === "postgres") {
     const mod = await import("./schema-pg");
-    return { entities: mod.entities, config: mod.config, accessLog: mod.accessLog, guests: mod.guests, guestEntities: mod.guestEntities, guestDevices: mod.guestDevices, guestCredentials: mod.guestCredentials, localAccounts: mod.localAccounts, adminCredentials: mod.adminCredentials, apiTokens: mod.apiTokens, openIdempotency: mod.openIdempotency, openRequests: mod.openRequests };
+    return { entities: mod.entities, config: mod.config, accessLog: mod.accessLog, guests: mod.guests, guestEntities: mod.guestEntities, guestDevices: mod.guestDevices, guestCredentials: mod.guestCredentials, localAccounts: mod.localAccounts, adminCredentials: mod.adminCredentials, apiTokens: mod.apiTokens, openIdempotency: mod.openIdempotency, openRequests: mod.openRequests, openRequestApprovalTokens: mod.openRequestApprovalTokens };
   }
   const mod = await import("./schema-sqlite");
-  return { entities: mod.entities, config: mod.config, accessLog: mod.accessLog, guests: mod.guests, guestEntities: mod.guestEntities, guestDevices: mod.guestDevices, guestCredentials: mod.guestCredentials, localAccounts: mod.localAccounts, adminCredentials: mod.adminCredentials, apiTokens: mod.apiTokens, openIdempotency: mod.openIdempotency, openRequests: mod.openRequests };
+  return { entities: mod.entities, config: mod.config, accessLog: mod.accessLog, guests: mod.guests, guestEntities: mod.guestEntities, guestDevices: mod.guestDevices, guestCredentials: mod.guestCredentials, localAccounts: mod.localAccounts, adminCredentials: mod.adminCredentials, apiTokens: mod.apiTokens, openIdempotency: mod.openIdempotency, openRequests: mod.openRequests, openRequestApprovalTokens: mod.openRequestApprovalTokens };
 }
 
 /** Tables dropped on boot (guest-links-only rewrite keeps no per-user tables). */
@@ -226,6 +227,7 @@ async function init() {
   apiTokensTable = schema.apiTokens;
   openIdempotencyTable = schema.openIdempotency;
   openRequestsTable = schema.openRequests;
+  openRequestApprovalTokensTable = schema.openRequestApprovalTokens;
 
   if (prov === "postgres") {
     nowSql = sql`TO_CHAR(NOW(), 'YYYY-MM-DD HH24:MI:SS')`;
@@ -371,6 +373,7 @@ async function init() {
       status TEXT NOT NULL DEFAULT 'pending',
       notify_service TEXT NULL,
       decided_by TEXT NULL,
+      decided_via TEXT NULL,
       open_verified INTEGER NULL,
       open_verification TEXT NULL,
       open_error_code TEXT NULL,
@@ -400,6 +403,14 @@ async function init() {
     addColumn("guests.require_passkey_to_open", () => _db.run(sql`ALTER TABLE guests ADD COLUMN require_passkey_to_open INTEGER NOT NULL DEFAULT 1`));
     addColumn("guests.require_approval", () => _db.run(sql`ALTER TABLE guests ADD COLUMN require_approval INTEGER NOT NULL DEFAULT 0`));
     addColumn("guests.approval_notify_service", () => _db.run(sql`ALTER TABLE guests ADD COLUMN approval_notify_service TEXT NULL`));
+    addColumn("open_requests.decided_via", () => _db.run(sql`ALTER TABLE open_requests ADD COLUMN decided_via TEXT NULL`));
+    _db.run(sql`CREATE TABLE IF NOT EXISTS open_request_approval_tokens (
+      request_id INTEGER NOT NULL,
+      notify_service TEXT NOT NULL,
+      token_hash TEXT NOT NULL,
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      PRIMARY KEY (request_id, notify_service)
+    )`);
     addColumn("guests.password_hash", () => _db.run(sql`ALTER TABLE guests ADD COLUMN password_hash TEXT NULL`));
     addColumn("guests.geo_lat", () => _db.run(sql`ALTER TABLE guests ADD COLUMN geo_lat REAL NULL`));
     addColumn("guests.geo_lng", () => _db.run(sql`ALTER TABLE guests ADD COLUMN geo_lng REAL NULL`));
@@ -556,6 +567,7 @@ async function init() {
       status TEXT NOT NULL DEFAULT 'pending',
       notify_service TEXT NULL,
       decided_by TEXT NULL,
+      decided_via TEXT NULL,
       open_verified INTEGER NULL,
       open_verification TEXT NULL,
       open_error_code TEXT NULL,
@@ -582,6 +594,14 @@ async function init() {
     await addColumnAsync("guests.require_passkey_to_open", () => _db.execute(sql`ALTER TABLE guests ADD COLUMN IF NOT EXISTS require_passkey_to_open INTEGER NOT NULL DEFAULT 1`));
     await addColumnAsync("guests.require_approval", () => _db.execute(sql`ALTER TABLE guests ADD COLUMN IF NOT EXISTS require_approval INTEGER NOT NULL DEFAULT 0`));
     await addColumnAsync("guests.approval_notify_service", () => _db.execute(sql`ALTER TABLE guests ADD COLUMN IF NOT EXISTS approval_notify_service TEXT NULL`));
+    await addColumnAsync("open_requests.decided_via", () => _db.execute(sql`ALTER TABLE open_requests ADD COLUMN IF NOT EXISTS decided_via TEXT NULL`));
+    await _db.execute(sql`CREATE TABLE IF NOT EXISTS open_request_approval_tokens (
+      request_id INTEGER NOT NULL,
+      notify_service TEXT NOT NULL,
+      token_hash TEXT NOT NULL,
+      created_at TEXT NOT NULL DEFAULT TO_CHAR(NOW(), 'YYYY-MM-DD HH24:MI:SS'),
+      PRIMARY KEY (request_id, notify_service)
+    )`);
     await addColumnAsync("guests.password_hash", () => _db.execute(sql`ALTER TABLE guests ADD COLUMN IF NOT EXISTS password_hash TEXT NULL`));
     await addColumnAsync("guests.geo_lat", () => _db.execute(sql`ALTER TABLE guests ADD COLUMN IF NOT EXISTS geo_lat REAL NULL`));
     await addColumnAsync("guests.geo_lng", () => _db.execute(sql`ALTER TABLE guests ADD COLUMN IF NOT EXISTS geo_lng REAL NULL`));

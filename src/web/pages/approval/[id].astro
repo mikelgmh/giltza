@@ -1,0 +1,24 @@
+---
+import "../../styles/giltza.css";
+import ApprovalView from "../../components/ApprovalView.vue";
+
+// Public approval page: landing target of the notification URI buttons.
+// Noindex by design (it carries a credential in the URL fragment), and
+// it executes nothing by itself — the Vue island confirms via POST.
+const { id } = Astro.params;
+---
+
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="robots" content="noindex,nofollow" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <title>Giltza — Aprobar solicitud</title>
+    <link rel="icon" type="image/svg+xml" href="/giltza.svg" />
+    <meta name="theme-color" content="#171717" />
+  </head>
+  <body>
+    <ApprovalView client:load id={id ?? ""} />
+  </body>
+</html>

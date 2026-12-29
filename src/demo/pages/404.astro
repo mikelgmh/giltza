@@ -1,6 +1,7 @@
 ---
 import DemoLayout from "../layouts/DemoLayout.astro";
 import GuestShell from "../components/GuestShell.vue";
+import ApprovalView from "../../web/components/ApprovalView.vue";
 
 // Static-host fallback: only act as the guest shell when the path really
 // is /giltza/guest/<slug> (curated slugs have their own static pages; any
@@ -11,6 +12,9 @@ import GuestShell from "../components/GuestShell.vue";
 <DemoLayout>
   <div id="demo-guest-shell" hidden>
     <GuestShell client:load />
+  </div>
+  <div id="demo-approval-shell" hidden>
+    <ApprovalView client:load />
   </div>
   <main id="demo-not-guest" class="mx-auto grid w-full max-w-md gap-4 px-4 pt-10 pb-10">
     <h1 class="m-0 text-2xl font-semibold tracking-tight">Giltza <span class="text-primary">.</span></h1>
@@ -30,6 +34,15 @@ import GuestShell from "../components/GuestShell.vue";
       var fallback = document.getElementById("demo-not-guest");
       if (slugMatch && shell) {
         shell.hidden = false;
+        if (fallback) fallback.hidden = true;
+      }
+      // Approval links (/giltza/approval/<id>#token=…) for ids beyond the
+      // prerendered set land here on the static host: mount the same
+      // approval view (it resolves id + fragment token from the URL).
+      var approvalMatch = /^\/giltza\/approval\/(\d+)\/?$/.exec(window.location.pathname);
+      var approvalShell = document.getElementById("demo-approval-shell");
+      if (approvalMatch && approvalShell) {
+        approvalShell.hidden = false;
         if (fallback) fallback.hidden = true;
       }
     })();

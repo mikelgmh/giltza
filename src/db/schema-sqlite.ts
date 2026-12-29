@@ -181,6 +181,9 @@ export const openRequests = sqliteTable("open_requests", {
   status: text("status").notNull().default("pending"),
   notifyService: text("notify_service"),
   decidedBy: text("decided_by"),
+  // Notify target ("domain/service") whose approval token decided this
+  // request (approval_link decisions only; NULL for console decisions).
+  decidedVia: text("decided_via"),
   openVerified: integer("open_verified"),
   openVerification: text("open_verification"),
   openErrorCode: text("open_error_code"),
@@ -189,6 +192,18 @@ export const openRequests = sqliteTable("open_requests", {
   decidedAt: text("decided_at"),
 }, (table) => ({
   byGuestEntityStatus: index("open_requests_guest_entity_status_idx").on(table.guestSlug, table.entityId, table.status),
+}));
+
+// Per-(request, notify target) approval credentials: SHA-256 hash of the
+// distinct random token embedded only in that device's notification URI.
+// PK binds each token hash to exactly one request + one target.
+export const openRequestApprovalTokens = sqliteTable("open_request_approval_tokens", {
+  requestId: integer("request_id").notNull(),
+  notifyService: text("notify_service").notNull(),
+  tokenHash: text("token_hash").notNull(),
+  createdAt: text("created_at").notNull().default(sql`(datetime('now'))`),
+}, (table) => ({
+  pk: primaryKey({ columns: [table.requestId, table.notifyService] }),
 }));
 
 export const guestDevices = sqliteTable("guest_devices", {

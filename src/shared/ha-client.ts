@@ -263,6 +263,12 @@ export async function callHaAction(
 export interface NotifyAction {
   action: string;
   title: string;
+  /** URI opened on tap (Companion URI actions; Android requires action "URI"). */
+  uri?: string;
+  /** iOS: "foreground" launches the app/browser on tap; auto-set when uri is present. */
+  activationMode?: string;
+  /** iOS: colours the action title red (destructive actions). */
+  destructive?: boolean;
 }
 
 export interface NotifyPayload {

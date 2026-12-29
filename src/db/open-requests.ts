@@ -1,6 +1,6 @@
 import { and, asc, desc, eq, sql } from "drizzle-orm";
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
-import { getDb, openRequestsTable, nowSql } from "./connection";
+import { getDb, openRequestsTable, openRequestApprovalTokensTable, nowSql } from "./connection";
 import { parseStoredApprovalNotifyServices, encodeApprovalNotifyServices } from "@/shared/ha-client";
 
 /**
@@ -20,7 +20,7 @@ import { parseStoredApprovalNotifyServices, encodeApprovalNotifyServices } from 
 export const OPEN_REQUEST_TTL_MS = 5 * 60_000;
 
 export type OpenRequestStatus = "pending" | "approved" | "denied" | "expired";
-export type OpenRequestDecidedBy = "console" | "mobile_automation";
+export type OpenRequestDecidedBy = "console" | "approval_link";
 
 export interface OpenRequest {
   id: number;
@@ -39,6 +39,8 @@ export interface OpenRequest {
   /** Every target notified for this request (parsed from `notifyService`). */
   notifyServices: string[];
   decidedBy: OpenRequestDecidedBy | null;
+  /** Notify target whose approval token decided (approval_link only). */
+  decidedVia: string | null;
   openVerified: boolean | null;
   openVerification: string | null;
   openErrorCode: string | null;
@@ -93,6 +95,59 @@ export function verifyPollToken(token: string, storedHash: string): boolean {
   return a.length === b.length && timingSafeEqual(a, b);
 }
 
+/**
+ * Per-(request, target) approval tokens: a distinct random 32-byte
+ * credential per notification device, each authorizing exactly one
+ * approve/deny decision for that one request via that device. Only
+ * SHA-256 hashes are stored (table `open_request_approval_tokens`,
+ * PK request_id + notify_service); plaintexts are embedded exclusively
+ * in the respective device's notification URI actions (never returned
+ * to the guest, logged, or exposed by any API response). Token expiry
+ * is DERIVED from the parent request: each token dies at the request's
+ * `expiresAt` (created + 5 minutes) — there is no independent TTL.
+ */
+export function generateApprovalToken(): string {
+  return randomBytes(32).toString("base64url");
+}
+
+export function hashApprovalToken(token: string): string {
+  return createHash("sha256").update(token).digest("hex");
+}
+
+export function verifyApprovalToken(token: string, storedHash: string | null | undefined): boolean {
+  if (!token || !storedHash) return false;
+  const a = Buffer.from(hashApprovalToken(token), "hex");
+  const b = Buffer.from(storedHash, "hex");
+  return a.length === b.length && timingSafeEqual(a, b);
+}
+
+export interface ApprovalTokenRecord {
+  requestId: number;
+  notifyService: string;
+  tokenHash: string;
+}
+
+/** Store one device's approval-token hash bound to (request, target). */
+export async function createApprovalToken(requestId: number, notifyService: string, tokenHash: string): Promise<void> {
+  const db = await getDb();
+  await db.insert(openRequestApprovalTokensTable).values({ requestId, notifyService, tokenHash });
+}
+
+/** All approval-token rows for a request (one per notified device). */
+export async function listApprovalTokens(requestId: number): Promise<ApprovalTokenRecord[]> {
+  if (!Number.isInteger(requestId) || requestId <= 0) return [];
+  const db = await getDb();
+  const rows = await db
+    .select()
+    .from(openRequestApprovalTokensTable)
+    .where(eq(openRequestApprovalTokensTable.requestId, requestId));
+  return rows.map((r: any) => ({
+    requestId: Number(r.requestId ?? r.request_id),
+    notifyService: String(r.notifyService ?? r.notify_service ?? ""),
+    tokenHash: String(r.tokenHash ?? r.token_hash ?? ""),
+  }));
+}
+
 function toNumOrNull(v: unknown): number | null {
   if (v === null || v === undefined) return null;
   const n = Number(v);
@@ -117,7 +172,8 @@ function rowToOpenRequest(row: any): OpenRequest {
     status,
     notifyService: row.notifyService ?? row.notify_service ?? null,
     notifyServices: parseStoredApprovalNotifyServices(row.notifyService ?? row.notify_service ?? null),
-    decidedBy: decidedByRaw === "console" || decidedByRaw === "mobile_automation" ? decidedByRaw : null,
+    decidedBy: decidedByRaw === "console" || decidedByRaw === "approval_link" ? decidedByRaw : null,
+    decidedVia: row.decidedVia ?? row.decided_via ?? null,
     openVerified: (() => { const v = row.openVerified ?? row.open_verified ?? null; return v === null ? null : Boolean(v); })(),
     openVerification: row.openVerification ?? row.open_verification ?? null,
     openErrorCode: row.openErrorCode ?? row.open_error_code ?? null,
@@ -244,22 +300,22 @@ export async function listPendingOpenRequests(now: Date = new Date()): Promise<O
  * approver finds no pending row and reads the stored result instead.
  * Returns true when this caller won the claim.
  */
-export async function claimOpenRequestApproval(id: number, decidedBy: OpenRequestDecidedBy): Promise<boolean> {
+export async function claimOpenRequestApproval(id: number, decidedBy: OpenRequestDecidedBy, decidedVia?: string | null): Promise<boolean> {
   const db = await getDb();
   const updated = await db
     .update(openRequestsTable)
-    .set({ status: "approved", decidedBy, decidedAt: nowSql })
+    .set({ status: "approved", decidedBy, decidedVia: decidedVia ?? null, decidedAt: nowSql })
     .where(and(eq(openRequestsTable.id, id), eq(openRequestsTable.status, "pending")))
     .returning({ id: openRequestsTable.id });
   return updated.length > 0;
 }
 
 /** Conditional pending -> denied. Returns true when this caller won it. */
-export async function denyOpenRequest(id: number, decidedBy: OpenRequestDecidedBy): Promise<boolean> {
+export async function denyOpenRequest(id: number, decidedBy: OpenRequestDecidedBy, decidedVia?: string | null): Promise<boolean> {
   const db = await getDb();
   const updated = await db
     .update(openRequestsTable)
-    .set({ status: "denied", decidedBy, decidedAt: nowSql })
+    .set({ status: "denied", decidedBy, decidedVia: decidedVia ?? null, decidedAt: nowSql })
     .where(and(eq(openRequestsTable.id, id), eq(openRequestsTable.status, "pending")))
     .returning({ id: openRequestsTable.id });
   return updated.length > 0;

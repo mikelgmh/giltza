@@ -122,6 +122,15 @@ export interface DemoNotification {
   title: string;
   message: string;
   createdAt: string;
+  /** URI actions as sent to a mobile_app device (demo parity payload). */
+  actions?: Array<{ action: string; title: string; uri?: string; activationMode?: string; destructive?: boolean }>;
+  /** Captured approve-button URI (demo smoke entry point). */
+  approvalUri?: string;
+}
+
+export interface DemoApprovalToken {
+  service: string;
+  tokenHash: string;
 }
 
 export interface DemoOpenRequest {
@@ -129,6 +138,8 @@ export interface DemoOpenRequest {
   guestSlug: string;
   entityId: string;
   token: string;
+  approvalTokens: DemoApprovalToken[];
+  decidedVia: string | null;
   deviceLabel: string | null;
   ip: string;
   geoLat: number | null;
@@ -579,6 +590,8 @@ export function loadStore(): DemoStore {
         for (const r of parsed.openRequests) {
           const rawList = (r as { notifyServices?: unknown }).notifyServices;
           r.notifyServices = parseDemoApprovalNotifyServices(rawList !== undefined ? rawList : r.notifyService);
+          if (!Array.isArray((r as { approvalTokens?: unknown }).approvalTokens)) r.approvalTokens = [];
+          if ((r as { decidedVia?: unknown }).decidedVia === undefined) r.decidedVia = null;
         }
         cache = parsed;
         return cache;

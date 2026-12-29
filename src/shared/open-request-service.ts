@@ -1,7 +1,7 @@
-import { createHash, timingSafeEqual } from "node:crypto";
 import {
   getGuestBySlug,
   getGuestEntities,
+  getAllEntities,
   isGuestAccessValid,
   logGuestAccess,
   getOpenRequestById,
@@ -10,68 +10,129 @@ import {
   expireOpenRequest,
   storeOpenRequestResult,
   isOpenRequestExpired,
+  verifyApprovalToken,
+  listApprovalTokens,
+  parseDbUtc,
   type OpenRequest,
   type OpenRequestDecidedBy,
 } from "@/db";
-import { getConfig } from "@/db/config";
 import { getAdminUserId, isFromHa } from "./admin-auth";
-import { authenticateApiToken } from "./api-auth";
 import { actuateGuestOpen } from "./open-execution";
 import { notifyOpenResult } from "./admin-notify";
 import { json } from "./giltza";
 
 /**
- * Approval decisions (approve/deny a pending open request) and their auth:
- * 1. Admin session / HA ingress (the console fallback) -> `console`.
- * 2. The dedicated approval callback secret generated when Giltza created
- *    the HA automation (only its SHA-256 hash is stored, in config key
- *    `approval_callback_secret_hash`; the plaintext lives only in the HA
- *    automation config Giltza created) -> `mobile_automation`.
- * 3. A write-scope Bearer API token (the manual HA automation path, token
- *    kept in HA secrets) -> `mobile_automation`. Read tokens are rejected
- *    by `authenticateApiToken(…, "write")` with `forbidden_scope`.
- * The callback secret and write tokens are scoped to deciding open
- * requests ONLY — they cannot do anything else in Giltza.
+ * Approval decisions (approve/deny a pending open request) and their auth.
+ * Exactly two modes remain:
+ * 1. Admin session / HA ingress (the console Opening requests screen)
+ *    -> `console`.
+ * 2. The per-request approval token (`approval_link`): a random 32-byte
+ *    credential generated at request creation, embedded only in the
+ *    notification URI actions, stored here only as its SHA-256 hash. It
+ *    authorizes ONE decision for that one request while it is pending
+ *    and unexpired; afterwards (approved/denied/expired) it authorizes
+ *    nothing. The former HA-automation callback secret and write-token
+ *    paths were removed with the automation machinery: nothing external
+ *    calls these endpoints anymore (the approval page POSTs the token
+ *    directly), and a broad write token must not silently double as a
+ *    door-opening credential.
+ * Wrong/expired/used approval tokens always get the same generic 403
+ * (`approval_link_invalid`) with no guest/entity details.
  */
-export const APPROVAL_CALLBACK_SECRET_CONFIG_KEY = "approval_callback_secret_hash";
-
-export function hashApprovalCallbackSecret(secret: string): string {
-  return createHash("sha256").update(secret).digest("hex");
+export function approvalLinkInvalidResponse(): Response {
+  return json({ error: "Invalid or expired approval link", code: "approval_link_invalid" }, 403);
 }
 
-export async function verifyApprovalCallbackSecret(secret: string): Promise<boolean> {
-  if (!secret) return false;
-  const stored = (await getConfig(APPROVAL_CALLBACK_SECRET_CONFIG_KEY).catch(() => null))?.trim();
-  if (!stored) return false;
-  const a = Buffer.from(hashApprovalCallbackSecret(secret), "hex");
-  const b = Buffer.from(stored, "hex");
-  return a.length === b.length && timingSafeEqual(a, b);
+/**
+ * Resolve a presented approval token for one request. Tokens are
+ * per-(request, notify target): when `notifyService` is given (the
+ * approval page sends the device from its fragment), the hash is
+ * checked ONLY against that target's row; without it, the token must
+ * hash-match exactly one of the request's target rows and that row's
+ * service becomes the attribution. Expiry is the request's own
+ * `expiresAt` (created + 5 min, `>=` rejected) — tokens carry no TTL
+ * of their own. Returns null (generic outcome) unless the request is
+ * still pending/unexpired and the (request, target) binding matches.
+ */
+export async function resolvePendingApprovalRequest(
+  id: number,
+  presentedToken: string,
+  notifyService?: string | null,
+): Promise<{ request: OpenRequest; notifyService: string } | null> {
+  if (!presentedToken) return null;
+  let req = await getOpenRequestById(id).catch(() => null);
+  if (!req) return null;
+  if (req.status === "pending" && isOpenRequestExpired(req)) {
+    await expireOpenRequest(req.id).catch(() => false);
+    req = (await getOpenRequestById(id).catch(() => null)) ?? req;
+  }
+  if (req.status !== "pending") return null;
+  const rows = await listApprovalTokens(id).catch(() => []);
+  if (notifyService) {
+    const row = rows.find((r) => r.notifyService === notifyService);
+    if (!row || !verifyApprovalToken(presentedToken, row.tokenHash)) return null;
+    return { request: req, notifyService: row.notifyService };
+  }
+  for (const row of rows) {
+    if (verifyApprovalToken(presentedToken, row.tokenHash)) {
+      return { request: req, notifyService: row.notifyService };
+    }
+  }
+  return null;
 }
 
 export type ApprovalAuthResult =
-  | { ok: true; decidedBy: OpenRequestDecidedBy }
+  | { ok: true; decidedBy: OpenRequestDecidedBy; decidedVia?: string | null }
   | { ok: false; response: Response };
 
 export async function authorizeApprovalDecision(
   request: Request,
   cookies: { get: (name: string) => { value: string } | undefined },
   clientAddress?: string,
+  requestId?: number,
 ): Promise<ApprovalAuthResult> {
   if ((await isFromHa(request, clientAddress)) || (await getAdminUserId(request, cookies, clientAddress))) {
     return { ok: true, decidedBy: "console" };
   }
   const header = request.headers.get("authorization") ?? "";
   const match = /^Bearer\s+(.+)$/i.exec(header.trim());
-  if (!match) {
-    return { ok: false, response: json({ error: "Forbidden", code: "forbidden" }, 403) };
+  const presented = match?.[1]?.trim() ?? "";
+  const service = (request.headers.get("x-approval-service") ?? "").trim() || null;
+  if (presented && requestId !== undefined && Number.isInteger(requestId) && requestId > 0) {
+    const resolved = await resolvePendingApprovalRequest(requestId, presented, service).catch(() => null);
+    if (resolved) return { ok: true, decidedBy: "approval_link", decidedVia: resolved.notifyService };
   }
-  const presented = match[1]!.trim();
-  if (await verifyApprovalCallbackSecret(presented).catch(() => false)) {
-    return { ok: true, decidedBy: "mobile_automation" };
-  }
-  const auth = await authenticateApiToken(request, "write", clientAddress);
-  if (!auth.ok) return { ok: false, response: auth.response };
-  return { ok: true, decidedBy: "mobile_automation" };
+  return { ok: false, response: approvalLinkInvalidResponse() };
+}
+
+/**
+ * Sanitized approval-page info for a valid approval token: only what the
+ * page shows (guest name, door/entity name, device label, requested-at,
+ * expiry). Null for wrong/expired/used tokens (generic response, no
+ * details leak). Guest slug, IPs, geo and token hashes never leave.
+ */
+export async function getApprovalInfo(id: number, presentedToken: string, notifyService?: string | null): Promise<Record<string, unknown> | null> {
+  const resolved = await resolvePendingApprovalRequest(id, presentedToken, notifyService).catch(() => null);
+  if (!resolved) return null;
+  const req = resolved.request;
+  const guest = await getGuestBySlug(req.guestSlug).catch(() => null);
+  let entityName: string | null = null;
+  try {
+    const entities = await getAllEntities();
+    entityName = entities.find((e) => e.entity_id === req.entityId)?.name ?? null;
+  } catch {}
+  return {
+    id: req.id,
+    status: req.status,
+    guestName: guest?.name ?? null,
+    entityId: req.entityId,
+    entityName: entityName ?? req.entityId,
+    deviceLabel: req.deviceLabel,
+    requestedAt: req.createdAt,
+    expiresAt: req.expiresAt,
+    expiresAtMs: parseDbUtc(req.expiresAt)?.getTime() ?? null,
+    approvalService: resolved.notifyService,
+  };
 }
 
 /** Public result view of an approved request (null until execution stored). */
@@ -101,6 +162,7 @@ export function toOpenRequestPublic(req: OpenRequest): Record<string, unknown> {
     createdAt: req.createdAt,
     decidedAt: req.decidedAt,
     decidedBy: req.decidedBy,
+    decidedVia: req.decidedVia,
     result: openRequestResultView(req),
   };
 }
@@ -144,6 +206,7 @@ export async function decideOpenRequest(
   id: number,
   decision: "approve" | "deny",
   decidedBy: OpenRequestDecidedBy,
+  decidedVia?: string | null,
 ): Promise<DecideResult> {
   return withDecisionLock(`open-request:${id}`, async () => {
     let req = await getOpenRequestById(id);
@@ -158,7 +221,7 @@ export async function decideOpenRequest(
 
     if (decision === "deny") {
       if (req.status === "pending") {
-        await denyOpenRequest(req.id, decidedBy);
+        await denyOpenRequest(req.id, decidedBy, decidedVia ?? null);
         const updated = await getOpenRequestById(id);
         return { status: 200, body: toOpenRequestPublic(updated ?? req) };
       }
@@ -182,7 +245,7 @@ export async function decideOpenRequest(
       return { status: 409, body: { error: "Open request has expired", code: "request_expired", ...toOpenRequestPublic(req) } };
     }
 
-    const claimed = await claimOpenRequestApproval(req.id, decidedBy);
+    const claimed = await claimOpenRequestApproval(req.id, decidedBy, decidedVia ?? null);
     if (!claimed) {
       // Lost a cross-process race: report the winner's stored state.
       const fresh = await getOpenRequestById(id);

@@ -1,0 +1,18 @@
+---
+import DemoLayout from "../../layouts/DemoLayout.astro";
+import ApprovalView from "../../../web/components/ApprovalView.vue";
+
+// Demo approval page (same component as production). Static demo: a
+// bounded set of ids is prerendered (each demo session creates only a
+// handful of requests); the demo 404 fallback mounts the same view for
+// any other id resolved from the URL at runtime.
+export function getStaticPaths() {
+  return Array.from({ length: 50 }, (_, i) => ({ params: { id: String(i + 1) } }));
+}
+
+const { id } = Astro.params;
+---
+
+<DemoLayout>
+  <ApprovalView client:load id={id ?? ""} />
+</DemoLayout>
