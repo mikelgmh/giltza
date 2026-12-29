@@ -36,6 +36,7 @@ const savedEnv = { HA_URL: process.env.HA_URL, HA_TOKEN: process.env.HA_TOKEN };
 
 let serviceCalls = 0;
 let notifyCalls: Array<{ url: string; body: any }> = [];
+let notifyFailFor: string | null = null;
 let stubEntityId = "";
 let stubState = "locked";
 
@@ -54,6 +55,7 @@ beforeAll(async () => {
     const url = String(input?.url ?? input ?? "");
     if (url.includes("/api/services/notify/")) {
       notifyCalls.push({ url, body: init?.body ? JSON.parse(String(init.body)) : null });
+      if (notifyFailFor && url.includes(notifyFailFor)) return new Response("notify down", { status: 500 });
       return new Response("{}", { status: 200 });
     }
     if (url.includes("/api/services/")) {
@@ -71,6 +73,7 @@ beforeAll(async () => {
 beforeEach(() => {
   resetNotifyDedupeForTests();
   notifyCalls = [];
+  notifyFailFor = null;
   serviceCalls = 0;
   stubState = "locked";
 });
@@ -94,14 +97,15 @@ interface Setup {
   ip: string;
 }
 
-async function makeSetup(opts: { approval?: boolean; geo?: boolean; notifyService?: string | null; register?: boolean } = {}): Promise<Setup> {
+async function makeSetup(opts: { approval?: boolean; geo?: boolean; notifyService?: string | null; notifyServices?: string[]; register?: boolean } = {}): Promise<Setup> {
   const entity = await createEntity("Puerta APR", uniq("lock.apr"), "lock", "unlock");
   const guest = await createGuest({
     name: "APR Guest",
     expiryPreset: "permanent",
     active: 1,
     requireApproval: opts.approval !== false,
-    approvalNotifyService: opts.notifyService ?? null,
+    approvalNotifyServices: opts.notifyServices,
+    approvalNotifyService: opts.notifyServices ? undefined : (opts.notifyService ?? null),
     geoLat: opts.geo ? 40.4168 : null,
     geoLng: opts.geo ? -3.7038 : null,
     geoRadiusM: opts.geo ? 500 : null,
@@ -169,9 +173,38 @@ describe("approval flag persistence", () => {
       const loaded = await getGuestBySlug(s.guest.slug);
       expect(loaded?.requireApproval).toBe(true);
       expect(loaded?.approvalNotifyService).toBe("notify/mobile_app_phone");
+      // Legacy single stored value reads back as a one-element list.
+      expect(loaded?.approvalNotifyServices).toEqual(["notify/mobile_app_phone"]);
       await updateGuest(s.guest.slug, { requireApproval: false });
       const off = await getGuestBySlug(s.guest.slug);
       expect(off?.requireApproval).toBe(false);
+      expect(off?.approvalNotifyService).toBeNull();
+      expect(off?.approvalNotifyServices).toEqual([]);
+    } finally {
+      await cleanup(s);
+    }
+  });
+
+  test("create stores a LIST of notify services; legacy singular alias is the first entry; update round-trips and off clears all", async () => {
+    const s = await makeSetup({
+      approval: true,
+      notifyServices: ["notify/mobile_app_phone", "notify/mobile_app_tablet", "notify/mobile_app_phone"],
+    });
+    try {
+      const loaded = await getGuestBySlug(s.guest.slug);
+      expect(loaded?.approvalNotifyServices).toEqual(["notify/mobile_app_phone", "notify/mobile_app_tablet"]);
+      expect(loaded?.approvalNotifyService).toBe("notify/mobile_app_phone");
+      await updateGuest(s.guest.slug, { approvalNotifyServices: ["notify/mobile_app_tablet"] });
+      const updated = await getGuestBySlug(s.guest.slug);
+      expect(updated?.approvalNotifyServices).toEqual(["notify/mobile_app_tablet"]);
+      expect(updated?.approvalNotifyService).toBe("notify/mobile_app_tablet");
+      // Legacy singular update still works and reads back as a one-element list.
+      await updateGuest(s.guest.slug, { approvalNotifyService: "notify/mobile_app_phone" });
+      const legacy = await getGuestBySlug(s.guest.slug);
+      expect(legacy?.approvalNotifyServices).toEqual(["notify/mobile_app_phone"]);
+      await updateGuest(s.guest.slug, { requireApproval: false, approvalNotifyServices: ["notify/mobile_app_tablet"] });
+      const off = await getGuestBySlug(s.guest.slug);
+      expect(off?.approvalNotifyServices).toEqual([]);
       expect(off?.approvalNotifyService).toBeNull();
     } finally {
       await cleanup(s);
@@ -220,6 +253,75 @@ describe("request creation", () => {
     } finally {
       await cleanup(s);
     }
+  });
+
+  test("fan-out: one actionable notification per selected target, same tag/actions on every device", async () => {
+    const s = await makeSetup({ notifyServices: ["notify/mobile_app_phone", "notify/mobile_app_tablet"] });
+    try {
+      const created = await callCreate(s);
+      expect(created.status).toBe(202);
+      expect(notifyCalls).toHaveLength(2);
+      expect(notifyCalls.map((c) => c.url).sort()).toEqual([
+        `${STUB_BASE}/api/services/notify/mobile_app_phone`,
+        `${STUB_BASE}/api/services/notify/mobile_app_tablet`,
+      ]);
+      for (const call of notifyCalls) {
+        expect(call.body.data.tag).toBe(String(created.body.id));
+        expect(call.body.data.actions).toEqual([
+          { action: "giltza_approve_open", title: "Approve" },
+          { action: "giltza_deny_open", title: "Deny" },
+        ]);
+      }
+      expect(serviceCalls).toBe(0);
+      // The stored request snapshot carries every selected target.
+      const { getOpenRequestById } = await import("@/db/open-requests");
+      const stored = await getOpenRequestById(created.body.id);
+      expect(stored?.notifyServices).toEqual(["notify/mobile_app_phone", "notify/mobile_app_tablet"]);
+    } finally {
+      await cleanup(s);
+    }
+  });
+
+  test("fan-out failure isolation: one failing target neither blocks request creation nor the other notification", async () => {
+    const s = await makeSetup({ notifyServices: ["notify/mobile_app_phone", "notify/mobile_app_tablet"] });
+    notifyFailFor = "mobile_app_phone";
+    try {
+      const created = await callCreate(s);
+      expect(created.status).toBe(202);
+      expect(created.body.status).toBe("pending");
+      // Both targets were attempted; the healthy one accepted.
+      expect(notifyCalls).toHaveLength(2);
+      expect(notifyCalls.some((c) => c.url.includes("mobile_app_tablet"))).toBe(true);
+      const status = await callStatus(created.body.id, created.body.pollingToken, s.ip);
+      expect(status.status).toBe(200);
+      expect(status.body.status).toBe("pending");
+    } finally {
+      await cleanup(s);
+    }
+  });
+
+  test("notifyApprovalRequest dedupe is per target: distinct devices are never suppressed by each other", async () => {
+    const { notifyApprovalRequest } = await import("@/shared/admin-notify");
+    const info = {
+      requestId: 9_876_543,
+      slug: "fanout-guest",
+      guestName: "Fanout",
+      entityId: "lock.fanout",
+      deviceLabel: null,
+      serviceOverrides: ["notify/mobile_app_phone", "notify/mobile_app_tablet"],
+      consoleUrl: "https://giltza.example",
+    };
+    expect(await notifyApprovalRequest(info)).toBe(true);
+    expect(notifyCalls).toHaveLength(2);
+    // Same request + same targets inside the window: nothing re-sent.
+    expect(await notifyApprovalRequest(info)).toBe(false);
+    expect(notifyCalls).toHaveLength(2);
+    // A new target for the same request is NOT suppressed by the others.
+    expect(
+      await notifyApprovalRequest({ ...info, serviceOverrides: ["notify/mobile_app_extra"] }),
+    ).toBe(true);
+    expect(notifyCalls).toHaveLength(3);
+    expect(notifyCalls[2].url).toContain("mobile_app_extra");
   });
 
   test("repeat tap dedupes: same id, no token re-issued, still one notification", async () => {

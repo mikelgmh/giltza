@@ -22,7 +22,8 @@ import { isStrongGuestPassword } from "@/shared/guest-password";
 import { isValidGeo } from "@/shared/geo";
 import { getEffectiveConfig } from "@/shared/setup";
 import { isWebAuthnExternalUrlUsable } from "@/shared/webauthn";
-import { parseNotifyTargetString } from "@/shared/ha-client";
+import { validateApprovalNotifyServices } from "@/shared/ha-client";
+import { syncApprovalAutomationOnSave, type ApprovalAutomationSyncResult } from "@/shared/ha-automation";
 
 const PRESETS: ExpiryPreset[] = ["24h", "today22", "7d", "permanent", "custom"];
 
@@ -84,7 +85,7 @@ export const PUT: APIRoute = async ({ request, cookies, params, clientAddress })
   const hasPasskey = body?.requirePasskey !== undefined;
   const hasPasskeyToOpen = body?.requirePasskeyToOpen !== undefined;
   const hasApproval = body?.requireApproval !== undefined;
-  const hasApprovalNotify = body?.approvalNotifyService !== undefined;
+  const hasApprovalNotify = body?.approvalNotifyService !== undefined || body?.approvalNotifyServices !== undefined;
   const hasPassword = body?.password !== undefined;
   const hasGeo = body?.geoLat !== undefined || body?.geoLng !== undefined || body?.geoRadiusM !== undefined;
   if (!hasName && !hasRelation && !hasPreset && !hasSchedule && !hasEntityIds && !hasEntityLimits && !hasEntityResets && !hasActive && !hasMulti && !hasPasskey && !hasPasskeyToOpen && !hasPassword && !hasGeo && !hasApproval && !hasApprovalNotify) {
@@ -274,9 +275,11 @@ export const PUT: APIRoute = async ({ request, cookies, params, clientAddress })
   if (hasPasskey || hasPasskeyToOpen) {
     (patch as any).requirePasskeyToOpen = effectivePasskeyToOpen;
   }
-  // Approval mode: turning it off clears the stored notify choice; a
-  // chosen service must look like domain/service. When only the service
-  // is sent, the stored flag decides (service cleared when flag is off).
+  // Approval mode: turning it off clears the stored notify choices; every
+  // chosen target must look like domain/service (max 10, deduped). The
+  // plural list wins when present; the legacy singular string (or a list
+  // under the old name) keeps working. When only the targets are sent, the
+  // stored flag decides (targets cleared when flag is off).
   const effectiveApproval =
     typeof body?.requireApproval === "boolean" ? body.requireApproval : Boolean(existing.requireApproval);
   if (hasApproval) {
@@ -284,17 +287,23 @@ export const PUT: APIRoute = async ({ request, cookies, params, clientAddress })
       return json({ error: "requireApproval must be boolean", code: "invalid_body" }, 400);
     }
     (patch as any).requireApproval = body.requireApproval;
-    if (!body.requireApproval) (patch as any).approvalNotifyService = null;
+    if (!body.requireApproval) {
+      (patch as any).approvalNotifyService = null;
+      (patch as any).approvalNotifyServices = [];
+    }
   }
   if (hasApprovalNotify) {
-    if (body.approvalNotifyService === null || (typeof body.approvalNotifyService === "string" && body.approvalNotifyService.trim() === "")) {
+    const input = body.approvalNotifyServices !== undefined ? body.approvalNotifyServices : body.approvalNotifyService;
+    if (input === null || (typeof input === "string" && input.trim() === "") || (Array.isArray(input) && input.length === 0)) {
       (patch as any).approvalNotifyService = null;
+      (patch as any).approvalNotifyServices = [];
     } else {
-      const target = parseNotifyTargetString(body.approvalNotifyService);
-      if (!target) {
-        return json({ error: "approvalNotifyService must look like domain/service (e.g. notify/mobile_app_my_phone)", code: "invalid_body" }, 400);
+      const checked = validateApprovalNotifyServices(input);
+      if (!checked.ok) {
+        return json({ error: checked.error, code: "invalid_body" }, 400);
       }
-      (patch as any).approvalNotifyService = effectiveApproval ? `${target.domain}/${target.service}` : null;
+      (patch as any).approvalNotifyServices = effectiveApproval ? checked.list : [];
+      (patch as any).approvalNotifyService = effectiveApproval ? (checked.list[0] ?? null) : null;
     }
   }
   if (hasPassword && !effectivePasskey) {
@@ -371,7 +380,34 @@ export const PUT: APIRoute = async ({ request, cookies, params, clientAddress })
   }
 
   const updated = await getGuestBySlug(slug);
-  return json({ ...updated, valid: isGuestAccessValid(updated!), entities: await getGuestEntities(slug) });
+  // Approval ON: automatically sync the managed HA automation after the
+  // save succeeds (idempotent no-op when unchanged). Best-effort: a sync
+  // failure never fails the edit; it rides along as `approvalAutomation`.
+  let approvalAutomation: ApprovalAutomationSyncResult | undefined;
+  if (updated?.requireApproval) {
+    try {
+      let externalUrl = "";
+      try {
+        externalUrl = (await getEffectiveConfig()).externalUrl;
+      } catch {}
+      const base = externalUrl && externalUrl.trim() !== "" ? externalUrl.trim().replace(/\/+$/, "") : new URL(request.url).origin;
+      approvalAutomation = await syncApprovalAutomationOnSave({ giltzaBaseUrl: base });
+    } catch {
+      approvalAutomation = {
+        status: "failed",
+        automationId: "giltza_open_approvals",
+        code: "ha_automation_unsupported",
+        error: "Home Assistant automation could not be synced",
+        warning: true,
+      };
+    }
+  }
+  return json({
+    ...updated,
+    valid: isGuestAccessValid(updated!),
+    entities: await getGuestEntities(slug),
+    ...(approvalAutomation ? { approvalAutomation } : {}),
+  });
 };
 
 export const DELETE: APIRoute = async ({ request, cookies, params, clientAddress }) => {

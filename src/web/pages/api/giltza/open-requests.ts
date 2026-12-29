@@ -185,6 +185,7 @@ export const POST: APIRoute = async ({ request, clientAddress }) => {
     geoLng: lng ?? null,
     geoAccuracy: accuracy ?? null,
     notifyService: guest.approvalNotifyService,
+    notifyServices: guest.approvalNotifyServices,
   });
 
   // Best-effort admin notification (actionable on mobile_app targets);
@@ -205,6 +206,7 @@ export const POST: APIRoute = async ({ request, clientAddress }) => {
     entityId: entity_id,
     deviceLabel,
     serviceOverride: guest.approvalNotifyService,
+    serviceOverrides: guest.approvalNotifyServices,
     consoleUrl,
   }).catch(() => false);
 

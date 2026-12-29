@@ -3,6 +3,7 @@ import { createHash, randomBytes, scryptSync, timingSafeEqual } from "node:crypt
 import { getDb, entitiesTable, guestsTable, guestDevicesTable, guestCredentialsTable, guestEntitiesTable, openIdempotencyTable, openRequestsTable, nowSql } from "./connection";
 import { logAccess } from "./access-log";
 import { isStrongGuestPassword } from "@/shared/guest-password";
+import { parseStoredApprovalNotifyServices, encodeApprovalNotifyServices } from "@/shared/ha-client";
 
 export type GuestScheduleMode = "once" | "daily" | "weekdays" | "custom";
 
@@ -33,7 +34,14 @@ export interface Guest {
   requirePasskeyToOpen: boolean;
   /** Approval mode: guest taps create a pending request an admin approves. */
   requireApproval: boolean;
-  /** "domain/service" notify target chosen for approval requests, or null. */
+  /**
+   * "domain/service" notify targets chosen for approval requests (max 10,
+   * deduped). Stored in the legacy `approval_notify_service` TEXT column:
+   * plain single value for one target, JSON array string for several —
+   * pre-existing single-target rows read back as a one-element list.
+   */
+  approvalNotifyServices: string[];
+  /** Legacy alias: first chosen target, or null (global/default target). */
   approvalNotifyService: string | null;
   hasPassword: boolean;
   geoLat: number | null;
@@ -328,7 +336,8 @@ export interface CreateGuestParams {
   requirePasskey?: boolean | number;
   requirePasskeyToOpen?: boolean | number;
   requireApproval?: boolean | number;
-  approvalNotifyService?: string | null;
+  approvalNotifyService?: string | string[] | null;
+  approvalNotifyServices?: string[] | string | null;
   passwordHash?: string | null;
   geoLat?: number | null;
   geoLng?: number | null;
@@ -376,6 +385,9 @@ function rowToGuest(row: any): Guest {
     typeof geoLat === "number" && Number.isFinite(geoLat) &&
     typeof geoLng === "number" && Number.isFinite(geoLng) &&
     typeof geoRadiusM === "number" && Number.isFinite(geoRadiusM);
+  const approvalNotifyServices = parseStoredApprovalNotifyServices(
+    row.approvalNotifyServices ?? row.approval_notify_services ?? row.approvalNotifyService ?? row.approval_notify_service ?? null,
+  );
   return {
     slug: row.slug,
     name: row.name,
@@ -389,7 +401,8 @@ function rowToGuest(row: any): Guest {
     requirePasskey: Boolean(passkeyRaw),
     requirePasskeyToOpen: Boolean(passkeyRaw) && Boolean(passkeyToOpenRaw),
     requireApproval: Boolean(row.requireApproval ?? row.require_approval ?? 0),
-    approvalNotifyService: (() => { const v = row.approvalNotifyService ?? row.approval_notify_service ?? null; return typeof v === "string" && v.trim() !== "" ? v.trim() : null; })(),
+    approvalNotifyServices,
+    approvalNotifyService: approvalNotifyServices[0] ?? null,
     hasPassword: typeof hashRaw === "string" && hashRaw.length > 0,
     geoLat: geoOk ? geoLat : null,
     geoLng: geoOk ? geoLng : null,
@@ -476,6 +489,27 @@ export async function setGuestMultiDevice(slug: string, allow: boolean): Promise
     .where(eq(guestsTable.slug, slug));
 }
 
+/**
+ * Resolve the chosen approval notify targets from a create/patch params
+ * object: the plural list wins when present, otherwise the legacy singular
+ * field (string or list) is used. Tolerant (invalid entries dropped,
+ * deduped, capped) — strict validation lives in the API layer
+ * (`validateApprovalNotifyServices`); the DB layer only normalizes for
+ * storage. Returns undefined when neither field is present.
+ */
+function resolveApprovalNotifyList(params: {
+  approvalNotifyService?: string | string[] | null;
+  approvalNotifyServices?: string[] | string | null;
+}): string[] | undefined {
+  if (params.approvalNotifyServices !== undefined) {
+    return parseStoredApprovalNotifyServices(params.approvalNotifyServices);
+  }
+  if (params.approvalNotifyService !== undefined) {
+    return parseStoredApprovalNotifyServices(params.approvalNotifyService);
+  }
+  return undefined;
+}
+
 export async function createGuest(params: CreateGuestParams): Promise<Guest> {
   const db = await getDb();
   let slug = params.slug ?? generateGuestSlug(params.name);
@@ -498,12 +532,11 @@ export async function createGuest(params: CreateGuestParams): Promise<Guest> {
   // caller explicitly turned it off (linking-only passkey mode).
   const requirePasskeyToOpen = requirePasskey && params.requirePasskeyToOpen !== false && params.requirePasskeyToOpen !== 0 ? 1 : 0;
   const requireApproval = params.requireApproval ? 1 : 0;
-  // The chosen notify device is only meaningful in approval mode: cleared
+  // The chosen notify devices are only meaningful in approval mode: cleared
   // whenever the flag is off (stored choice never lingers ignored).
-  const approvalNotifyService =
-    requireApproval && typeof params.approvalNotifyService === "string" && params.approvalNotifyService.trim() !== ""
-      ? params.approvalNotifyService.trim()
-      : null;
+  const approvalNotifyService = requireApproval
+    ? encodeApprovalNotifyServices(resolveApprovalNotifyList(params) ?? [])
+    : null;
   const passwordHash = params.passwordHash ?? null;
   const geoLat = params.geoLat ?? null;
   const geoLng = params.geoLng ?? null;
@@ -567,7 +600,8 @@ export interface UpdateGuestPatch {
   requirePasskey?: boolean | number;
   requirePasskeyToOpen?: boolean | number;
   requireApproval?: boolean | number;
-  approvalNotifyService?: string | null;
+  approvalNotifyService?: string | string[] | null;
+  approvalNotifyServices?: string[] | string | null;
   passwordHash?: string | null;
   geoLat?: number | null;
   geoLng?: number | null;
@@ -589,14 +623,15 @@ export async function updateGuest(slug: string, patch: UpdateGuestPatch): Promis
   if (patch.requirePasskeyToOpen !== undefined) set.requirePasskeyToOpen = patch.requirePasskeyToOpen ? 1 : 0;
   if (patch.requireApproval !== undefined) {
     set.requireApproval = patch.requireApproval ? 1 : 0;
-    // Turning approval off clears the stored notify choice (not just ignored).
+    // Turning approval off clears the stored notify choices (not just ignored).
     if (!patch.requireApproval) set.approvalNotifyService = null;
   }
-  if (patch.approvalNotifyService !== undefined) {
+  const approvalNotifyList = resolveApprovalNotifyList(patch);
+  if (approvalNotifyList !== undefined) {
+    // A patch that turns approval off in the same call clears the whole
+    // list, even when a list rides along in the same patch.
     set.approvalNotifyService =
-      typeof patch.approvalNotifyService === "string" && patch.approvalNotifyService.trim() !== ""
-        ? patch.approvalNotifyService.trim()
-        : null;
+      patch.requireApproval === false ? null : encodeApprovalNotifyServices(approvalNotifyList);
   }
   if (patch.passwordHash !== undefined) set.passwordHash = patch.passwordHash;
   if (patch.geoLat !== undefined) set.geoLat = patch.geoLat;

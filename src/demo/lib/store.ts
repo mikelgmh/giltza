@@ -52,6 +52,8 @@ export interface DemoGuest {
   requirePasskey: boolean;
   requirePasskeyToOpen: boolean;
   requireApproval: boolean;
+  approvalNotifyServices: string[];
+  /** Legacy alias: first selected target, or null. */
   approvalNotifyService: string | null;
   password: string | null;
   geoLat: number | null;
@@ -112,6 +114,16 @@ export interface DemoIdempotency {
   createdAt: number;
 }
 
+/** One recorded approval notification dispatch (demo mock store). */
+export interface DemoNotification {
+  id: number;
+  requestId: number;
+  service: string;
+  title: string;
+  message: string;
+  createdAt: string;
+}
+
 export interface DemoOpenRequest {
   id: number;
   guestSlug: string;
@@ -124,6 +136,7 @@ export interface DemoOpenRequest {
   geoAccuracy: number | null;
   status: "pending" | "approved" | "denied" | "expired";
   notifyService: string | null;
+  notifyServices: string[];
   decidedBy: string | null;
   result: { success: boolean; verified: boolean | null; verification: string | null; code: string } | null;
   createdAt: string;
@@ -144,6 +157,7 @@ export interface DemoStore {
   tokens: DemoToken[];
   idempotency: DemoIdempotency[];
   openRequests: DemoOpenRequest[];
+  notifications: DemoNotification[];
   setup: {
     haUrl: string;
     haTokenSet: boolean;
@@ -161,6 +175,105 @@ export interface DemoStore {
   nextBindId: number;
   nextActivityId: number;
   nextRequestId: number;
+  nextNotificationId: number;
+}
+
+/** Hard cap for per-access approval notify targets (mirrors production). */
+export const DEMO_MAX_APPROVAL_NOTIFY_SERVICES = 10;
+export const DEMO_DEFAULT_NOTIFY_SERVICE = "notify/persistent_notification";
+
+function normalizeDemoNotifyTarget(raw: unknown): string | null {
+  if (typeof raw !== "string") return null;
+  const m = /^([a-z0-9_]+)\/([a-z0-9_]+)$/i.exec(raw.trim());
+  return m ? `${m[1]!.toLowerCase()}/${m[2]!.toLowerCase()}` : null;
+}
+
+/**
+ * Tolerant demo reader for stored approval notify targets: accepts the
+ * legacy singular string, a plural array, a JSON-array string and a
+ * comma-separated string; drops invalid entries, dedupes (order
+ * preserved) and caps at 10. Mirrors production
+ * `parseStoredApprovalNotifyServices`.
+ */
+export function parseDemoApprovalNotifyServices(value: unknown): string[] {
+  let entries: unknown[] = [];
+  if (Array.isArray(value)) {
+    entries = value;
+  } else if (typeof value === "string") {
+    const trimmed = value.trim();
+    if (trimmed === "") return [];
+    if (trimmed.startsWith("[")) {
+      try {
+        const parsed = JSON.parse(trimmed);
+        if (!Array.isArray(parsed)) return [];
+        entries = parsed;
+      } catch {
+        return [];
+      }
+    } else if (trimmed.includes(",")) {
+      entries = trimmed.split(",");
+    } else {
+      entries = [trimmed];
+    }
+  } else {
+    return [];
+  }
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const entry of entries) {
+    const key = normalizeDemoNotifyTarget(entry);
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    out.push(key);
+    if (out.length >= DEMO_MAX_APPROVAL_NOTIFY_SERVICES) break;
+  }
+  return out;
+}
+
+/** Strict demo validator for API input (mirrors production validation). */
+export function validateDemoApprovalNotifyServices(
+  value: unknown,
+): { ok: true; list: string[] } | { ok: false; error: string } {
+  const MESSAGE =
+    'approvalNotifyServices must be a list of domain/service targets (e.g. ["notify/mobile_app_my_phone"]), at most 10, with no empty entries';
+  if (value === null || value === undefined) return { ok: true, list: [] };
+  let entries: unknown[];
+  if (Array.isArray(value)) {
+    entries = value;
+  } else if (typeof value === "string") {
+    const trimmed = value.trim();
+    if (trimmed === "") return { ok: true, list: [] };
+    if (trimmed.startsWith("[")) {
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(trimmed);
+      } catch {
+        return { ok: false, error: MESSAGE };
+      }
+      if (!Array.isArray(parsed)) return { ok: false, error: MESSAGE };
+      entries = parsed;
+    } else if (trimmed.includes(",")) {
+      entries = trimmed.split(",");
+    } else {
+      entries = [trimmed];
+    }
+  } else {
+    return { ok: false, error: MESSAGE };
+  }
+  const list: string[] = [];
+  const seen = new Set<string>();
+  for (const entry of entries) {
+    if (typeof entry !== "string" || entry.trim() === "") return { ok: false, error: MESSAGE };
+    const key = normalizeDemoNotifyTarget(entry);
+    if (!key) return { ok: false, error: MESSAGE };
+    if (seen.has(key)) continue;
+    seen.add(key);
+    list.push(key);
+  }
+  if (list.length > DEMO_MAX_APPROVAL_NOTIFY_SERVICES) {
+    return { ok: false, error: `approvalNotifyServices allows at most ${DEMO_MAX_APPROVAL_NOTIFY_SERVICES} targets` };
+  }
+  return { ok: true, list };
 }
 
 // ── date helpers (DB wall format "YYYY-MM-DD HH:MM:SS", local) ──
@@ -218,6 +331,7 @@ function seedStore(): DemoStore {
     requirePasskey: false,
     requirePasskeyToOpen: false,
     requireApproval: false,
+    approvalNotifyServices: [],
     approvalNotifyService: null,
     password: null,
     geoLat: null,
@@ -415,6 +529,7 @@ function seedStore(): DemoStore {
     ],
     idempotency: [],
     openRequests: [],
+    notifications: [],
     setup: {
       haUrl: "https://ha-demo.invalid",
       haTokenSet: true,
@@ -432,6 +547,7 @@ function seedStore(): DemoStore {
     nextBindId: 2,
     nextActivityId: activity.length + 1,
     nextRequestId: 1,
+    nextNotificationId: 1,
   };
 }
 
@@ -447,10 +563,22 @@ export function loadStore(): DemoStore {
       const parsed = JSON.parse(raw) as DemoStore;
       if (parsed && parsed.version === 1 && Array.isArray(parsed.guests)) {
         if (!Array.isArray(parsed.openRequests)) parsed.openRequests = [];
+        if (!Array.isArray(parsed.notifications)) parsed.notifications = [];
         if (typeof parsed.nextRequestId !== "number") parsed.nextRequestId = 1;
+        if (typeof parsed.nextNotificationId !== "number") parsed.nextNotificationId = 1;
         for (const g of parsed.guests) {
           g.requireApproval = g.requireApproval === true;
-          g.approvalNotifyService = typeof g.approvalNotifyService === "string" && g.approvalNotifyService.trim() !== "" ? g.approvalNotifyService : null;
+          // Legacy singular string (or an older plural value) becomes the list.
+          const rawList = (g as { approvalNotifyServices?: unknown }).approvalNotifyServices;
+          g.approvalNotifyServices = parseDemoApprovalNotifyServices(
+            rawList !== undefined ? rawList : g.approvalNotifyService,
+          );
+          if (!g.requireApproval) g.approvalNotifyServices = [];
+          g.approvalNotifyService = g.approvalNotifyServices[0] ?? null;
+        }
+        for (const r of parsed.openRequests) {
+          const rawList = (r as { notifyServices?: unknown }).notifyServices;
+          r.notifyServices = parseDemoApprovalNotifyServices(rawList !== undefined ? rawList : r.notifyService);
         }
         cache = parsed;
         return cache;
@@ -589,7 +717,8 @@ export function guestRow(g: DemoGuest) {
     requirePasskey: g.requirePasskey,
     requirePasskeyToOpen: g.requirePasskeyToOpen,
     requireApproval: g.requireApproval,
-    approvalNotifyService: g.approvalNotifyService,
+    approvalNotifyServices: [...(g.approvalNotifyServices ?? [])],
+    approvalNotifyService: g.approvalNotifyServices?.[0] ?? g.approvalNotifyService ?? null,
     hasPassword: g.password !== null,
     geoLat: g.geoLat,
     geoLng: g.geoLng,

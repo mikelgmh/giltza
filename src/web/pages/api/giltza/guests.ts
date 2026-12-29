@@ -26,7 +26,7 @@ export const POST: APIRoute = async ({ request, cookies, clientAddress }) => {
     return json({ error: "Invalid JSON body", code: "invalid_body" }, 400);
   }
 
-  const result = await createGuestFromBody(body);
+  const result = await createGuestFromBody(body, { requestOrigin: new URL(request.url).origin });
   return result.ok
     ? json(result.body, result.status)
     : json({ error: result.error, code: result.code }, result.status);

@@ -53,8 +53,11 @@ export const guests = sqliteTable("guests", {
   // mirrors the boot DDL in connection.ts (T20 drift test pins the parity).
   requirePasskeyToOpen: integer("require_passkey_to_open").notNull().default(1),
   // Approval mode: guest openings become requests an admin must approve.
-  // approvalNotifyService is "domain/service" (e.g. "notify/mobile_app_x")
-  // chosen in the access modal; NULL = global notify config / default.
+  // approvalNotifyService stores the chosen approval notify targets
+  // ("domain/service", e.g. "notify/mobile_app_x"): a plain single value
+  // for one target (legacy shape) or a JSON array string for several
+  // (max 10, deduped — see parseStoredApprovalNotifyServices in
+  // ha-client.ts). NULL = global notify config / default.
   // Cleared when requireApproval is turned off. Default 0 mirrors boot DDL.
   requireApproval: integer("require_approval").notNull().default(0),
   approvalNotifyService: text("approval_notify_service"),

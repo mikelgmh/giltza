@@ -27,7 +27,9 @@ import {
   isDeviceBound,
   isGuestValid,
   loadStore,
+  DEMO_DEFAULT_NOTIFY_SERVICE,
   parseDbLocal,
+  validateDemoApprovalNotifyServices,
   saveStore,
   setDemoAdmin,
   statusPayload,
@@ -259,11 +261,13 @@ function createGuestCore(store: Store, body: any): Core<any> {
     }
   }
   const requireApproval = body?.requireApproval === true;
-  let approvalNotifyService: string | null = null;
-  if (requireApproval && body?.approvalNotifyService !== undefined && body?.approvalNotifyService !== null && String(body.approvalNotifyService).trim() !== "") {
-    const raw = String(body.approvalNotifyService).trim();
-    if (!/^[a-z0-9_]+\/[a-z0-9_]+$/i.test(raw)) return fail(400, "approvalNotifyService must look like domain/service (e.g. notify/mobile_app_my_phone)", "invalid_body");
-    approvalNotifyService = raw.toLowerCase();
+  let approvalNotifyServices: string[] = [];
+  const approvalNotifyInput =
+    body?.approvalNotifyServices !== undefined ? body.approvalNotifyServices : body?.approvalNotifyService;
+  if (requireApproval && approvalNotifyInput !== undefined && approvalNotifyInput !== null) {
+    const checked = validateDemoApprovalNotifyServices(approvalNotifyInput);
+    if (!checked.ok) return fail(400, checked.error, "invalid_body");
+    approvalNotifyServices = checked.list;
   }
   const requirePasskey = body?.requirePasskey === true;
   if (requirePasskey) return fail(400, "Passkeys require an https public URL with a domain (not an IP or plain http)", "passkey_not_configured");
@@ -305,7 +309,8 @@ function createGuestCore(store: Store, body: any): Core<any> {
     requirePasskey: false,
     requirePasskeyToOpen: false,
     requireApproval,
-    approvalNotifyService,
+    approvalNotifyServices,
+    approvalNotifyService: approvalNotifyServices[0] ?? null,
     password,
     geoLat,
     geoLng,
@@ -324,7 +329,19 @@ function createGuestCore(store: Store, body: any): Core<any> {
   };
   store.guests.push(guest);
   saveStore(store);
-  return { ok: true, status: 201, body: { ...guestRow(guest), valid: isGuestValid(guest), entities: guestEntitiesInfo(store, guest) } };
+  return {
+    ok: true,
+    status: 201,
+    body: {
+      ...guestRow(guest),
+      valid: isGuestValid(guest),
+      entities: guestEntitiesInfo(store, guest),
+      // Demo auto-sync: always unchanged/success, no HA call (parity).
+      ...(requireApproval
+        ? { approvalAutomation: { status: "unchanged", automationId: "giltza_open_approvals", warning: false } }
+        : {}),
+    },
+  };
 }
 
 function patchActiveCore(store: Store, slug: string, body: any): Core<any> {
@@ -374,7 +391,7 @@ function updateGuestCore(store: Store, slug: string, body: any): Core<any> {
   if (!g) return fail(404, "Guest not found", "guest_not_found");
   if (!body || typeof body !== "object" || Array.isArray(body)) return fail(400, "Invalid JSON body", "invalid_body");
   const has = (k: string) => body[k] !== undefined;
-  if (!["name", "relation", "expiryPreset", "schedule", "entityIds", "entityLimits", "entityResets", "active", "allowMultiDevice", "requirePasskey", "requirePasskeyToOpen", "requireApproval", "approvalNotifyService", "password"].some(has) && !(has("geoLat") || has("geoLng") || has("geoRadiusM"))) {
+  if (!["name", "relation", "expiryPreset", "schedule", "entityIds", "entityLimits", "entityResets", "active", "allowMultiDevice", "requirePasskey", "requirePasskeyToOpen", "requireApproval", "approvalNotifyService", "approvalNotifyServices", "password"].some(has) && !(has("geoLat") || has("geoLng") || has("geoRadiusM"))) {
     return fail(400, "Nothing to update", "invalid_body");
   }
   if (has("requirePasskey") && body.requirePasskey === true) {
@@ -454,18 +471,27 @@ function updateGuestCore(store: Store, slug: string, body: any): Core<any> {
   if (has("requireApproval")) {
     if (typeof body.requireApproval !== "boolean") return fail(400, "requireApproval must be boolean", "invalid_body");
     g.requireApproval = body.requireApproval;
-    if (!body.requireApproval) g.approvalNotifyService = null;
-  }
-  if (has("approvalNotifyService")) {
-    if (body.approvalNotifyService === null || (typeof body.approvalNotifyService === "string" && body.approvalNotifyService.trim() === "")) {
+    if (!body.requireApproval) {
+      g.approvalNotifyServices = [];
       g.approvalNotifyService = null;
-    } else {
-      const raw = String(body.approvalNotifyService).trim();
-      if (!/^[a-z0-9_]+\/[a-z0-9_]+$/i.test(raw)) return fail(400, "approvalNotifyService must look like domain/service (e.g. notify/mobile_app_my_phone)", "invalid_body");
-      g.approvalNotifyService = g.requireApproval ? raw.toLowerCase() : null;
     }
   }
-  if (!g.requireApproval) g.approvalNotifyService = null;
+  if (has("approvalNotifyService") || has("approvalNotifyServices")) {
+    const input = has("approvalNotifyServices") ? body.approvalNotifyServices : body.approvalNotifyService;
+    if (input === null || (typeof input === "string" && input.trim() === "") || (Array.isArray(input) && input.length === 0)) {
+      g.approvalNotifyServices = [];
+      g.approvalNotifyService = null;
+    } else {
+      const checked = validateDemoApprovalNotifyServices(input);
+      if (!checked.ok) return fail(400, checked.error, "invalid_body");
+      g.approvalNotifyServices = g.requireApproval ? checked.list : [];
+      g.approvalNotifyService = g.approvalNotifyServices[0] ?? null;
+    }
+  }
+  if (!g.requireApproval) {
+    g.approvalNotifyServices = [];
+    g.approvalNotifyService = null;
+  }
   if (has("active")) {
     if (typeof body.active !== "boolean") return fail(400, "active (boolean) required", "invalid_body");
     g.active = body.active ? 1 : 0;
@@ -503,7 +529,18 @@ function updateGuestCore(store: Store, slug: string, body: any): Core<any> {
   }
   g.updatedAt = fmtDb(new Date());
   saveStore(store);
-  return { ok: true, status: 200, body: { ...guestRow(g), valid: isGuestValid(g), entities: guestEntitiesInfo(store, g) } };
+  return {
+    ok: true,
+    status: 200,
+    body: {
+      ...guestRow(g),
+      valid: isGuestValid(g),
+      entities: guestEntitiesInfo(store, g),
+      ...(g.requireApproval
+        ? { approvalAutomation: { status: "unchanged", automationId: "giltza_open_approvals", warning: false } }
+        : {}),
+    },
+  };
 }
 
 function coreToResponse(r: Core<any>): Response {
@@ -879,7 +916,8 @@ function openRequestsRouter(ctx: Ctx, seg: string[]): Response | null {
       geoLng: lng,
       geoAccuracy: accuracy,
       status: "pending",
-      notifyService: guest.approvalNotifyService,
+      notifyService: guest.approvalNotifyServices?.[0] ?? guest.approvalNotifyService ?? null,
+      notifyServices: [...(guest.approvalNotifyServices ?? [])],
       decidedBy: null,
       result: null,
       createdAt: fmtDb(new Date()),
@@ -887,6 +925,20 @@ function openRequestsRouter(ctx: Ctx, seg: string[]): Response | null {
       decidedAt: null,
     };
     store.openRequests.push(rec);
+    // Fan-out: one recorded notification per selected target (or the
+    // single demo default when nothing is selected — the global path).
+    const notifyTargets =
+      rec.notifyServices.length > 0 ? rec.notifyServices : [DEMO_DEFAULT_NOTIFY_SERVICE];
+    for (const service of notifyTargets) {
+      store.notifications.push({
+        id: store.nextNotificationId++,
+        requestId: rec.id,
+        service,
+        title: "Giltza: solicitud de apertura",
+        message: `${entityId} · solicitud #${rec.id} · ${guest.name} (${slug})`,
+        createdAt: fmtDb(new Date()),
+      });
+    }
     saveStore(store);
     return jsonRes({ id: rec.id, status: "pending", pollingToken: rec.token, expiresAt: rec.expiresAt }, 202);
   }
@@ -1232,6 +1284,7 @@ function giltzaRouter(ctx: Ctx, seg: string[]): Response | null {
     return jsonRes({
       services: [
         { domain: "notify", service: "mobile_app_demo_phone", mobileApp: true },
+        { domain: "notify", service: "mobile_app_demo_tablet", mobileApp: true },
         { domain: "notify", service: "persistent_notification", mobileApp: false },
       ],
       defaultService: "notify/persistent_notification",
@@ -1239,12 +1292,24 @@ function giltzaRouter(ctx: Ctx, seg: string[]): Response | null {
     });
   }
 
-  // managed HA automation (demo: pretend HA accepted it)
+  // managed HA automation (demo: success/unchanged, never an HA call)
   if (a === "approval" && b === "ha-automation" && seg.length === 2) {
     const denied = needAdmin(ctx);
     if (denied) return denied;
-    if (m === "GET") return jsonRes({ automationId: "giltza_open_approvals", exists: true, managed: true, haReachable: true, callbackSecretSet: true });
-    if (m === "POST") return jsonRes({ automationId: "giltza_open_approvals", created: true, updated: false }, 201);
+    if (m === "GET")
+      return jsonRes({
+        automationId: "giltza_open_approvals",
+        exists: true,
+        managed: true,
+        haReachable: true,
+        callbackSecretSet: true,
+        automationSync: { status: "unchanged", automationId: "giltza_open_approvals", warning: false },
+      });
+    if (m === "POST")
+      return jsonRes(
+        { automationId: "giltza_open_approvals", created: false, updated: false, unchanged: true },
+        200,
+      );
   }
 
   // guests

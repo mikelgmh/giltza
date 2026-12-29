@@ -366,6 +366,128 @@ export function parseNotifyTargetString(value: unknown): HaServiceInfo | null {
   return { domain: m[1]!.toLowerCase(), service: m[2]!.toLowerCase() };
 }
 
+/**
+ * Approval requests may notify several devices at once: at most this many
+ * "domain/service" targets per access (hard cap, enforced server-side).
+ */
+export const MAX_APPROVAL_NOTIFY_SERVICES = 10;
+
+function normalizeNotifyTargetList(entries: unknown[]): string[] {
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const entry of entries) {
+    const target = parseNotifyTargetString(entry);
+    if (!target) continue;
+    const key = `${target.domain}/${target.service}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(key);
+    if (out.length >= MAX_APPROVAL_NOTIFY_SERVICES) break;
+  }
+  return out;
+}
+
+/**
+ * Tolerant reader for the stored approval notify targets. The existing
+ * `approval_notify_service` TEXT column now holds a LIST: written values
+ * are the plain "domain/service" for a single target (legacy shape, so
+ * pre-existing rows and downgrade readers keep working) and a JSON array
+ * string for several. This parser accepts every historical/future shape:
+ * null/empty -> [], one plain target -> [target], JSON array -> its valid
+ * entries, comma-separated -> its valid entries, an actual array -> its
+ * valid entries. Invalid entries are dropped, duplicates removed
+ * (order preserved) and the result capped at
+ * {@link MAX_APPROVAL_NOTIFY_SERVICES}. Never throws.
+ */
+export function parseStoredApprovalNotifyServices(value: unknown): string[] {
+  if (value === null || value === undefined) return [];
+  if (Array.isArray(value)) return normalizeNotifyTargetList(value);
+  if (typeof value !== "string") return [];
+  const trimmed = value.trim();
+  if (trimmed === "") return [];
+  if (trimmed.startsWith("[")) {
+    try {
+      const parsed = JSON.parse(trimmed);
+      if (Array.isArray(parsed)) return normalizeNotifyTargetList(parsed);
+    } catch {
+      /* fall through to the plain/comma shapes below */
+    }
+    return [];
+  }
+  if (trimmed.includes(",")) return normalizeNotifyTargetList(trimmed.split(","));
+  return normalizeNotifyTargetList([trimmed]);
+}
+
+/**
+ * Encode a validated target list for the existing TEXT column: null for
+ * none, the plain "domain/service" for exactly one (byte-identical to the
+ * legacy single-target storage), a JSON array string for several.
+ */
+export function encodeApprovalNotifyServices(list: string[]): string | null {
+  const clean = normalizeNotifyTargetList(list);
+  if (clean.length === 0) return null;
+  if (clean.length === 1) return clean[0]!;
+  return JSON.stringify(clean);
+}
+
+export type ApprovalNotifyServicesValidation =
+  | { ok: true; list: string[] }
+  | { ok: false; error: string };
+
+/**
+ * Strict validator for API input (create/edit/MCP): accepts the plural
+ * LIST shape, the legacy singular string, a comma-separated string and a
+ * JSON-array string (all normalized to the same list). Every entry must
+ * be a non-empty "domain/service" string; duplicates are removed
+ * preserving order; more than {@link MAX_APPROVAL_NOTIFY_SERVICES}
+ * distinct targets is rejected. null/undefined/"" mean "no per-access
+ * choice" (fall back to the global notify target).
+ */
+export function validateApprovalNotifyServices(value: unknown): ApprovalNotifyServicesValidation {
+  const fail = (error: string): ApprovalNotifyServicesValidation => ({ ok: false, error });
+  const MESSAGE =
+    "approvalNotifyServices must be a list of domain/service targets (e.g. [\"notify/mobile_app_my_phone\"]), at most 10, with no empty entries";
+  if (value === null || value === undefined) return { ok: true, list: [] };
+  let entries: unknown[];
+  if (Array.isArray(value)) {
+    entries = value;
+  } else if (typeof value === "string") {
+    const trimmed = value.trim();
+    if (trimmed === "") return { ok: true, list: [] };
+    if (trimmed.startsWith("[")) {
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(trimmed);
+      } catch {
+        return fail(MESSAGE);
+      }
+      if (!Array.isArray(parsed)) return fail(MESSAGE);
+      entries = parsed;
+    } else if (trimmed.includes(",")) {
+      entries = trimmed.split(",");
+    } else {
+      entries = [trimmed];
+    }
+  } else {
+    return fail(MESSAGE);
+  }
+  const list: string[] = [];
+  const seen = new Set<string>();
+  for (const entry of entries) {
+    if (typeof entry !== "string" || entry.trim() === "") return fail(MESSAGE);
+    const target = parseNotifyTargetString(entry);
+    if (!target) return fail(MESSAGE);
+    const key = `${target.domain}/${target.service}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    list.push(key);
+  }
+  if (list.length > MAX_APPROVAL_NOTIFY_SERVICES) {
+    return fail(`approvalNotifyServices allows at most ${MAX_APPROVAL_NOTIFY_SERVICES} targets`);
+  }
+  return { ok: true, list };
+}
+
 /** Only mobile_app notify services can render actionable buttons. */
 export function isMobileAppNotifyTarget(target: { domain: string; service: string }): boolean {
   return target.domain === "notify" && target.service.startsWith("mobile_app_");

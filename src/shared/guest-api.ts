@@ -22,7 +22,8 @@ import { computeGuestExpiry, type ExpiryPreset } from "@/shared/giltza";
 import { isStrongGuestPassword } from "@/shared/guest-password";
 import { isValidGeo } from "@/shared/geo";
 import { getEffectiveConfig } from "@/shared/setup";
-import { parseNotifyTargetString } from "@/shared/ha-client";
+import { validateApprovalNotifyServices } from "@/shared/ha-client";
+import { syncApprovalAutomationOnSave, type ApprovalAutomationSyncResult } from "@/shared/ha-automation";
 import { isWebAuthnExternalUrlUsable } from "@/shared/webauthn";
 
 /**
@@ -77,7 +78,10 @@ export async function listGuestsWithMeta(view: GuestView = "full") {
   return Promise.all(guests.map((g) => guestWithMeta(g, view)));
 }
 
-export async function createGuestFromBody(body: any): Promise<CoreResult<any>> {
+export async function createGuestFromBody(
+  body: any,
+  opts?: { requestOrigin?: string | null },
+): Promise<CoreResult<any>> {
   const fail = (error: string, code: string, status = 400): CoreResult<any> => ({ ok: false, status, error, code });
 
   const name = typeof body?.name === "string" ? body.name.trim() : "";
@@ -141,13 +145,18 @@ export async function createGuestFromBody(body: any): Promise<CoreResult<any>> {
   }
 
   const requireApproval = body?.requireApproval === true;
-  let approvalNotifyService: string | null = null;
-  if (requireApproval && body?.approvalNotifyService !== undefined && body?.approvalNotifyService !== null && String(body.approvalNotifyService).trim() !== "") {
-    const target = parseNotifyTargetString(body.approvalNotifyService);
-    if (!target) {
-      return fail("approvalNotifyService must look like domain/service (e.g. notify/mobile_app_my_phone)", "invalid_body");
+  // Approval notify targets: plural list wins when present; the legacy
+  // singular string (or a list under the old name) keeps working. Validated
+  // strictly in approval mode and cleared entirely when the switch is off.
+  let approvalNotifyServices: string[] = [];
+  const approvalNotifyInput =
+    body?.approvalNotifyServices !== undefined ? body.approvalNotifyServices : body?.approvalNotifyService;
+  if (requireApproval && approvalNotifyInput !== undefined && approvalNotifyInput !== null) {
+    const checked = validateApprovalNotifyServices(approvalNotifyInput);
+    if (!checked.ok) {
+      return fail(checked.error, "invalid_body");
     }
-    approvalNotifyService = `${target.domain}/${target.service}`;
+    approvalNotifyServices = checked.list;
   }
   const requirePasskey = body?.requirePasskey === true;
   // Per-open verification defaults ON with the master switch; an explicit
@@ -234,14 +243,46 @@ export async function createGuestFromBody(body: any): Promise<CoreResult<any>> {
     requirePasskey,
     requirePasskeyToOpen,
     requireApproval,
-    approvalNotifyService,
+    approvalNotifyServices,
+    approvalNotifyService: approvalNotifyServices[0] ?? null,
     passwordHash,
     geoLat,
     geoLng,
     geoRadiusM,
   });
   await setGuestEntities(guest.slug, normalizeEntityGrants(entityIds, limitsParsed.limits, resetsParsed.resets));
-  return { ok: true, status: 201, body: { ...guest, valid: isGuestAccessValid(guest), entities: await getGuestEntities(guest.slug) } };
+  // Approval ON: automatically sync the managed HA automation after the
+  // save succeeds. Best-effort and non-breaking: a sync failure never
+  // fails the creation; the outcome rides along as `approvalAutomation`.
+  let approvalAutomation: ApprovalAutomationSyncResult | undefined;
+  if (requireApproval) {
+    try {
+      let externalUrl = "";
+      try {
+        externalUrl = (await getEffectiveConfig()).externalUrl;
+      } catch {}
+      const base = externalUrl?.trim() ? externalUrl.trim() : (opts?.requestOrigin ?? "");
+      approvalAutomation = await syncApprovalAutomationOnSave({ giltzaBaseUrl: base });
+    } catch {
+      approvalAutomation = {
+        status: "failed",
+        automationId: "giltza_open_approvals",
+        code: "ha_automation_unsupported",
+        error: "Home Assistant automation could not be synced",
+        warning: true,
+      };
+    }
+  }
+  return {
+    ok: true,
+    status: 201,
+    body: {
+      ...guest,
+      valid: isGuestAccessValid(guest),
+      entities: await getGuestEntities(guest.slug),
+      ...(approvalAutomation ? { approvalAutomation } : {}),
+    },
+  };
 }
 
 export async function patchGuestActive(slug: string, body: any): Promise<CoreResult<any>> {

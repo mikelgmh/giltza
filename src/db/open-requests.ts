@@ -1,6 +1,7 @@
 import { and, asc, desc, eq, sql } from "drizzle-orm";
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { getDb, openRequestsTable, nowSql } from "./connection";
+import { parseStoredApprovalNotifyServices, encodeApprovalNotifyServices } from "@/shared/ha-client";
 
 /**
  * Pending guest opening requests (approval mode). A guest with
@@ -33,7 +34,10 @@ export interface OpenRequest {
   geoLng: number | null;
   geoAccuracy: number | null;
   status: OpenRequestStatus;
+  /** Raw stored snapshot: plain single target or JSON array string, or null. */
   notifyService: string | null;
+  /** Every target notified for this request (parsed from `notifyService`). */
+  notifyServices: string[];
   decidedBy: OpenRequestDecidedBy | null;
   openVerified: boolean | null;
   openVerification: string | null;
@@ -53,6 +57,8 @@ export interface CreateOpenRequestParams {
   geoLng?: number | null;
   geoAccuracy?: number | null;
   notifyService?: string | null;
+  /** All targets to snapshot (encodes over `notifyService` when present). */
+  notifyServices?: string[] | null;
   now?: Date;
 }
 
@@ -110,6 +116,7 @@ function rowToOpenRequest(row: any): OpenRequest {
     geoAccuracy: toNumOrNull(row.geoAccuracy ?? row.geo_accuracy),
     status,
     notifyService: row.notifyService ?? row.notify_service ?? null,
+    notifyServices: parseStoredApprovalNotifyServices(row.notifyService ?? row.notify_service ?? null),
     decidedBy: decidedByRaw === "console" || decidedByRaw === "mobile_automation" ? decidedByRaw : null,
     openVerified: (() => { const v = row.openVerified ?? row.open_verified ?? null; return v === null ? null : Boolean(v); })(),
     openVerification: row.openVerification ?? row.open_verification ?? null,
@@ -141,7 +148,10 @@ export async function createOpenRequest(params: CreateOpenRequestParams): Promis
       geoLng: params.geoLng ?? null,
       geoAccuracy: params.geoAccuracy ?? null,
       status: "pending",
-      notifyService: params.notifyService ?? null,
+      notifyService:
+        params.notifyServices !== undefined && params.notifyServices !== null
+          ? encodeApprovalNotifyServices(params.notifyServices)
+          : (params.notifyService ?? null),
       expiresAt,
     })
     .returning();

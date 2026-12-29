@@ -4,6 +4,7 @@ import {
   notifyHaService,
   NOTIFY_TIMEOUT_MS,
   parseNotifyTargetString,
+  parseStoredApprovalNotifyServices,
   isMobileAppNotifyTarget,
   type NotifyPayload,
 } from "./ha-client";
@@ -145,6 +146,12 @@ export interface ApprovalNotifyInfo {
   deviceLabel?: string | null;
   /** Per-access chosen "domain/service"; null = global config / default. */
   serviceOverride?: string | null;
+  /**
+   * Every per-access chosen "domain/service" target: the actionable
+   * notification goes to EACH of them. Falls back to `serviceOverride`,
+   * then to the global config/default, only when empty.
+   */
+  serviceOverrides?: string[] | null;
   /** Absolute console deep link base (external URL or request origin). */
   consoleUrl?: string | null;
 }
@@ -183,32 +190,59 @@ export function buildApprovalNotifyPayload(
   return payload;
 }
 
-async function resolveApprovalNotifyTarget(
-  serviceOverride?: string | null,
-): Promise<{ domain: string; service: string }> {
-  const chosen = parseNotifyTargetString(serviceOverride);
-  if (chosen) return chosen;
-  return resolveNotifyTarget();
+async function resolveApprovalNotifyTargets(
+  info: ApprovalNotifyInfo,
+): Promise<Array<{ domain: string; service: string }>> {
+  const chosenList = parseStoredApprovalNotifyServices(info.serviceOverrides ?? null);
+  if (chosenList.length > 0) {
+    return chosenList.map((key) => parseNotifyTargetString(key)!).filter(Boolean);
+  }
+  const chosen = parseNotifyTargetString(info.serviceOverride);
+  if (chosen) return [chosen];
+  return [await resolveNotifyTarget()];
 }
 
 /**
- * Notify a new approval request. Target resolution: per-access chosen
- * service, else the global notify_domain/notify_service config, else the
- * persistent_notification default. Deduped per request id (distinct
- * requests never suppress each other). Never throws.
+ * Notify a new approval request to EVERY chosen target (fan-out).
+ * Target resolution: the per-access chosen list (`serviceOverrides`, or
+ * the legacy singular `serviceOverride`), else the single global
+ * notify_domain/notify_service config / persistent_notification default.
+ *
+ * Deduped per request id AND per target (`open-request:<id>:<domain>/<service>`),
+ * so the in-process dedupe never suppresses distinct devices, while a
+ * repeat notification attempt for the same request+device inside the
+ * window still sends nothing. Sends run in parallel and are best-effort
+ * per target: one unreachable device never blocks the others or the
+ * request creation. Returns true when at least one target accepted.
+ * Never throws. Tag/action ids are unchanged per device, so the single
+ * HA automation serves every selected phone.
  */
 export async function notifyApprovalRequest(info: ApprovalNotifyInfo): Promise<boolean> {
   try {
-    const dedupeKey = `open-request:${info.requestId}`;
+    const targets = await resolveApprovalNotifyTargets(info);
     const now = Date.now();
-    const last = recentByKey.get(dedupeKey);
-    if (last !== undefined && now - last < NOTIFY_DEDUPE_WINDOW_MS) return false;
-    recentByKey.set(dedupeKey, now);
+    const pending: Array<{ domain: string; service: string }> = [];
+    for (const target of targets) {
+      const dedupeKey = `open-request:${info.requestId}:${target.domain}/${target.service}`;
+      const last = recentByKey.get(dedupeKey);
+      if (last !== undefined && now - last < NOTIFY_DEDUPE_WINDOW_MS) continue;
+      recentByKey.set(dedupeKey, now); // record on attempt (anti-storm), per target
+      pending.push(target);
+    }
+    if (pending.length === 0) return false;
     const { url, token } = await resolveHaConfig();
     if (!url || !token) return false;
-    const target = await resolveApprovalNotifyTarget(info.serviceOverride);
-    const payload = buildApprovalNotifyPayload(info, target);
-    return await notifyHaService(url, token, target.domain, target.service, payload, NOTIFY_TIMEOUT_MS);
+    const results = await Promise.all(
+      pending.map(async (target) => {
+        try {
+          const payload = buildApprovalNotifyPayload(info, target);
+          return await notifyHaService(url, token, target.domain, target.service, payload, NOTIFY_TIMEOUT_MS);
+        } catch {
+          return false;
+        }
+      }),
+    );
+    return results.some(Boolean);
   } catch {
     return false;
   }

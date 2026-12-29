@@ -6,6 +6,10 @@ import {
   fetchHaVersion,
   callHaAction,
   checkHaConnection,
+  MAX_APPROVAL_NOTIFY_SERVICES,
+  parseStoredApprovalNotifyServices,
+  encodeApprovalNotifyServices,
+  validateApprovalNotifyServices,
 } from "@/shared/ha-client";
 import { DOMAIN_SERVICE_MAP as MAP_VIA_GILTZA, HA_TIMEOUTS as TIMEOUTS_VIA_GILTZA } from "@/shared/giltza";
 
@@ -122,6 +126,80 @@ describe("checkHaConnection (unified probe for /status)", () => {
     }) as typeof fetch;
     expect(await checkHaConnection("", "t")).toBe(false);
     expect(calls).toBe(0);
+  });
+});
+
+describe("approval notify target lists (parse/encode/validate)", () => {
+  test("cap is 10", () => {
+    expect(MAX_APPROVAL_NOTIFY_SERVICES).toBe(10);
+  });
+
+  test("legacy single stored value parses as a one-element list (backward compatible)", () => {
+    expect(parseStoredApprovalNotifyServices("notify/mobile_app_phone")).toEqual(["notify/mobile_app_phone"]);
+    expect(parseStoredApprovalNotifyServices(" Notify/MOBILE_APP_Phone ")).toEqual(["notify/mobile_app_phone"]);
+    expect(parseStoredApprovalNotifyServices(null)).toEqual([]);
+    expect(parseStoredApprovalNotifyServices(undefined)).toEqual([]);
+    expect(parseStoredApprovalNotifyServices("")).toEqual([]);
+    expect(parseStoredApprovalNotifyServices("   ")).toEqual([]);
+    expect(parseStoredApprovalNotifyServices("not-a-target")).toEqual([]);
+  });
+
+  test("JSON array stored value parses with dedupe preserving order and cap", () => {
+    const stored = JSON.stringify(["notify/mobile_app_a", "notify/mobile_app_b", "notify/mobile_app_a", "garbage", "notify/mobile_app_c"]);
+    expect(parseStoredApprovalNotifyServices(stored)).toEqual([
+      "notify/mobile_app_a",
+      "notify/mobile_app_b",
+      "notify/mobile_app_c",
+    ]);
+    const many = Array.from({ length: 12 }, (_, i) => `notify/mobile_app_${i}`);
+    expect(parseStoredApprovalNotifyServices(JSON.stringify(many))).toEqual(many.slice(0, 10));
+    expect(parseStoredApprovalNotifyServices(["notify/mobile_app_a", "notify/mobile_app_a"])).toEqual(["notify/mobile_app_a"]);
+  });
+
+  test("comma-separated stored value parses as a list", () => {
+    expect(parseStoredApprovalNotifyServices("notify/mobile_app_a, notify/mobile_app_b")).toEqual([
+      "notify/mobile_app_a",
+      "notify/mobile_app_b",
+    ]);
+  });
+
+  test("encode: none -> null, one -> plain legacy string, several -> JSON array that round-trips", () => {
+    expect(encodeApprovalNotifyServices([])).toBeNull();
+    expect(encodeApprovalNotifyServices(["notify/mobile_app_phone"])).toBe("notify/mobile_app_phone");
+    const encoded = encodeApprovalNotifyServices(["notify/mobile_app_a", "notify/mobile_app_b"]);
+    expect(encoded).toBe(JSON.stringify(["notify/mobile_app_a", "notify/mobile_app_b"]));
+    expect(parseStoredApprovalNotifyServices(encoded)).toEqual(["notify/mobile_app_a", "notify/mobile_app_b"]);
+  });
+
+  test("validate accepts plural list, legacy string, comma string and JSON string (deduped, normalized)", () => {
+    expect(validateApprovalNotifyServices(["Notify/MOBILE_APP_Phone", "notify/mobile_app_phone", "notify/mobile_app_tablet"])).toEqual({
+      ok: true,
+      list: ["notify/mobile_app_phone", "notify/mobile_app_tablet"],
+    });
+    expect(validateApprovalNotifyServices("notify/mobile_app_phone")).toEqual({ ok: true, list: ["notify/mobile_app_phone"] });
+    expect(validateApprovalNotifyServices("notify/mobile_app_a, notify/mobile_app_b")).toEqual({
+      ok: true,
+      list: ["notify/mobile_app_a", "notify/mobile_app_b"],
+    });
+    expect(validateApprovalNotifyServices('["notify/mobile_app_a"]')).toEqual({ ok: true, list: ["notify/mobile_app_a"] });
+    expect(validateApprovalNotifyServices(null)).toEqual({ ok: true, list: [] });
+    expect(validateApprovalNotifyServices(undefined)).toEqual({ ok: true, list: [] });
+    expect(validateApprovalNotifyServices("")).toEqual({ ok: true, list: [] });
+    expect(validateApprovalNotifyServices([])).toEqual({ ok: true, list: [] });
+  });
+
+  test("validate rejects malformed entries, empty entries, non-strings and over-cap lists", () => {
+    expect(validateApprovalNotifyServices(["mobile_app_phone"]).ok).toBe(false);
+    expect(validateApprovalNotifyServices(["notify/"]).ok).toBe(false);
+    expect(validateApprovalNotifyServices(["notify/mobile_app_a", ""]).ok).toBe(false);
+    expect(validateApprovalNotifyServices(["notify/mobile_app_a", "   "]).ok).toBe(false);
+    expect(validateApprovalNotifyServices([42]).ok).toBe(false);
+    expect(validateApprovalNotifyServices(42).ok).toBe(false);
+    expect(validateApprovalNotifyServices("notify/mobile_app_a,,notify/mobile_app_b").ok).toBe(false);
+    const eleven = Array.from({ length: 11 }, (_, i) => `notify/mobile_app_${i}`);
+    expect(validateApprovalNotifyServices(eleven).ok).toBe(false);
+    // Duplicates do not count towards the cap (dedupe happens first).
+    expect(validateApprovalNotifyServices([...eleven.slice(0, 10), eleven[0]])).toEqual({ ok: true, list: eleven.slice(0, 10) });
   });
 });
 

@@ -47,6 +47,8 @@ export const guests = pgTable("guests", {
   requirePasskeyToOpen: integer("require_passkey_to_open").notNull().default(1),
   // Approval mode (see schema-sqlite): 0 = direct opening, 1 = request first.
   requireApproval: integer("require_approval").notNull().default(0),
+  // Chosen approval notify targets: plain "domain/service" for one,
+  // JSON array string for several (see schema-sqlite.ts). NULL = global.
   approvalNotifyService: text("approval_notify_service"),
   passwordHash: text("password_hash"),
   geoLat: real("geo_lat"),

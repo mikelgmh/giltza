@@ -153,6 +153,72 @@ describe("PUT /api/giltza/guests/[slug]", () => {
     expect(body.schedule).toMatchObject({ mode: "daily", startTime: "22:00", endTime: "06:00" });
   });
 
+  it("round-trips approvalNotifyServices (plural list, legacy singular, clearing)", async () => {
+    const guest = await db.createGuest({ name: "Approval Notify", requireApproval: true });
+
+    // Plural list wins and is deduped/normalized.
+    const plural = await putGuest(
+      guest.slug,
+      {
+        requireApproval: true,
+        approvalNotifyServices: ["Notify/MOBILE_APP_Phone", "notify/mobile_app_tablet", "notify/mobile_app_phone"],
+      },
+      cookies,
+    );
+    expect(plural.status).toBe(200);
+    expect(plural.body.approvalNotifyServices).toEqual(["notify/mobile_app_phone", "notify/mobile_app_tablet"]);
+    expect(plural.body.approvalNotifyService).toBe("notify/mobile_app_phone");
+    expect((await db.getGuestBySlug(guest.slug))!.approvalNotifyServices).toEqual([
+      "notify/mobile_app_phone",
+      "notify/mobile_app_tablet",
+    ]);
+
+    // Legacy singular string still works and reads back as a one-element list.
+    const legacy = await putGuest(guest.slug, { approvalNotifyService: "notify/mobile_app_phone" }, cookies);
+    expect(legacy.status).toBe(200);
+    expect(legacy.body.approvalNotifyServices).toEqual(["notify/mobile_app_phone"]);
+
+    // Empty list clears the per-access choice (global default fallback).
+    const cleared = await putGuest(guest.slug, { approvalNotifyServices: [] }, cookies);
+    expect(cleared.status).toBe(200);
+    expect(cleared.body.approvalNotifyServices).toEqual([]);
+    expect(cleared.body.approvalNotifyService).toBeNull();
+    expect(cleared.body.requireApproval).toBe(true);
+
+    // Turning approval off clears the whole list even with a list in the same PUT.
+    await putGuest(guest.slug, { approvalNotifyServices: ["notify/mobile_app_phone"] }, cookies);
+    const off = await putGuest(
+      guest.slug,
+      { requireApproval: false, approvalNotifyServices: ["notify/mobile_app_phone"] },
+      cookies,
+    );
+    expect(off.status).toBe(200);
+    expect(off.body.approvalNotifyServices).toEqual([]);
+    expect((await db.getGuestBySlug(guest.slug))!.approvalNotifyServices).toEqual([]);
+  });
+
+  it("rejects invalid approval notify targets with 400 and stores nothing", async () => {
+    const guest = await db.createGuest({ name: "Approval Invalid", requireApproval: true });
+    await putGuest(guest.slug, { approvalNotifyServices: ["notify/mobile_app_phone"] }, cookies);
+
+    const badInputs: Array<[string, unknown]> = [
+      ["malformed entry", { approvalNotifyServices: ["mobile_app_phone"] }],
+      ["empty entry", { approvalNotifyServices: ["notify/mobile_app_tablet", ""] }],
+      ["non-string entry", { approvalNotifyServices: [42] }],
+      [
+        "over the cap of 10",
+        { approvalNotifyServices: Array.from({ length: 11 }, (_, i) => `notify/mobile_app_${i}`) },
+      ],
+      ["legacy malformed", { approvalNotifyService: "no-slash-here" }],
+    ];
+    for (const [label, body] of badInputs) {
+      const { status, body: resp } = await putGuest(guest.slug, body, cookies);
+      expect(status, label).toBe(400);
+      expect(resp.code, label).toBe("invalid_body");
+      expect((await db.getGuestBySlug(guest.slug))!.approvalNotifyServices, label).toEqual(["notify/mobile_app_phone"]);
+    }
+  });
+
   it("returns 404 for an unknown slug", async () => {
     const { status, body } = await putGuest("no-existe-0000", { name: "Nadie" }, cookies);
     expect(status).toBe(404);
