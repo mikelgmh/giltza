@@ -825,7 +825,7 @@
   "c.approval.automationManualLink": "手动说明",
   "c.approval.automationDone": "已在 Home Assistant 中创建自动化。",
   "c.approval.copyAutomation": "复制自动化",
-  "c.approval.automationCopied": "自动化 YAML 已复制——请将其粘贴到 Home Assistant 的 automations.yaml 中。",
+  "c.approval.automationCopied": "自动化 YAML 已复制——请将其另存为 Home Assistant 配置目录中的 automations-giltza.yaml。",
   "c.approval.automationSavedPending": "此访问已保存在 Giltza 中。仅 Home Assistant 自动化尚未完成：请重试、复制下方自动化，或按照手动说明操作。",
   "c.approval.automationCopyFallback": "剪贴板访问被拒绝。请手动复制下方的 YAML：",
   "c.sec.requestsTitle": "待处理的开门请求",

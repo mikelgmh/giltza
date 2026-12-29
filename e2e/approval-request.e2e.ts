@@ -509,7 +509,9 @@ test("access modal: failed automation sync on create keeps modal open with warni
   const copyButton = page.getByRole("button", { name: /Copy automation/ });
   await expect(copyButton).toBeVisible();
 
-  // Copy yields the manual YAML: fixed id, tag callbacks, !secret only.
+  // Copy yields the manual YAML: fixed id, tag callbacks, !secret only,
+  // headed for a separate included file (never the UI-managed file:
+  // HA rejects !secret in its UI YAML editor for automations).
   await copyButton.click();
   await expect.poll(async () => page.evaluate(() => (window as unknown as { __copiedAutomationYaml: string }).__copiedAutomationYaml)).toContain("giltza_open_approvals");
   const copied = await page.evaluate(() => (window as unknown as { __copiedAutomationYaml: string }).__copiedAutomationYaml);
@@ -519,6 +521,11 @@ test("access modal: failed automation sync on create keeps modal open with warni
   expect(copied).toContain("giltza_approve_open");
   expect(copied).toContain("giltza_deny_open");
   expect(copied).not.toContain("Bearer gz_");
+  expect(copied).toContain("save this content as a separate file");
+  expect(copied).toContain("automations-giltza.yaml");
+  expect(copied).toContain("automation giltza: !include automations-giltza.yaml");
+  expect(copied).not.toContain("paste into your HA automations.yaml");
+  expect(copied).not.toContain("automations.yaml");
   await expect(page.getByText(/Automation YAML copied/)).toBeVisible();
 
   // Retry with HA "fixed": warning clears inline, success notice shows,
@@ -621,6 +628,8 @@ test("console automation: clipboard denial in the Security warning shows the YAM
   expect(value).toContain("giltza_open_approvals");
   expect(value).toContain("!secret giltza_approval_auth");
   expect(value).not.toContain("Bearer gz_");
+  expect(value).toContain("automation giltza: !include automations-giltza.yaml");
+  expect(value).not.toContain("paste into your HA automations.yaml");
 });
 
 // ── Guest sending/pending clarity + dedicated Opening requests screen ──────

@@ -825,7 +825,7 @@
   "c.approval.automationManualLink": "Istruzioni manuali",
   "c.approval.automationDone": "Automazione creata in Home Assistant.",
   "c.approval.copyAutomation": "Copia automazione",
-  "c.approval.automationCopied": "YAML dell’automazione copiato: incollalo nel tuo automations.yaml di Home Assistant.",
+  "c.approval.automationCopied": "YAML dell’automazione copiato: salvalo come automations-giltza.yaml nella directory di configurazione di Home Assistant.",
   "c.approval.automationSavedPending": "Questo accesso è già salvato in Giltza. Manca solo l’automazione Home Assistant: riprova, copia l’automazione qui sotto o segui le istruzioni manuali.",
   "c.approval.automationCopyFallback": "Accesso agli appunti negato. Copia manualmente lo YAML qui sotto:",
   "c.sec.requestsTitle": "Richieste di apertura in sospeso",

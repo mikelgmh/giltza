@@ -904,7 +904,7 @@
   "c.approval.automationManualLink": "Instrucciones manuales",
   "c.approval.automationDone": "Automatización creada en Home Assistant.",
   "c.approval.copyAutomation": "Copiar automatización",
-  "c.approval.automationCopied": "YAML de la automatización copiado: pégalo en el automations.yaml de Home Assistant.",
+  "c.approval.automationCopied": "YAML de la automatización copiado: guárdalo como automations-giltza.yaml en el directorio de configuración de Home Assistant.",
   "c.approval.automationSavedPending": "Este acceso ya está guardado en Giltza. Solo falta la automatización de Home Assistant: reinténtala, copia la automatización o sigue las instrucciones manuales.",
   "c.approval.automationCopyFallback": "El acceso al portapapeles fue denegado. Copia el YAML siguiente manualmente:",
   "c.sec.requestsTitle": "Solicitudes de apertura pendientes",

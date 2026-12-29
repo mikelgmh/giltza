@@ -4,10 +4,13 @@
  * - the config Giltza creates/updates in HA via its config API
  *   (`buildApprovalAutomationConfig`, credential = generated callback
  *   secret embedded as a Bearer token), and
- * - the manual-fallback YAML the operator can paste into
- *   `automations.yaml` (`buildManualApprovalAutomationYaml`, credential =
- *   the HA `!secret giltza_approval_auth` reference documented in
- *   DOCS.md — never a real secret or token).
+ * - the manual-fallback YAML the operator saves as a separate file
+ *   included from HA `configuration.yaml`
+ *   (`buildManualApprovalAutomationYaml`, credential = the HA
+ *   `!secret giltza_approval_auth` reference documented in DOCS.md —
+ *   never a real secret or token). HA does not support `!secret` in the
+ *   UI YAML editor for automations, so the manual copy deliberately does
+ *   NOT target the UI-managed automations file.
  * The two differ ONLY in the Authorization representation and the
  * description (managed marker vs. manual copy); triggers, tag/action
  * parsing and callback URLs are built by the one function below.
@@ -193,16 +196,26 @@ function yamlLines(node: unknown, indent: number): string[] {
 }
 
 /**
- * The copyable manual-fallback YAML (one `automations.yaml` list entry)
- * for the "Copy automation" button: same fixed id, triggers and
- * callbacks as the auto-created automation, with the documented HA
- * secret reference instead of any real credential.
+ * The copyable manual-fallback YAML (a one-entry list meant to be the
+ * whole content of a separate included file) for the "Copy automation"
+ * button: same fixed id, triggers and callbacks as the auto-created
+ * automation, with the documented HA secret reference instead of any
+ * real credential. The header must send the operator to a separate
+ * file included from `configuration.yaml`: HA rejects `!secret` in the
+ * UI YAML editor for automations ("unknown scalar tag"), while its
+ * startup YAML processor resolves `!secret` in a separately included
+ * file (HA docs, "Secrets in automations and scripts").
  */
 export function buildManualApprovalAutomationYaml(opts: { giltzaBaseUrl: string }): string {
   const config = buildManualApprovalAutomationConfig(opts);
   const body = yamlLines([config], 0).join("\n");
   return [
-    "# Giltza approval automation (manual copy) — paste into your HA automations.yaml.",
+    "# Giltza approval automation (manual copy) — save this content as a separate file",
+    "# in your Home Assistant configuration directory (suggested: automations-giltza.yaml).",
+    "# Do not add it to the UI-managed automations file: HA does not support !secret there.",
+    "# In configuration.yaml, alongside your existing UI automations include, add:",
+    "#   automation giltza: !include automations-giltza.yaml",
+    "# Then reload automations (Settings > Tools > YAML > Automations) or restart HA.",
     "# Requires the HA secret giltza_approval_auth (see the manual instructions in DOCS.md).",
     body,
     "",

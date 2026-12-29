@@ -262,11 +262,41 @@ describe("syncApprovalAutomationOnSave (automatic, idempotent)", () => {
     expect(yaml).toContain("mobile_app_notification_action");
     expect(yaml).toContain("https://doors.example.com/api/giltza/open-requests/{{ trigger.event.data.tag }}/approve");
     expect(yaml).toContain("https://doors.example.com/api/giltza/open-requests/{{ trigger.event.data.tag }}/deny");
+    // NOTE: the raw `!secret` tag below is intentional. A generic YAML
+    // parser rejects the unknown tag by design, but HA's startup YAML
+    // loader resolves it in the separate included file the header
+    // instructs the operator to create — do not "fix" the emitted YAML
+    // to satisfy a generic parser. (Sanity-parsed externally after
+    // swapping the tag for a dummy plain string; see verification.)
     expect(yaml).toContain(`Authorization: ${APPROVAL_MANUAL_SECRET_REF}`);
     // The manual copy never embeds a real secret/token.
     expect(yaml).not.toContain("Bearer gz_");
     expect(yaml).not.toContain("Bearer SECRETVALUE");
     expect(yaml.endsWith("\n")).toBe(true);
+
+    // Separate-file guidance: HA rejects !secret in the UI YAML editor
+    // for automations, so the copied YAML must never target the
+    // UI-managed automations file. It must instead be saved as its own
+    // file and included from configuration.yaml with the labelled line.
+    expect(yaml).toContain("save this content as a separate file");
+    expect(yaml).toContain("automations-giltza.yaml");
+    expect(yaml).toContain("configuration.yaml");
+    expect(yaml).toContain("automation giltza: !include automations-giltza.yaml");
+    expect(yaml).not.toContain("paste into your HA automations.yaml");
+    // No paste instruction at all, and no reference to the UI-managed
+    // file name as a target (the giltza file name does not contain it).
+    expect(yaml.toLowerCase()).not.toContain("paste");
+    expect(yaml).not.toContain("automations.yaml");
+
+    // Sanity check of the copy with the tag swapped for a dummy plain
+    // string (what a generic parser can consume): every other line is
+    // unchanged, so the emitted shape apart from HA's !secret
+    // resolution is exactly the manual config asserted below.
+    const swapped = yaml.split(APPROVAL_MANUAL_SECRET_REF).join('"Bearer dummy"');
+    expect(swapped).not.toContain("!secret giltza_approval_auth");
+    expect(swapped.split("\n")).toHaveLength(yaml.split("\n").length);
+    expect(swapped).toContain(`id: "${APPROVAL_AUTOMATION_ID}"`);
+    expect(swapped).toContain("timeout: 20");
   });
 
   test("manual config matches the created config shape except Authorization + description", () => {

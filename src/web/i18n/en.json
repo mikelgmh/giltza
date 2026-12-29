@@ -904,7 +904,7 @@
   "c.approval.automationManualLink": "Manual instructions",
   "c.approval.automationDone": "Automation created in Home Assistant.",
   "c.approval.copyAutomation": "Copy automation",
-  "c.approval.automationCopied": "Automation YAML copied — paste it into your Home Assistant automations.yaml.",
+  "c.approval.automationCopied": "Automation YAML copied — save it as automations-giltza.yaml in your Home Assistant configuration directory.",
   "c.approval.automationSavedPending": "This access is already saved in Giltza. Only the Home Assistant automation is still pending: retry, copy the automation below, or follow the manual instructions.",
   "c.approval.automationCopyFallback": "Clipboard access was denied. Copy the YAML below manually:",
   "c.sec.requestsTitle": "Pending opening requests",

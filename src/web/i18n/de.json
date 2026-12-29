@@ -825,7 +825,7 @@
   "c.approval.automationManualLink": "Manuelle Anleitung",
   "c.approval.automationDone": "Automatisierung in Home Assistant erstellt.",
   "c.approval.copyAutomation": "Automatisierung kopieren",
-  "c.approval.automationCopied": "Automatisierungs-YAML kopiert — füge sie in deine Home-Assistant-automations.yaml ein.",
+  "c.approval.automationCopied": "Automatisierungs-YAML kopiert — speichere sie als automations-giltza.yaml im Konfigurationsverzeichnis von Home Assistant.",
   "c.approval.automationSavedPending": "Dieser Zugang ist bereits in Giltza gespeichert. Nur die Home-Assistant-Automatisierung fehlt noch: versuche es erneut, kopiere die Automatisierung unten oder folge der manuellen Anleitung.",
   "c.approval.automationCopyFallback": "Der Zugriff auf die Zwischenablage wurde verweigert. Kopiere das YAML unten manuell:",
   "c.sec.requestsTitle": "Ausstehende Öffnungsanfragen",
