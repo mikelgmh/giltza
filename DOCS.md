@@ -167,6 +167,152 @@ Security notes:
   port does not grant admin access.
 - Prefer HTTPS (Cloudflare Tunnel gives it to you for free).
 
+## Approval requests
+
+An access can require administrator approval (`requireApproval`, editor switch
+**Request opening from the administrator** / "Solicitar apertura al
+administrador") instead of opening directly:
+
+1. Enable the switch when creating/editing the access. The expanded section
+   lets you pick the **notification device**: an HA `notify` service
+   (`mobile_app_*` targets first, from `GET /api/services`; the global
+   default is preselected). Turning the switch off **clears** the stored
+   choice (it is not kept ignored). With no per-access choice, the global
+   `notify_domain`/`notify_service` config wins, then the
+   `notify.persistent_notification` default.
+2. The guest's door button becomes **Request access** (the slide gesture is
+   kept as the deliberate gesture). Pressing it creates a pending request
+   (`POST /api/giltza/open-requests`) after the SAME server checks as a
+   direct open (guest active/valid/schedule, door granted and not
+   exhausted, device binding, passkey assertion when
+   `requirePasskeyToOpen` is on, geofence at request time, open rate
+   limiter) — but nothing is actuated. The guest page shows a waiting
+   state and polls (`GET /api/giltza/open-requests/{id}` with the
+   per-request polling token issued at creation; only its SHA-256 hash is
+   stored) until the request is approved (the opened result is shown),
+   denied, or expires. Requests expire after **5 minutes**; one pending
+   request per guest+door — a repeat tap returns the existing one.
+   A direct `POST /api/giltza/open` on an approval access is refused
+   server-side with `409 approval_required`.
+3. The administrator is notified through HA. On a `mobile_app_*` target the
+   notification is actionable (HA Companion buttons **Approve** / **Deny**,
+   `tag` = request id). Any other target (e.g. `persistent_notification`)
+   can only show title/message — the message carries a console deep link
+   instead; choose a Companion device for the buttons.
+4. Approving (`POST /api/giltza/open-requests/{id}/approve`) re-validates
+   the guest/grant at execution time and runs the stored request through
+   the shared open execution exactly once (one HA actuation, B05
+   verification, atomic use consume, audit row, post-open notification).
+   A second approve replays the stored result; approving after expiry is
+   rejected (`request_expired`); deny is terminal. Device/passkey/geo were
+   proven at request time and are not re-verified (a passkey assertion is
+   single-use).
+5. **Console fallback:** the Security view lists pending requests with
+   Approve/Deny buttons, so the flow works with no phone at all.
+
+Trust level of decisions: approve/deny accept (a) an admin session
+(console), (b) the dedicated automation callback credential below, or
+(c) a **write-scope** Giltza API token used from HA. Read-scope tokens are
+rejected (`forbidden_scope`). Credentials (b)/(c) can do nothing else in
+Giltza besides deciding these requests — treat them like passwords anyway.
+
+### Creating the automation in Home Assistant
+
+The phone buttons only fire an HA event; something in HA must call Giltza
+back. There is **no direct Giltza-to-phone approval channel**.
+
+**Managed creation (recommended).** The access editor's approval section
+and the Security view both have a **Create automation in Home Assistant**
+button. Clicking it (never a side effect of saving a guest) calls
+`POST /api/giltza/approval/ha-automation` with your admin session; Giltza
+then uses the already configured HA URL/token server-side to create or
+update one automation with the fixed id **`giltza_open_approvals`**
+(`POST /api/config/automation/config/giltza_open_approvals`), alias
+`Giltza: open approvals` and the description marker
+`Managed by Giltza (giltza_open_approvals)`:
+
+- GET first: no automation at that id → create it; ours (marker present)
+  → update in place; **foreign/user content at that id → refused**
+  (`409 ha_automation_conflict`), never overwritten.
+- **The configured Home Assistant token must be allowed to create
+  automations** (an administrator token). Permission failures return
+  `403 ha_token_cannot_create_automation`; other failures map to
+  `ha_unreachable` / `ha_automation_unsupported` /
+  `ha_token_missing`, and the console shows the warning plus a link to
+  these manual instructions.
+- Credential: each (re)creation generates a fresh secret scoped to
+  approve/deny only. Giltza stores only its SHA-256 hash (config
+  `approval_callback_secret_hash`); the plaintext is embedded only in the
+  automation config Giltza writes into **your own** HA (the same trust
+  domain that already holds the HA token) and is never returned by the
+  API or shown in the UI. Re-clicking the button rotates it. Anyone who
+  can read that HA automation config can read the secret, so protect HA
+  admin access accordingly; the manual path below (your own write token in
+  HA `secrets.yaml`) is the alternative.
+
+**Manual fallback.** Register the phone as a Home Assistant Companion
+device first (Settings → Devices & services → Home Assistant Companion on
+the phone; the `notify.mobile_app_*` service appears). On Android the
+action buttons then work directly; on iOS, actionable notifications
+additionally require notification categories configured in the Companion
+app (see the HA Companion notification documentation for your app
+version). Then create an automation like the one Giltza creates. Put a
+Giltza **write-scope** API token into HA `secrets.yaml` (the full header
+value, space included — never commit it) and add the automation to your
+HA automations file:
+
+```yaml
+# secrets.yaml
+giltza_approval_auth: "Bearer gz_REPLACE_WITH_YOUR_WRITE_TOKEN"
+```
+
+```yaml
+# automations.yaml (shape matches the Giltza-managed automation)
+- alias: "Giltza: open approvals"
+  description: "Manual copy of the Giltza-managed automation"
+  triggers:
+    - trigger: event
+      event_type: mobile_app_notification_action
+      event_data:
+        action: giltza_approve_open
+    - trigger: event
+      event_type: mobile_app_notification_action
+      event_data:
+        action: giltza_deny_open
+  actions:
+    - choose:
+        - conditions:
+            - condition: template
+              value_template: "{{ trigger.event.data.action == 'giltza_approve_open' }}"
+          sequence:
+            - action: http_request
+              method: POST
+              url: "https://YOUR_GILTZA_PUBLIC_URL/api/giltza/open-requests/{{ trigger.event.data.tag }}/approve"
+              headers:
+                Authorization: !secret giltza_approval_auth
+                Content-Type: application/json
+              content_type: application/json
+              payload: "{}"
+        - conditions:
+            - condition: template
+              value_template: "{{ trigger.event.data.action == 'giltza_deny_open' }}"
+          sequence:
+            - action: http_request
+              method: POST
+              url: "https://YOUR_GILTZA_PUBLIC_URL/api/giltza/open-requests/{{ trigger.event.data.tag }}/deny"
+              headers:
+                Authorization: !secret giltza_approval_auth
+                Content-Type: application/json
+              content_type: application/json
+              payload: "{}"
+  mode: single
+```
+
+`YOUR_GILTZA_PUBLIC_URL` must be reachable **from HA** (the managed button
+uses the configured public URL, or the console's origin, for exactly this).
+The notification `tag` Giltza sends is the numeric request id, which the
+templates above interpolate into the callback URL.
+
 ## Telegram migration note (v1.2)
 
 Telegram is gone: no bot, no `users`/`user_entities`/`pins` tables, no PINs,
