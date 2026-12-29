@@ -97,6 +97,8 @@ interface Guest {
   allowMultiDevice?: number | boolean;
   requirePasskey?: number | boolean;
   requirePasskeyToOpen?: number | boolean;
+  requireApproval?: number | boolean;
+  approvalNotifyService?: string | null;
   hasPassword?: boolean;
   geoLat?: number | null;
   geoLng?: number | null;
@@ -247,6 +249,52 @@ const schedule = ref<Schedule>(initialSchedule());
 const allowMulti = ref(false);
 const requirePasskey = ref(false);
 const requirePasskeyToOpen = ref(true);
+const requireApproval = ref(false);
+const approvalNotifyService = ref("");
+interface NotifyServiceOption { domain: string; service: string; mobileApp: boolean }
+const notifyServices = ref<NotifyServiceOption[]>([]);
+const notifyHaReachable = ref(true);
+const APPROVAL_MANUAL_URL = "https://github.com/mikelgmh/giltza/blob/main/DOCS.md#approval-requests";
+const automationBusy = ref(false);
+const automationError = ref("");
+async function fetchNotifyServices(): Promise<void> {
+  try {
+    const data = await api<{ services: NotifyServiceOption[]; defaultService: string; haReachable: boolean }>("/api/giltza/notify-services");
+    notifyServices.value = Array.isArray(data.services) ? data.services : [];
+    notifyHaReachable.value = data.haReachable !== false;
+    if (requireApproval.value && approvalNotifyService.value.trim() === "" && data.defaultService) {
+      approvalNotifyService.value = data.defaultService;
+    }
+  } catch {
+    notifyServices.value = [];
+    notifyHaReachable.value = false;
+  }
+}
+function onApprovalToggle(v: boolean): void {
+  formErrs.value = {};
+  if (v) {
+    void fetchNotifyServices();
+  } else {
+    approvalNotifyService.value = "";
+  }
+}
+async function createApprovalAutomation(): Promise<void> {
+  if (automationBusy.value) return;
+  automationBusy.value = true;
+  automationError.value = "";
+  try {
+    const base = status.value?.externalUrl || (typeof window !== "undefined" ? window.location.origin : "");
+    await api("/api/giltza/approval/ha-automation", {
+      method: "POST",
+      body: JSON.stringify(base ? { giltzaBaseUrl: base } : {}),
+    });
+    showNotice(t("c.approval.automationDone"), "success");
+  } catch (e) {
+    automationError.value = errorText(e, t);
+  } finally {
+    automationBusy.value = false;
+  }
+}
 const multiPassword = ref("");
 const multiPasswordConfirm = ref("");
 const showMultiPw = ref(false);
@@ -372,6 +420,8 @@ function formStateSnapshot(): string {
     allowMulti: allowMulti.value,
     requirePasskey: requirePasskey.value,
     requirePasskeyToOpen: requirePasskeyToOpen.value,
+    requireApproval: requireApproval.value,
+    approvalNotifyService: approvalNotifyService.value,
     multiPassword: multiPassword.value,
     multiPasswordConfirm: multiPasswordConfirm.value,
     geoEnabled: geoEnabled.value,
@@ -2046,6 +2096,9 @@ function resetForm(): void {
   allowMulti.value = false;
   requirePasskey.value = false;
   requirePasskeyToOpen.value = true;
+  requireApproval.value = false;
+  approvalNotifyService.value = "";
+  automationError.value = "";
   multiPassword.value = "";
   multiPasswordConfirm.value = "";
   showMultiPw.value = false;
@@ -2060,6 +2113,7 @@ function openCreate(): void {
   }
   formReturnTo = currentInvoker();
   resetForm();
+  void fetchNotifyServices();
   formSnapshot.value = formStateSnapshot();
   showForm.value = true;
 }
@@ -2090,6 +2144,9 @@ function openEdit(person: Guest): void {
   requirePasskey.value = Boolean(person.requirePasskey);
   if (requirePasskey.value) allowMulti.value = false;
   requirePasskeyToOpen.value = person.requirePasskeyToOpen === undefined ? Boolean(person.requirePasskey) : Boolean(person.requirePasskeyToOpen);
+  requireApproval.value = Boolean(person.requireApproval);
+  approvalNotifyService.value = person.approvalNotifyService ?? "";
+  automationError.value = "";
   multiPassword.value = "";
   multiPasswordConfirm.value = "";
   showMultiPw.value = false;
@@ -2106,6 +2163,7 @@ function openEdit(person: Guest): void {
   }
   formSnapshot.value = formStateSnapshot();
   showForm.value = true;
+  void fetchNotifyServices();
   void refreshBindInfo(person.slug);
 }
 
@@ -2142,6 +2200,9 @@ function openDuplicate(person: Guest): void {
   requirePasskey.value = Boolean(person.requirePasskey);
   if (requirePasskey.value) allowMulti.value = false;
   requirePasskeyToOpen.value = person.requirePasskeyToOpen === undefined ? Boolean(person.requirePasskey) : Boolean(person.requirePasskeyToOpen);
+  requireApproval.value = Boolean(person.requireApproval);
+  approvalNotifyService.value = person.approvalNotifyService ?? "";
+  automationError.value = "";
   multiPassword.value = "";
   multiPasswordConfirm.value = "";
   showMultiPw.value = false;
@@ -2297,6 +2358,9 @@ function cancelForm(): void {
   allowMulti.value = false;
   requirePasskey.value = false;
   requirePasskeyToOpen.value = true;
+  requireApproval.value = false;
+  approvalNotifyService.value = "";
+  automationError.value = "";
   multiPassword.value = "";
   multiPasswordConfirm.value = "";
   showMultiPw.value = false;
@@ -2314,6 +2378,8 @@ function formHasUnsavedChanges(): boolean {
     allowMulti.value ||
     requirePasskey.value ||
     (requirePasskey.value && !requirePasskeyToOpen.value) ||
+    requireApproval.value ||
+    approvalNotifyService.value.trim() !== "" ||
     geoEnabled.value ||
     multiPassword.value !== "" ||
     multiPasswordConfirm.value !== "" ||
@@ -2505,6 +2571,8 @@ async function createPerson() {
         allowMultiDevice: allowMulti.value && !requirePasskey.value,
         requirePasskey: requirePasskey.value,
         requirePasskeyToOpen: requirePasskey.value && requirePasskeyToOpen.value,
+        requireApproval: requireApproval.value,
+        approvalNotifyService: requireApproval.value && approvalNotifyService.value.trim() ? approvalNotifyService.value.trim() : null,
         ...(allowMulti.value && !requirePasskey.value ? { password: multiPassword.value } : {}),
         ...(geo
           ? { geoLat: geo.lat, geoLng: geo.lng, geoRadiusM: geo.r }
@@ -2555,6 +2623,8 @@ async function updatePerson() {
       allowMultiDevice: allowMulti.value && !requirePasskey.value,
       requirePasskey: requirePasskey.value,
       requirePasskeyToOpen: requirePasskey.value && requirePasskeyToOpen.value,
+      requireApproval: requireApproval.value,
+      approvalNotifyService: requireApproval.value && approvalNotifyService.value.trim() ? approvalNotifyService.value.trim() : null,
     };
     if (allowMulti.value && !requirePasskey.value && multiPassword.value !== "") {
       body.password = multiPassword.value;
@@ -3270,6 +3340,39 @@ function secResetTime(iso: string): string {
   const d = new Date(iso);
   return Number.isNaN(d.getTime()) ? iso : d.toLocaleTimeString(lang.value === "es" ? "es-ES" : "en-US", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
 }
+interface OpenRequestItem {
+  id: number;
+  status: string;
+  guestSlug: string;
+  guestName?: string | null;
+  entityId: string;
+  deviceLabel?: string | null;
+  expiresAt: string;
+  createdAt: string;
+}
+const openRequests = ref<OpenRequestItem[]>([]);
+const decidingRequestId = ref<number | null>(null);
+async function loadOpenRequests(silent = false): Promise<void> {
+  try {
+    const data = await api<{ requests: OpenRequestItem[] }>("/api/giltza/open-requests");
+    openRequests.value = Array.isArray(data.requests) ? data.requests : [];
+  } catch (e) {
+    if (!silent) showNotice(t("c.sec.loadError", { error: errorText(e, t) }), "error");
+  }
+}
+async function decideOpenRequest(id: number, verb: "approve" | "deny"): Promise<void> {
+  if (decidingRequestId.value !== null) return;
+  decidingRequestId.value = id;
+  try {
+    await api(`/api/giltza/open-requests/${id}/${verb}`, { method: "POST", body: "{}" });
+    await loadOpenRequests(true);
+  } catch (e) {
+    showErrorNotice(errorText(e, t));
+    await loadOpenRequests(true);
+  } finally {
+    decidingRequestId.value = null;
+  }
+}
 async function loadSecurity(silent = false): Promise<void> {
   secLoading.value = true;
   try {
@@ -3295,8 +3398,10 @@ watch(view, (v) => {
   secTimer = undefined;
   if (v === "seguridad") {
     void loadSecurity();
+    void loadOpenRequests(true);
     secTimer = window.setInterval(() => {
       void loadSecurity(true);
+      void loadOpenRequests(true);
     }, 5000);
   }
 });
@@ -4726,6 +4831,25 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
             <p class="m-0 max-w-xl text-sm text-muted-foreground">{{ t("c.sec.intro") }}</p>
             <Button variant="outline" size="sm" type="button" :disabled="secLoading" @click="loadSecurity()"><Icon name="refresh-cw" :size="14" :class="secLoading ? 'animate-spin' : ''" /> {{ t("c.sec.refresh") }}</Button>
           </div>
+          <section class="rounded-2xl border bg-card shadow-xs">
+            <div class="flex flex-wrap items-center justify-between gap-2 border-b p-4">
+              <h2 class="m-0 text-sm font-medium">{{ t("c.sec.requestsTitle") }}</h2>
+              <Button variant="outline" size="sm" type="button" :disabled="automationBusy" @click="createApprovalAutomation"><Icon name="bot" :size="14" /> {{ t("c.approval.createAutomation") }}</Button>
+            </div>
+            <div class="grid gap-3 p-4">
+              <p class="m-0 text-xs text-muted-foreground">{{ t("c.approval.automationWarning") }} <a :href="APPROVAL_MANUAL_URL" target="_blank" rel="noopener noreferrer" class="font-medium underline underline-offset-4">{{ t("c.approval.automationManualLink") }}</a></p>
+              <p v-if="automationError" class="m-0 text-xs text-destructive" role="alert">{{ automationError }}</p>
+              <p v-if="openRequests.length === 0" class="m-0 text-sm text-muted-foreground">{{ t("c.sec.requestsEmpty") }}</p>
+              <div v-for="r in openRequests" :key="r.id" class="flex flex-wrap items-center gap-3 rounded-lg border p-3">
+                <div class="grid min-w-0 flex-1 gap-0.5">
+                  <strong class="truncate text-sm font-medium">{{ r.guestName || r.guestSlug }} · {{ r.entityId }}</strong>
+                  <small class="truncate text-xs text-muted-foreground">{{ [r.deviceLabel, r.createdAt, r.expiresAt].filter(Boolean).join(" · ") }}</small>
+                </div>
+                <Button size="sm" type="button" :disabled="decidingRequestId !== null" @click="decideOpenRequest(r.id, 'approve')">{{ t("c.sec.approve") }}</Button>
+                <Button variant="outline" size="sm" type="button" :disabled="decidingRequestId !== null" @click="decideOpenRequest(r.id, 'deny')">{{ t("c.sec.deny") }}</Button>
+              </div>
+            </div>
+          </section>
           <div class="grid grid-cols-3 gap-3">
             <section class="rounded-xl border bg-card p-3 shadow-xs">
               <p class="m-0 text-xs font-medium tracking-wide text-muted-foreground uppercase">{{ t("c.sec.activeBuckets") }}</p>
@@ -5424,6 +5548,28 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
                     <span class="flex shrink-0 flex-col items-end gap-1">
                       <Switch v-model="requirePasskeyToOpen" :aria-label="t('c.form.passkeyToOpenLabel')" @update:model-value="formErrs = {}" />
                     </span>
+                  </div>
+                  <div class="flex items-center justify-between gap-4 text-sm font-medium">
+                    <span class="grid gap-0.5">{{ t("c.form.approvalLabel") }}<span class="text-xs font-normal text-muted-foreground">{{ t("c.form.approvalHint") }}</span></span>
+                    <span class="flex shrink-0 flex-col items-end gap-1">
+                      <Switch v-model="requireApproval" :aria-label="t('c.form.approvalLabel')" @update:model-value="onApprovalToggle" />
+                    </span>
+                  </div>
+                  <div v-if="requireApproval" class="grid gap-3">
+                    <label class="grid gap-1.5 text-sm font-medium"><span class="field-label">{{ t("c.form.approvalNotifyLabel") }}</span>
+                      <select v-if="notifyServices.length > 0" id="guest-approval-notify" v-model="approvalNotifyService" class="h-10 w-full rounded-md border bg-background px-3 text-sm" :aria-label="t('c.form.approvalNotifyLabel')">
+                        <option value="">{{ t("c.form.approvalNotifyDefault") }}</option>
+                        <option v-for="svc in notifyServices" :key="svc.domain + '/' + svc.service" :value="svc.domain + '/' + svc.service">{{ svc.domain }}/{{ svc.service }}</option>
+                      </select>
+                      <Input v-else id="guest-approval-notify" v-model="approvalNotifyService" type="text" autocomplete="off" spellcheck="false" :placeholder="t('c.form.approvalNotifyManual')" :aria-label="t('c.form.approvalNotifyManual')" />
+                    </label>
+                    <p class="m-0 text-xs font-normal text-muted-foreground">{{ t("c.form.approvalNotifyHint") }}</p>
+                    <div class="grid gap-2 rounded-lg border p-3">
+                      <Button variant="outline" size="sm" type="button" class="justify-self-start" :disabled="automationBusy" @click="createApprovalAutomation"><Icon name="bot" :size="15" /> {{ t("c.approval.createAutomation") }}</Button>
+                      <p class="m-0 text-xs text-muted-foreground">{{ t("c.approval.automationWarning") }}</p>
+                      <p v-if="automationError" class="field-error m-0 text-xs text-destructive" role="alert">{{ automationError }}</p>
+                      <a :href="APPROVAL_MANUAL_URL" target="_blank" rel="noopener noreferrer" class="text-xs font-medium underline underline-offset-4">{{ t("c.approval.automationManualLink") }}</a>
+                    </div>
                   </div>
                   <div class="flex items-center justify-between gap-4 text-sm font-medium">
                     <span class="grid gap-0.5">{{ t("c.form.geoLabel") }}<span class="text-xs font-normal text-muted-foreground">{{ t("c.form.geoHint") }}</span></span>

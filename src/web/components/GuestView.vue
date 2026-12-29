@@ -62,6 +62,7 @@ interface AccessInfo {
   allowMultiDevice?: boolean;
   requirePasskey?: boolean;
   requirePasskeyToOpen?: boolean;
+  requireApproval?: boolean;
   passkeyEnrolled?: boolean;
   passkeyCount?: number;
   needsPassword?: boolean;
@@ -118,6 +119,40 @@ const entityMessages = ref<Record<string, { text: string; kind: "ok" | "error" |
 
 function setEntityMessage(entityId: string, text: string, kind: "ok" | "error" | "neutral"): void {
   entityMessages.value = { ...entityMessages.value, [entityId]: { text, kind } };
+}
+
+/** Approval mode: live pending request per entity (id + polling token). */
+interface PendingOpenRequest { id: number; token: string; expiresAt: string }
+const pendingRequests = ref<Record<string, PendingOpenRequest>>({});
+const pendingPollTimers = ref<Record<string, number | undefined>>({});
+
+function pendingStorageKey(entityId: string): string {
+  return `giltza.openRequest.${effectiveSlug}.${entityId}`;
+}
+function persistPendingRequest(entityId: string, pending: PendingOpenRequest): void {
+  pendingRequests.value = { ...pendingRequests.value, [entityId]: pending };
+  try {
+    localStorage.setItem(pendingStorageKey(entityId), JSON.stringify(pending));
+  } catch { /* in-memory only */ }
+}
+function clearPendingRequest(entityId: string): void {
+  const next = { ...pendingRequests.value };
+  delete next[entityId];
+  pendingRequests.value = next;
+  window.clearTimeout(pendingPollTimers.value[entityId]);
+  try {
+    localStorage.removeItem(pendingStorageKey(entityId));
+  } catch { /* storage unavailable */ }
+}
+function scheduledPendingRequest(entityId: string): PendingOpenRequest | null {
+  try {
+    const raw = localStorage.getItem(pendingStorageKey(entityId));
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as PendingOpenRequest;
+    return parsed && typeof parsed.id === "number" && typeof parsed.token === "string" ? parsed : null;
+  } catch {
+    return null;
+  }
 }
 
 function clearEntityMessage(entityId: string): void {
@@ -469,7 +504,11 @@ function doorArmLabel(entity: GuestEntity): string {
   const action =
     openCooldownLeft.value > 0
       ? t("g.open.wait", { n: openCooldownLeft.value })
-      : t(entityPres(entity).actionLabelKey);
+      : pendingRequests.value[entity.entity_id]
+        ? t("g.request.waitShort")
+        : info.value?.requireApproval
+          ? t("g.requestAccess")
+          : t(entityPres(entity).actionLabelKey);
   return `${action}: ${entity.name}`;
 }
 
@@ -645,7 +684,13 @@ async function slideConfirmed(entityId: string): Promise<void> {
   slideP.value = { ...slideP.value, [entityId]: 1 };
   const result = await unlock(entityId);
   window.clearTimeout(openedTimer.value[entityId]);
-  if (result === "confirmed" || result === "sent") {
+  if (result === "pending") {
+    // Approval mode: the request is pending; polling continues in the
+    // background and paints the outcome when the admin decides.
+    sliderState.value = { ...sliderState.value, [entityId]: "idle" };
+    slideP.value = { ...slideP.value, [entityId]: 0 };
+    nextTick(() => focusRef(armButtonRefs.value[entityId]));
+  } else if (result === "confirmed" || result === "sent") {
     // El haptic sigue siendo solo para el éxito verificado; la pausa verde
     // de 5 s es para ambos éxitos (confirmado y orden aceptada), como en
     // el diseño de referencia. La copia honesta la pone la plantilla:
@@ -696,6 +741,7 @@ async function loadInitial(): Promise<void> {
   try {
     await fetchAccess(effectiveSlug, deviceKey.value);
     if (!notFound.value && info.value?.hasGeo) void requestGeo();
+    resumePendingRequests();
   } catch (e) {
     notFound.value = false;
     const err = e as (Error & { code?: string; retryAfter?: number }) | null;
@@ -994,6 +1040,7 @@ onBeforeUnmount(() => {
   window.removeEventListener("focus", maybeAutoRefresh);
   window.removeEventListener("online", maybeAutoRefresh);
   Object.values(openedTimer.value).forEach((timer) => window.clearTimeout(timer));
+  Object.values(pendingPollTimers.value).forEach((timer) => window.clearTimeout(timer));
   Object.values(armTimers.value).forEach((timer) => window.clearTimeout(timer));
   geoTrap?.release();
   geoTrap = null;
@@ -1183,6 +1230,93 @@ function isTransportFailure(e: unknown): boolean {
   return e instanceof TypeError;
 }
 
+/** Paint the success pause (shared by direct opens and approvals). */
+function showOpenSuccessPause(entityId: string, kind: "confirmed" | "sent"): void {
+  sliderState.value = { ...sliderState.value, [entityId]: kind === "confirmed" ? "opened" : "sent" };
+  slideP.value = { ...slideP.value, [entityId]: 1 };
+  window.clearTimeout(openedTimer.value[entityId]);
+  openedTimer.value[entityId] = window.setTimeout(() => {
+    const knobEl = sliderKnobRefs.value[entityId];
+    const hadFocus = !!knobEl && document.activeElement === knobEl;
+    sliderState.value = { ...sliderState.value, [entityId]: "idle" };
+    slideP.value = { ...slideP.value, [entityId]: 0 };
+    if (hadFocus) nextTick(() => focusRef(armButtonRefs.value[entityId]));
+  }, 5000);
+}
+
+const REQUEST_POLL_MS = 3000;
+
+async function pollPendingRequest(entityId: string): Promise<void> {
+  const pending = pendingRequests.value[entityId];
+  if (!pending) return;
+  let body: any = null;
+  try {
+    const res = await fetch(apiUrl(`/api/giltza/open-requests/${pending.id}`), {
+      headers: { Authorization: `Bearer ${pending.token}` },
+    });
+    body = await res.json().catch(() => null);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  } catch {
+    // Transient failure: keep polling until the request deadline passes.
+    if (Date.now() < Date.parse(pending.expiresAt.replace(" ", "T") + (pending.expiresAt.includes("Z") ? "" : "Z"))) {
+      pendingPollTimers.value[entityId] = window.setTimeout(() => void pollPendingRequest(entityId), REQUEST_POLL_MS);
+    } else {
+      clearPendingRequest(entityId);
+      setEntityMessage(entityId, t("g.request.expired"), "error");
+      sliderState.value = { ...sliderState.value, [entityId]: "idle" };
+    }
+    return;
+  }
+  const status = body?.status as string | undefined;
+  const entityName = findEntity(entityId)?.name ?? entityId;
+  if (status === "pending") {
+    pendingPollTimers.value[entityId] = window.setTimeout(() => void pollPendingRequest(entityId), REQUEST_POLL_MS);
+    return;
+  }
+  clearPendingRequest(entityId);
+  if (status === "approved") {
+    const result = body.result as { success?: boolean; verified?: boolean } | null;
+    try {
+      await fetchAccess(slug.value, deviceKey.value);
+    } catch { /* counter refresh is best-effort */ }
+    if (result?.success && result?.verified) {
+      if (result.verified) vibrate(25);
+      setEntityMessage(entityId, t("g.opened", { name: entityName }), "ok");
+      showOpenSuccessPause(entityId, "confirmed");
+    } else if (result?.success) {
+      setEntityMessage(entityId, t("g.openSent", { name: entityName }), "ok");
+      showOpenSuccessPause(entityId, "sent");
+    } else {
+      setEntityMessage(entityId, t("g.request.failed"), "error");
+      sliderState.value = { ...sliderState.value, [entityId]: "idle" };
+    }
+  } else if (status === "denied") {
+    setEntityMessage(entityId, t("g.request.denied"), "error");
+    sliderState.value = { ...sliderState.value, [entityId]: "idle" };
+  } else {
+    setEntityMessage(entityId, t("g.request.expired"), "error");
+    sliderState.value = { ...sliderState.value, [entityId]: "idle" };
+  }
+}
+
+function startPendingPoll(entityId: string): void {
+  window.clearTimeout(pendingPollTimers.value[entityId]);
+  pendingPollTimers.value[entityId] = window.setTimeout(() => void pollPendingRequest(entityId), REQUEST_POLL_MS);
+}
+
+/** On (re)load: resume polling any request this browser created earlier. */
+function resumePendingRequests(): void {
+  if (!info.value?.requireApproval) return;
+  for (const entity of info.value.entities) {
+    const stored = scheduledPendingRequest(entity.entity_id);
+    if (stored) {
+      persistPendingRequest(entity.entity_id, stored);
+      setEntityMessage(entity.entity_id, t("g.request.waiting"), "neutral");
+      startPendingPoll(entity.entity_id);
+    }
+  }
+}
+
 async function postOpenAttempt(bodyJson: string, idempotencyKey: string): Promise<Response> {
   const ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
   const timer = ctrl ? window.setTimeout(() => ctrl.abort(), OPEN_TIMEOUT_MS) : undefined;
@@ -1204,7 +1338,7 @@ async function postOpenAttempt(bodyJson: string, idempotencyKey: string): Promis
  *  by the post-open refetch showing that entity in an open state. Returns
  *  "sent" when HA accepted the order but it is not verified; false on
  *  failure. The outcome message is per-entity and names the door either way. */
-async function unlock(entityId: string): Promise<"confirmed" | "sent" | false> {
+async function unlock(entityId: string): Promise<"confirmed" | "sent" | "pending" | false> {
   if (openCooldownLeft.value > 0) return false;
   opening.value = { ...opening.value, [entityId]: true };
   clearEntityMessage(entityId);
@@ -1268,6 +1402,51 @@ async function unlock(entityId: string): Promise<"confirmed" | "sent" | false> {
         ? { lat: coords.lat, lng: coords.lng, ...(coords.accuracy !== null ? { accuracy: coords.accuracy } : {}) }
         : {}),
     });
+    // Approval mode: create a pending request instead of opening. The
+    // same validations already ran above (geo + passkey at request time);
+    // the server re-checks everything and never actuates here.
+    if (info.value?.requireApproval) {
+      const ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
+      const timer = ctrl ? window.setTimeout(() => ctrl.abort(), 15_000) : undefined;
+      let res: Response;
+      try {
+        res = await fetch(apiUrl("/api/giltza/open-requests"), {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: openBodyJson,
+          signal: ctrl?.signal,
+        });
+      } catch {
+        setEntityMessage(entityId, t("g.request.failed"), "error");
+        return false;
+      } finally {
+        if (timer !== undefined) window.clearTimeout(timer);
+      }
+      const created = (await res.json().catch(() => ({}))) as any;
+      if (!res.ok) {
+        const err = new Error(typeof created.error === "string" ? created.error : `HTTP ${res.status}`) as Error & { code?: string };
+        if (typeof created.code === "string") err.code = created.code;
+        if (typeof created.retryAfter === "number" && Number.isFinite(created.retryAfter)) {
+          rateRetryAfter = Math.max(1, Math.ceil(created.retryAfter));
+        }
+        throw err;
+      }
+      setEntityMessage(entityId, t("g.request.waiting"), "neutral");
+      const existingPending = pendingRequests.value[entityId];
+      if (typeof created.pollingToken === "string") {
+        const pending: PendingOpenRequest = { id: created.id, token: created.pollingToken, expiresAt: created.expiresAt };
+        persistPendingRequest(entityId, pending);
+        startPendingPoll(entityId);
+      } else if (!existingPending) {
+        // Deduped against a request created elsewhere: no token exists for
+        // this browser (tokens are hash-only after issuance), so we can
+        // only show the waiting message; the creating browser polls.
+        setEntityMessage(entityId, t("g.request.waiting"), "neutral");
+      } else {
+        startPendingPoll(entityId);
+      }
+      return "pending";
+    }
     const idempotencyKey = newIdempotencyKey();
     let res: Response;
     try {
@@ -1658,7 +1837,7 @@ async function retryGeoReading(): Promise<void> {
                 <template v-else-if="sliderMode(entity.entity_id) === 'sent'">{{ t("g.door.sent") }}</template>
                 <template v-else-if="opening[entity.entity_id]">{{ t("g.opening") }}</template>
                 <template v-else-if="isErrorMode(entity.entity_id)">{{ t("g.door.couldNotOpen") }}</template>
-                <span v-else class="nudge flex items-center gap-2">{{ t("g.slide") }}<Icon name="arrow-right" :size="16" /></span>
+                <span v-else class="nudge flex items-center gap-2">{{ info.requireApproval ? t("g.slideRequest") : t("g.slide") }}<Icon name="arrow-right" :size="16" /></span>
               </span>
               <button
                 v-if="sliderMode(entity.entity_id) === 'idle'"
@@ -1666,11 +1845,11 @@ async function retryGeoReading(): Promise<void> {
                 class="pop absolute top-1.5 grid h-14 place-items-center rounded-full bg-primary px-4 text-primary-foreground shadow-md transition-all duration-500 ease-[cubic-bezier(.3,1.5,.5,1)] disabled:pointer-events-none disabled:opacity-50"
                 style="left: 6px; width: calc(100% - 12px)"
                 type="button"
-                :disabled="!!opening[entity.entity_id] || (!info.deviceRegistered && !linkDone && !info.requirePasskey) || (info.hasGeo && geoStatus !== 'granted') || openCooldownLeft > 0"
+                :disabled="!!opening[entity.entity_id] || !!pendingRequests[entity.entity_id] || (!info.deviceRegistered && !linkDone && !info.requirePasskey) || (info.hasGeo && geoStatus !== 'granted') || openCooldownLeft > 0"
                 :aria-label="doorArmLabel(entity)"
                 @click="armSlider(entity.entity_id)"
               >
-                <span class="flex items-center gap-2 font-medium whitespace-nowrap"><Icon name="lock-keyhole" :size="20" />{{ openCooldownLeft > 0 ? t("g.open.wait", { n: openCooldownLeft }) : t(entityPres(entity).actionLabelKey) }}</span>
+                <span class="flex items-center gap-2 font-medium whitespace-nowrap"><Icon name="lock-keyhole" :size="20" />{{ openCooldownLeft > 0 ? t("g.open.wait", { n: openCooldownLeft }) : pendingRequests[entity.entity_id] ? t("g.request.waitShort") : info.requireApproval ? t("g.requestAccess") : t(entityPres(entity).actionLabelKey) }}</span>
               </button>
               <div
                 v-else
