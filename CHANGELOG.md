@@ -1,3 +1,22 @@
+# [2.39.0](https://github.com/mikelgmh/giltza/compare/v2.38.0...v2.39.0) (2026-12-29)
+
+
+### Bug Fixes
+
+* **dev:** capture seeded Marta guest in seed script ([5d8a52b](https://github.com/mikelgmh/giltza/commit/5d8a52b0b033fc563efaf5b58eaf4b70da12aec2))
+* **web:** keep approval switch row single-line in the access modal ([4549708](https://github.com/mikelgmh/giltza/commit/4549708601b60fed15914659243507ca27bc6720))
+
+
+### Features
+
+* **api:** approval request lifecycle, actionable notifications and managed HA automation ([5b708c2](https://github.com/mikelgmh/giltza/commit/5b708c2f19f1bb6f93d134658d45118ba625a390))
+* **approvals:** add idempotent HA automation sync for guest saves ([9e73af3](https://github.com/mikelgmh/giltza/commit/9e73af349ea80a7cb8076095d0a06927d24abd5b))
+* **console:** multi-select notify devices, Opening requests screen, guest pending states ([4376e6f](https://github.com/mikelgmh/giltza/commit/4376e6fff96c4999ba925ae6a457c35a181b0bf3))
+* **db:** add requireApproval flag and open_requests table (sqlite+pg) ([fab0b09](https://github.com/mikelgmh/giltza/commit/fab0b09352ae8d4e1dec3e862b703cd412a2bd25))
+* **demo:** approval lifecycle parity in the static demo mock ([cc29ed6](https://github.com/mikelgmh/giltza/commit/cc29ed65cace84d0604f0b00e7ad51f2d69f2a56))
+* **guests:** allow multiple approval notification devices ([0338765](https://github.com/mikelgmh/giltza/commit/03387658cf7d5bfe7d4a99cebc1161e57ddf15e7))
+* **web:** approval switch with notify-device picker, guest request flow and console pending list ([abe271e](https://github.com/mikelgmh/giltza/commit/abe271e1e52922cae0fd827f699cca4e19551746))
+
 # [2.38.0](https://github.com/mikelgmh/giltza/compare/v2.37.0...v2.38.0) (2026-12-29)
 
 
