@@ -45,8 +45,8 @@
   --destructive: #c62a2f;
   /* T24: raised toward 3:1 against --background/--card (was ~1.3:1 / ~1.5:1)
    * so meaningful boundaries (cards, inputs) pass WCAG 1.4.11 non-text contrast. */
-  --border: #94949a;
-  --input: #85858c;
+  --border: #e4e4e7;
+  --input: #d4d4d8;
   --ring: #1565c0;
   --radius: 0.625rem;
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
@@ -78,8 +78,8 @@
   --accent-foreground: #fafafa;
   --destructive: #ff6467;
   /* T24: raised toward 3:1 against --card/--background in dark (was ~1.2:1 / ~1.7:1). */
-  --border: #666666;
-  --input: #707070;
+  --border: #262626;
+  --input: #404040;
   --ring: #737373;
 }
 * {
@@ -492,8 +492,8 @@ button {
     --accent-foreground: #fafafa;
     --destructive: #ff6467;
     /* T24: same dark-scheme raise as .dark (toward 3:1 against card/bg). */
-    --border: #666666;
-    --input: #707070;
+    --border: #262626;
+    --input: #404040;
     --ring: #737373;
     --success: #9CC4A4;
     --warning: #E8C37A;
