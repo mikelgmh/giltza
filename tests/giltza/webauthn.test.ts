@@ -140,6 +140,7 @@ describe("passkey guest flows (routes + DB)", () => {
     expect(body.requirePasskey).toBe(true);
     expect(body.passkeyEnrolled).toBe(false);
     expect(body.passkeyCount).toBe(0);
+    expect(body.passkeyCredentialIds).toEqual([]);
     expect(body.linkable).toBe(true);
     expect(body.needsPassword).toBe(false);
   });
@@ -206,6 +207,9 @@ describe("passkey guest flows (routes + DB)", () => {
     const access = await callAccess();
     expect(access.body.passkeyEnrolled).toBe(true);
     expect(access.body.passkeyCount).toBe(1);
+    // Ids only: the public payload never carries public keys or counters.
+    expect(access.body.passkeyCredentialIds).toEqual(["dGVzdC1jcmVkZW50aWFsLWlk"]);
+    expect(JSON.stringify(access.body)).not.toContain("dGVzdC1wdWJsaWMta2V5");
 
     // No authentication challenge was issued (options endpoint not called),
     // so even a well-formed envelope fails closed.

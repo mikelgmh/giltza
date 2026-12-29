@@ -5,6 +5,7 @@ import {
   isDeviceRegistered,
   countGuestDevices,
   countGuestCredentials,
+  listGuestCredentials,
   isGuestAccessValid,
   deriveGuestAccessStatus,
   getGuestPasswordHash,
@@ -61,8 +62,13 @@ export const GET: APIRoute = async ({ params, request, clientAddress }) => {
 
   const grants = await getGuestEntities(slug);
   const boundDevices = await countGuestDevices(slug);
-  const credentialCount = await countGuestCredentials(slug);
   const requirePasskey = Boolean((guest as any).requirePasskey);
+  // Enrolled credential ids (passkey mode only): ids are not secrets — the
+  // guest page intersects them with the ids this browser linked locally, so
+  // a stale local flag can never open the doors on a browser that holds no
+  // still-enrolled credential. No public keys/counters leave the server.
+  const passkeyCredentials = requirePasskey ? await listGuestCredentials(slug) : [];
+  const credentialCount = requirePasskey ? passkeyCredentials.length : await countGuestCredentials(slug);
   const allowMulti = Boolean((guest as any).allowMultiDevice);
   const passwordHash = await getGuestPasswordHash(slug);
   // In passkey mode an enrolled credential plays the role a bound device
@@ -125,6 +131,7 @@ export const GET: APIRoute = async ({ params, request, clientAddress }) => {
     requireApproval: Boolean((guest as any).requireApproval),
     passkeyEnrolled: credentialCount > 0,
     passkeyCount: credentialCount,
+    passkeyCredentialIds: requirePasskey ? passkeyCredentials.map((c) => c.credentialId) : [],
     linkable: requirePasskey
       ? credentialCount === 0
         ? !bindExpired

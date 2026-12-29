@@ -110,6 +110,9 @@ describe("GET guest access (G07 public contract)", () => {
       expect(body.active).toBe(true);
       expect(body.deviceRegistered).toBe(true);
       expect(body.expiresAt).toBeNull();
+      // Non-passkey guest: credential ids stay empty (field only populated
+      // in passkey mode; older clients simply ignore it).
+      expect(body.passkeyCredentialIds).toEqual([]);
     } finally {
       await deleteGuest(guest.slug);
       await deleteEntity(lock.id);

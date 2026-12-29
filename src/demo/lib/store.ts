@@ -834,6 +834,7 @@ export function accessPayload(store: DemoStore, g: DemoGuest, deviceKey: string)
     requireApproval: g.requireApproval,
     passkeyEnrolled: false,
     passkeyCount: 0,
+    passkeyCredentialIds: [] as string[],
     linkable: binds.length === 0 ? true : allowMulti,
     bindExpired: false,
     bindDeadlineAt: fmtDb(new Date(Date.now() + 30 * 86_400_000)),
