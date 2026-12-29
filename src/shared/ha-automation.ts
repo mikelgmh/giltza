@@ -8,8 +8,11 @@ import {
 } from "./open-request-service";
 import {
   buildApprovalAutomationConfig,
+  hasLegacyHttpRequestAction,
+  isCurrentApprovalAutomationShape,
   isManagedApprovalAutomation,
   APPROVAL_AUTOMATION_ID,
+  APPROVAL_REST_COMMAND_SERVICE_NAMES,
 } from "./approval-automation";
 
 /**
@@ -17,29 +20,48 @@ import {
  *
  * Fixed automation id `giltza_open_approvals` (HA config endpoint
  * `/api/config/automation/config/<id>`) with a marker alias/description.
- * Saving a guest access with approval ON automatically syncs it
- * (`syncApprovalAutomationOnSave`, called after a successful create/edit;
- * the explicit POST endpoint remains as the retry inside the failure
- * warning). Safety rules:
+ * The automation calls the core `rest_command.giltza_approve_open` /
+ * `rest_command.giltza_deny_open` actions (there is no core
+ * `http_request` action; HA 2026.12 has no config flow for RESTful
+ * Command, so those definitions are one-time manual YAML in
+ * `configuration.yaml`). Saving a guest access with approval ON
+ * automatically syncs it (`syncApprovalAutomationOnSave`, called after
+ * a successful create/edit; the explicit POST endpoint remains as the
+ * retry inside the failure warning). Safety rules:
  * - no automation at our id            -> create it;
- * - automation at our id WITH marker  -> ours: leave it untouched when
- *   its embedded callback secret still matches the stored hash (and its
- *   callback URLs point at the current Giltza base), otherwise update it
- *   in place (reusing the secret when only the base URL moved);
+ * - automation at our id WITH marker  -> ours: leave it untouched only
+ *   when it already has the current `rest_command.*` shape and its
+ *   embedded callback secret still matches the stored hash; the old
+ *   `http_request`-shaped config is recognised as legacy and rewritten
+ *   to the new shape (reusing the matching secret) instead of being
+ *   treated as unchanged, and any other managed drift is updated in
+ *   place (reusing the secret when it still matches);
  * - automation at our id WITHOUT it   -> refuse (409
  *   `ha_automation_conflict`): it is foreign/user content, never overwritten.
+ *
+ * Preflight: before any create/update/unchanged claim, the required
+ * `rest_command` services must exist in HA (GET /api/services). When
+ * they do not (e.g. an HA with no `rest_command:` block configured yet)
+ * the sync fails with `ha_rest_command_missing` (warning + manual
+ * instructions link) and nothing is POSTed — a broken automation is
+ * never claimed as created. The callback URL/base now lives in the
+ * user's `rest_command` definitions, so a changed Giltza public URL is
+ * applied by editing that block in `configuration.yaml`, not here.
  *
  * Credential: creation (and an explicit forced re-create) generates a
  * fresh dedicated callback secret. Only its SHA-256 hash is stored in
  * Giltza (config `approval_callback_secret_hash`); the plaintext is
  * embedded ONLY in the HA automation config Giltza writes to the
  * operator's own HA (the same trust domain that already holds the HA
- * token Giltza uses) and is never returned by any endpoint, logged, or
- * shown in the UI. Its scope is approve/deny of open requests and
+ * token Giltza uses), as the `data.authorization` ("Bearer …") passed
+ * to the `rest_command` actions and rendered by HA into the
+ * Authorization header; it is never returned by any endpoint, logged,
+ * or shown in the UI. Its scope is approve/deny of open requests and
  * nothing else; a forced re-create rotates it (the old plaintext stops
  * working), while the automatic save sync is a no-op when unchanged.
  * The manual YAML path (DOCS.md) instead uses a write-scope Giltza API
- * token kept in HA `secrets.yaml`.
+ * token kept in HA `secrets.yaml`, referenced only from the
+ * `configuration.yaml` `rest_command:` block.
  */
 // The automation shape itself (fixed id, marker, config builder and the
 // manual YAML) lives in the pure `./approval-automation` module — the
@@ -50,10 +72,17 @@ export {
   APPROVAL_AUTOMATION_MARKER,
   APPROVAL_AUTOMATION_ALIAS,
   APPROVAL_MANUAL_SECRET_REF,
+  APPROVAL_REST_COMMAND_SERVICE_NAMES,
+  APPROVAL_REST_COMMAND_APPROVE_ACTION,
+  APPROVAL_REST_COMMAND_DENY_ACTION,
   buildApprovalAutomationConfig,
   buildManualApprovalAutomationConfig,
   buildManualApprovalAutomationYaml,
+  buildManagedApprovalRestCommandYaml,
+  buildManualApprovalRestCommandYaml,
+  hasLegacyHttpRequestAction,
   isApprovalAutomationSyncFailure,
+  isCurrentApprovalAutomationShape,
   isManagedApprovalAutomation,
 } from "./approval-automation";
 
@@ -62,6 +91,7 @@ export type HaAutomationErrorCode =
   | "ha_token_cannot_create_automation"
   | "ha_automation_unsupported"
   | "ha_automation_conflict"
+  | "ha_rest_command_missing"
   | "ha_unreachable";
 
 export class HaAutomationError extends Error {
@@ -80,6 +110,8 @@ type FetchFn = (input: any, init?: any) => Promise<any>;
 interface ExistingAutomation {
   exists: boolean;
   managed: boolean;
+  /** Managed automation still using the broken pre-fix `http_request` shape. */
+  legacyHttpRequest: boolean;
   config: unknown;
 }
 
@@ -98,7 +130,7 @@ async function fetchExistingAutomation(
   } catch {
     throw new HaAutomationError("ha_unreachable", 502, "Home Assistant could not be reached");
   }
-  if (res.status === 404) return { exists: false, managed: false, config: null };
+  if (res.status === 404) return { exists: false, managed: false, legacyHttpRequest: false, config: null };
   if (res.status === 401 || res.status === 403) {
     throw new HaAutomationError(
       "ha_token_cannot_create_automation",
@@ -110,21 +142,87 @@ async function fetchExistingAutomation(
     throw new HaAutomationError("ha_automation_unsupported", 502, "Home Assistant rejected reading the automation config");
   }
   const config = await res.json().catch(() => null);
-  return { exists: true, managed: isManagedApprovalAutomation(config), config };
+  const managed = isManagedApprovalAutomation(config);
+  return {
+    exists: true,
+    managed,
+    legacyHttpRequest: managed && hasLegacyHttpRequestAction(config),
+    config,
+  };
 }
 
-/** Read-only state probe for the console (never returns any secret). */
+/**
+ * Read-only state probe for the console (never returns any secret).
+ * `legacyHttpRequest` flags a managed automation still carrying the
+ * broken pre-fix `http_request` actions: such an automation must never
+ * be reported as ok/unchanged — the next sync rewrites it.
+ */
 export async function getApprovalAutomationState(
   haUrl: string,
   haToken: string,
   fetchFn: FetchFn = fetch as FetchFn,
-): Promise<{ exists: boolean; managed: boolean; haReachable: boolean }> {
-  if (!haUrl || !haToken) return { exists: false, managed: false, haReachable: false };
+): Promise<{ exists: boolean; managed: boolean; haReachable: boolean; legacyHttpRequest: boolean }> {
+  if (!haUrl || !haToken) return { exists: false, managed: false, haReachable: false, legacyHttpRequest: false };
   try {
     const state = await fetchExistingAutomation(haUrl, haToken, fetchFn);
-    return { exists: state.exists, managed: state.managed, haReachable: true };
+    return { exists: state.exists, managed: state.managed, haReachable: true, legacyHttpRequest: state.legacyHttpRequest };
   } catch {
-    return { exists: false, managed: false, haReachable: false };
+    return { exists: false, managed: false, haReachable: false, legacyHttpRequest: false };
+  }
+}
+
+/**
+ * Preflight: the `rest_command.giltza_*` actions the automation calls
+ * must actually exist in HA (GET /api/services lists
+ * `{domain, services: {name: …}}` entries). RESTful Command has no
+ * config flow / creation API in HA 2026.12, so when they are missing
+ * the sync fails with `ha_rest_command_missing` (warning + manual
+ * instructions) instead of POSTing an automation HA would only ever
+ * fail at runtime. Failures map like the other HA calls (network ->
+ * `ha_unreachable`, 401/403 -> `ha_token_cannot_create_automation`,
+ * other/unparsable -> `ha_automation_unsupported`).
+ */
+async function assertApprovalRestCommandsPresent(opts: {
+  haUrl: string;
+  haToken: string;
+  fetchFn: FetchFn;
+  timeoutMs?: number;
+}): Promise<void> {
+  let res: any;
+  try {
+    res = await opts.fetchFn(`${opts.haUrl}/api/services`, {
+      headers: { Authorization: `Bearer ${opts.haToken}` },
+      signal: AbortSignal.timeout(opts.timeoutMs ?? 10_000),
+    });
+  } catch {
+    throw new HaAutomationError("ha_unreachable", 502, "Home Assistant could not be reached");
+  }
+  if (res.status === 401 || res.status === 403) {
+    throw new HaAutomationError(
+      "ha_token_cannot_create_automation",
+      403,
+      "The configured Home Assistant token is not allowed to manage automations",
+    );
+  }
+  if (!res.ok) {
+    throw new HaAutomationError("ha_automation_unsupported", 502, "Home Assistant rejected reading the services list");
+  }
+  const raw = await res.json().catch(() => null);
+  if (!Array.isArray(raw)) {
+    throw new HaAutomationError("ha_automation_unsupported", 502, "Home Assistant rejected reading the services list");
+  }
+  const present = new Set<string>();
+  for (const entry of raw as Array<{ domain?: unknown; services?: Record<string, unknown> }>) {
+    if (entry?.domain !== "rest_command" || !entry.services || typeof entry.services !== "object") continue;
+    for (const name of Object.keys(entry.services)) present.add(name);
+  }
+  const missing = APPROVAL_REST_COMMAND_SERVICE_NAMES.filter((name) => !present.has(name));
+  if (missing.length > 0) {
+    throw new HaAutomationError(
+      "ha_rest_command_missing",
+      502,
+      "Home Assistant is missing the required rest_command actions (rest_command.giltza_approve_open / rest_command.giltza_deny_open): add the rest_command block to configuration.yaml and reload or restart Home Assistant (see the manual instructions), then retry",
+    );
   }
 }
 
@@ -153,6 +251,10 @@ export async function createOrUpdateApprovalAutomation(opts: {
       "An automation with this id already exists and was not created by Giltza; it will not be overwritten",
     );
   }
+
+  // Preflight BEFORE generating/storing any secret or POSTing: without
+  // the rest_command actions the automation could never call back.
+  await assertApprovalRestCommandsPresent({ haUrl, haToken, fetchFn });
 
   const callbackSecret = randomBytes(32).toString("base64url");
   const config = buildApprovalAutomationConfig({ giltzaBaseUrl: opts.giltzaBaseUrl, callbackSecret });
@@ -212,6 +314,7 @@ export const APPROVAL_AUTOMATION_WARNING_CODES: ReadonlySet<string> = new Set([
   "ha_token_cannot_create_automation",
   "ha_automation_conflict",
   "ha_automation_unsupported",
+  "ha_rest_command_missing",
 ]);
 
 export interface ApprovalAutomationSyncResult {
@@ -268,14 +371,14 @@ function extractEmbeddedBearerSecrets(config: unknown): string[] {
   return secrets;
 }
 
-/** True when every callback URL in the config points at the expected Giltza base. */
-function automationUsesBaseUrl(config: unknown, giltzaBaseUrl: string): boolean {
-  const base = giltzaBaseUrl.replace(/\/+$/, "");
-  const strings: string[] = [];
-  collectStringValues(config, strings);
-  const urls = strings.filter((s) => s.includes("/api/giltza/open-requests/"));
-  return urls.length > 0 && urls.every((u) => u.startsWith(`${base}/api/giltza/open-requests/`));
-}
+/**
+ * NOTE: there is deliberately no base-URL drift check anymore. The
+ * current automation config embeds no Giltza URL (the URL lives,
+ * templated with `{{ request_id }}`, in the user's `rest_command:`
+ * definitions in `configuration.yaml`), so a moved public URL is
+ * applied by editing that block — the automation itself only needs a
+ * rewrite when its shape or its embedded callback secret drifted.
+ */
 
 // Serialize automatic syncs in-process: concurrent guest saves must not
 // race to create duplicate automations (HA would only ever hold the one
@@ -285,11 +388,15 @@ let syncTail: Promise<unknown> = Promise.resolve();
 /**
  * Automatic automation sync triggered by saving a guest access with
  * approval ON (create or edit). Idempotent: when our managed automation
- * already exists and its embedded callback secret still matches the
- * stored hash (and its URLs use the current Giltza base), nothing is
- * rewritten. Absent -> create (fresh secret). Foreign content at our id
- * -> refused, never overwritten. When only the Giltza base URL moved,
- * the config is rewritten reusing the same secret (no rotation).
+ * already exists in the current `rest_command.*` shape and its embedded
+ * callback secret still matches the stored hash, nothing is rewritten.
+ * Absent -> create (fresh secret). Foreign content at our id ->
+ * refused, never overwritten. A managed automation in the legacy
+ * `http_request` shape (or otherwise drifted) is rewritten to the
+ * current shape reusing the matching secret when it still matches.
+ * Before anything is claimed created/updated/unchanged, the required
+ * `rest_command` services are preflighted: when they are missing the
+ * sync fails with `ha_rest_command_missing` and nothing is POSTed.
  *
  * Never throws: failures come back as `{status:"failed", code, warning}`
  * so the guest save itself always succeeds; `warning` is true only for
@@ -340,12 +447,18 @@ export async function syncApprovalAutomationOnSave(opts: {
         await recordApprovalAutomationSync(result);
         return result;
       }
+      // Preflight BEFORE any created/updated/unchanged claim or POST:
+      // the rest_command actions the automation calls must exist in HA.
+      // Throws HaAutomationError (mapped by the catch below), e.g.
+      // ha_rest_command_missing when configuration.yaml has no
+      // giltza rest_command block yet.
+      await assertApprovalRestCommandsPresent({ haUrl, haToken, fetchFn, timeoutMs: opts.timeoutMs ?? 5_000 });
       if (existing.exists && existing.managed) {
         const storedHash = (await getConfig(APPROVAL_CALLBACK_SECRET_CONFIG_KEY).catch(() => null))?.trim() ?? "";
         const matchingSecret = storedHash
           ? extractEmbeddedBearerSecrets(existing.config).find((s) => hashApprovalCallbackSecret(s) === storedHash)
           : undefined;
-        if (matchingSecret && automationUsesBaseUrl(existing.config, base)) {
+        if (matchingSecret && isCurrentApprovalAutomationShape(existing.config)) {
           const result: ApprovalAutomationSyncResult = {
             status: "unchanged",
             automationId: APPROVAL_AUTOMATION_ID,
@@ -355,7 +468,8 @@ export async function syncApprovalAutomationOnSave(opts: {
           return result;
         }
         if (matchingSecret) {
-          // Only the Giltza base moved: rewrite with the same secret.
+          // Legacy `http_request` shape (or other drift): rewrite to the
+          // current rest_command shape reusing the same secret.
           const config = buildApprovalAutomationConfig({ giltzaBaseUrl: base, callbackSecret: matchingSecret });
           await postApprovalAutomationConfig({ haUrl, haToken, config, fetchFn, timeoutMs: opts.timeoutMs ?? 5_000 });
           const result: ApprovalAutomationSyncResult = {

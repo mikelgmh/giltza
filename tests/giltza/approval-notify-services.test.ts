@@ -33,7 +33,7 @@ const GILTZA_BASE = "https://giltza.example";
 const realFetch = globalThis.fetch;
 const savedEnv = { HA_URL: process.env.HA_URL, HA_TOKEN: process.env.HA_TOKEN, EXTERNAL_URL: process.env.EXTERNAL_URL };
 
-type AutomationMode = "absent" | "forbidden" | "foreign" | "managed";
+type AutomationMode = "absent" | "forbidden" | "foreign" | "managed" | "missing_rest";
 let mode: AutomationMode = "absent";
 let automationCalls: Array<{ method: string; url: string; body: any }> = [];
 let storedConfig: any = null;
@@ -48,6 +48,19 @@ beforeAll(async () => {
   await setConfig("external_url", GILTZA_BASE);
   globalThis.fetch = (async (input: any, init?: any) => {
     const url = String(input?.url ?? input ?? "");
+    if (url.endsWith("/api/services")) {
+      // Preflight registry: the giltza rest_commands exist unless the
+      // test simulates an HA with no rest_command block configured yet.
+      const restServices =
+        mode === "missing_rest" ? { reload: {} } : { giltza_approve_open: {}, giltza_deny_open: {}, reload: {} };
+      return new Response(
+        JSON.stringify([
+          { domain: "rest_command", services: restServices },
+          { domain: "notify", services: { persistent_notification: {}, mobile_app_phone: {} } },
+        ]),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      );
+    }
     if (url.includes(`/api/config/automation/config/${APPROVAL_AUTOMATION_ID}`)) {
       const method = String(init?.method ?? "GET");
       const body = init?.body ? JSON.parse(String(init.body)) : null;
@@ -224,6 +237,31 @@ describe("automatic automation sync on save", () => {
     expect(await getApprovalAutomationSyncState()).toEqual({
       status: "failed",
       code: "ha_token_cannot_create_automation",
+      warning: true,
+    });
+    await deleteGuest(res.body.slug);
+  });
+
+  test("HA without the giltza rest_command actions: guest save still succeeds (201) with ha_rest_command_missing warning and zero POSTs", async () => {
+    mode = "missing_rest";
+    const res = await createGuestFromBody({
+      name: "Sync Missing Rest",
+      requireApproval: true,
+      approvalNotifyServices: ["notify/mobile_app_phone"],
+      entityIds: [],
+    });
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    expect(res.status).toBe(201);
+    expect(res.body.approvalAutomation).toMatchObject({
+      status: "failed",
+      code: "ha_rest_command_missing",
+      warning: true,
+    });
+    expect(posts()).toHaveLength(0);
+    expect(await getApprovalAutomationSyncState()).toEqual({
+      status: "failed",
+      code: "ha_rest_command_missing",
       warning: true,
     });
     await deleteGuest(res.body.slug);

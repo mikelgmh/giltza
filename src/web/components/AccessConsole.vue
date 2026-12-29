@@ -274,6 +274,7 @@ const AUTOMATION_WARNING_CODES: ReadonlySet<string> = new Set([
   "ha_token_cannot_create_automation",
   "ha_automation_conflict",
   "ha_automation_unsupported",
+  "ha_rest_command_missing",
 ]);
 /** Any failed save-time sync (permission/conflict/unsupported/unreachable/
  *  missing token) keeps the access modal open with this warning; success
@@ -306,11 +307,12 @@ async function copyApprovalAutomationYaml(): Promise<void> {
     automationCopied.value = true;
   }
 }
-const automationWarningText = computed(() =>
-  approvalAutomationSync.value?.code === "ha_token_cannot_create_automation"
-    ? t("c.approval.automationWarning")
-    : t("c.approval.automationSyncFailed"),
-);
+const automationWarningText = computed(() => {
+  const code = approvalAutomationSync.value?.code;
+  if (code === "ha_token_cannot_create_automation") return t("c.approval.automationWarning");
+  if (code === "ha_rest_command_missing") return t("c.approval.automationRestCommandMissing");
+  return t("c.approval.automationSyncFailed");
+});
 const automationBusy = ref(false);
 const automationError = ref("");
 function notifyServiceKey(svc: { domain: string; service: string }): string {

@@ -509,9 +509,9 @@ test("access modal: failed automation sync on create keeps modal open with warni
   const copyButton = page.getByRole("button", { name: /Copy automation/ });
   await expect(copyButton).toBeVisible();
 
-  // Copy yields the manual YAML: fixed id, tag callbacks, !secret only,
-  // headed for a separate included file (never the UI-managed file:
-  // HA rejects !secret in its UI YAML editor for automations).
+  // Copy yields the manual bundle: a configuration.yaml rest_command block
+  // (with the !secret header) plus an automations.yaml block that calls the
+  // rest_command actions and carries NO !secret / http_request / credential.
   await copyButton.click();
   await expect.poll(async () => page.evaluate(() => (window as unknown as { __copiedAutomationYaml: string }).__copiedAutomationYaml)).toContain("giltza_open_approvals");
   const copied = await page.evaluate(() => (window as unknown as { __copiedAutomationYaml: string }).__copiedAutomationYaml);
@@ -520,12 +520,13 @@ test("access modal: failed automation sync on create keeps modal open with warni
   expect(copied).toContain("/api/giltza/open-requests/");
   expect(copied).toContain("giltza_approve_open");
   expect(copied).toContain("giltza_deny_open");
+  expect(copied).toContain("rest_command.giltza_approve_open");
+  expect(copied).toContain("rest_command.giltza_deny_open");
+  expect(copied).not.toContain("http_request");
   expect(copied).not.toContain("Bearer gz_");
-  expect(copied).toContain("save this content as a separate file");
-  expect(copied).toContain("automations-giltza.yaml");
-  expect(copied).toContain("automation giltza: !include automations-giltza.yaml");
-  expect(copied).not.toContain("paste into your HA automations.yaml");
-  expect(copied).not.toContain("automations.yaml");
+  const automationBlock = copied.slice(copied.indexOf('- id: "giltza_open_approvals"'));
+  expect(automationBlock).not.toContain("!secret");
+  expect(automationBlock).not.toContain("http_request");
   await expect(page.getByText(/Automation YAML copied/)).toBeVisible();
 
   // Retry with HA "fixed": warning clears inline, success notice shows,
@@ -628,8 +629,10 @@ test("console automation: clipboard denial in the Security warning shows the YAM
   expect(value).toContain("giltza_open_approvals");
   expect(value).toContain("!secret giltza_approval_auth");
   expect(value).not.toContain("Bearer gz_");
-  expect(value).toContain("automation giltza: !include automations-giltza.yaml");
-  expect(value).not.toContain("paste into your HA automations.yaml");
+  expect(value).toContain("configuration.yaml");
+  expect(value).toContain("rest_command.giltza_approve_open");
+  expect(value).toContain("rest_command.giltza_deny_open");
+  expect(value).not.toContain("http_request");
 });
 
 // ── Guest sending/pending clarity + dedicated Opening requests screen ──────

@@ -21,7 +21,7 @@ async function requireAdmin(request: Request, cookies: any, clientAddress?: stri
 }
 
 function automationBody(
-  state: { exists: boolean; managed: boolean; haReachable: boolean },
+  state: { exists: boolean; managed: boolean; haReachable: boolean; legacyHttpRequest: boolean },
   callbackSecretSet: boolean,
   sync: { status: string; code: string | null; warning: boolean },
 ) {
@@ -30,10 +30,17 @@ function automationBody(
     exists: state.exists,
     managed: state.managed,
     haReachable: state.haReachable,
+    // A managed automation still carrying the broken pre-fix
+    // `http_request` actions must never read as ok: report it as a
+    // failed (warning) sync so the console prompts a retry, which
+    // rewrites it to the current rest_command shape.
+    legacyHttpRequest: state.legacyHttpRequest,
     callbackSecretSet,
     // Last automatic save-sync outcome (persisted): the console warning
     // shows only when this failed for a genuinely-cannot-create reason.
-    automationSync: syncBody(sync),
+    automationSync: syncBody(
+      state.legacyHttpRequest ? { status: "failed", code: "ha_automation_unsupported", warning: true } : sync,
+    ),
   };
 }
 
@@ -59,7 +66,9 @@ function syncBody(sync: { status: string; code: string | null; warning: boolean 
  * validated as a bare http(s) origin. Error codes:
  * `ha_token_missing` (503), `ha_token_cannot_create_automation` (403),
  * `ha_automation_conflict` (409, foreign automation at our id, untouched),
- * `ha_automation_unsupported` (502), `ha_unreachable` (502).
+ * `ha_rest_command_missing` (502, the required `rest_command.giltza_*`
+ * actions are not defined in HA `configuration.yaml` yet — nothing is
+ * POSTed), `ha_automation_unsupported` (502), `ha_unreachable` (502).
  * No secret is ever returned.
  */
 export const GET: APIRoute = async ({ request, cookies, clientAddress }) => {

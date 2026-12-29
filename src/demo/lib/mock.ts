@@ -1302,6 +1302,7 @@ function giltzaRouter(ctx: Ctx, seg: string[]): Response | null {
         exists: true,
         managed: true,
         haReachable: true,
+        legacyHttpRequest: false,
         callbackSecretSet: true,
         automationSync: { status: "unchanged", automationId: "giltza_open_approvals", warning: false },
       });
