@@ -65,6 +65,9 @@ interface AccessInfo {
   requireApproval?: boolean;
   passkeyEnrolled?: boolean;
   passkeyCount?: number;
+  /** Enrolled credential ids (passkey mode only; additive — older servers
+   *  omit it, which the client treats as "no id is verifiably linked here"). */
+  passkeyCredentialIds?: string[];
   needsPassword?: boolean;
   hasGeo?: boolean;
   geoRestricted?: boolean;
@@ -88,39 +91,118 @@ const linkDone = ref(false);
 /** Whether THIS browser has linked its passkey (enrolled or confirmed with
  *  the already-linked passkey). Gates the door cards in passkey mode: a
  *  fresh browser on another device sees the link card, not the doors.
- *  Persisted per slug in localStorage; server-side every open still
- *  requires a real assertion — this flag is UX only. */
+ *  Persisted per slug in localStorage as the JSON list of credential ids
+ *  linked on THIS browser (same key as the legacy bare "1" flag); the
+ *  boolean is derived from that list intersecting the server-enrolled ids.
+ *  Server-side every open still requires a real assertion — this is UX only. */
 const passkeyLinkedHere = ref(false);
+let localPasskeyCredentialIds: string[] = [];
 
-function markPasskeyLinkedHere(): void {
-  passkeyLinkedHere.value = true;
+function passkeyStorageKey(): string {
+  return `giltza.passkey.${effectiveSlug}`;
+}
+
+/** Credential ids are base64url; ignore padding differences between the
+ *  browser encoding and the server-stored form when comparing/storing. */
+function normalizeCredentialId(id: string): string {
+  return id.replace(/=+$/, "");
+}
+
+function cleanCredentialIds(ids: unknown): string[] {
+  if (!Array.isArray(ids)) return [];
+  const cleaned = ids
+    .filter((v): v is string => typeof v === "string" && v.trim() !== "")
+    .map((v) => normalizeCredentialId(v.trim()));
+  return [...new Set(cleaned)];
+}
+
+/** Read the credential ids linked on this browser. The legacy bare "1"
+ *  (or any non-JSON-array value) is untrusted: clear it and treat this
+ *  browser as not linked, so the add-device/enroll card shows and the
+ *  passkey re-links once via its existing credential assertion. */
+function readLocalPasskeyCredentialIds(): string[] {
   try {
-    localStorage.setItem(`giltza.passkey.${effectiveSlug}`, "1");
+    const raw = localStorage.getItem(passkeyStorageKey());
+    if (!raw) return [];
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(raw);
+    } catch {
+      try { localStorage.removeItem(passkeyStorageKey()); } catch { /* nothing to clear */ }
+      return [];
+    }
+    if (!Array.isArray(parsed)) {
+      try { localStorage.removeItem(passkeyStorageKey()); } catch { /* nothing to clear */ }
+      return [];
+    }
+    return cleanCredentialIds(parsed);
+  } catch {
+    return [];
+  }
+}
+
+function persistLocalPasskeyCredentialIds(ids: string[]): void {
+  const cleaned = cleanCredentialIds(ids);
+  localPasskeyCredentialIds = cleaned;
+  try {
+    if (cleaned.length === 0) localStorage.removeItem(passkeyStorageKey());
+    else localStorage.setItem(passkeyStorageKey(), JSON.stringify(cleaned));
   } catch {
     /* storage unavailable: link state lasts for this page only */
   }
 }
 
+/** Record that THIS browser just enrolled/confirmed `credentialId` (from
+ *  the server registration response, or the rawId of the attestation/
+ *  assertion this browser just produced). Without a concrete id there is
+ *  nothing trustworthy to record, so the linked state is not set from
+ *  payload booleans alone. */
+function markPasskeyLinkedHere(credentialId?: string | null): void {
+  const id = typeof credentialId === "string" ? normalizeCredentialId(credentialId.trim()) : "";
+  if (!id) {
+    if (localPasskeyCredentialIds.length > 0) passkeyLinkedHere.value = true;
+    return;
+  }
+  const merged = cleanCredentialIds([...readLocalPasskeyCredentialIds(), ...localPasskeyCredentialIds, id]);
+  persistLocalPasskeyCredentialIds(merged);
+  passkeyLinkedHere.value = true;
+}
+
 function clearPasskeyLinkedHere(): void {
   passkeyLinkedHere.value = false;
+  localPasskeyCredentialIds = [];
   try {
-    localStorage.removeItem(`giltza.passkey.${effectiveSlug}`);
+    localStorage.removeItem(passkeyStorageKey());
   } catch {
     /* storage unavailable: nothing to clear */
   }
 }
 
-/** Reconcile the persisted passkey-linked flag against a fresh access
- *  payload: the flag only stays valid while the server still reports a
- *  passkey access with an enrolled credential. When the credential is gone
- *  (admin unlink/revoke) or passkey mode is off, forget the local link so
- *  the enroll/bind card comes back instead of dead doors; never resurrect
- *  a cleared flag from a payload. Runs on every successful access fetch
- *  (initial load, retry, silent refresh, post-link refetch). */
+/** Reconcile the persisted passkey-linked ids against a fresh access
+ *  payload: linked here only while requirePasskey holds AND at least one
+ *  locally stored credential id is still enrolled server-side (the
+ *  payload's `passkeyCredentialIds`). Intersect and persist the cleaned
+ *  list; clear storage when the intersection is empty (covers the old
+ *  clear-on-not-enrolled case: no enrolled ids => empty intersection).
+ *  Never set the flag from payload booleans alone — an enrolled-elsewhere
+ *  credential, a missing ids field (older server), or a stale/legacy
+ *  local value all fail closed to the enroll/add-device card. Runs on
+ *  every successful access fetch (initial load, retry, silent refresh,
+ *  post-link refetch). */
 function reconcilePasskeyLinkedHere(payload: AccessInfo): void {
-  const stillLinkedHere =
-    Boolean(payload.requirePasskey) && payload.passkeyEnrolled === true;
-  if (!stillLinkedHere && passkeyLinkedHere.value) clearPasskeyLinkedHere();
+  if (!payload.requirePasskey) {
+    clearPasskeyLinkedHere();
+    return;
+  }
+  const enrolledIds = new Set(cleanCredentialIds(payload.passkeyCredentialIds));
+  const localIds = cleanCredentialIds([...readLocalPasskeyCredentialIds(), ...localPasskeyCredentialIds]);
+  const intersection = localIds.filter((id) => enrolledIds.has(id));
+  if (intersection.length === 0) {
+    clearPasskeyLinkedHere();
+    return;
+  }
+  persistLocalPasskeyCredentialIds(intersection);
+  passkeyLinkedHere.value = true;
 }
 const linkError = ref("");
 const passwordInvalid = ref(false);
@@ -291,13 +373,15 @@ async function createPasskeyAttestation(): Promise<any> {
   }
 }
 
-async function postPasskeyRegistration(payload: Record<string, unknown>): Promise<void> {
+async function postPasskeyRegistration(payload: Record<string, unknown>): Promise<string | null> {
   const res = await fetch(apiUrl(`/api/giltza/guests/${encodeURIComponent(slug.value)}/webauthn/register`), {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload),
   });
   if (!res.ok) throw codedError(await res.text().catch(() => ""), `HTTP ${res.status}`, res.status);
+  const body = (await res.json().catch(() => null)) as { credentialId?: unknown } | null;
+  return typeof body?.credentialId === "string" && body.credentialId.trim() !== "" ? body.credentialId : null;
 }
 
 /** Linking-only tier (per-open verification off): the register endpoint
@@ -312,8 +396,11 @@ function passkeyLinkDeviceKeyPayload(): Record<string, unknown> {
 /** First enrollment (inside the 5-minute link window). */
 async function registerPasskey(): Promise<void> {
   const attestation = await createPasskeyAttestation();
-  await postPasskeyRegistration({ response: attestation, ...passkeyLinkDeviceKeyPayload() });
-  markPasskeyLinkedHere();
+  const credentialId =
+    (await postPasskeyRegistration({ response: attestation, ...passkeyLinkDeviceKeyPayload() })) ??
+    (typeof attestation?.id === "string" ? attestation.id : null) ??
+    (typeof attestation?.rawId === "string" ? attestation.rawId : null);
+  markPasskeyLinkedHere(credentialId);
 }
 
 /**
@@ -330,10 +417,13 @@ async function enrollAdditionalPasskey(): Promise<void> {
   const entityId = info.value?.entities?.[0]?.entity_id ?? "";
   if (!entityId) throw passkeyCodedError("passkey_invalid");
   const assertion = await authenticatePasskey(entityId);
+  let credentialId: string | null =
+    typeof assertion?.id === "string" ? assertion.id : typeof assertion?.rawId === "string" ? assertion.rawId : null;
   if (info.value?.requirePasskeyToOpen === false) {
-    await postPasskeyRegistration({ assertion, entity_id: entityId, deviceKey: deviceKey.value });
+    credentialId =
+      (await postPasskeyRegistration({ assertion, entity_id: entityId, deviceKey: deviceKey.value })) ?? credentialId;
   }
-  markPasskeyLinkedHere();
+  markPasskeyLinkedHere(credentialId);
 }
 
 /** Fresh assertion for one open (user verification required server-side). */
@@ -824,11 +914,11 @@ function onVisibilityChange(): void {
 onMounted(async () => {
   effectiveSlug = props.slug || slugFromLocation();
   deviceKey.value = getDeviceKey(effectiveSlug);
-  try {
-    passkeyLinkedHere.value = localStorage.getItem(`giltza.passkey.${effectiveSlug}`) === "1";
-  } catch {
-    passkeyLinkedHere.value = false;
-  }
+  // Legacy bare "1" (or any malformed value) is cleared by the reader and
+  // treated as not linked; the first access payload then reconciles the
+  // surviving ids against the server-enrolled list.
+  localPasskeyCredentialIds = readLocalPasskeyCredentialIds();
+  passkeyLinkedHere.value = localPasskeyCredentialIds.length > 0;
   try {
     installDismissed.value = localStorage.getItem(`giltza.pwa.dismissed.${effectiveSlug}`) === "1";
   } catch {
@@ -1400,7 +1490,13 @@ async function unlock(entityId: string): Promise<"confirmed" | "sent" | "pending
     if (info.value?.requirePasskey && info.value?.requirePasskeyToOpen !== false) {
       try {
         webauthnAssertion = await authenticatePasskey(entityId);
-        markPasskeyLinkedHere();
+        markPasskeyLinkedHere(
+          typeof webauthnAssertion?.id === "string"
+            ? webauthnAssertion.id
+            : typeof webauthnAssertion?.rawId === "string"
+              ? webauthnAssertion.rawId
+              : null,
+        );
       } catch (e) {
         const err = normalizePasskeyError(e);
         // The access no longer has any credential enrolled (admin revoked
@@ -1926,8 +2022,8 @@ async function retryGeoReading(): Promise<void> {
         <div class="guest-trust flex items-center gap-3 rounded-2xl border bg-card p-4 shadow-xs">
           <span class="trust-mark grid size-8 shrink-0 place-items-center rounded-full bg-secondary text-secondary-foreground"><Icon name="check" :size="14" /></span>
           <span class="grid text-sm"
-            ><strong>{{ info.deviceRegistered || linkDone ? t("g.paired") : t("g.pairing") }}</strong
-            ><small class="text-xs text-muted-foreground">{{ linkDone ? t("g.unlinked.done") : t("g.pairNote") }}</small></span
+            ><strong>{{ info.deviceRegistered || linkDone || passkeyLinkedHere ? t("g.paired") : t("g.pairing") }}</strong
+            ><small class="text-xs text-muted-foreground">{{ linkDone || passkeyLinkedHere ? t("g.unlinked.done") : t("g.pairNote") }}</small></span
           >
         </div>
         <div v-if="showInstallPrompt" class="guest-card guest-install grid gap-2 rounded-2xl border bg-card p-5 shadow-xs">

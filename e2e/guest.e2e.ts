@@ -254,6 +254,10 @@ test("fresh context: unbound approval guest shows the link card and no slider", 
   await expect(page.getByRole("slider")).toHaveCount(0);
 });
 
+const LOCAL_CRED_ID = "credLocal1";
+const ELSEWHERE_CRED_ID = "credElsewhere1";
+const NEW_CRED_ID = "credNew1";
+
 test("stale passkey flag (passkeyEnrolled=false): enroll card visible, no slider, flag cleared", async ({ page }) => {
   await page.addInitScript((slug) => {
     localStorage.setItem(`giltza.passkey.${slug}`, "1");
@@ -271,6 +275,7 @@ test("stale passkey flag (passkeyEnrolled=false): enroll card visible, no slider
           requirePasskeyToOpen: true,
           passkeyEnrolled: false,
           passkeyCount: 0,
+          passkeyCredentialIds: [],
         }),
       ),
     });
@@ -286,7 +291,76 @@ test("stale passkey flag (passkeyEnrolled=false): enroll card visible, no slider
     .toBeNull();
 });
 
-test("passkey linked here (enrolled + flag): doors visible, no enroll card, flag kept", async ({ page }) => {
+test("passkey linked here (local id enrolled server-side): doors visible, no enroll card, ids kept", async ({ page }) => {
+  await page.addInitScript(
+    (args) => {
+      localStorage.setItem(`giltza.passkey.${args.slug}`, JSON.stringify([args.credId]));
+    },
+    { slug: SLUG, credId: LOCAL_CRED_ID },
+  );
+  await mockAccess(page, async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify(
+        accessPayload({
+          linkable: true,
+          deviceRegistered: false,
+          requireApproval: true,
+          requirePasskey: true,
+          requirePasskeyToOpen: true,
+          passkeyEnrolled: true,
+          passkeyCount: 1,
+          passkeyCredentialIds: [LOCAL_CRED_ID],
+        }),
+      ),
+    });
+  });
+
+  await page.goto(`/guest/${SLUG}`);
+  await expect(page.getByText("Front door")).toBeVisible();
+  await expect(page.getByRole("button", { name: /Request access/ })).toBeVisible();
+  await expect(page.getByText("Create your passkey")).toHaveCount(0);
+  await expect(page.getByText("Link this device with your passkey")).toHaveCount(0);
+  // Footer agrees with the doors: linked here via passkey, not "pairing".
+  await expect(page.getByText("This device is linked")).toBeVisible();
+  await expect
+    .poll(() => page.evaluate((slug) => localStorage.getItem(`giltza.passkey.${slug}`), SLUG))
+    .toBe(JSON.stringify([LOCAL_CRED_ID]));
+});
+
+test("fresh browser, passkey enrolled elsewhere: add-device card, no slider", async ({ page }) => {
+  await mockAccess(page, async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify(
+        accessPayload({
+          linkable: true,
+          deviceRegistered: false,
+          requireApproval: true,
+          requirePasskey: true,
+          requirePasskeyToOpen: true,
+          passkeyEnrolled: true,
+          passkeyCount: 1,
+          passkeyCredentialIds: [ELSEWHERE_CRED_ID],
+        }),
+      ),
+    });
+  });
+
+  await page.goto(`/guest/${SLUG}`);
+  await expect(page.getByText("Link this device with your passkey")).toBeVisible();
+  await expect(page.getByRole("button", { name: /Link with my passkey/ })).toBeVisible();
+  await expect(page.getByRole("button", { name: /Request access/ })).toHaveCount(0);
+  await expect(page.locator(".slide-track")).toHaveCount(0);
+  await expect(page.getByRole("slider")).toHaveCount(0);
+  await expect
+    .poll(() => page.evaluate((slug) => localStorage.getItem(`giltza.passkey.${slug}`), SLUG))
+    .toBeNull();
+});
+
+test('legacy flag "1" with enrolled=true but no matching local id: add-device card, no slider, storage cleared', async ({ page }) => {
   await page.addInitScript((slug) => {
     localStorage.setItem(`giltza.passkey.${slug}`, "1");
   }, SLUG);
@@ -303,19 +377,175 @@ test("passkey linked here (enrolled + flag): doors visible, no enroll card, flag
           requirePasskeyToOpen: true,
           passkeyEnrolled: true,
           passkeyCount: 1,
+          passkeyCredentialIds: [ELSEWHERE_CRED_ID],
         }),
       ),
     });
   });
 
   await page.goto(`/guest/${SLUG}`);
-  await expect(page.getByText("Front door")).toBeVisible();
-  await expect(page.getByRole("button", { name: /Request access/ })).toBeVisible();
-  await expect(page.getByText("Create your passkey")).toHaveCount(0);
-  await expect(page.getByText("Link this device with your passkey")).toHaveCount(0);
+  await expect(page.getByText("Link this device with your passkey")).toBeVisible();
+  await expect(page.getByRole("button", { name: /Request access/ })).toHaveCount(0);
+  await expect(page.locator(".slide-track")).toHaveCount(0);
+  await expect(page.getByRole("slider")).toHaveCount(0);
   await expect
     .poll(() => page.evaluate((slug) => localStorage.getItem(`giltza.passkey.${slug}`), SLUG))
-    .toBe("1");
+    .toBeNull();
+});
+
+test("local credential id but server credential deleted (enrolled=false): enroll card, no slider, storage cleared", async ({ page }) => {
+  await page.addInitScript(
+    (args) => {
+      localStorage.setItem(`giltza.passkey.${args.slug}`, JSON.stringify([args.credId]));
+    },
+    { slug: SLUG, credId: LOCAL_CRED_ID },
+  );
+  await mockAccess(page, async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify(
+        accessPayload({
+          linkable: true,
+          deviceRegistered: false,
+          requireApproval: true,
+          requirePasskey: true,
+          requirePasskeyToOpen: true,
+          passkeyEnrolled: false,
+          passkeyCount: 0,
+          passkeyCredentialIds: [],
+        }),
+      ),
+    });
+  });
+
+  await page.goto(`/guest/${SLUG}`);
+  await expect(page.getByText("Create your passkey")).toBeVisible();
+  await expect(page.locator(".slide-track")).toHaveCount(0);
+  await expect(page.getByRole("slider")).toHaveCount(0);
+  await expect
+    .poll(() => page.evaluate((slug) => localStorage.getItem(`giltza.passkey.${slug}`), SLUG))
+    .toBeNull();
+});
+
+/** Minimal WebAuthn stub: credentials.create/get return a credential whose
+ *  toJSON id is the given credential id (the ceremonies then take the
+ *  server-returned credentialId, falling back to this id). */
+async function mockWebAuthn(page: Page, credId: string): Promise<void> {
+  await page.addInitScript((id) => {
+    (window as unknown as Record<string, unknown>).PublicKeyCredential = class {};
+    const cred = {
+      id,
+      type: "public-key",
+      rawId: id,
+      response: { clientDataJSON: "e30", attestationObject: "e30", authenticatorData: "e30", signature: "e30" },
+      toJSON() {
+        return {
+          id,
+          type: "public-key",
+          rawId: id,
+          response: { clientDataJSON: "e30", attestationObject: "e30", authenticatorData: "e30", signature: "e30" },
+        };
+      },
+      getClientExtensionResults: () => ({}),
+    };
+    Object.defineProperty(navigator, "credentials", {
+      configurable: true,
+      value: { create: async () => cred, get: async () => cred },
+    });
+  }, credId);
+}
+
+test("enrollment on this browser stores the new credential id and doors appear", async ({ page }) => {
+  let enrolled = false;
+  await mockWebAuthn(page, NEW_CRED_ID);
+  await mockAccess(page, async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify(
+        accessPayload({
+          linkable: true,
+          deviceRegistered: false,
+          requireApproval: true,
+          requirePasskey: true,
+          requirePasskeyToOpen: true,
+          passkeyEnrolled: enrolled,
+          passkeyCount: enrolled ? 1 : 0,
+          passkeyCredentialIds: enrolled ? [NEW_CRED_ID] : [],
+        }),
+      ),
+    });
+  });
+  await page.route("**/api/giltza/guests/*/webauthn/register-options", async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({ challenge: "Y2hhbGxlbmdl", rp: { id: "localhost" }, user: { id: "dXNlcg", name: "guest" }, excludeCredentials: [] }),
+    });
+  });
+  await page.route("**/api/giltza/guests/*/webauthn/register", async (route) => {
+    enrolled = true;
+    await route.fulfill({
+      status: 201,
+      contentType: "application/json",
+      body: JSON.stringify({ success: true, credentialId: NEW_CRED_ID }),
+    });
+  });
+
+  await page.goto(`/guest/${SLUG}`);
+  await expect(page.getByText("Create your passkey")).toBeVisible();
+  await page.getByRole("button", { name: /Create passkey on this device/ }).click();
+
+  await expect(page.getByText("Front door")).toBeVisible();
+  await expect(page.getByRole("button", { name: /Request access/ })).toBeVisible();
+  await expect(page.getByText("This device is linked")).toBeVisible();
+  await expect
+    .poll(() => page.evaluate((slug) => localStorage.getItem(`giltza.passkey.${slug}`), SLUG))
+    .toBe(JSON.stringify([NEW_CRED_ID]));
+});
+
+test("add-device link on this browser stores the asserted credential id and doors appear", async ({ page }) => {
+  await mockWebAuthn(page, ELSEWHERE_CRED_ID);
+  await mockAccess(page, async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify(
+        accessPayload({
+          linkable: true,
+          deviceRegistered: false,
+          requireApproval: true,
+          requirePasskey: true,
+          requirePasskeyToOpen: true,
+          passkeyEnrolled: true,
+          passkeyCount: 1,
+          passkeyCredentialIds: [ELSEWHERE_CRED_ID],
+        }),
+      ),
+    });
+  });
+  await page.route("**/api/giltza/guests/*/webauthn/authentication-options", async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        challenge: "Y2hhbGxlbmdl",
+        allowCredentials: [{ id: ELSEWHERE_CRED_ID, type: "public-key" }],
+      }),
+    });
+  });
+
+  await page.goto(`/guest/${SLUG}`);
+  await expect(page.getByText("Link this device with your passkey")).toBeVisible();
+  await page.getByRole("button", { name: /Link with my passkey/ }).click();
+
+  await expect(page.getByText("Front door")).toBeVisible();
+  await expect(page.getByRole("button", { name: /Request access/ })).toBeVisible();
+  await expect(page.getByText("This device is linked")).toBeVisible();
+  await expect
+    .poll(() => page.evaluate((slug) => localStorage.getItem(`giltza.passkey.${slug}`), SLUG))
+    .toBe(JSON.stringify([ELSEWHERE_CRED_ID]));
 });
 
 test("stale passkey flag with requirePasskey off: link card visible, no slider, flag cleared", async ({ page }) => {
