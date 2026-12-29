@@ -1,3 +1,10 @@
+## [2.39.1](https://github.com/mikelgmh/giltza/compare/v2.39.0...v2.39.1) (2026-12-29)
+
+
+### Bug Fixes
+
+* **web:** keep access modal open when automation sync fails ([a0dbc1e](https://github.com/mikelgmh/giltza/commit/a0dbc1e296166969090260dab0af9799f6e9ea9c))
+
 # [2.39.0](https://github.com/mikelgmh/giltza/compare/v2.38.0...v2.39.0) (2026-12-29)
 
 
