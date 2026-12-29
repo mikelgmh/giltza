@@ -1,3 +1,12 @@
+## [2.40.1](https://github.com/mikelgmh/giltza/compare/v2.40.0...v2.40.1) (2026-12-29)
+
+
+### Bug Fixes
+
+* **demo:** include body-tap URLs and OPEN semantics in demo notification captures ([eb60027](https://github.com/mikelgmh/giltza/commit/eb600271408af6100648d736d9753375ae5cc6a0))
+* **guest:** reconcile passkey-linked flag against access payload ([c23e55c](https://github.com/mikelgmh/giltza/commit/c23e55cbc191609df4318cb5bec2b13bd2fc58d0))
+* **notify:** open approval page on notification body tap (OPEN buttons on iOS-named targets) ([eb1ee95](https://github.com/mikelgmh/giltza/commit/eb1ee95c4168f80b8026bbdea9f0c2e3fdffab26))
+
 # [2.40.0](https://github.com/mikelgmh/giltza/compare/v2.39.2...v2.40.0) (2026-12-29)
 
 
