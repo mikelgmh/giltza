@@ -1,3 +1,12 @@
+## [2.39.2](https://github.com/mikelgmh/giltza/compare/v2.39.1...v2.39.2) (2026-12-29)
+
+
+### Bug Fixes
+
+* **api:** replace invalid http_request action with rest_command callbacks ([a740ffa](https://github.com/mikelgmh/giltza/commit/a740ffa78d3141d4c324eb1bd67f9720825a8b86))
+* **docs:** document separate automations-giltza.yaml include ([e35be68](https://github.com/mikelgmh/giltza/commit/e35be6825580c07f8741019dfaacac0db19af69e))
+* **web:** save manual approval YAML as a separate included file ([a81d418](https://github.com/mikelgmh/giltza/commit/a81d4185bea270499f8bf6972e75ed70afc12197))
+
 ## [2.39.1](https://github.com/mikelgmh/giltza/compare/v2.39.0...v2.39.1) (2026-12-29)
 
 
