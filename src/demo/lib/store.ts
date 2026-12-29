@@ -1,0 +1,778 @@
+// Demo data store: fixtures + persisted state in localStorage.
+// Everything here is fake demo data owned by the browser tab; the reset
+// button clears the giltza.demo.* keys and the next load reseeds.
+
+export const STORE_KEY = "giltza.demo.store.v1";
+export const ADMIN_KEY = "giltza.demo.admin";
+export const APP_VERSION = "2.35.1";
+export const HA_VERSION = "2026.12.0-DEMO";
+export const SEEDED_READ_TOKEN = "gz_DEMOtokenDEMOtokenDEMOtokenDEMOtokenDEMO123";
+
+export const ANA_SLUG = "ana-demo-00112233445566778899aabbccddeeff";
+export const NADIA_SLUG = "nadia-demo-55556666777788889999aaaabbbbcccc";
+
+export interface DemoEntity {
+  id: number;
+  name: string;
+  entity_id: string;
+  domain: string;
+  service: string;
+  payload: string | null;
+  state: string;
+  created_at: string;
+}
+
+export interface DemoGrant {
+  entityId: number;
+  maxUses: number | null;
+  uses: number;
+  resetPolicy: string | null;
+  usesResetAt: string | null;
+}
+
+export interface DemoSchedule {
+  mode: string;
+  startDate?: string | null;
+  startTime?: string | null;
+  endDate?: string | null;
+  endTime?: string | null;
+  days?: number[] | null;
+}
+
+export interface DemoGuest {
+  slug: string;
+  name: string;
+  relation: string;
+  expiresAt: string | null;
+  expiresLabel: string;
+  expiryPreset: string | null;
+  schedule: DemoSchedule | null;
+  active: number;
+  allowMultiDevice: number;
+  requirePasskey: boolean;
+  requirePasskeyToOpen: boolean;
+  password: string | null;
+  geoLat: number | null;
+  geoLng: number | null;
+  geoRadiusM: number | null;
+  linkIssuedAt: string;
+  createdAt: string;
+  updatedAt: string;
+  grants: DemoGrant[];
+  /** Seeded "already bound" demo device (Ana): any browser counts as the
+   *  registered device until an admin unlinks all bindings. */
+  demoSeededBound: boolean;
+}
+
+export interface DemoBoundDevice {
+  id: number;
+  guestSlug: string;
+  deviceKey: string;
+  label: string | null;
+  browser: string | null;
+  os: string | null;
+  ip: string | null;
+  userAgent: string | null;
+  createdAt: string;
+}
+
+export interface DemoActivity {
+  id: number;
+  createdAt: string;
+  guestSlug: string | null;
+  entityId: string;
+  success: boolean;
+  errorCode: string | null;
+  deviceLabel: string | null;
+  ip: string;
+}
+
+export interface DemoToken {
+  id: number;
+  name: string;
+  prefix: string;
+  scope: "read" | "write";
+  token: string;
+  expiresAt: string | null;
+  createdAt: string;
+  lastUsedAt: string | null;
+  revokedAt: string | null;
+  tokenEpoch: number;
+}
+
+export interface DemoIdempotency {
+  key: string;
+  fingerprint: string;
+  guestSlug: string;
+  entityId: string;
+  status: number;
+  body: string;
+  createdAt: number;
+}
+
+export interface DemoStore {
+  version: 1;
+  seededAt: string;
+  adminUsername: string;
+  adminPassword: string;
+  entities: DemoEntity[];
+  discoverPool: Array<{ entity_id: string; friendly_name: string; domain: string; service: string; state: string }>;
+  guests: DemoGuest[];
+  boundDevices: DemoBoundDevice[];
+  activity: DemoActivity[];
+  tokens: DemoToken[];
+  idempotency: DemoIdempotency[];
+  setup: {
+    haUrl: string;
+    haTokenSet: boolean;
+    externalUrl: string;
+    trustedProxies: string;
+    oidcEnabled: boolean;
+    oidcIssuerUrl: string;
+    oidcClientId: string;
+    oidcClientSecretSet: boolean;
+    oidcLinked: boolean;
+    oidcLinkedEmail: string;
+  };
+  cronLastRunAt: string;
+  nextTokenId: number;
+  nextBindId: number;
+  nextActivityId: number;
+}
+
+// ── date helpers (DB wall format "YYYY-MM-DD HH:MM:SS", local) ──
+
+const pad = (n: number) => String(n).padStart(2, "0");
+
+export function fmtDb(d: Date): string {
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+}
+
+export function fmtDay(d: Date): string {
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+
+export function parseDbLocal(value: string | null | undefined): Date | null {
+  if (!value) return null;
+  const d = new Date(value.includes("T") ? value : value.replace(" ", "T"));
+  return Number.isNaN(d.getTime()) ? null : d;
+}
+
+function atDays(base: Date, days: number, h = 12, mi = 0, s = 0): Date {
+  const d = new Date(base);
+  d.setDate(d.getDate() + days);
+  d.setHours(h, mi, s, 0);
+  return d;
+}
+
+function mulberry32(seed: number) {
+  return () => {
+    seed |= 0;
+    seed = (seed + 0x6d2b79f5) | 0;
+    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+// ── seed ──
+
+function seedStore(): DemoStore {
+  const now = new Date();
+  const seededAt = now.toISOString();
+  const today = fmtDay(now);
+  const tomorrow = fmtDay(atDays(now, 1));
+
+  const entities: DemoEntity[] = [
+    { id: 1, name: "Puerta principal DEMO", entity_id: "lock.front_door", domain: "lock", service: "unlock", payload: null, state: "locked", created_at: fmtDb(atDays(now, -30)) },
+    { id: 2, name: "Persiana garaje DEMO", entity_id: "cover.garage_door", domain: "cover", service: "open_cover", payload: null, state: "closed", created_at: fmtDb(atDays(now, -30)) },
+    { id: 3, name: "Botón timbre DEMO", entity_id: "button.doorbell", domain: "button", service: "press", payload: null, state: "on", created_at: fmtDb(atDays(now, -30)) },
+  ];
+
+  const baseGuest = {
+    relation: "Visita",
+    allowMultiDevice: 0,
+    requirePasskey: false,
+    requirePasskeyToOpen: false,
+    password: null,
+    geoLat: null,
+    geoLng: null,
+    geoRadiusM: null,
+    demoSeededBound: false,
+  };
+
+  const guests: DemoGuest[] = [
+    {
+      ...baseGuest,
+      slug: ANA_SLUG,
+      name: "Ana DEMO",
+      expiresAt: null,
+      expiresLabel: "Permanente",
+      expiryPreset: "permanent",
+      schedule: null,
+      active: 1,
+      linkIssuedAt: fmtDb(atDays(now, -21, 10, 15)),
+      createdAt: fmtDb(atDays(now, -21, 10, 15)),
+      updatedAt: fmtDb(atDays(now, -21, 10, 15)),
+      grants: [
+        { entityId: 1, maxUses: null, uses: 0, resetPolicy: null, usesResetAt: null },
+        { entityId: 2, maxUses: null, uses: 0, resetPolicy: null, usesResetAt: null },
+      ],
+      demoSeededBound: true,
+    },
+    {
+      ...baseGuest,
+      slug: "luis-demo-11112222333344445555666677778888",
+      name: "Luis DEMO",
+      expiresAt: `${tomorrow} 18:00:00`,
+      expiresLabel: "Personalizado",
+      expiryPreset: "custom",
+      schedule: { mode: "once", startDate: tomorrow, startTime: "09:00", endDate: tomorrow, endTime: "18:00", days: [] },
+      active: 1,
+      linkIssuedAt: fmtDb(atDays(now, -2, 9, 0)),
+      createdAt: fmtDb(atDays(now, -2, 9, 0)),
+      updatedAt: fmtDb(atDays(now, -2, 9, 0)),
+      grants: [{ entityId: 1, maxUses: null, uses: 0, resetPolicy: null, usesResetAt: null }],
+    },
+    {
+      ...baseGuest,
+      slug: "marta-demo-22223333444455556666777788889999",
+      name: "Marta DEMO",
+      expiresAt: fmtDb(atDays(now, -1, 20, 0)),
+      expiresLabel: "En 7 días",
+      expiryPreset: "7d",
+      schedule: null,
+      active: 1,
+      linkIssuedAt: fmtDb(atDays(now, -8, 11, 30)),
+      createdAt: fmtDb(atDays(now, -8, 11, 30)),
+      updatedAt: fmtDb(atDays(now, -8, 11, 30)),
+      grants: [{ entityId: 1, maxUses: null, uses: 0, resetPolicy: null, usesResetAt: null }],
+    },
+    {
+      ...baseGuest,
+      slug: "bruno-demo-3333444455556666777788889999aaaa",
+      name: "Bruno DEMO",
+      expiresAt: null,
+      expiresLabel: "Permanente",
+      expiryPreset: "permanent",
+      schedule: null,
+      active: 0,
+      linkIssuedAt: fmtDb(atDays(now, -14, 16, 45)),
+      createdAt: fmtDb(atDays(now, -14, 16, 45)),
+      updatedAt: fmtDb(atDays(now, -14, 16, 45)),
+      grants: [{ entityId: 1, maxUses: null, uses: 0, resetPolicy: null, usesResetAt: null }],
+    },
+    {
+      ...baseGuest,
+      slug: "sofia-demo-444455556666777788889999aaaabbbb",
+      name: "Sofía DEMO",
+      expiresAt: null,
+      expiresLabel: "Permanente",
+      expiryPreset: "permanent",
+      schedule: null,
+      active: 1,
+      geoLat: 40.4168,
+      geoLng: -3.7038,
+      geoRadiusM: 150,
+      linkIssuedAt: fmtDb(atDays(now, -10, 13, 20)),
+      createdAt: fmtDb(atDays(now, -10, 13, 20)),
+      updatedAt: fmtDb(atDays(now, -10, 13, 20)),
+      grants: [{ entityId: 1, maxUses: null, uses: 0, resetPolicy: null, usesResetAt: null }],
+    },
+    {
+      ...baseGuest,
+      slug: NADIA_SLUG,
+      name: "Nadia DEMO",
+      expiresAt: null,
+      expiresLabel: "Permanente",
+      expiryPreset: "permanent",
+      schedule: null,
+      active: 1,
+      allowMultiDevice: 1,
+      password: "DemoVisita1!",
+      linkIssuedAt: fmtDb(atDays(now, -4, 15, 5)),
+      createdAt: fmtDb(atDays(now, -4, 15, 5)),
+      updatedAt: fmtDb(atDays(now, -4, 15, 5)),
+      grants: [{ entityId: 1, maxUses: 3, uses: 1, resetPolicy: "daily", usesResetAt: today }],
+    },
+  ];
+
+  const boundDevices: DemoBoundDevice[] = [
+    {
+      id: 1,
+      guestSlug: ANA_SLUG,
+      deviceKey: "demo-seeded-ana-device-key",
+      label: "Móvil DEMO",
+      browser: "Chrome",
+      os: "Android",
+      ip: "203.0.113.10",
+      userAgent: "Mozilla/5.0 (Linux; Android 13; SM-S918B) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Mobile Safari/537.36",
+      createdAt: fmtDb(atDays(now, -20, 10, 16)),
+    },
+  ];
+
+  // ── activity seed: 5 contract rows + 230 generated + 2 today = 237 ──
+  const rand = mulberry32(0x61dead);
+  const ips: Record<string, string> = {
+    [ANA_SLUG]: "203.0.113.10",
+    "luis-demo-11112222333344445555666677778888": "203.0.113.21",
+    "marta-demo-22223333444455556666777788889999": "203.0.113.30",
+    "bruno-demo-3333444455556666777788889999aaaa": "203.0.113.35",
+    "sofia-demo-444455556666777788889999aaaabbbb": "203.0.113.44",
+    [NADIA_SLUG]: "203.0.113.51",
+  };
+  const failCodes = ["outside_area", "outside_schedule", "device_not_registered", "entity_not_granted", "guest_inactive", "gps_inaccurate", "ha_error"];
+  type Row = Omit<DemoActivity, "id">;
+  const rows: Row[] = [
+    { createdAt: fmtDb(atDays(now, 0, 9, 12)), guestSlug: ANA_SLUG, entityId: "cover.garage_door", success: true, errorCode: "ok_verified", deviceLabel: "Móvil DEMO", ip: ips[ANA_SLUG]! },
+    { createdAt: fmtDb(atDays(now, 0, 11, 3)), guestSlug: NADIA_SLUG, entityId: "lock.front_door", success: true, errorCode: "ok_verified", deviceLabel: null, ip: ips[NADIA_SLUG]! },
+    { createdAt: fmtDb(atDays(now, -20, 10, 15)), guestSlug: ANA_SLUG, entityId: "lock.front_door", success: true, errorCode: "ok_verified", deviceLabel: "Móvil DEMO", ip: ips[ANA_SLUG]! },
+    { createdAt: fmtDb(atDays(now, -9, 18, 40)), guestSlug: guests[4]!.slug, entityId: "lock.front_door", success: false, errorCode: "outside_area", deviceLabel: null, ip: ips[guests[4]!.slug]! },
+    { createdAt: fmtDb(atDays(now, -6, 8, 5)), guestSlug: guests[1]!.slug, entityId: "lock.front_door", success: false, errorCode: "outside_schedule", deviceLabel: null, ip: ips[guests[1]!.slug]! },
+    { createdAt: fmtDb(atDays(now, -5, 12, 0)), guestSlug: null, entityId: "button.doorbell", success: true, errorCode: "ok_unverified", deviceLabel: null, ip: "127.0.0.1" },
+    { createdAt: fmtDb(atDays(now, -3, 23, 59)), guestSlug: guests[2]!.slug, entityId: "lock.front_door", success: false, errorCode: "guest_expired", deviceLabel: null, ip: ips[guests[2]!.slug]! },
+  ];
+  const entityByGuest: Record<string, string[]> = {
+    [ANA_SLUG]: ["lock.front_door", "cover.garage_door"],
+    [NADIA_SLUG]: ["lock.front_door"],
+  };
+  for (let i = 0; i < 230; i++) {
+    const dayOffset = -1 - Math.floor(rand() * 29); // yesterday..29d ago (never today)
+    const d = atDays(now, dayOffset, Math.floor(rand() * 24), Math.floor(rand() * 60), Math.floor(rand() * 60));
+    if (rand() < 0.06) {
+      rows.push({ createdAt: fmtDb(d), guestSlug: null, entityId: "button.doorbell", success: true, errorCode: "ok_unverified", deviceLabel: null, ip: "127.0.0.1" });
+      continue;
+    }
+    const guest = guests[Math.floor(rand() * guests.length)]!;
+    const pool = entityByGuest[guest.slug] ?? ["lock.front_door"];
+    const entityId = pool[Math.floor(rand() * pool.length)]!;
+    const ok = rand() < 0.78;
+    rows.push({
+      createdAt: fmtDb(d),
+      guestSlug: guest.slug,
+      entityId,
+      success: ok,
+      errorCode: ok ? (rand() < 0.8 ? "ok_verified" : "ok_unverified") : failCodes[Math.floor(rand() * failCodes.length)]!,
+      deviceLabel: guest.slug === ANA_SLUG ? "Móvil DEMO" : null,
+      ip: ips[guest.slug] ?? "203.0.113.99",
+    });
+  }
+  rows.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+  const activity: DemoActivity[] = rows.map((r, i) => ({ ...r, id: i + 1 }));
+
+  return {
+    version: 1,
+    seededAt,
+    adminUsername: "demo-admin",
+    adminPassword: "DemoAdmin1!",
+    entities,
+    discoverPool: [
+      { entity_id: "lock.back_door", friendly_name: "Puerta trasera DEMO", domain: "lock", service: "unlock", state: "locked" },
+      { entity_id: "cover.patio_awning", friendly_name: "Toldo patio DEMO", domain: "cover", service: "open_cover", state: "closed" },
+      { entity_id: "switch.garden_light", friendly_name: "Luz jardín DEMO", domain: "switch", service: "turn_on", state: "off" },
+    ],
+    guests,
+    boundDevices,
+    activity,
+    tokens: [
+      {
+        id: 1,
+        name: "DEMO solo lectura",
+        prefix: SEEDED_READ_TOKEN.slice(0, 12),
+        scope: "read",
+        token: SEEDED_READ_TOKEN,
+        expiresAt: fmtDb(atDays(now, 90)),
+        createdAt: fmtDb(atDays(now, -30)),
+        lastUsedAt: null,
+        revokedAt: null,
+        tokenEpoch: 0,
+      },
+    ],
+    idempotency: [],
+    setup: {
+      haUrl: "https://ha-demo.invalid",
+      haTokenSet: true,
+      externalUrl: "",
+      trustedProxies: "",
+      oidcEnabled: false,
+      oidcIssuerUrl: "",
+      oidcClientId: "",
+      oidcClientSecretSet: false,
+      oidcLinked: false,
+      oidcLinkedEmail: "",
+    },
+    cronLastRunAt: seededAt,
+    nextTokenId: 2,
+    nextBindId: 2,
+    nextActivityId: activity.length + 1,
+  };
+}
+
+// ── persistence ──
+
+let cache: DemoStore | null = null;
+
+export function loadStore(): DemoStore {
+  if (cache) return cache;
+  try {
+    const raw = localStorage.getItem(STORE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as DemoStore;
+      if (parsed && parsed.version === 1 && Array.isArray(parsed.guests)) {
+        cache = parsed;
+        return cache;
+      }
+    }
+  } catch {
+    /* fall through to seed */
+  }
+  cache = seedStore();
+  saveStore(cache);
+  return cache;
+}
+
+export function saveStore(store: DemoStore = loadStore()): void {
+  cache = store;
+  try {
+    localStorage.setItem(STORE_KEY, JSON.stringify(store));
+  } catch {
+    /* storage unavailable: demo keeps working in-memory for this page */
+  }
+}
+
+export function isDemoAdmin(): boolean {
+  try {
+    return localStorage.getItem(ADMIN_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+export function setDemoAdmin(on: boolean): void {
+  try {
+    if (on) localStorage.setItem(ADMIN_KEY, "1");
+    else localStorage.removeItem(ADMIN_KEY);
+  } catch {
+    /* ignore */
+  }
+}
+
+// ── derivations (mirror src/db/guests.ts semantics) ──
+
+export function guestHasGeo(g: DemoGuest): boolean {
+  return g.geoLat !== null && g.geoLng !== null && g.geoRadiusM !== null;
+}
+
+function mondayStr(d: Date = new Date()): string {
+  const c = new Date(d);
+  c.setDate(c.getDate() - ((c.getDay() + 6) % 7));
+  return fmtDay(c);
+}
+
+export function effectiveUses(grant: DemoGrant, now: Date = new Date()): number {
+  if (!grant.resetPolicy || grant.resetPolicy === "none") return grant.uses;
+  if (!grant.usesResetAt) return 0;
+  if (grant.resetPolicy === "daily") return grant.usesResetAt < fmtDay(now) ? 0 : grant.uses;
+  if (grant.resetPolicy === "weekly") return grant.usesResetAt < mondayStr(now) ? 0 : grant.uses;
+  return grant.uses;
+}
+
+export function grantRemaining(grant: DemoGrant, now: Date = new Date()): number | null {
+  if (grant.maxUses === null) return null;
+  return Math.max(0, grant.maxUses - effectiveUses(grant, now));
+}
+
+function timeToMinutes(value: string | null | undefined): number | null {
+  if (!value) return null;
+  const m = /^(\d{1,2}):(\d{2})/.exec(value);
+  return m ? Number(m[1]) * 60 + Number(m[2]) : null;
+}
+
+function inTimeWindow(startMin: number | null, endMin: number | null, nowMin: number): boolean {
+  if (startMin === null || endMin === null) return false;
+  if (endMin >= startMin) return nowMin >= startMin && nowMin <= endMin;
+  return nowMin >= startMin || nowMin <= endMin;
+}
+
+export function deriveGuestAccessStatus(g: DemoGuest, now: Date = new Date()): string {
+  if (g.expiresAt) {
+    const exp = parseDbLocal(g.expiresAt);
+    if (!exp || now > exp) return "caducado";
+  }
+  if (!g.active) return "revocado";
+  const s = g.schedule;
+  if (!s) return "vigente";
+  const nowMin = now.getHours() * 60 + now.getMinutes();
+  switch (s.mode) {
+    case "once": {
+      if (!s.startDate || !s.startTime) return "fuera_de_horario";
+      const start = parseDbLocal(`${s.startDate}T${s.startTime}:00`);
+      const end = parseDbLocal(`${s.endDate ?? s.startDate}T${s.endTime ?? "23:59"}:59`);
+      if (!start || !end) return "fuera_de_horario";
+      if (now < start) return "programado";
+      if (now > end) return "fuera_de_horario";
+      return "vigente";
+    }
+    case "daily":
+      return inTimeWindow(timeToMinutes(s.startTime), timeToMinutes(s.endTime), nowMin) ? "vigente" : "fuera_de_horario";
+    case "weekdays": {
+      const day = now.getDay();
+      if (day < 1 || day > 5) return "fuera_de_horario";
+      return inTimeWindow(timeToMinutes(s.startTime), timeToMinutes(s.endTime), nowMin) ? "vigente" : "fuera_de_horario";
+    }
+    case "custom": {
+      if (!Array.isArray(s.days) || s.days.length === 0) return "fuera_de_horario";
+      const mondayBased = (now.getDay() + 6) % 7;
+      if (!s.days.includes(mondayBased)) return "fuera_de_horario";
+      return inTimeWindow(timeToMinutes(s.startTime), timeToMinutes(s.endTime), nowMin) ? "vigente" : "fuera_de_horario";
+    }
+    default:
+      return "fuera_de_horario";
+  }
+}
+
+export function isGuestValid(g: DemoGuest, now: Date = new Date()): boolean {
+  if (!g.active) return false;
+  if (g.expiresAt) {
+    const exp = parseDbLocal(g.expiresAt);
+    if (!exp || now > exp) return false;
+  }
+  return deriveGuestAccessStatus(g, now) === "vigente";
+}
+
+// ── payload builders ──
+
+export function guestRow(g: DemoGuest) {
+  return {
+    slug: g.slug,
+    name: g.name,
+    relation: g.relation,
+    expiresAt: g.expiresAt,
+    expiresLabel: g.expiresLabel,
+    expiryPreset: g.expiryPreset,
+    schedule: g.schedule,
+    active: g.active,
+    allowMultiDevice: g.allowMultiDevice,
+    requirePasskey: g.requirePasskey,
+    requirePasskeyToOpen: g.requirePasskeyToOpen,
+    hasPassword: g.password !== null,
+    geoLat: g.geoLat,
+    geoLng: g.geoLng,
+    geoRadiusM: g.geoRadiusM,
+    hasGeo: guestHasGeo(g),
+    linkIssuedAt: g.linkIssuedAt,
+    createdAt: g.createdAt,
+    updatedAt: g.updatedAt,
+  };
+}
+
+export function guestEntitiesInfo(store: DemoStore, g: DemoGuest) {
+  const now = new Date();
+  return g.grants
+    .map((grant) => {
+      const e = store.entities.find((x) => x.id === grant.entityId);
+      if (!e) return null;
+      return {
+        id: e.id,
+        name: e.name,
+        entityId: e.entity_id,
+        domain: e.domain,
+        service: e.service,
+        maxUses: grant.maxUses,
+        uses: effectiveUses(grant, now),
+        remaining: grantRemaining(grant, now),
+        resetPolicy: grant.resetPolicy,
+      };
+    })
+    .filter(Boolean);
+}
+
+export function guestBinds(store: DemoStore, slug: string): DemoBoundDevice[] {
+  return store.boundDevices.filter((b) => b.guestSlug === slug).sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+}
+
+export function isDeviceBound(store: DemoStore, g: DemoGuest, deviceKey: string): boolean {
+  if (deviceKey && guestBinds(store, g.slug).some((b) => b.deviceKey === deviceKey)) return true;
+  return g.demoSeededBound && guestBinds(store, g.slug).length > 0;
+}
+
+export function guestMeta(store: DemoStore, g: DemoGuest, view: "full" | "read" = "full") {
+  const row = guestRow(g);
+  const full = {
+    ...row,
+    valid: isGuestValid(g),
+    accessStatus: deriveGuestAccessStatus(g),
+    deviceCount: guestBinds(store, g.slug).length,
+    entities: guestEntitiesInfo(store, g),
+  };
+  if (view === "read") {
+    const { slug: _s, geoLat: _la, geoLng: _lo, ...rest } = full;
+    return rest;
+  }
+  return full;
+}
+
+export function accessPayload(store: DemoStore, g: DemoGuest, deviceKey: string) {
+  const now = new Date();
+  const binds = guestBinds(store, g.slug);
+  const deviceRegistered = isDeviceBound(store, g, deviceKey);
+  const allowMulti = g.allowMultiDevice === 1;
+  const hasPassword = g.password !== null;
+  const hasGeo = guestHasGeo(g);
+  return {
+    guestName: g.name,
+    createdAt: g.createdAt,
+    entities: g.grants
+      .map((grant) => {
+        const e = store.entities.find((x) => x.id === grant.entityId);
+        if (!e) return null;
+        return {
+          name: e.name,
+          entity_id: e.entity_id,
+          domain: e.domain,
+          service: e.service,
+          state: deviceRegistered ? e.state : "unknown",
+          maxUses: grant.maxUses,
+          uses: effectiveUses(grant, now),
+          remaining: grantRemaining(grant, now),
+          resetPolicy: grant.resetPolicy,
+        };
+      })
+      .filter(Boolean),
+    expiresAt: g.expiresAt,
+    expiresLabel: g.expiresLabel,
+    expiryPreset: g.expiryPreset,
+    schedule: g.schedule,
+    valid: isGuestValid(g, now),
+    accessStatus: deriveGuestAccessStatus(g, now),
+    active: g.active === 1,
+    allowMultiDevice: allowMulti,
+    hasPassword,
+    needsPassword: binds.length > 0 && allowMulti && hasPassword,
+    requirePasskey: false,
+    requirePasskeyToOpen: false,
+    passkeyEnrolled: false,
+    passkeyCount: 0,
+    linkable: binds.length === 0 ? true : allowMulti,
+    bindExpired: false,
+    bindDeadlineAt: fmtDb(new Date(Date.now() + 30 * 86_400_000)),
+    hasGeo,
+    geoRestricted: hasGeo,
+    geoRadiusM: g.geoRadiusM,
+    deviceRegistered,
+  };
+}
+
+export function devicesWithState(store: DemoStore) {
+  return store.entities.map((e) => ({
+    ...e,
+    guestCount: store.guests.filter((g) => g.grants.some((gr) => gr.entityId === e.id)).length,
+  }));
+}
+
+export function statusPayload(store: DemoStore) {
+  const now = new Date();
+  const today = fmtDay(now);
+  const cronAge = 5000;
+  return {
+    haConnected: true,
+    haVersion: HA_VERSION,
+    appVersion: APP_VERSION,
+    externalUrl: null,
+    counts: {
+      guests: store.guests.length,
+      activeGuests: store.guests.filter((g) => isGuestValid(g, now)).length,
+      devices: store.entities.length,
+      todayAccesses: store.activity.filter((a) => a.createdAt.startsWith(today)).length,
+    },
+    ready: true,
+    readiness: {
+      ready: true,
+      db: true,
+      ha: true,
+      cron: { lastRunAt: store.cronLastRunAt, ageMs: cronAge, staleAfterMs: 180_000, ok: true },
+    },
+  };
+}
+
+export function healthPayload() {
+  return {
+    ok: true,
+    app: "giltza",
+    version: APP_VERSION,
+    externalUrl: null,
+    checks: { externalUrlConfigured: false, https: false },
+  };
+}
+
+// ── activity ──
+
+export interface ActivityRow {
+  id: number;
+  createdAt: string;
+  guestSlug: string | null;
+  guestName: string | null;
+  entityId: string;
+  doorName: string;
+  success: boolean;
+  errorCode: string | null;
+  deviceLabel: string | null;
+  ip: string;
+  label: string;
+}
+
+export function buildActivityRows(
+  store: DemoStore,
+  filters: { guestSlug: string | null; entityId: string | null; success: boolean | null; from: string | null; to: string | null; lang: "es" | "en" },
+): ActivityRow[] {
+  const names = new Map(store.guests.map((g) => [g.slug, g.name]));
+  const doors = new Map(store.entities.map((e) => [e.entity_id, e.name]));
+  const okWord = filters.lang === "en" ? "Successful opening" : "Apertura correcta";
+  const failWord = filters.lang === "en" ? "Failed attempt" : "Intento fallido";
+  return store.activity
+    .filter((a) => {
+      if (filters.guestSlug && a.guestSlug !== filters.guestSlug) return false;
+      if (filters.entityId && a.entityId !== filters.entityId) return false;
+      if (filters.success !== null && a.success !== filters.success) return false;
+      if (filters.from && a.createdAt < filters.from) return false;
+      if (filters.to && a.createdAt > filters.to) return false;
+      return true;
+    })
+    .sort((x, y) => y.createdAt.localeCompare(x.createdAt) || y.id - x.id)
+    .map((a) => {
+      const guestName = a.guestSlug ? (names.get(a.guestSlug) ?? null) : null;
+      const doorName = doors.get(a.entityId) ?? a.entityId;
+      let label = `${a.success ? okWord : failWord} · ${doorName} · ${guestName ?? "—"}`;
+      if (a.errorCode) label += ` · ${a.errorCode}`;
+      if (a.deviceLabel) label += ` · ${a.deviceLabel}`;
+      return {
+        id: a.id,
+        createdAt: a.createdAt,
+        guestSlug: a.guestSlug,
+        guestName,
+        entityId: a.entityId,
+        doorName,
+        success: a.success,
+        errorCode: a.errorCode,
+        deviceLabel: a.deviceLabel,
+        ip: a.ip,
+        label,
+      };
+    });
+}
+
+export function appendActivity(
+  store: DemoStore,
+  row: Omit<DemoActivity, "id" | "createdAt"> & { createdAt?: string },
+): void {
+  store.activity.push({
+    id: store.nextActivityId++,
+    createdAt: row.createdAt ?? fmtDb(new Date()),
+    guestSlug: row.guestSlug,
+    entityId: row.entityId,
+    success: row.success,
+    errorCode: row.errorCode,
+    deviceLabel: row.deviceLabel,
+    ip: row.ip,
+  });
+}
