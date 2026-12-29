@@ -22,6 +22,7 @@ import { computeGuestExpiry, type ExpiryPreset } from "@/shared/giltza";
 import { isStrongGuestPassword } from "@/shared/guest-password";
 import { isValidGeo } from "@/shared/geo";
 import { getEffectiveConfig } from "@/shared/setup";
+import { parseNotifyTargetString } from "@/shared/ha-client";
 import { isWebAuthnExternalUrlUsable } from "@/shared/webauthn";
 
 /**
@@ -139,6 +140,15 @@ export async function createGuestFromBody(body: any): Promise<CoreResult<any>> {
     }
   }
 
+  const requireApproval = body?.requireApproval === true;
+  let approvalNotifyService: string | null = null;
+  if (requireApproval && body?.approvalNotifyService !== undefined && body?.approvalNotifyService !== null && String(body.approvalNotifyService).trim() !== "") {
+    const target = parseNotifyTargetString(body.approvalNotifyService);
+    if (!target) {
+      return fail("approvalNotifyService must look like domain/service (e.g. notify/mobile_app_my_phone)", "invalid_body");
+    }
+    approvalNotifyService = `${target.domain}/${target.service}`;
+  }
   const requirePasskey = body?.requirePasskey === true;
   // Per-open verification defaults ON with the master switch; an explicit
   // `requirePasskeyToOpen: false` demotes the passkey to linking-only proof
@@ -223,6 +233,8 @@ export async function createGuestFromBody(body: any): Promise<CoreResult<any>> {
     allowMultiDevice,
     requirePasskey,
     requirePasskeyToOpen,
+    requireApproval,
+    approvalNotifyService,
     passwordHash,
     geoLat,
     geoLng,

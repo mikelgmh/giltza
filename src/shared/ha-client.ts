@@ -260,14 +260,27 @@ export async function callHaAction(
  * throws: any failure/timeout is reported as `false` so callers can simply
  * ignore it — a broken notification must never affect opening a door.
  */
+export interface NotifyAction {
+  action: string;
+  title: string;
+}
+
+export interface NotifyPayload {
+  title: string;
+  message: string;
+  /** HA Companion actionable-notification data (tag/actions); mobile_app only. */
+  data?: { tag?: string; actions?: NotifyAction[] };
+}
+
 export async function notifyHaService(
   url: string,
   token: string,
   domain: string,
   service: string,
-  data: { title: string; message: string },
+  payload: NotifyPayload,
   timeoutMs: number = NOTIFY_TIMEOUT_MS,
 ): Promise<boolean> {
+  const data = payload;
   if (!url) return false;
   try {
     const res = await fetch(`${url}/api/services/${domain}/${service}`, {
@@ -283,6 +296,79 @@ export async function notifyHaService(
   } catch {
     return false;
   }
+}
+
+export interface HaServiceInfo {
+  domain: string;
+  service: string;
+}
+
+/** GET /api/services: every service HA exposes (domain + service names). */
+export async function fetchHaServices(
+  url: string,
+  token: string,
+  timeoutMs: number = HA_TIMEOUTS.configMs,
+): Promise<HaServiceInfo[] | null> {
+  if (!url) return null;
+  try {
+    const res = await fetch(`${url}/api/services`, {
+      headers: { Authorization: `Bearer ${token}` },
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+    if (!res.ok) return null;
+    const raw = (await res.json()) as Array<{ domain?: unknown; services?: Record<string, unknown> }>;
+    if (!Array.isArray(raw)) return null;
+    const out: HaServiceInfo[] = [];
+    for (const entry of raw) {
+      const domain = typeof entry?.domain === "string" ? entry.domain : "";
+      if (!domain || !entry?.services || typeof entry.services !== "object") continue;
+      for (const service of Object.keys(entry.services)) {
+        if (service) out.push({ domain, service });
+      }
+    }
+    return out;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Approval-mode notify targets: HA `notify` services, mobile_app targets
+ * first (only they can render actionable-notification buttons), then the
+ * rest alphabetically. persistent_notification is always offered as the
+ * fallback option even when HA does not list it.
+ */
+export function listNotifyTargets(services: HaServiceInfo[] | null): Array<HaServiceInfo & { mobileApp: boolean }> {
+  const notify = (services ?? []).filter((s) => s.domain === "notify");
+  const seen = new Set<string>();
+  const out: Array<HaServiceInfo & { mobileApp: boolean }> = [];
+  for (const s of notify) {
+    const key = `${s.domain}/${s.service}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push({ ...s, mobileApp: s.service.startsWith("mobile_app_") });
+  }
+  out.sort((a, b) => {
+    if (a.mobileApp !== b.mobileApp) return a.mobileApp ? -1 : 1;
+    return a.service.localeCompare(b.service);
+  });
+  if (!seen.has("notify/persistent_notification")) {
+    out.push({ domain: "notify", service: "persistent_notification", mobileApp: false });
+  }
+  return out;
+}
+
+/** Parse a stored "domain/service" notify target; null when malformed. */
+export function parseNotifyTargetString(value: unknown): HaServiceInfo | null {
+  if (typeof value !== "string") return null;
+  const m = /^([a-z0-9_]+)\/([a-z0-9_]+)$/i.exec(value.trim());
+  if (!m) return null;
+  return { domain: m[1]!.toLowerCase(), service: m[2]!.toLowerCase() };
+}
+
+/** Only mobile_app notify services can render actionable buttons. */
+export function isMobileAppNotifyTarget(target: { domain: string; service: string }): boolean {
+  return target.domain === "notify" && target.service.startsWith("mobile_app_");
 }
 
 /**

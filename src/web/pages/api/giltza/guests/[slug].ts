@@ -22,6 +22,7 @@ import { isStrongGuestPassword } from "@/shared/guest-password";
 import { isValidGeo } from "@/shared/geo";
 import { getEffectiveConfig } from "@/shared/setup";
 import { isWebAuthnExternalUrlUsable } from "@/shared/webauthn";
+import { parseNotifyTargetString } from "@/shared/ha-client";
 
 const PRESETS: ExpiryPreset[] = ["24h", "today22", "7d", "permanent", "custom"];
 
@@ -82,9 +83,11 @@ export const PUT: APIRoute = async ({ request, cookies, params, clientAddress })
   const hasMulti = body?.allowMultiDevice !== undefined;
   const hasPasskey = body?.requirePasskey !== undefined;
   const hasPasskeyToOpen = body?.requirePasskeyToOpen !== undefined;
+  const hasApproval = body?.requireApproval !== undefined;
+  const hasApprovalNotify = body?.approvalNotifyService !== undefined;
   const hasPassword = body?.password !== undefined;
   const hasGeo = body?.geoLat !== undefined || body?.geoLng !== undefined || body?.geoRadiusM !== undefined;
-  if (!hasName && !hasRelation && !hasPreset && !hasSchedule && !hasEntityIds && !hasEntityLimits && !hasEntityResets && !hasActive && !hasMulti && !hasPasskey && !hasPasskeyToOpen && !hasPassword && !hasGeo) {
+  if (!hasName && !hasRelation && !hasPreset && !hasSchedule && !hasEntityIds && !hasEntityLimits && !hasEntityResets && !hasActive && !hasMulti && !hasPasskey && !hasPasskeyToOpen && !hasPassword && !hasGeo && !hasApproval && !hasApprovalNotify) {
     return json({ error: "Nothing to update", code: "invalid_body" }, 400);
   }
 
@@ -270,6 +273,29 @@ export const PUT: APIRoute = async ({ request, cookies, params, clientAddress })
   }
   if (hasPasskey || hasPasskeyToOpen) {
     (patch as any).requirePasskeyToOpen = effectivePasskeyToOpen;
+  }
+  // Approval mode: turning it off clears the stored notify choice; a
+  // chosen service must look like domain/service. When only the service
+  // is sent, the stored flag decides (service cleared when flag is off).
+  const effectiveApproval =
+    typeof body?.requireApproval === "boolean" ? body.requireApproval : Boolean(existing.requireApproval);
+  if (hasApproval) {
+    if (typeof body.requireApproval !== "boolean") {
+      return json({ error: "requireApproval must be boolean", code: "invalid_body" }, 400);
+    }
+    (patch as any).requireApproval = body.requireApproval;
+    if (!body.requireApproval) (patch as any).approvalNotifyService = null;
+  }
+  if (hasApprovalNotify) {
+    if (body.approvalNotifyService === null || (typeof body.approvalNotifyService === "string" && body.approvalNotifyService.trim() === "")) {
+      (patch as any).approvalNotifyService = null;
+    } else {
+      const target = parseNotifyTargetString(body.approvalNotifyService);
+      if (!target) {
+        return json({ error: "approvalNotifyService must look like domain/service (e.g. notify/mobile_app_my_phone)", code: "invalid_body" }, 400);
+      }
+      (patch as any).approvalNotifyService = effectiveApproval ? `${target.domain}/${target.service}` : null;
+    }
   }
   if (hasPassword && !effectivePasskey) {
     const pw = typeof body.password === "string" ? body.password : "";

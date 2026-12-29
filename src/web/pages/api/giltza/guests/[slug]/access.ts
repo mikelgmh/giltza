@@ -122,6 +122,7 @@ export const GET: APIRoute = async ({ params, request, clientAddress }) => {
     needsPassword,
     requirePasskey,
     requirePasskeyToOpen: requirePasskey && Boolean((guest as any).requirePasskeyToOpen),
+    requireApproval: Boolean((guest as any).requireApproval),
     passkeyEnrolled: credentialCount > 0,
     passkeyCount: credentialCount,
     linkable: requirePasskey

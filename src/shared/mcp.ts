@@ -163,6 +163,8 @@ function registerTools(server: McpServer, scope: ApiTokenScope): void {
         allowMultiDevice: z.boolean().optional(),
         requirePasskey: z.boolean().optional().describe("When true, passkeys gate enrollment/linking instead of device keys/passwords (needs an https public URL)"),
         requirePasskeyToOpen: z.boolean().optional().describe("Only with requirePasskey: false = passkey only gates linking, openings use the bound device key (default true = every opening needs an assertion)"),
+        requireApproval: z.boolean().optional().describe("Approval mode: guest taps create a pending request an admin must approve/deny within 5 minutes instead of opening directly"),
+        approvalNotifyService: z.string().optional().describe("Only with requireApproval: HA notify target as domain/service for actionable approve/deny notifications (e.g. notify/mobile_app_my_phone); omit for the global/default target"),
         password: z.string().optional().describe("Required (strong) when allowMultiDevice is true"),
         geoLat: z.number().optional(),
         geoLng: z.number().optional(),

@@ -25,6 +25,8 @@ export interface OpenRequest {
   id: number;
   guestSlug: string;
   entityId: string;
+  /** Internal only (hash of the polling token); never exposed publicly. */
+  pollTokenHash: string;
   deviceLabel: string | null;
   ip: string | null;
   geoLat: number | null;
@@ -100,6 +102,7 @@ function rowToOpenRequest(row: any): OpenRequest {
     id: Number(row.id),
     guestSlug: row.guestSlug ?? row.guest_slug,
     entityId: row.entityId ?? row.entity_id,
+    pollTokenHash: row.pollTokenHash ?? row.poll_token_hash ?? "",
     deviceLabel: row.deviceLabel ?? row.device_label ?? null,
     ip: row.ip ?? null,
     geoLat: toNumOrNull(row.geoLat ?? row.geo_lat),

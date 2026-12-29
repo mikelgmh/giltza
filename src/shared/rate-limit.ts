@@ -133,6 +133,8 @@ export const deviceBindRateLimiter: RateLimiter = registerRateLimiter("device-bi
 export const guestPasswordRateLimiter: RateLimiter = registerRateLimiter("guest-password-ip", createRateLimiter(10, 10 * 60_000));
 export const guestPasswordGlobalRateLimiter: RateLimiter = registerRateLimiter("guest-password-global", createRateLimiter(10, 10 * 60_000));
 export const openRateLimiter: RateLimiter = registerRateLimiter("open", createRateLimiter(5, 60_000));
+/** Approval-request polling (guest waits up to 5 min polling every ~3 s). */
+export const openRequestPollRateLimiter: RateLimiter = registerRateLimiter("open-request-poll", createRateLimiter(120, 60_000));
 
 /**
  * T16: Bearer-token auth brake for `/api/v1/*` and `/mcp` (both go through

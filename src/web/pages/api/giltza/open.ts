@@ -2,10 +2,6 @@ import type { APIRoute } from "astro";
 import {
   getGuestBySlug,
   getGuestEntities,
-  getGuestEntityGrant,
-  isGrantExhausted,
-  consumeGuestEntityUse,
-  getAllEntities,
   isDeviceRegistered,
   getDeviceLabel,
   isGuestAccessValid,
@@ -22,18 +18,12 @@ import {
 import { verifyAuthentication, WebAuthnError } from "@/shared/webauthn";
 import {
   validateOpenBody,
-  resolveHaConfig,
-  callHaAction,
-  haActionCode,
-  fetchHaStates,
-  expectedStateAfter,
-  verifyHaAction,
-  VERIFY_TIMEOUTS,
   openRateLimiter,
   ensureTrustedProxies,
   getClientIp,
   json,
 } from "@/shared/giltza";
+import { actuateGuestOpen } from "@/shared/open-execution";
 import { notifyOpenResult } from "@/shared/admin-notify";
 import {
   PayloadTooLargeError,
@@ -165,6 +155,14 @@ export const POST: APIRoute = async ({ request, clientAddress }) => {
       return fail(403, "Access not valid", "outside_schedule");
     }
 
+    // Approval mode: a direct open must NEVER actuate — the guest has to
+    // create a pending request instead (POST /api/giltza/open-requests),
+    // which an admin approves or denies. Enforced server-side so an old
+    // cached client (or a hand-made call) cannot bypass the approval.
+    if ((guest as any).requireApproval) {
+      return fail(409, "This access requires administrator approval", "approval_required");
+    }
+
     const grants = await getGuestEntities(slug);
     const grant = grants.find((g) => g.entityId === entity_id);
     if (!grant) {
@@ -239,120 +237,11 @@ export const POST: APIRoute = async ({ request, clientAddress }) => {
       }
     }
 
-    const entities = await getAllEntities();
-    const entity = entities.find((e) => e.entity_id === entity_id);
-    if (!entity) {
-      return fail(404, "Entity not found", "not_found");
-    }
-
-    const { url, token } = await resolveHaConfig();
-    if (!token) {
-      try {
-        await logGuestAccess({ guestSlug: slug, entityId: entity_id, success: false, ip, errorCode: "ha_token_missing", deviceLabel });
-      } catch {}
-      // B08: relevant failure (no effective HA token) — notify, best effort.
-      // (No HA call is possible without a token; this resolves to false.)
-      await notifyOpenResult({ slug, entityId: entity_id, success: false, code: "ha_token_missing", deviceLabel });
-      return json({ error: "HA token is not set", code: "ha_token_missing" }, 500);
-    }
-    // Re-check the counter right before acting. Under the B11 lock this pair
-    // of checks is race-free in-process; across processes the atomic
-    // consume below remains the last line of defence.
-    const fresh = await getGuestEntityGrant(slug, entity.id);
-    if (!fresh) {
-      return fail(403, "Entity not granted to this guest", "entity_not_granted");
-    }
-    if (isGrantExhausted(fresh)) {
-      return fail(403, "Entity usage limit reached", "entity_exhausted");
-    }
-
-    // B05: capture the prior state ONLY when this domain/service has a
-    // reliable expected post-state (momentary domains skip the fetch). Best
-    // effort under a short cap — a slow states endpoint degrades the
-    // verification below, it never blocks or delays the actuation itself.
-    const expected = expectedStateAfter(entity.domain, entity.service);
-    let priorState: string | null = null;
-    if (expected) {
-      const pre = await fetchHaStates(url, token, VERIFY_TIMEOUTS.priorFetchMs);
-      priorState = pre?.find((s) => s.entity_id === entity_id)?.state ?? null;
-    }
-
-    // B10: stored payload (JSON text, validated at save) merges into the
-    // service body under entity_id. Unparseable stored values degrade to
-    // no payload — opening never fails because of payload contents.
-    let serviceData: Record<string, unknown> | null = null;
-    if (typeof (entity as any).payload === "string" && (entity as any).payload) {
-      try {
-        const parsedPayload = JSON.parse((entity as any).payload);
-        if (parsedPayload && typeof parsedPayload === "object" && !Array.isArray(parsedPayload)) {
-          serviceData = parsedPayload;
-        }
-      } catch {}
-    }
-
-    // Exactly ONE actuation. Verification afterwards only reads state.
-    const result = await callHaAction(url, token, entity_id, entity.domain, entity.service, undefined, serviceData);
-
-    let verified = false;
-    if (result.success) {
-      verified = (
-        await verifyHaAction(url, token, entity_id, entity.domain, entity.service, priorState)
-      ).verified;
-    }
-
-    try {
-      // B01+B06+B05 audit code: fine ha_* on failure; on success the row keeps
-      // registering as before (success flag) plus ok_verified /
-      // ok_unverified so Activity/B03 can tell the two apart.
-      await logGuestAccess({
-        guestSlug: slug,
-        entityId: entity_id,
-        success: result.success,
-        ip,
-        errorCode: result.success ? (verified ? "ok_verified" : "ok_unverified") : haActionCode(result),
-        deviceLabel,
-      });
-    } catch {}
-    // B08: notify the admin about this attempt (success carries the B05
-    // verification result; failures notify only for relevant codes). Awaited
-    // but fully swallowed inside the helper (3s cap) — it can only delay the
-    // response, never block or invalidate the opening, which already happened.
-    await notifyOpenResult({
-      slug,
-      entityId: entity_id,
-      success: result.success,
-      code: result.success ? (verified ? "ok_verified" : "ok_unverified") : haActionCode(result),
-      verified,
-      deviceLabel,
-    });
-    if (result.success) {
-      try {
-        // Atomic conditional consume (unchanged): even across processes a
-        // lost race leaves the counter capped instead of overshooting. The
-        // door already opened, so report success and warn server-side. In
-        // the single-process add-on the B11 lock above already prevents the
-        // concurrent twin from actuating at all.
-        const consumed = await consumeGuestEntityUse(slug, entity.id);
-        if (consumed !== "ok") {
-          console.warn(
-            `llave open: use not counted (${consumed}) for ${slug} / ${entity_id} — limit reached concurrently`,
-          );
-        }
-      } catch {}
-    }
-
-    if (!result.success) {
-      // B06: fine code + HA excerpt stay server-side only (audit log above +
-      // this trace). The guest gets a generic message and generic code — no
-      // HTTP status, no HA response body, nothing about tokens/entities.
-      const fineCode = haActionCode(result);
-      console.error(`llave open failed [${fineCode}]: ${entity.domain}/${entity.service} ${entity_id}: ${result.error}`);
-      return json({ success: false, error: "Home Assistant could not complete the action", code: "ha_error" }, 500);
-    }
-    // B05 response contract: `verified` (boolean) + `verification`
-    // ("verified" | "accepted_unverified"). Accepted-but-unverified is still
-    // a 200 — HA took the action; we just could not observe the new state.
-    return json({ ...result, verified, verification: verified ? "verified" : "accepted_unverified" }, 200);
+    // Actuation + verification + audit + notify + atomic consume live in
+    // the shared execution path (also used for approved requests) so both
+    // entry points behave exactly once and identically from here on.
+    const acted = await actuateGuestOpen({ slug, entityId: entity_id, ip, deviceLabel });
+    return json(acted.body, acted.status);
   };
 
   // T18: idempotency wrapper INSIDE the per guest+entity lock, so concurrent

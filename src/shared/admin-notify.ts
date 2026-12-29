@@ -1,6 +1,12 @@
 import { getConfig, setConfig, listGuests } from "@/db";
 import { resolveHaConfig } from "./giltza";
-import { notifyHaService, NOTIFY_TIMEOUT_MS } from "./ha-client";
+import {
+  notifyHaService,
+  NOTIFY_TIMEOUT_MS,
+  parseNotifyTargetString,
+  isMobileAppNotifyTarget,
+  type NotifyPayload,
+} from "./ha-client";
 
 /**
  * B08: admin notifications via HA, reusing the EFFECTIVE credentials
@@ -122,6 +128,87 @@ export async function notifyOpenResult(info: OpenNotifyInfo): Promise<boolean> {
       `${info.entityId} · ${info.code}${who} · enlace ${info.slug}`,
       `open-fail:${info.slug}:${info.entityId}:${info.code}`,
     );
+  } catch {
+    return false;
+  }
+}
+
+/** HA Companion action ids for approval requests (see DOCS.md automation). */
+export const APPROVAL_ACTION_APPROVE = "giltza_approve_open";
+export const APPROVAL_ACTION_DENY = "giltza_deny_open";
+
+export interface ApprovalNotifyInfo {
+  requestId: number;
+  slug: string;
+  guestName?: string | null;
+  entityId: string;
+  deviceLabel?: string | null;
+  /** Per-access chosen "domain/service"; null = global config / default. */
+  serviceOverride?: string | null;
+  /** Absolute console deep link base (external URL or request origin). */
+  consoleUrl?: string | null;
+}
+
+/**
+ * Pure payload builder for an approval-request notification: mobile_app
+ * targets get actionable buttons (tag = request id, approve/deny actions);
+ * other targets (e.g. persistent_notification) get title/message only, plus
+ * a console deep link when one is known — they cannot render buttons.
+ */
+export function buildApprovalNotifyPayload(
+  info: ApprovalNotifyInfo,
+  target: { domain: string; service: string },
+): NotifyPayload {
+  const who = info.guestName ? `${info.guestName} (${info.slug})` : info.slug;
+  const device = info.deviceLabel ? ` · ${info.deviceLabel}` : "";
+  const mobile = isMobileAppNotifyTarget(target);
+  let message = `${info.entityId} · solicitud #${info.requestId}${device} · ${who}`;
+  if (!mobile && info.consoleUrl) {
+    const base = info.consoleUrl.replace(/\/+$/, "");
+    message += ` · Aprobar en la consola: ${base}/#seguridad (solicitud #${info.requestId})`;
+  }
+  const payload: NotifyPayload = {
+    title: "Giltza: solicitud de apertura",
+    message,
+  };
+  if (mobile) {
+    payload.data = {
+      tag: String(info.requestId),
+      actions: [
+        { action: APPROVAL_ACTION_APPROVE, title: "Approve" },
+        { action: APPROVAL_ACTION_DENY, title: "Deny" },
+      ],
+    };
+  }
+  return payload;
+}
+
+async function resolveApprovalNotifyTarget(
+  serviceOverride?: string | null,
+): Promise<{ domain: string; service: string }> {
+  const chosen = parseNotifyTargetString(serviceOverride);
+  if (chosen) return chosen;
+  return resolveNotifyTarget();
+}
+
+/**
+ * Notify a new approval request. Target resolution: per-access chosen
+ * service, else the global notify_domain/notify_service config, else the
+ * persistent_notification default. Deduped per request id (distinct
+ * requests never suppress each other). Never throws.
+ */
+export async function notifyApprovalRequest(info: ApprovalNotifyInfo): Promise<boolean> {
+  try {
+    const dedupeKey = `open-request:${info.requestId}`;
+    const now = Date.now();
+    const last = recentByKey.get(dedupeKey);
+    if (last !== undefined && now - last < NOTIFY_DEDUPE_WINDOW_MS) return false;
+    recentByKey.set(dedupeKey, now);
+    const { url, token } = await resolveHaConfig();
+    if (!url || !token) return false;
+    const target = await resolveApprovalNotifyTarget(info.serviceOverride);
+    const payload = buildApprovalNotifyPayload(info, target);
+    return await notifyHaService(url, token, target.domain, target.service, payload, NOTIFY_TIMEOUT_MS);
   } catch {
     return false;
   }

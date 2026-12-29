@@ -1,0 +1,234 @@
+import type { APIRoute } from "astro";
+import {
+  getGuestBySlug,
+  getGuestEntities,
+  isDeviceRegistered,
+  getDeviceLabel,
+  isGuestAccessValid,
+  logGuestAccess,
+  getGuestCredentialByCredentialId,
+  touchGuestCredential,
+  createOpenRequest,
+  getPendingOpenRequest,
+  listPendingOpenRequests,
+  generatePollToken,
+  hashPollToken,
+} from "@/db";
+import { verifyAuthentication, WebAuthnError } from "@/shared/webauthn";
+import {
+  validateOpenBody,
+  openRateLimiter,
+  ensureTrustedProxies,
+  getClientIp,
+  json,
+} from "@/shared/giltza";
+import { notifyOpenResult, notifyApprovalRequest } from "@/shared/admin-notify";
+import { getEffectiveConfig } from "@/shared/setup";
+import { isFromHa, getAdminUserId } from "@/shared/admin-auth";
+import { toOpenRequestPublic } from "@/shared/open-request-service";
+import {
+  PayloadTooLargeError,
+  payloadTooLargeResponse,
+  readJsonBodyLimited,
+} from "@/shared/body-limit";
+
+/**
+ * Approval-mode guest surface:
+ * - POST: create a pending open request (public, guest credential = slug +
+ *   device/passkey exactly like /open, same validations and rate limiter,
+ *   but NEVER actuates HA). One pending request per guest+entity: a repeat
+ *   tap returns the existing request (202, `deduped: true`, no new token —
+ *   polling tokens exist only as hashes once issued).
+ * - GET (admin session): pending requests for the console fallback list.
+ */
+export const POST: APIRoute = async ({ request, clientAddress }) => {
+  await ensureTrustedProxies();
+  const ip = getClientIp(request, clientAddress);
+
+  const limited = openRateLimiter.check(ip);
+  if (!limited.allowed) {
+    return json(
+      { error: "Too many attempts", code: "rate_limited", retryAfter: limited.retryAfter },
+      429,
+    );
+  }
+
+  let body: unknown;
+  try {
+    body = await readJsonBodyLimited(request);
+  } catch (e) {
+    if (e instanceof PayloadTooLargeError) return payloadTooLargeResponse();
+    return json({ error: "Invalid JSON body", code: "invalid_body" }, 400);
+  }
+
+  const parsed = validateOpenBody(body);
+  if (!parsed.ok) {
+    return json({ error: parsed.error, code: "invalid_body" }, 400);
+  }
+  const { slug, deviceKey, entity_id, lat, lng, accuracy, webauthn } = parsed.value;
+
+  let deviceLabel: string | null = null;
+  try {
+    deviceLabel = await getDeviceLabel(slug, deviceKey);
+  } catch {}
+
+  const fail = async (status: number, error: string, code: string) => {
+    try {
+      await logGuestAccess({ guestSlug: slug, entityId: entity_id, success: false, ip, errorCode: code, deviceLabel });
+    } catch {}
+    await notifyOpenResult({ slug, entityId: entity_id, success: false, code, deviceLabel });
+    return json({ error, code }, status);
+  };
+
+  const guest = await getGuestBySlug(slug);
+  if (!guest) {
+    return fail(404, "Guest not found", "guest_not_found");
+  }
+  if (!guest.requireApproval) {
+    return json(
+      { error: "This access does not require administrator approval", code: "approval_not_required" },
+      400,
+    );
+  }
+  if (!guest.active) {
+    return fail(403, "Access not valid", "guest_inactive");
+  }
+  if (!isGuestAccessValid(guest, new Date())) {
+    const raw = guest.expiresAt ?? null;
+    const exp = raw ? new Date(raw.includes("T") ? raw : raw.replace(" ", "T")) : null;
+    if (exp && !Number.isNaN(exp.getTime()) && new Date() > exp) {
+      return fail(403, "Access not valid", "guest_expired");
+    }
+    return fail(403, "Access not valid", "outside_schedule");
+  }
+
+  const grants = await getGuestEntities(slug);
+  const grant = grants.find((g) => g.entityId === entity_id);
+  if (!grant) {
+    return fail(403, "Entity not granted to this guest", "entity_not_granted");
+  }
+  if (grant.remaining !== null && grant.remaining <= 0) {
+    return fail(403, "Entity usage limit reached", "entity_exhausted");
+  }
+
+  const verifyPasskeyAtOpen = guest.requirePasskey && guest.requirePasskeyToOpen;
+  if (!verifyPasskeyAtOpen && !(await isDeviceRegistered(slug, deviceKey))) {
+    return fail(403, "Device not registered", "device_not_registered");
+  }
+
+  // Geofencing at REQUEST time (same codes as /open).
+  if (guest.hasGeo) {
+    const cLat = Number(guest.geoLat);
+    const cLng = Number(guest.geoLng);
+    const radius = Number(guest.geoRadiusM);
+    if (lat === undefined || lat === null || lng === undefined || lng === null) {
+      return fail(403, "Location required", "outside_area");
+    }
+    const { isWithinGeo, isAccuracySufficient } = await import("@/shared/geo");
+    if (!isAccuracySufficient(radius, accuracy ?? null)) {
+      return fail(403, "Location accuracy too low", "gps_inaccurate");
+    }
+    const ok = isWithinGeo({ lat: cLat, lng: cLng }, { lat, lng }, radius);
+    if (!ok) {
+      return fail(403, "Outside allowed area", "outside_area");
+    }
+  }
+
+  // Dedupe BEFORE the passkey gate: a repeat tap returns the live pending
+  // request instead of duplicating it (and without consuming a fresh
+  // single-use passkey assertion for nothing).
+  const existing = await getPendingOpenRequest(slug, entity_id);
+  if (existing) {
+    return json(
+      {
+        id: existing.id,
+        status: "pending",
+        expiresAt: existing.expiresAt,
+        deduped: true,
+      },
+      202,
+    );
+  }
+
+  // Passkey gate (per-open tier): a valid assertion proves REQUEST-time
+  // authorization; approval later executes without re-verifying it.
+  if (verifyPasskeyAtOpen) {
+    if (!webauthn) {
+      return fail(403, "Passkey required", "passkey_required");
+    }
+    const credentialId = typeof webauthn.id === "string" ? webauthn.id : "";
+    const credential = credentialId ? await getGuestCredentialByCredentialId(credentialId) : null;
+    if (!credential || credential.guestSlug !== slug) {
+      return fail(403, "Passkey invalid", "passkey_invalid");
+    }
+    try {
+      const { newCounter } = await verifyAuthentication({
+        slug,
+        entityId: entity_id,
+        response: webauthn,
+        credential,
+      });
+      await touchGuestCredential(credential.credentialId, newCounter);
+    } catch (e) {
+      return fail(403, "Passkey invalid", e instanceof WebAuthnError ? e.code : "passkey_invalid");
+    }
+  }
+
+  const pollingToken = generatePollToken();
+  const created = await createOpenRequest({
+    guestSlug: slug,
+    entityId: entity_id,
+    pollTokenHash: hashPollToken(pollingToken),
+    deviceLabel,
+    ip,
+    geoLat: lat ?? null,
+    geoLng: lng ?? null,
+    geoAccuracy: accuracy ?? null,
+    notifyService: guest.approvalNotifyService,
+  });
+
+  // Best-effort admin notification (actionable on mobile_app targets);
+  // a notification failure never breaks request creation.
+  let consoleUrl: string | null = null;
+  try {
+    const external = (await getEffectiveConfig()).externalUrl;
+    consoleUrl = external && external.trim() !== "" ? external.trim() : new URL(request.url).origin;
+  } catch {
+    try {
+      consoleUrl = new URL(request.url).origin;
+    } catch {}
+  }
+  await notifyApprovalRequest({
+    requestId: created.id,
+    slug,
+    guestName: guest.name,
+    entityId: entity_id,
+    deviceLabel,
+    serviceOverride: guest.approvalNotifyService,
+    consoleUrl,
+  }).catch(() => false);
+
+  return json(
+    {
+      id: created.id,
+      status: "pending",
+      pollingToken,
+      expiresAt: created.expiresAt,
+    },
+    202,
+  );
+};
+
+export const GET: APIRoute = async ({ request, cookies, clientAddress }) => {
+  if (!(await isFromHa(request, clientAddress)) && !(await getAdminUserId(request, cookies, clientAddress))) {
+    return json({ error: "Forbidden", code: "forbidden" }, 403);
+  }
+  const pending = await listPendingOpenRequests();
+  const requests = await Promise.all(
+    pending.map(async (r) => {
+      const guest = await getGuestBySlug(r.guestSlug).catch(() => null);
+      return { ...toOpenRequestPublic(r), guestName: guest?.name ?? null };
+    }),
+  );
+  return json({ requests });
+};
