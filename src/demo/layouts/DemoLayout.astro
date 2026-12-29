@@ -1,5 +1,6 @@
 ---
 import "../../web/styles/giltza.css";
+import { DEMO_BANNER_COPY, isDemoBannerLang } from "../lib/banner-i18n";
 
 // Demo layout (static): mirrors the production head but with /giltza
 // prefixed assets, a visible DEMO banner, and the mock fetch interceptor
@@ -16,34 +17,10 @@ const {
 const basePath = (import.meta.env.BASE_URL || "/giltza").replace(/\/+$/, "");
 const baseUrl = `${basePath}/`;
 const manifest = manifestHref ?? `${baseUrl}demo.webmanifest`;
-const copy = {
-  es: {
-    title: "Giltza — accesos para tu casa (DEMO)",
-    description: "Demo estática de Giltza: datos ficticios y API simulada en el navegador.",
-    banner: "DEMO — datos ficticios · la API está simulada en tu navegador, no se guarda nada en un servidor",
-    reset: "Reset demo data",
-    creds: "Usuario demo: demo-admin · Contraseña demo: DemoAdmin1!",
-    ana: "Puerta invitada: Ana DEMO",
-    nadia: "Puerta invitada: Nadia DEMO",
-  },
-  en: {
-    title: "Giltza — guest access for your home (DEMO)",
-    description: "Static Giltza demo: fictional data and a browser-simulated API.",
-    banner: "DEMO — fictional data · the API is simulated in your browser, nothing is stored on a server",
-    reset: "Reset demo data",
-    creds: "Demo user: demo-admin · Demo password: DemoAdmin1!",
-    ana: "Guest pass: Ana DEMO",
-    nadia: "Guest pass: Nadia DEMO",
-  },
-}[lang] ?? {
-  title: "Giltza — accesos para tu casa (DEMO)",
-  description: "Demo estática de Giltza: datos ficticios y API simulada en el navegador.",
-  banner: "DEMO — datos ficticios · la API está simulada en tu navegador, no se guarda nada en un servidor",
-  reset: "Reset demo data",
-  creds: "Usuario demo: demo-admin · Contraseña demo: DemoAdmin1!",
-  ana: "Puerta invitada: Ana DEMO",
-  nadia: "Puerta invitada: Nadia DEMO",
-};
+// Prerender fallback copy (no-JS): the `lang` prop, else Spanish. The
+// client-side banner script (banner-i18n.ts) re-resolves the locale like
+// the app i18n and swaps these strings once JavaScript runs.
+const copy = DEMO_BANNER_COPY[isDemoBannerLang(lang) ? lang : "es"];
 ---
 
 <!doctype html>
@@ -66,6 +43,10 @@ const copy = {
     <script>
       import { installDemoMock } from "../lib/mock";
       installDemoMock();
+    </script>
+    <script>
+      import { installDemoBannerI18n } from "../lib/banner-i18n";
+      installDemoBannerI18n();
     </script>
     {prefillLoginCredentials && (
       <script>
@@ -92,19 +73,19 @@ const copy = {
     </script>
   </head>
   <body>
-    <a href="#main-content" class="skip-link" lang="es">Saltar al contenido principal</a>
+    <a id="giltza-demo-skip" href="#main-content" class="skip-link" lang="es">{copy.skip}</a>
     <div
       id="giltza-demo-banner"
       class="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-amber-300 bg-amber-100 px-4 py-2 text-xs font-medium text-amber-900 dark:border-amber-700 dark:bg-amber-950 dark:text-amber-200"
       role="note"
     >
       <span class="rounded bg-amber-100 px-1.5 py-0.5 font-bold tracking-wide text-amber-900 ring-1 ring-amber-600">DEMO</span>
-      <span lang="es">{copy.banner}</span>
-      {showCredentials && <span class="font-semibold" lang="es">{copy.creds}</span>}
+      <span id="giltza-demo-banner-text" lang="es">{copy.banner}</span>
+      {showCredentials && <span id="giltza-demo-creds" class="font-semibold" lang="es">{copy.creds}</span>}
       <span class="ms-auto inline-flex flex-wrap items-center gap-x-3 gap-y-1">
-        <a class="underline" lang="es" href="/giltza/guest/ana-demo-00112233445566778899aabbccddeeff/">{copy.ana}</a>
-        <a class="underline" lang="es" href="/giltza/guest/nadia-demo-55556666777788889999aaaabbbbcccc/">{copy.nadia}</a>
-        <button id="giltza-demo-reset" type="button" class="rounded border border-current px-2 py-0.5 font-semibold">{copy.reset}</button>
+        <a id="giltza-demo-ana" class="underline" lang="es" href="/giltza/guest/ana-demo-00112233445566778899aabbccddeeff/">{copy.ana}</a>
+        <a id="giltza-demo-nadia" class="underline" lang="es" href="/giltza/guest/nadia-demo-55556666777788889999aaaabbbbcccc/">{copy.nadia}</a>
+        <button id="giltza-demo-reset" type="button" lang="es" class="rounded border border-current px-2 py-0.5 font-semibold">{copy.reset}</button>
       </span>
     </div>
     <div id="main-content" tabindex="-1">
