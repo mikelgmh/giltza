@@ -222,6 +222,131 @@ test("taken guest shows no link button", async ({ page }) => {
   await expect(page.getByRole("button", { name: /link this device/i })).toHaveCount(0);
 });
 
+// ── Unlinked-browser gate (stale passkey flag) ──────────────────────────────
+// Regression: the localStorage passkey-linked flag was read on mount and
+// never reconciled against the server payload, so a browser whose passkey
+// credential was deleted/unlinked server-side (passkeyEnrolled=false) still
+// rendered the door sliders via passkeyLinkedHere — next to the enroll card.
+
+test("fresh context: unbound approval guest shows the link card and no slider", async ({ page }) => {
+  await mockAccess(page, async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify(
+        accessPayload({
+          linkable: true,
+          deviceRegistered: false,
+          requireApproval: true,
+          requirePasskey: false,
+          passkeyEnrolled: false,
+          passkeyCount: 0,
+        }),
+      ),
+    });
+  });
+
+  await page.goto(`/guest/${SLUG}`);
+  await expect(page.getByText("Device not linked")).toBeVisible();
+  await expect(page.getByRole("button", { name: /link this device/i })).toBeVisible();
+  await expect(page.getByRole("button", { name: /Request access/ })).toHaveCount(0);
+  await expect(page.locator(".slide-track")).toHaveCount(0);
+  await expect(page.getByRole("slider")).toHaveCount(0);
+});
+
+test("stale passkey flag (passkeyEnrolled=false): enroll card visible, no slider, flag cleared", async ({ page }) => {
+  await page.addInitScript((slug) => {
+    localStorage.setItem(`giltza.passkey.${slug}`, "1");
+  }, SLUG);
+  await mockAccess(page, async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify(
+        accessPayload({
+          linkable: true,
+          deviceRegistered: false,
+          requireApproval: true,
+          requirePasskey: true,
+          requirePasskeyToOpen: true,
+          passkeyEnrolled: false,
+          passkeyCount: 0,
+        }),
+      ),
+    });
+  });
+
+  await page.goto(`/guest/${SLUG}`);
+  await expect(page.getByText("Create your passkey")).toBeVisible();
+  await expect(page.getByRole("button", { name: /Request access/ })).toHaveCount(0);
+  await expect(page.locator(".slide-track")).toHaveCount(0);
+  await expect(page.getByRole("slider")).toHaveCount(0);
+  await expect
+    .poll(() => page.evaluate((slug) => localStorage.getItem(`giltza.passkey.${slug}`), SLUG))
+    .toBeNull();
+});
+
+test("passkey linked here (enrolled + flag): doors visible, no enroll card, flag kept", async ({ page }) => {
+  await page.addInitScript((slug) => {
+    localStorage.setItem(`giltza.passkey.${slug}`, "1");
+  }, SLUG);
+  await mockAccess(page, async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify(
+        accessPayload({
+          linkable: true,
+          deviceRegistered: false,
+          requireApproval: true,
+          requirePasskey: true,
+          requirePasskeyToOpen: true,
+          passkeyEnrolled: true,
+          passkeyCount: 1,
+        }),
+      ),
+    });
+  });
+
+  await page.goto(`/guest/${SLUG}`);
+  await expect(page.getByText("Front door")).toBeVisible();
+  await expect(page.getByRole("button", { name: /Request access/ })).toBeVisible();
+  await expect(page.getByText("Create your passkey")).toHaveCount(0);
+  await expect(page.getByText("Link this device with your passkey")).toHaveCount(0);
+  await expect
+    .poll(() => page.evaluate((slug) => localStorage.getItem(`giltza.passkey.${slug}`), SLUG))
+    .toBe("1");
+});
+
+test("stale passkey flag with requirePasskey off: link card visible, no slider, flag cleared", async ({ page }) => {
+  await page.addInitScript((slug) => {
+    localStorage.setItem(`giltza.passkey.${slug}`, "1");
+  }, SLUG);
+  await mockAccess(page, async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify(
+        accessPayload({
+          linkable: true,
+          deviceRegistered: false,
+          requireApproval: true,
+          requirePasskey: false,
+          passkeyEnrolled: false,
+          passkeyCount: 0,
+        }),
+      ),
+    });
+  });
+
+  await page.goto(`/guest/${SLUG}`);
+  await expect(page.getByText("Device not linked")).toBeVisible();
+  await expect(page.locator(".slide-track")).toHaveCount(0);
+  await expect
+    .poll(() => page.evaluate((slug) => localStorage.getItem(`giltza.passkey.${slug}`), SLUG))
+    .toBeNull();
+});
+
 test("geo denied banner disables opening", async ({ page }) => {
   await page.addInitScript(() => {
     // Deterministic permission denial (code 1), no real geolocation.
