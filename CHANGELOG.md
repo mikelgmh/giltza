@@ -1,3 +1,16 @@
+# [2.38.0](https://github.com/mikelgmh/giltza/compare/v2.37.0...v2.38.0) (2026-12-29)
+
+
+### Bug Fixes
+
+* **demo:** localize banner messages to the resolved UI language ([92287d6](https://github.com/mikelgmh/giltza/commit/92287d68b2187642f72112ab001dd11ff10b019c))
+
+
+### Features
+
+* **web:** add login link to guest header ([a173c02](https://github.com/mikelgmh/giltza/commit/a173c02faad414a802952fbf5db4349b659493a3))
+* **web:** align root guest landing with guest page design ([74979ae](https://github.com/mikelgmh/giltza/commit/74979aec253e1283b9391ae1101a0f09b02ee5cb))
+
 # [2.37.0](https://github.com/mikelgmh/giltza/compare/v2.36.0...v2.37.0) (2026-12-29)
 
 
