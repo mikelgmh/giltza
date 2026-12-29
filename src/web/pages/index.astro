@@ -3,7 +3,9 @@ import GiltzaLayout from "../layouts/GiltzaLayout.astro";
 import AccessConsole from "../components/AccessConsole.vue";
 import { IS_ADDON } from "@/env";
 import { shouldServeConsole } from "../lib/landing";
-import shieldCheck from "lucide-static/icons/shield-check.svg?raw";
+import arrowUpRight from "lucide-static/icons/arrow-up-right.svg?raw";
+import keyRound from "lucide-static/icons/key-round.svg?raw";
+import smartphone from "lucide-static/icons/smartphone.svg?raw";
 
 const ingressPath = Astro.request.headers.get("X-Ingress-Path") || "";
 const serveConsole = shouldServeConsole({ isAddon: IS_ADDON, ingressPath });
@@ -31,22 +33,27 @@ const copy = {
   {serveConsole ? (
     <AccessConsole client:load />
   ) : (
-    <main class="guest-page flex min-h-dvh flex-col bg-background text-foreground">
-      <header class="guest-header mx-auto flex w-full max-w-md items-center justify-between px-4 pt-5 pb-2">
-        <a class="brand flex items-center gap-2 text-lg font-semibold tracking-tight text-foreground no-underline" href="/" aria-label={copy.brandHome}><img class="brand-logo brand-logo-light size-8" src="/giltza.svg" alt="giltza" width="32" height="32" /><img class="brand-logo brand-logo-dark size-8" src="/giltza-dark.svg" alt="" aria-hidden="true" width="32" height="32" /><span>giltza<span class="text-primary">.</span></span></a>
-        <span class="secure-label inline-flex items-center gap-1.5 text-xs text-muted-foreground [&>svg]:size-4"><span set:html={shieldCheck} /> {copy.title}</span>
+    <main class="guest-page flex min-h-dvh flex-col bg-muted text-foreground">
+      <header class="rise mx-auto flex w-full max-w-md items-center gap-2 px-4 pt-5 pb-2 text-lg font-semibold">
+        <a class="brand flex items-center gap-2 text-foreground no-underline" href="/" aria-label={copy.brandHome}><img class="brand-logo brand-logo-light size-8" src="/giltza.svg" alt="giltza" width="32" height="32" /><img class="brand-logo brand-logo-dark size-8" src="/giltza-dark.svg" alt="" aria-hidden="true" width="32" height="32" /><span>giltza<span class="text-primary">.</span></span></a>
       </header>
       <section class="guest-content mx-auto grid w-full max-w-md flex-1 content-start gap-4 px-4 pt-6 pb-10">
-        <div class="guest-home-label flex items-center gap-2 text-xs font-medium tracking-wide text-muted-foreground uppercase"><span class="live-dot" /> {copy.title}</div>
-        <h1 class="m-0 text-2xl font-semibold tracking-tight">{copy.title}</h1>
-        <p class="guest-lead m-0 text-sm text-muted-foreground">{copy.lead}</p>
-        <div id="saved-links" class="guest-card grid gap-3 rounded-xl border bg-card p-5 shadow-xs" hidden>
-          <div class="guest-card-head">
-            <span><strong class="text-sm">{copy.choose}</strong></span>
+        <div class="rise py-2">
+          <h1 class="m-0 text-3xl font-semibold tracking-tight">{copy.title}</h1>
+          <p class="guest-lead m-0 text-muted-foreground">{copy.lead}</p>
+        </div>
+        <div id="saved-links" class="guest-card rise grid gap-4 rounded-3xl border bg-card p-5 shadow-sm" style="animation-delay: 40ms" hidden>
+          <div class="guest-card-head flex items-center gap-3">
+            <span class="soft grid size-12 shrink-0 place-items-center rounded-2xl [&>svg]:size-[22px]" set:html={keyRound} />
+            <h2 class="m-0 text-lg font-semibold">{copy.choose}</h2>
           </div>
           <div id="saved-links-list" class="grid gap-2"></div>
+          <template id="saved-link-arrow"><span class="inline-flex shrink-0 [&>svg]:size-4" aria-hidden="true" set:html={arrowUpRight} /></template>
         </div>
-        <p id="no-links" class="guest-note m-0 text-sm text-muted-foreground" hidden>{copy.none}</p>
+        <div id="no-links" class="guest-note guest-card rise grid justify-items-center gap-3 rounded-3xl border bg-card p-8 text-center shadow-sm" style="animation-delay: 40ms" hidden>
+          <span class="pop grid size-16 place-items-center rounded-full bg-muted text-muted-foreground [&>svg]:size-[22px]" set:html={smartphone} />
+          <p class="m-0 text-sm text-muted-foreground">{copy.none}</p>
+        </div>
       </section>
       <script>
         (function () {
@@ -85,12 +92,15 @@ const copy = {
               alive.forEach(function (item) {
                 var a = document.createElement("a");
                 a.className =
-                  "guest-link-item flex items-center justify-between rounded-md border px-3 py-2.5 text-sm font-medium text-foreground no-underline transition-colors hover:bg-accent";
-                a.textContent = item.name;
-                var arrow = document.createElement("span");
-                arrow.setAttribute("aria-hidden", "true");
-                arrow.textContent = "→";
-                a.appendChild(arrow);
+                  "guest-link-item flex items-center justify-between gap-3 rounded-2xl border px-4 py-3 text-sm font-medium text-foreground no-underline transition-colors hover:bg-accent";
+                var name = document.createElement("span");
+                name.className = "min-w-0";
+                name.textContent = item.name;
+                a.appendChild(name);
+                var arrowTemplate = document.getElementById("saved-link-arrow");
+                if (arrowTemplate && arrowTemplate.content) {
+                  a.appendChild(arrowTemplate.content.cloneNode(true));
+                }
                 a.href = "/guest/" + encodeURIComponent(item.slug);
                 list.appendChild(a);
               });

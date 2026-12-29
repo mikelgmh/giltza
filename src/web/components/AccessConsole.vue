@@ -3492,27 +3492,29 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
       </section>
     </template>
     <template v-else-if="authState === 'guest-home'">
-      <div class="guest-page flex min-h-dvh flex-1 flex-col bg-background">
-        <header class="mx-auto flex w-full max-w-md flex-wrap items-center justify-between gap-3 px-4 pt-5 pb-2">
-          <a class="brand flex items-center gap-2 text-lg font-semibold tracking-tight text-foreground no-underline" :href="apiUrl('/')" :aria-label="t('g.brand.home')"><img class="brand-logo size-8" :src="logoUrl" alt="giltza" width="32" height="32" /><span>giltza<span class="text-primary">.</span></span></a>
-          <span class="guest-nav-actions flex items-center gap-3">
-            <span class="secure-label inline-flex items-center gap-1.5 text-xs text-muted-foreground"><Icon name="shield-check" :size="15" /> {{ t("g.home.title") }}</span>
-            <Button as="a" variant="ghost" size="sm" class="guest-login-link" :href="apiUrl('/login')">{{ t("g.home.login") }}</Button>
-          </span>
+      <div class="guest-page flex min-h-dvh flex-1 flex-col bg-muted text-foreground">
+        <header class="rise mx-auto flex w-full max-w-md flex-wrap items-center justify-between gap-3 px-4 pt-5 pb-2 text-lg font-semibold">
+          <a class="brand flex items-center gap-2 text-foreground no-underline" :href="apiUrl('/')" :aria-label="t('g.brand.home')"><img class="brand-logo brand-logo-light size-8" :src="logoUrl" alt="giltza" width="32" height="32" /><img class="brand-logo brand-logo-dark size-8" :src="apiUrl('/giltza-dark.svg')" alt="" aria-hidden="true" width="32" height="32" /><span>giltza<span class="text-primary">.</span></span></a>
+          <Button as="a" variant="ghost" size="sm" class="guest-login-link" :href="apiUrl('/login')">{{ t("g.home.login") }}</Button>
         </header>
         <section class="guest-content mx-auto grid w-full max-w-md flex-1 content-start gap-4 px-4 pt-6 pb-10">
-          <div class="guest-home-label flex items-center gap-2 text-xs font-medium tracking-wide text-muted-foreground uppercase"><span class="live-dot" /> {{ t("g.home.title") }}</div>
-          <h1 class="m-0 text-2xl font-semibold tracking-tight">{{ t("g.home.title") }}</h1>
-          <p class="guest-lead m-0 text-sm text-muted-foreground">{{ t("g.home.lead") }}</p>
-          <div v-if="guestHomeLinks.length > 1" class="guest-card grid gap-3 rounded-xl border bg-card p-5 shadow-xs">
-            <div class="guest-card-head">
-              <span><strong class="text-sm">{{ t("g.home.choose") }}</strong></span>
+          <div class="rise py-2">
+            <h1 class="m-0 text-3xl font-semibold tracking-tight">{{ t("g.home.title") }}</h1>
+            <p class="guest-lead m-0 text-muted-foreground">{{ t("g.home.lead") }}</p>
+          </div>
+          <div v-if="guestHomeLinks.length > 1" class="guest-card rise grid gap-4 rounded-3xl border bg-card p-5 shadow-sm" style="animation-delay: 40ms">
+            <div class="guest-card-head flex items-center gap-3">
+              <span class="soft grid size-12 shrink-0 place-items-center rounded-2xl"><Icon name="key-round" :size="22" /></span>
+              <h2 class="m-0 text-lg font-semibold">{{ t("g.home.choose") }}</h2>
             </div>
             <div class="guest-home-list grid gap-2">
-              <a v-for="link in guestHomeLinks" :key="link.slug" class="guest-link-item flex items-center justify-between rounded-md border px-3 py-2.5 text-sm font-medium text-foreground no-underline transition-colors hover:bg-accent" :href="apiUrl(`/guest/${encodeURIComponent(link.slug)}`)">{{ link.name }}<Icon name="arrow-up-right" :size="14" /></a>
+              <a v-for="link in guestHomeLinks" :key="link.slug" class="guest-link-item flex items-center justify-between gap-3 rounded-2xl border px-4 py-3 text-sm font-medium text-foreground no-underline transition-colors hover:bg-accent" :href="apiUrl(`/guest/${encodeURIComponent(link.slug)}`)"><span class="min-w-0">{{ link.name }}</span><Icon name="arrow-up-right" :size="16" class="shrink-0" /></a>
             </div>
           </div>
-          <p v-else-if="guestHomeLoaded" class="guest-note m-0 text-sm text-muted-foreground">{{ t("g.home.none") }}</p>
+          <div v-else-if="guestHomeLoaded" class="guest-note guest-card rise grid justify-items-center gap-3 rounded-3xl border bg-card p-8 text-center shadow-sm" style="animation-delay: 40ms">
+            <span class="pop grid size-16 place-items-center rounded-full bg-muted text-muted-foreground"><Icon name="smartphone" :size="22" /></span>
+            <p class="m-0 text-sm text-muted-foreground">{{ t("g.home.none") }}</p>
+          </div>
         </section>
       </div>
     </template>
