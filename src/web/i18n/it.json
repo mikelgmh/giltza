@@ -433,6 +433,7 @@
   "g.home.choose": "I tuoi accessi:",
   "g.home.none": "Nessun accesso salvato in questo browser. Chiedi il tuo link personale all'amministratore.",
   "g.home.login": "Accedi",
+  "g.login": "Accedi",
   "g.brand.home": "Giltza, inizio",
   "g.revoked.title": "Questo accesso non è più disponibile",
   "g.revoked.body": "L'amministratore ha revocato questo permesso. Se pensi sia un errore, contatta chi ti ha inviato il link.",

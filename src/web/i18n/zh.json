@@ -433,6 +433,7 @@
   "g.home.choose": "你的通行证：",
   "g.home.none": "此浏览器中没有保存的通行证。请向管理员索要你的专属链接。",
   "g.home.login": "登录",
+  "g.login": "登录",
   "g.brand.home": "Giltza，首页",
   "g.revoked.title": "此通行证已不可用",
   "g.revoked.body": "管理员已撤销此权限。如果你认为这是错误，请联系发给你链接的人。",

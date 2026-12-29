@@ -506,6 +506,7 @@
   "g.home.choose": "Tus accesos:",
   "g.home.none": "No hay ningún acceso guardado en este navegador. Pide tu enlace personal al administrador.",
   "g.home.login": "Iniciar sesión",
+  "g.login": "Iniciar sesión",
   "g.brand.home": "Giltza, inicio",
   "g.revoked.title": "Este acceso ya no está disponible",
   "g.revoked.body": "El administrador ha revocado este permiso. Si crees que es un error, contacta con quien te envió el enlace.",

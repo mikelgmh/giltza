@@ -1481,6 +1481,7 @@ async function retryGeoReading(): Promise<void> {
   <main class="guest-page flex min-h-dvh flex-col bg-muted text-foreground">
     <header class="rise mx-auto flex w-full max-w-md items-center gap-2 px-4 pt-5 pb-2 text-lg font-semibold">
       <a class="brand flex items-center gap-2 text-foreground no-underline" :href="apiUrl('/')" :aria-label="t('g.brand.home')"><img class="brand-logo brand-logo-light size-8" :src="logoUrl" alt="giltza" width="32" height="32" /><img class="brand-logo brand-logo-dark size-8" :src="apiUrl('/giltza-dark.svg')" alt="" aria-hidden="true" width="32" height="32" /><span>giltza<span class="text-primary">.</span></span></a>
+      <a class="guest-login-link ml-auto grid size-11 shrink-0 place-items-center rounded-md text-foreground transition-colors hover:bg-accent hover:text-accent-foreground dark:hover:bg-accent/50 [&_svg]:pointer-events-none" :href="apiUrl('/login')" :aria-label="t('g.login')" :title="t('g.login')"><Icon name="log-in" :size="20" /></a>
     </header>
     <section class="guest-content mx-auto grid w-full max-w-md flex-1 content-start gap-4 px-4 pt-6 pb-10">
       <div v-if="loading || retrying" class="guest-card rounded-2xl border bg-card p-6 shadow-xs">

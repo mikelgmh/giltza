@@ -433,6 +433,7 @@
   "g.home.choose": "Os teus acessos:",
   "g.home.none": "Não há nenhum acesso guardado neste navegador. Pede a tua ligação pessoal ao administrador.",
   "g.home.login": "Iniciar sessão",
+  "g.login": "Iniciar sessão",
   "g.brand.home": "Giltza, início",
   "g.revoked.title": "Este acesso já não está disponível",
   "g.revoked.body": "O administrador revogou esta permissão. Se pensas que é um erro, contacta quem te enviou a ligação.",

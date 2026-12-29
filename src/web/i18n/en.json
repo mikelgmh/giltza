@@ -506,6 +506,7 @@
   "g.home.choose": "Your passes:",
   "g.home.none": "No saved access in this browser. Ask the administrator for your personal link.",
   "g.home.login": "Sign in",
+  "g.login": "Sign in",
   "g.brand.home": "Giltza, home",
   "g.revoked.title": "This access is no longer available",
   "g.revoked.body": "The administrator has revoked this permission. If you think this is a mistake, contact whoever sent you the link.",

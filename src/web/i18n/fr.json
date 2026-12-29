@@ -433,6 +433,7 @@
   "g.home.choose": "Tes accès :",
   "g.home.none": "Aucun accès enregistré dans ce navigateur. Demande ton lien personnel à l'administrateur.",
   "g.home.login": "Se connecter",
+  "g.login": "Se connecter",
   "g.brand.home": "Giltza, accueil",
   "g.revoked.title": "Cet accès n'est plus disponible",
   "g.revoked.body": "L'administrateur a révoqué cet accès. Si tu penses que c'est une erreur, contacte la personne qui t'a envoyé le lien.",

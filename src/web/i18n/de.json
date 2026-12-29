@@ -433,6 +433,7 @@
   "g.home.choose": "Deine Zugänge:",
   "g.home.none": "Keine Zugänge in diesem Browser gespeichert. Bitte den Administrator um deinen persönlichen Link.",
   "g.home.login": "Anmelden",
+  "g.login": "Anmelden",
   "g.brand.home": "Giltza, Start",
   "g.revoked.title": "Dieser Zugang ist nicht mehr verfügbar",
   "g.revoked.body": "Der Administrator hat diese Berechtigung widerrufen. Wenn du denkst, es ist ein Fehler, kontaktiere die Person, die dir den Link gesendet hat.",
