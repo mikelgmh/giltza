@@ -255,11 +255,15 @@ already configured HA URL/token server-side to sync one automation with
 the fixed id **`giltza_open_approvals`**
 (`POST /api/config/automation/config/giltza_open_approvals`), alias
 `Giltza: open approvals` and the description marker
-`Managed by Giltza (giltza_open_approvals)`. There is no button to press;
-the save itself must succeed even if the sync fails (the create/edit
-response carries the outcome as `approvalAutomation`). An explicit
-`POST /api/giltza/approval/ha-automation` remains only as the retry
-inside the failure warning.
+`Managed by Giltza (giltza_open_approvals)`. There is no button to press
+in the normal path; the save itself must succeed even if the sync fails
+(the create/edit response carries the outcome as `approvalAutomation`).
+When the sync fails, the access modal **stays open** (the access itself
+is already saved) showing the warning with a **Retry automation**
+button and a **Copy automation** button that copies the manual-fallback
+YAML below — only the automation is pending, never the access. An
+explicit `POST /api/giltza/approval/ha-automation` remains only as that
+retry inside the failure warning.
 
 - GET first, idempotently: no automation at that id → create it; ours
   (marker present) with its embedded callback secret still matching the
@@ -275,7 +279,12 @@ inside the failure warning.
   (permission, foreign-id conflict, or unsupported endpoint) — never in
   the normal success/unchanged state, and it disappears after a later
   save syncs successfully. Other failures map to `ha_unreachable` /
-  `ha_token_missing`.
+  `ha_token_missing`. On a failed save the access modal stays open with
+  the warning, the **Retry automation** button and a **Copy automation**
+  button (which copies the manual YAML below, with the `!secret`
+  reference instead of any real credential, so you can paste it into
+  HA yourself); the same affordances appear in the Security warning
+  surface and when reopening an approval access whose last sync failed.
 - Credential: creation generates a fresh secret scoped to approve/deny
   only. Giltza stores only its SHA-256 hash (config
   `approval_callback_secret_hash`); the plaintext is embedded only in the
@@ -293,10 +302,11 @@ the phone; the `notify.mobile_app_*` service appears). On Android the
 action buttons then work directly; on iOS, actionable notifications
 additionally require notification categories configured in the Companion
 app (see the HA Companion notification documentation for your app
-version). Then create an automation like the one Giltza creates. Put a
-Giltza **write-scope** API token into HA `secrets.yaml` (the full header
-value, space included — never commit it) and add the automation to your
-HA automations file:
+version). Then create an automation like the one Giltza creates — the
+**Copy automation** button in the sync-failure warning copies exactly
+this YAML for you. Put a Giltza **write-scope** API token into HA
+`secrets.yaml` (the full header value, space included — never commit
+it) and add the automation to your HA automations file:
 
 ```yaml
 # secrets.yaml
@@ -304,45 +314,50 @@ giltza_approval_auth: "Bearer gz_REPLACE_WITH_YOUR_WRITE_TOKEN"
 ```
 
 ```yaml
-# automations.yaml (shape matches the Giltza-managed automation)
-- alias: "Giltza: open approvals"
+# Giltza approval automation (manual copy) — paste into your HA automations.yaml.
+# Requires the HA secret giltza_approval_auth (see the manual instructions in DOCS.md).
+- id: "giltza_open_approvals"
+  alias: "Giltza: open approvals"
   description: "Manual copy of the Giltza-managed automation"
   triggers:
-    - trigger: event
-      event_type: mobile_app_notification_action
+    - trigger: "event"
+      event_type: "mobile_app_notification_action"
       event_data:
-        action: giltza_approve_open
-    - trigger: event
-      event_type: mobile_app_notification_action
+        action: "giltza_approve_open"
+    - trigger: "event"
+      event_type: "mobile_app_notification_action"
       event_data:
-        action: giltza_deny_open
+        action: "giltza_deny_open"
+  conditions: []
   actions:
     - choose:
         - conditions:
-            - condition: template
+            - condition: "template"
               value_template: "{{ trigger.event.data.action == 'giltza_approve_open' }}"
           sequence:
-            - action: http_request
-              method: POST
+            - action: "http_request"
+              method: "POST"
               url: "https://YOUR_GILTZA_PUBLIC_URL/api/giltza/open-requests/{{ trigger.event.data.tag }}/approve"
               headers:
                 Authorization: !secret giltza_approval_auth
-                Content-Type: application/json
-              content_type: application/json
+                Content-Type: "application/json"
+              content_type: "application/json"
               payload: "{}"
+              timeout: 20
         - conditions:
-            - condition: template
+            - condition: "template"
               value_template: "{{ trigger.event.data.action == 'giltza_deny_open' }}"
           sequence:
-            - action: http_request
-              method: POST
+            - action: "http_request"
+              method: "POST"
               url: "https://YOUR_GILTZA_PUBLIC_URL/api/giltza/open-requests/{{ trigger.event.data.tag }}/deny"
               headers:
                 Authorization: !secret giltza_approval_auth
-                Content-Type: application/json
-              content_type: application/json
+                Content-Type: "application/json"
+              content_type: "application/json"
               payload: "{}"
-  mode: single
+              timeout: 20
+  mode: "single"
 ```
 
 `YOUR_GILTZA_PUBLIC_URL` must be reachable **from HA** (the managed button

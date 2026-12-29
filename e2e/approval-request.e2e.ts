@@ -178,6 +178,7 @@ test("console automation: failed save-sync shows warning + manual link + retry o
   await expect(page.getByRole("button", { name: /Create automation in Home Assistant/ })).toHaveCount(0);
   const retry = page.getByRole("button", { name: /Retry automation creation/ });
   await expect(retry).toBeVisible();
+  await expect(page.getByRole("button", { name: /Copy automation/ })).toBeVisible();
 
   await retry.click();
   // The retry error renders its localized coded message inside the warning.
@@ -196,6 +197,7 @@ test("console automation: successful/unchanged sync shows no warning, no manual 
 
   await expect(page.getByRole("button", { name: /Create automation in Home Assistant/ })).toHaveCount(0);
   await expect(page.getByRole("button", { name: /Retry automation creation/ })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /Copy automation/ })).toHaveCount(0);
   await expect(page.getByRole("link", { name: "Manual instructions" })).toHaveCount(0);
   await expect(page.getByText(/Home Assistant token must be allowed to create automations/)).toHaveCount(0);
   await expect(page.getByText(/could not create the Home Assistant automation automatically/)).toHaveCount(0);
@@ -344,6 +346,281 @@ test("access modal: multiple notification devices selectable, saved, and still s
   await expect(page.getByLabel("notify/persistent_notification")).not.toBeChecked();
   await expect(page.locator(".approval-notify-count")).toContainText("2 selected (max 10)");
   await expect(page.getByRole("button", { name: /Create automation in Home Assistant/ })).toHaveCount(0);
+});
+
+// ── Save-time automation sync failure: modal stays open with copy ─────────
+
+interface ModalSyncMock {
+  setSyncOk: (ok: boolean) => void;
+  createBodies: () => Array<Record<string, unknown>>;
+  putBodies: () => Array<Record<string, unknown>>;
+  stored: () => Record<string, unknown> | null;
+}
+
+async function mockModalSyncConsole(
+  page: Page,
+  opts: { preloadGuest?: Record<string, unknown> | null },
+): Promise<ModalSyncMock> {
+  const door = { id: 1, name: "Front door", entity_id: "lock.front_door", domain: "lock", service: "unlock", payload: null, state: "locked", guestCount: 0 };
+  let syncOk = false;
+  let storedGuest: Record<string, unknown> | null = opts.preloadGuest ?? null;
+  const creates: Array<Record<string, unknown>> = [];
+  const puts: Array<Record<string, unknown>> = [];
+  const failedSync = { status: "failed", automationId: "giltza_open_approvals", code: "ha_token_cannot_create_automation", warning: true };
+  const okSync = { status: "unchanged", automationId: "giltza_open_approvals", warning: false };
+
+  await page.route("**/api/giltza/**", async (route) => {
+    const p = new URL(route.request().url()).pathname;
+    const method = route.request().method();
+    const json = (body: unknown, status = 200) =>
+      route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
+    if (p.endsWith("/auth/status")) return json({ admin: true });
+    if (p.endsWith("/setup")) {
+      return json({
+        complete: true,
+        missing: [],
+        values: { haUrl: "", externalUrl: "", trustedProxies: "", suggestedProxy: "", haToken: "", managedByAddon: false, localAccountSet: true },
+      });
+    }
+    if (p.endsWith("/approval/ha-automation")) {
+      if (method === "POST") {
+        if (!syncOk) return json({ error: "The configured Home Assistant token is not allowed to create automations", code: "ha_token_cannot_create_automation" }, 403);
+        return json({ automationId: "giltza_open_approvals", created: true, updated: false }, 201);
+      }
+      return json({
+        automationId: "giltza_open_approvals",
+        exists: syncOk,
+        managed: syncOk,
+        haReachable: true,
+        callbackSecretSet: syncOk,
+        automationSync: syncOk ? okSync : failedSync,
+      });
+    }
+    if (p.endsWith("/notify-services")) {
+      return json({
+        services: [{ domain: "notify", service: "mobile_app_phone", mobileApp: true }],
+        defaultService: "notify/mobile_app_phone",
+        haReachable: true,
+      });
+    }
+    if (p.includes("/guests/") && p.endsWith("/devices")) return json({ count: 0, firstBoundAt: null, devices: [], credentials: [] });
+    if (method === "POST" && p.endsWith("/guests")) {
+      const body = route.request().postDataJSON() as Record<string, unknown>;
+      creates.push(body);
+      storedGuest = {
+        slug: "modal-sync-guest",
+        name: body.name,
+        relation: body.relation ?? "Visita",
+        expiresAt: null,
+        expiresLabel: "",
+        expiryPreset: body.expiryPreset ?? "permanent",
+        schedule: null,
+        active: 1,
+        valid: true,
+        accessStatus: "vigente",
+        allowMultiDevice: 0,
+        requirePasskey: false,
+        requirePasskeyToOpen: false,
+        requireApproval: body.requireApproval === true,
+        approvalNotifyServices: body.approvalNotifyServices ?? [],
+        approvalNotifyService: (body.approvalNotifyServices as string[] | undefined)?.[0] ?? null,
+        hasPassword: false,
+        geoLat: null,
+        geoLng: null,
+        geoRadiusM: null,
+        hasGeo: false,
+        deviceCount: 0,
+        createdAt: "",
+        entities: [{ id: 1, name: "Front door", entityId: "lock.front_door", domain: "lock", service: "unlock", maxUses: null, uses: 0, remaining: null, resetPolicy: null }],
+      };
+      return json({ ...storedGuest, approvalAutomation: syncOk ? okSync : failedSync }, 201);
+    }
+    if (method === "PUT" && p.includes("/guests/")) {
+      const body = route.request().postDataJSON() as Record<string, unknown>;
+      puts.push(body);
+      if (storedGuest) {
+        storedGuest.name = body.name ?? storedGuest.name;
+        storedGuest.requireApproval = body.requireApproval === true;
+        storedGuest.approvalNotifyServices = body.approvalNotifyServices ?? [];
+        storedGuest.approvalNotifyService = (body.approvalNotifyServices as string[] | undefined)?.[0] ?? null;
+      }
+      return json({ ...(storedGuest ?? {}), approvalAutomation: syncOk ? okSync : failedSync });
+    }
+    if (p.endsWith("/devices")) return json([door]);
+    if (p.endsWith("/guests")) return json(storedGuest ? [storedGuest] : []);
+    if (p.endsWith("/activity")) return json([]);
+    if (p.endsWith("/status")) {
+      return json({
+        haConnected: true, haVersion: "2026.1", appVersion: "2.38.0", externalUrl: "",
+        counts: { guests: storedGuest ? 1 : 0, activeGuests: storedGuest ? 1 : 0, devices: 1, todayAccesses: 0 },
+      });
+    }
+    if (p.endsWith("/security/rate-limits")) return json({ limiters: [] });
+    if (p.endsWith("/open-requests")) return json({ requests: [] });
+    return json({});
+  });
+  return {
+    setSyncOk: (ok) => {
+      syncOk = ok;
+    },
+    createBodies: () => creates,
+    putBodies: () => puts,
+    stored: () => storedGuest,
+  };
+}
+
+async function stubClipboardCapture(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    let copied = "";
+    Object.defineProperty(window, "__copiedAutomationYaml", { get: () => copied, configurable: true });
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: {
+        writeText: async (t: string) => {
+          copied = t;
+        },
+      },
+    });
+  });
+}
+
+test("access modal: failed automation sync on create keeps modal open with warning, saved notice, copy and retry; retry success clears it", async ({ page }) => {
+  const mock = await mockModalSyncConsole(page, {});
+  await stubClipboardCapture(page);
+
+  await page.goto("/", { waitUntil: "networkidle" });
+  await page.locator(".page-heading .primary-button").first().click();
+  await expect(page.locator(".form-dialog")).toBeVisible();
+  await page.locator("#guest-name-input").fill("Modal Sync Guest");
+  await page.getByRole("switch", { name: "Request opening from the administrator" }).click();
+  await page.locator(".form-dialog .form-footer .primary-button").click();
+  await expect.poll(() => mock.createBodies().length).toBe(1);
+
+  // The guest IS persisted, but the modal stays open (no bind-wait sweep).
+  expect(mock.stored()).toMatchObject({ name: "Modal Sync Guest", requireApproval: true });
+  await expect(page.locator(".form-dialog")).toBeVisible();
+  await expect(page.getByText("Waiting for the first device…")).toHaveCount(0);
+  const dialog = page.locator(".form-dialog");
+  const alert = dialog.locator("[role='alert']", { hasText: "already saved in Giltza" });
+  await expect(alert).toBeVisible();
+  await expect(alert).toContainText(/Home Assistant token must be allowed to create automations/);
+  await expect(alert.getByRole("link", { name: "Manual instructions" })).toBeVisible();
+  await expect(page.getByRole("button", { name: /Retry automation creation/ })).toBeVisible();
+  const copyButton = page.getByRole("button", { name: /Copy automation/ });
+  await expect(copyButton).toBeVisible();
+
+  // Copy yields the manual YAML: fixed id, tag callbacks, !secret only.
+  await copyButton.click();
+  await expect.poll(async () => page.evaluate(() => (window as unknown as { __copiedAutomationYaml: string }).__copiedAutomationYaml)).toContain("giltza_open_approvals");
+  const copied = await page.evaluate(() => (window as unknown as { __copiedAutomationYaml: string }).__copiedAutomationYaml);
+  expect(copied).toContain("!secret giltza_approval_auth");
+  expect(copied).toContain("{{ trigger.event.data.tag }}");
+  expect(copied).toContain("/api/giltza/open-requests/");
+  expect(copied).toContain("giltza_approve_open");
+  expect(copied).toContain("giltza_deny_open");
+  expect(copied).not.toContain("Bearer gz_");
+  await expect(page.getByText(/Automation YAML copied/)).toBeVisible();
+
+  // Retry with HA "fixed": warning clears inline, success notice shows,
+  // and the modal stays open for the user to close (chosen behaviour).
+  mock.setSyncOk(true);
+  await page.getByRole("button", { name: /Retry automation creation/ }).click();
+  await expect(dialog.locator("[role='alert']", { hasText: "already saved in Giltza" })).toHaveCount(0);
+  await expect(page.getByText(/Automation created in Home Assistant/)).toBeVisible();
+  await expect(page.locator(".form-dialog")).toBeVisible();
+  await expect(page.getByRole("button", { name: /Copy automation/ })).toHaveCount(0);
+
+  // Closing manually afterwards works without a discard prompt (saved).
+  await dialog.locator(".form-footer .form-cancel-button").click();
+  await expect(page.locator(".form-dialog")).toHaveCount(0);
+});
+
+test("access modal: reopening an approval access with failed sync shows warning + copy; failed edit save keeps modal open", async ({ page }) => {
+  const preload: Record<string, unknown> = {
+    slug: "modal-sync-guest",
+    name: "Stored Guest",
+    relation: "Visita",
+    expiresAt: null,
+    expiresLabel: "",
+    expiryPreset: "permanent",
+    schedule: null,
+    active: 1,
+    valid: true,
+    accessStatus: "vigente",
+    allowMultiDevice: 0,
+    requirePasskey: false,
+    requirePasskeyToOpen: false,
+    requireApproval: true,
+    approvalNotifyServices: ["notify/mobile_app_phone"],
+    approvalNotifyService: "notify/mobile_app_phone",
+    hasPassword: false,
+    geoLat: null,
+    geoLng: null,
+    geoRadiusM: null,
+    hasGeo: false,
+    deviceCount: 0,
+    createdAt: "",
+    entities: [{ id: 1, name: "Front door", entityId: "lock.front_door", domain: "lock", service: "unlock", maxUses: null, uses: 0, remaining: null, resetPolicy: null }],
+  };
+  const mock = await mockModalSyncConsole(page, { preloadGuest: preload });
+  await stubClipboardCapture(page);
+
+  await page.goto("/", { waitUntil: "networkidle" });
+  await page.locator(".nav-item", { hasText: "Access" }).first().click();
+  await page.getByRole("button", { name: /Edit access for Stored Guest/ }).click();
+  await expect(page.locator(".form-dialog")).toBeVisible();
+
+  // Reopen (persisted failed sync): same warning + retry + copy, pre-save.
+  const dialog = page.locator(".form-dialog");
+  await expect(dialog.locator("[role='alert']", { hasText: "already saved in Giltza" })).toBeVisible();
+  await expect(page.getByRole("button", { name: /Copy automation/ })).toBeVisible();
+  await expect(page.getByRole("button", { name: /Retry automation creation/ })).toBeVisible();
+
+  // Edit save with the sync still failing: modal stays open on the warning.
+  await page.locator("#guest-name-input").fill("Stored Guest Edited");
+  await dialog.locator(".form-footer .primary-button").click();
+  await expect.poll(() => mock.putBodies().length).toBe(1);
+  expect(mock.stored()).toMatchObject({ name: "Stored Guest Edited" });
+  await expect(page.locator(".form-dialog")).toBeVisible();
+  await expect(dialog.locator("[role='alert']", { hasText: "already saved in Giltza" })).toBeVisible();
+
+  // Retry after the mock flips to success clears the warning inline.
+  mock.setSyncOk(true);
+  await page.getByRole("button", { name: /Retry automation creation/ }).click();
+  await expect(dialog.locator("[role='alert']", { hasText: "already saved in Giltza" })).toHaveCount(0);
+  await expect(page.locator(".form-dialog")).toBeVisible();
+});
+
+test("console automation: clipboard denial in the Security warning shows the YAML in a readonly fallback textarea", async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: {
+        writeText: async () => {
+          throw new Error("denied");
+        },
+      },
+    });
+    Object.defineProperty(document, "execCommand", { configurable: true, value: () => false });
+  });
+  await mockSecurityConsole(page, {
+    status: "failed",
+    automationId: "giltza_open_approvals",
+    code: "ha_token_cannot_create_automation",
+    warning: true,
+  });
+
+  await page.goto("/", { waitUntil: "networkidle" });
+  await page.getByRole("button", { name: "Security" }).first().click();
+  await page.getByRole("button", { name: /Copy automation/ }).click();
+
+  await expect(page.getByText(/Clipboard access was denied/)).toBeVisible();
+  const fallback = page.locator("textarea[data-automation-yaml-fallback]");
+  await expect(fallback).toBeVisible();
+  const value = await fallback.inputValue();
+  expect(value).toContain("giltza_open_approvals");
+  expect(value).toContain("!secret giltza_approval_auth");
+  expect(value).not.toContain("Bearer gz_");
 });
 
 // ── Guest sending/pending clarity + dedicated Opening requests screen ──────

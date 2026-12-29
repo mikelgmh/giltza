@@ -39,6 +39,8 @@ import {
   resolveAccessStatus,
 } from "../lib/access-status";
 import { isStrongGuestPassword } from "@/shared/guest-password";
+import { buildManualApprovalAutomationYaml, isApprovalAutomationSyncFailure } from "@/shared/approval-automation";
+import { copyText } from "../lib/copy-text";
 import { isValidLocalPassword, isValidLocalUsername } from "@/shared/local-account";
 import { isValidTrustedProxies } from "@/shared/trusted-proxies";
 import GeoMapPicker from "./GeoMapPicker.vue";
@@ -273,7 +275,37 @@ const AUTOMATION_WARNING_CODES: ReadonlySet<string> = new Set([
   "ha_automation_conflict",
   "ha_automation_unsupported",
 ]);
-const automationWarningVisible = computed(() => approvalAutomationSync.value?.warning === true);
+/** Any failed save-time sync (permission/conflict/unsupported/unreachable/
+ *  missing token) keeps the access modal open with this warning; success
+ *  and unchanged outcomes never show it. */
+const automationWarningVisible = computed(() => isApprovalAutomationSyncFailure(approvalAutomationSync.value));
+/** "Copied" confirmation + manual-copy fallback for the Copy automation
+ *  button (inside the warning alert, modal and Security surfaces). */
+const automationCopied = ref(false);
+const automationYamlFallback = ref("");
+function resetAutomationCopyState(): void {
+  automationCopied.value = false;
+  automationYamlFallback.value = "";
+}
+/** Copy the manual-fallback automation YAML (same fixed id/triggers/
+ *  callbacks as the auto-created automation, HA-secret reference only —
+ *  never a real credential). On clipboard denial the YAML is shown in a
+ *  readonly textarea inside the warning so it can be copied manually. */
+async function copyApprovalAutomationYaml(): Promise<void> {
+  const base = status.value?.externalUrl?.trim() || (typeof window !== "undefined" ? window.location.origin : "");
+  const yaml = buildManualApprovalAutomationYaml({ giltzaBaseUrl: base });
+  resetAutomationCopyState();
+  const outcome = await copyText(yaml);
+  if (outcome === "failed") {
+    automationYamlFallback.value = yaml;
+    await nextTick();
+    const el = document.querySelector<HTMLTextAreaElement>("textarea[data-automation-yaml-fallback]");
+    el?.focus();
+    el?.select();
+  } else {
+    automationCopied.value = true;
+  }
+}
 const automationWarningText = computed(() =>
   approvalAutomationSync.value?.code === "ha_token_cannot_create_automation"
     ? t("c.approval.automationWarning")
@@ -375,16 +407,19 @@ async function retryApprovalAutomation(): Promise<void> {
       body: JSON.stringify(base ? { giltzaBaseUrl: base } : {}),
     });
     approvalAutomationSync.value = { status: "updated", warning: false };
+    resetAutomationCopyState();
     showNotice(t("c.approval.automationDone"), "success");
   } catch (e) {
     const code = (e as Error & { code?: string })?.code;
+    // Any retry failure keeps the warning (and the modal, when open) with
+    // the refreshed code/message — never just a toast that can be missed.
     approvalAutomationSync.value = {
       status: "failed",
       ...(code ? { code } : {}),
       warning: code ? AUTOMATION_WARNING_CODES.has(code) : false,
     };
+    resetAutomationCopyState();
     automationError.value = errorText(e, t);
-    if (!approvalAutomationSync.value.warning) showErrorNotice(automationError.value);
   } finally {
     automationBusy.value = false;
   }
@@ -2196,6 +2231,7 @@ function resetForm(): void {
   approvalNotifyServices.value = [];
   approvalNotifyManual.value = "";
   automationError.value = "";
+  resetAutomationCopyState();
   multiPassword.value = "";
   multiPasswordConfirm.value = "";
   showMultiPw.value = false;
@@ -2249,6 +2285,7 @@ function openEdit(person: Guest): void {
       : [];
   approvalNotifyManual.value = "";
   automationError.value = "";
+  resetAutomationCopyState();
   multiPassword.value = "";
   multiPasswordConfirm.value = "";
   showMultiPw.value = false;
@@ -2311,6 +2348,7 @@ function openDuplicate(person: Guest): void {
       : [];
   approvalNotifyManual.value = "";
   automationError.value = "";
+  resetAutomationCopyState();
   multiPassword.value = "";
   multiPasswordConfirm.value = "";
   showMultiPw.value = false;
@@ -2470,6 +2508,7 @@ function cancelForm(): void {
   approvalNotifyServices.value = [];
   approvalNotifyManual.value = "";
   automationError.value = "";
+  resetAutomationCopyState();
   multiPassword.value = "";
   multiPasswordConfirm.value = "";
   showMultiPw.value = false;
@@ -2707,7 +2746,19 @@ async function createPerson() {
     }
     if (created.approvalAutomation) {
       approvalAutomationSync.value = created.approvalAutomation;
-      if (created.approvalAutomation.warning) showErrorNotice(automationWarningText.value);
+    }
+    resetAutomationCopyState();
+    if (isApprovalAutomationSyncFailure(created.approvalAutomation)) {
+      // The guest access IS saved server-side; only the HA automation
+      // sync failed. Keep the modal open on the warning (saved-pending
+      // notice + manual link + Retry + Copy automation) instead of
+      // sweeping the form into the bind-wait overlay where the warning
+      // would be lost. The form now edits the saved access; refreshing
+      // the snapshot marks it saved, so closing it manually afterwards
+      // does not prompt to discard unsaved changes.
+      editingSlug.value = created.slug;
+      formSnapshot.value = formStateSnapshot();
+      return;
     }
     // No toast / QR auto-open: the non-dismissable waiting modal supervises
     // the first-device bind inside its 5-minute window. Its back button
@@ -2774,14 +2825,20 @@ async function updatePerson() {
       /* counts refresh is best-effort. */
     }
     const displayName = updated.name;
-    const syncWarning = updated.approvalAutomation?.warning === true;
     if (updated.approvalAutomation) approvalAutomationSync.value = updated.approvalAutomation;
+    resetAutomationCopyState();
+    if (isApprovalAutomationSyncFailure(updated.approvalAutomation)) {
+      // The edit IS saved server-side; only the HA automation sync
+      // failed. Keep the modal open on the warning (saved-pending
+      // notice + manual link + Retry + Copy automation) instead of
+      // closing it and leaving only a toast. Refreshing the snapshot
+      // marks the form saved, so closing it manually afterwards does
+      // not prompt to discard unsaved changes.
+      formSnapshot.value = formStateSnapshot();
+      return;
+    }
     cancelForm();
-    // A failed automation sync must not be masked by the success toast:
-    // the persistent error notice carries the warning (link lives in the
-    // modal/Security warning block); a clean sync shows the usual toast.
-    if (syncWarning) showErrorNotice(automationWarningText.value);
-    else showNotice(t("c.n.updated", { name: displayName }), "success");
+    showNotice(t("c.n.updated", { name: displayName }), "success");
   } catch (e) {
     showNotice(t("c.n.updateError", { error: errorText(e, t) }), "error");
   }
@@ -5009,11 +5066,18 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
             <div class="grid gap-3 p-4">
               <div class="grid gap-2 rounded-lg border p-3" role="alert">
                 <p class="m-0 text-xs text-destructive">{{ automationWarningText }}</p>
+                <p class="m-0 text-xs text-muted-foreground">{{ t("c.approval.automationSavedPending") }}</p>
                 <p v-if="automationError" class="m-0 text-xs text-destructive">{{ automationError }}</p>
                 <div class="flex flex-wrap items-center gap-3">
                   <Button variant="outline" size="sm" type="button" :disabled="automationBusy" @click="retryApprovalAutomation"><Icon name="bot" :size="14" /> {{ t("c.approval.retryAutomation") }}</Button>
+                  <Button variant="outline" size="sm" type="button" @click="copyApprovalAutomationYaml"><Icon name="copy" :size="14" /> {{ t("c.approval.copyAutomation") }}</Button>
                   <a :href="APPROVAL_MANUAL_URL" target="_blank" rel="noopener noreferrer" class="text-xs font-medium underline underline-offset-4">{{ t("c.approval.automationManualLink") }}</a>
                 </div>
+                <p v-if="automationCopied" role="status" class="m-0 text-xs text-muted-foreground">{{ t("c.approval.automationCopied") }}</p>
+                <template v-if="automationYamlFallback">
+                  <p class="m-0 text-xs text-muted-foreground">{{ t("c.approval.automationCopyFallback") }}</p>
+                  <textarea data-automation-yaml-fallback readonly rows="10" class="w-full rounded-md border bg-background p-2 font-mono text-xs" :value="automationYamlFallback" />
+                </template>
               </div>
             </div>
           </section>
@@ -5766,14 +5830,21 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
                       <p v-if="formErrs.approvalNotify" id="guest-approval-notify-error" class="field-error m-0 text-xs text-destructive" role="alert">{{ formErrs.approvalNotify }}</p>
                     </div>
                     <p class="m-0 text-xs font-normal text-muted-foreground">{{ t("c.form.approvalNotifyHint") }}</p>
-                    <!-- Warning ONLY after a failed automatic sync on save; retry lives only here. -->
+                    <!-- Warning ONLY after a failed automatic sync on save; retry + copy live only here. -->
                     <div v-if="automationWarningVisible" class="grid gap-2 rounded-lg border p-3" role="alert">
                       <p class="m-0 text-xs text-destructive">{{ automationWarningText }}</p>
+                      <p class="m-0 text-xs text-muted-foreground">{{ t("c.approval.automationSavedPending") }}</p>
                       <p v-if="automationError" class="m-0 text-xs text-destructive">{{ automationError }}</p>
                       <div class="flex flex-wrap items-center gap-3">
                         <Button variant="outline" size="sm" type="button" :disabled="automationBusy" @click="retryApprovalAutomation"><Icon name="bot" :size="15" /> {{ t("c.approval.retryAutomation") }}</Button>
+                        <Button variant="outline" size="sm" type="button" @click="copyApprovalAutomationYaml"><Icon name="copy" :size="15" /> {{ t("c.approval.copyAutomation") }}</Button>
                         <a :href="APPROVAL_MANUAL_URL" target="_blank" rel="noopener noreferrer" class="text-xs font-medium underline underline-offset-4">{{ t("c.approval.automationManualLink") }}</a>
                       </div>
+                      <p v-if="automationCopied" role="status" class="m-0 text-xs text-muted-foreground">{{ t("c.approval.automationCopied") }}</p>
+                      <template v-if="automationYamlFallback">
+                        <p class="m-0 text-xs text-muted-foreground">{{ t("c.approval.automationCopyFallback") }}</p>
+                        <textarea data-automation-yaml-fallback readonly rows="10" class="w-full rounded-md border bg-background p-2 font-mono text-xs" :value="automationYamlFallback" />
+                      </template>
                     </div>
                   </div>
                   <div class="flex items-center justify-between gap-4 text-sm font-medium">

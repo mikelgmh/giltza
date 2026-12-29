@@ -4,11 +4,15 @@ import {
   APPROVAL_AUTOMATION_ID,
   APPROVAL_AUTOMATION_MARKER,
   APPROVAL_AUTOMATION_SYNC_CONFIG_KEY,
+  APPROVAL_MANUAL_SECRET_REF,
   buildApprovalAutomationConfig,
+  buildManualApprovalAutomationConfig,
+  buildManualApprovalAutomationYaml,
   createOrUpdateApprovalAutomation,
   getApprovalAutomationState,
   getApprovalAutomationSyncState,
   syncApprovalAutomationOnSave,
+  isApprovalAutomationSyncFailure,
   isManagedApprovalAutomation,
   HaAutomationError,
 } from "@/shared/ha-automation";
@@ -248,6 +252,51 @@ describe("syncApprovalAutomationOnSave (automatic, idempotent)", () => {
     const skipped = await syncApprovalAutomationOnSave({ haUrl: HA, haToken: "t", giltzaBaseUrl: "", fetchFn: counting });
     expect(skipped).toMatchObject({ status: "skipped", warning: false });
     expect(fetched).toBe(0);
+  });
+
+  test("manual YAML is the documented fallback: fixed id, tag callbacks, !secret reference, no real credential", () => {
+    const yaml = buildManualApprovalAutomationYaml({ giltzaBaseUrl: "https://doors.example.com/" });
+    expect(yaml).toContain(`id: "${APPROVAL_AUTOMATION_ID}"`);
+    expect(yaml).toContain("giltza_approve_open");
+    expect(yaml).toContain("giltza_deny_open");
+    expect(yaml).toContain("mobile_app_notification_action");
+    expect(yaml).toContain("https://doors.example.com/api/giltza/open-requests/{{ trigger.event.data.tag }}/approve");
+    expect(yaml).toContain("https://doors.example.com/api/giltza/open-requests/{{ trigger.event.data.tag }}/deny");
+    expect(yaml).toContain(`Authorization: ${APPROVAL_MANUAL_SECRET_REF}`);
+    // The manual copy never embeds a real secret/token.
+    expect(yaml).not.toContain("Bearer gz_");
+    expect(yaml).not.toContain("Bearer SECRETVALUE");
+    expect(yaml.endsWith("\n")).toBe(true);
+  });
+
+  test("manual config matches the created config shape except Authorization + description", () => {
+    const created = buildApprovalAutomationConfig({ giltzaBaseUrl: "https://doors.example.com", callbackSecret: "SECRETVALUE" });
+    const manual = buildManualApprovalAutomationConfig({ giltzaBaseUrl: "https://doors.example.com" });
+    expect(manual.id).toBe(created.id);
+    expect(manual.alias).toBe(created.alias);
+    expect(manual.triggers).toEqual(created.triggers);
+    expect(manual.mode).toBe(created.mode);
+    const createdCall = (created.actions as any)[0].choose[0].sequence[0];
+    const manualCall = (manual.actions as any)[0].choose[0].sequence[0];
+    expect(manualCall.url).toBe(createdCall.url);
+    expect(manualCall.headers.Authorization).toBe(APPROVAL_MANUAL_SECRET_REF);
+    expect(createdCall.headers.Authorization).toBe("Bearer SECRETVALUE");
+    expect(String(manual.description)).not.toContain(APPROVAL_AUTOMATION_MARKER);
+  });
+
+  test("isApprovalAutomationSyncFailure: any failed status (or explicit warning) only", () => {
+    expect(isApprovalAutomationSyncFailure({ status: "failed", code: "ha_token_cannot_create_automation", warning: true })).toBe(true);
+    expect(isApprovalAutomationSyncFailure({ status: "failed", code: "ha_unreachable", warning: false })).toBe(true);
+    expect(isApprovalAutomationSyncFailure({ status: "failed", code: "ha_token_missing", warning: false })).toBe(true);
+    expect(isApprovalAutomationSyncFailure({ status: "failed", warning: true })).toBe(true);
+    expect(isApprovalAutomationSyncFailure({ status: "created", warning: false })).toBe(false);
+    expect(isApprovalAutomationSyncFailure({ status: "updated", warning: false })).toBe(false);
+    expect(isApprovalAutomationSyncFailure({ status: "unchanged", warning: false })).toBe(false);
+    expect(isApprovalAutomationSyncFailure({ status: "ok", warning: false })).toBe(false);
+    expect(isApprovalAutomationSyncFailure({ status: "never", warning: false })).toBe(false);
+    expect(isApprovalAutomationSyncFailure({ status: "skipped", warning: false })).toBe(false);
+    expect(isApprovalAutomationSyncFailure(null)).toBe(false);
+    expect(isApprovalAutomationSyncFailure(undefined)).toBe(false);
   });
 
   test("concurrent syncs serialize: two saves racing an absent automation create it exactly once", async () => {

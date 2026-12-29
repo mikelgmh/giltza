@@ -6,7 +6,11 @@ import {
   APPROVAL_CALLBACK_SECRET_CONFIG_KEY,
   hashApprovalCallbackSecret,
 } from "./open-request-service";
-import { APPROVAL_ACTION_APPROVE, APPROVAL_ACTION_DENY } from "./admin-notify";
+import {
+  buildApprovalAutomationConfig,
+  isManagedApprovalAutomation,
+  APPROVAL_AUTOMATION_ID,
+} from "./approval-automation";
 
 /**
  * Giltza-managed Home Assistant automation for approval requests.
@@ -37,9 +41,21 @@ import { APPROVAL_ACTION_APPROVE, APPROVAL_ACTION_DENY } from "./admin-notify";
  * The manual YAML path (DOCS.md) instead uses a write-scope Giltza API
  * token kept in HA `secrets.yaml`.
  */
-export const APPROVAL_AUTOMATION_ID = "giltza_open_approvals";
-export const APPROVAL_AUTOMATION_MARKER = "Managed by Giltza (giltza_open_approvals)";
-export const APPROVAL_AUTOMATION_ALIAS = "Giltza: open approvals";
+// The automation shape itself (fixed id, marker, config builder and the
+// manual YAML) lives in the pure `./approval-automation` module — the
+// single source of truth shared by this server sync and the console's
+// "Copy automation" button. Re-exported here for existing importers.
+export {
+  APPROVAL_AUTOMATION_ID,
+  APPROVAL_AUTOMATION_MARKER,
+  APPROVAL_AUTOMATION_ALIAS,
+  APPROVAL_MANUAL_SECRET_REF,
+  buildApprovalAutomationConfig,
+  buildManualApprovalAutomationConfig,
+  buildManualApprovalAutomationYaml,
+  isApprovalAutomationSyncFailure,
+  isManagedApprovalAutomation,
+} from "./approval-automation";
 
 export type HaAutomationErrorCode =
   | "ha_token_missing"
@@ -57,84 +73,6 @@ export class HaAutomationError extends Error {
     super(message);
     this.name = "HaAutomationError";
   }
-}
-
-/** True when an existing automation config carries our marker. */
-export function isManagedApprovalAutomation(config: unknown): boolean {
-  if (!config || typeof config !== "object") return false;
-  const c = config as Record<string, unknown>;
-  const alias = typeof c.alias === "string" ? c.alias : "";
-  const description = typeof c.description === "string" ? c.description : "";
-  return alias === APPROVAL_AUTOMATION_ALIAS || description.includes(APPROVAL_AUTOMATION_MARKER);
-}
-
-/**
- * The automation config Giltza creates/updates: listens for HA Companion
- * `mobile_app_notification_action` events (action giltza_approve_open /
- * giltza_deny_open, tag = request id — see admin-notify) and calls back
- * into Giltza's token-authenticated approve/deny endpoints. Current HA
- * syntax (`triggers`/`actions` plural, `http_request` action).
- */
-export function buildApprovalAutomationConfig(opts: {
-  giltzaBaseUrl: string;
-  callbackSecret: string;
-}): Record<string, unknown> {
-  const base = opts.giltzaBaseUrl.replace(/\/+$/, "");
-  const callGiltza = (verb: "approve" | "deny") => ({
-    action: "http_request",
-    method: "POST",
-    url: `${base}/api/giltza/open-requests/{{ trigger.event.data.tag }}/${verb}`,
-    headers: {
-      Authorization: `Bearer ${opts.callbackSecret}`,
-      "Content-Type": "application/json",
-    },
-    content_type: "application/json",
-    payload: "{}",
-    timeout: 20,
-  });
-  return {
-    id: APPROVAL_AUTOMATION_ID,
-    alias: APPROVAL_AUTOMATION_ALIAS,
-    description: `${APPROVAL_AUTOMATION_MARKER}. Approves/denies Giltza guest open requests from HA Companion notification actions. Safe for Giltza to update; edit manually only if you also remove the marker.`,
-    triggers: [
-      {
-        trigger: "event",
-        event_type: "mobile_app_notification_action",
-        event_data: { action: APPROVAL_ACTION_APPROVE },
-      },
-      {
-        trigger: "event",
-        event_type: "mobile_app_notification_action",
-        event_data: { action: APPROVAL_ACTION_DENY },
-      },
-    ],
-    conditions: [],
-    actions: [
-      {
-        choose: [
-          {
-            conditions: [
-              {
-                condition: "template",
-                value_template: `{{ trigger.event.data.action == '${APPROVAL_ACTION_APPROVE}' }}`,
-              },
-            ],
-            sequence: [callGiltza("approve")],
-          },
-          {
-            conditions: [
-              {
-                condition: "template",
-                value_template: `{{ trigger.event.data.action == '${APPROVAL_ACTION_DENY}' }}`,
-              },
-            ],
-            sequence: [callGiltza("deny")],
-          },
-        ],
-      },
-    ],
-    mode: "single",
-  };
 }
 
 type FetchFn = (input: any, init?: any) => Promise<any>;

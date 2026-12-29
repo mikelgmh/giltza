@@ -1,5 +1,6 @@
 import { getConfig, setConfig, listGuests } from "@/db";
 import { resolveHaConfig } from "./giltza";
+import { APPROVAL_ACTION_APPROVE, APPROVAL_ACTION_DENY } from "./approval-automation";
 import {
   notifyHaService,
   NOTIFY_TIMEOUT_MS,
@@ -134,9 +135,10 @@ export async function notifyOpenResult(info: OpenNotifyInfo): Promise<boolean> {
   }
 }
 
-/** HA Companion action ids for approval requests (see DOCS.md automation). */
-export const APPROVAL_ACTION_APPROVE = "giltza_approve_open";
-export const APPROVAL_ACTION_DENY = "giltza_deny_open";
+/** HA Companion action ids for approval requests (see DOCS.md automation).
+ *  Defined in the pure `./approval-automation` module (single source of
+ *  truth shared with the HA automation builder); re-exported here. */
+export { APPROVAL_ACTION_APPROVE, APPROVAL_ACTION_DENY } from "./approval-automation";
 
 export interface ApprovalNotifyInfo {
   requestId: number;
