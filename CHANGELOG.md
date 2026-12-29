@@ -1,3 +1,10 @@
+## [2.35.1](https://github.com/mikelgmh/giltza/compare/v2.35.0...v2.35.1) (2026-12-29)
+
+
+### Bug Fixes
+
+* **web:** restore original border tokens ([65397e1](https://github.com/mikelgmh/giltza/commit/65397e14c49f4ef6dec091fcf686b72e5cd76a35))
+
 # [2.35.0](https://github.com/mikelgmh/giltza/compare/v2.34.3...v2.35.0) (2026-12-28)
 
 
