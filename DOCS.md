@@ -247,6 +247,36 @@ Giltza besides deciding these requests — treat them like passwords anyway.
 The phone buttons only fire an HA event; something in HA must call Giltza
 back. There is **no direct Giltza-to-phone approval channel**.
 
+**How the callback works — and the one-time `rest_command:` prerequisite.**
+Home Assistant core has no generic `http_request` automation action (that
+name belongs to ESPHome device actions): an automation using it is rejected
+by HA (`Service http_request does not match format <domain>.<name>`, plus
+`extra_keys_not_allowed` for its `method`/`url`/`headers` keys). The
+standard core mechanism is the **RESTful Command** integration: each entry
+under `rest_command:` in `configuration.yaml` exposes a
+`rest_command.<name>` action with a templated `url`, `headers`, `payload`,
+`content_type` and `timeout`, and HA renders those templates with the data
+passed when the action is called (in HA 2026.12 core,
+`components/rest_command/services.py` renders url/payload/headers with
+`variables=service.data`). The integration has **no config flow or UI
+creation in HA 2026.12** (its manifest declares none), so the two
+definitions below are one-time manual YAML in `configuration.yaml` — there
+is no HA API to create them through, and Giltza does not fake one.
+
+**Do this once, whichever path you use:** add the `rest_command:` block for
+your flavour (managed flavour below, or the manual flavour in the manual
+fallback) to HA `configuration.yaml`, then reload the REST commands
+(Developer tools → YAML → REST commands, i.e. the `rest_command.reload`
+action) or restart Home Assistant, and check in Developer tools → Actions
+that `rest_command.giltza_approve_open` and `rest_command.giltza_deny_open`
+now exist. Giltza preflights exactly that (`GET /api/services`) before
+creating, updating or confirming the automation as unchanged: on an HA
+with no such block yet, the sync fails with **`ha_rest_command_missing`** —
+the access itself is still saved, the console warning links to these
+instructions, and nothing is POSTed to HA. Add the block, reload/restart,
+then retry (the warning's **Retry automation** button) or simply save the
+access again.
+
 **Managed creation (recommended).** Saving an access with **Request
 opening from the administrator** switched on — creating or editing it,
 including changing the selected notification devices — automatically
@@ -261,42 +291,82 @@ in the normal path; the save itself must succeed even if the sync fails
 When the sync fails, the access modal **stays open** (the access itself
 is already saved) showing the warning with a **Retry automation**
 button and a **Copy automation** button that copies the manual-fallback
-separate-file YAML below — only the automation is pending, never the
-access. An
+bundle below — only the automation is pending, never the access. An
 explicit `POST /api/giltza/approval/ha-automation` remains only as that
 retry inside the failure warning.
 
+Before the first managed sync can succeed, add the **managed-flavour**
+`rest_command:` block to `configuration.yaml` once (with your Giltza
+public URL — it must be reachable **from HA**), then reload/restart HA:
+
+```yaml
+# configuration.yaml — managed-automation flavour (add once; reload REST commands or restart HA afterwards)
+rest_command:
+  giltza_approve_open:
+    url: "https://YOUR_GILTZA_PUBLIC_URL/api/giltza/open-requests/{{ request_id }}/approve"
+    method: "post"
+    headers:
+      Authorization: "{{ authorization }}"
+      Content-Type: "application/json"
+    payload: "{}"
+    content_type: "application/json"
+    timeout: 20
+  giltza_deny_open:
+    url: "https://YOUR_GILTZA_PUBLIC_URL/api/giltza/open-requests/{{ request_id }}/deny"
+    method: "post"
+    headers:
+      Authorization: "{{ authorization }}"
+      Content-Type: "application/json"
+    payload: "{}"
+    content_type: "application/json"
+    timeout: 20
+```
+
 - GET first, idempotently: no automation at that id → create it; ours
-  (marker present) with its embedded callback secret still matching the
-  stored hash → **left unchanged** (not rewritten on every save);
-  foreign/user content at that id → refused
-  (`409 ha_automation_conflict`), never overwritten. Concurrent saves
-  are serialized in-process, so duplicates cannot be created.
+  (marker present) already in the current `rest_command.*` shape with its
+  embedded callback secret still matching the stored hash → **left
+  unchanged** (not rewritten on every save); ours still carrying the old
+  broken `http_request` actions → recognised as legacy and **rewritten**
+  to the `rest_command.*` shape on the next sync (reusing the matching
+  secret) instead of being treated as unchanged; foreign/user content at
+  that id → refused (`409 ha_automation_conflict`), never overwritten.
+  Concurrent saves are serialized in-process, so duplicates cannot be
+  created. The status endpoint likewise never reports `ok` for a legacy
+  `http_request`-shaped automation.
 - **The configured Home Assistant token must be allowed to create
   automations** (an administrator token). Permission failures map to
-  `ha_token_cannot_create_automation` (401/403 from HA); the console
+  `ha_token_cannot_create_automation` (401/403 from HA); missing
+  `rest_command` actions map to `ha_rest_command_missing`; the console
   shows the warning plus a link to these manual instructions **only**
   when a sync actually failed for a genuinely-cannot-create reason
-  (permission, foreign-id conflict, or unsupported endpoint) — never in
-  the normal success/unchanged state, and it disappears after a later
-  save syncs successfully. Other failures map to `ha_unreachable` /
-  `ha_token_missing`. On a failed save the access modal stays open with
-  the warning, the **Retry automation** button and a **Copy automation**
-  button (which copies the manual YAML below, with the `!secret`
-  reference instead of any real credential, to save as the separate
-  `automations-giltza.yaml` file described below); the same affordances
-  appear in the Security warning surface and when reopening an approval
-  access whose last sync failed.
-- Credential: creation generates a fresh secret scoped to approve/deny
-  only. Giltza stores only its SHA-256 hash (config
-  `approval_callback_secret_hash`); the plaintext is embedded only in the
-  automation config Giltza writes into **your own** HA (the same trust
-  domain that already holds the HA token) and is never returned by the
-  API or shown in the UI. The automatic sync does not rotate a matching
-  secret; only the explicit retry re-creates it. Anyone who can read
-  that HA automation config can read the secret, so protect HA admin
-  access accordingly; the manual path below (your own write token in
-  HA `secrets.yaml`) is the alternative.
+  (permission, foreign-id conflict, missing rest_command block, or
+  unsupported endpoint) — never in the normal success/unchanged state,
+  and it disappears after a later save syncs successfully. Other
+  failures map to `ha_unreachable` / `ha_token_missing`. On a failed
+  save the access modal stays open with the warning, the **Retry
+  automation** button and a **Copy automation** button (which copies the
+  manual bundle below — two clearly separated blocks, with no real
+  credential — so you can paste them into HA yourself); the same
+  affordances appear in the Security warning surface and when reopening
+  an approval access whose last sync failed.
+- Credential (managed): creation generates a fresh secret scoped to
+  approve/deny only. Giltza stores only its SHA-256 hash (config
+  `approval_callback_secret_hash`); the plaintext is embedded **only in
+  the auto-created automation config Giltza writes into your own HA**
+  (the same trust domain that already holds the HA token), as the
+  `data.authorization` value (`Bearer …`) it passes to
+  `rest_command.giltza_*`, which the managed-flavour definition above
+  renders into the `Authorization` header via `"{{ authorization }}"`.
+  It is never returned by the API or shown in the UI. The automatic
+  sync does not rotate a matching secret; only the explicit retry
+  re-creates it. Anyone who can read that HA automation config can read
+  the secret, so protect HA admin access accordingly; the manual path
+  below (your own write token in HA `secrets.yaml`) is the alternative.
+- The callback URL now lives in the `rest_command:` block (templated
+  with the `{{ request_id }}` passed by the automation), not in the
+  automation config. If your Giltza public URL changes, edit the two
+  `url:` lines in `configuration.yaml` and reload/restart HA — no
+  automation rewrite is needed for that.
 
 **Manual fallback.** Register the phone as a Home Assistant Companion
 device first (Settings → Devices & services → Home Assistant Companion on
@@ -304,34 +374,55 @@ the phone; the `notify.mobile_app_*` service appears). On Android the
 action buttons then work directly; on iOS, actionable notifications
 additionally require notification categories configured in the Companion
 app (see the HA Companion notification documentation for your app
-version). Then create an automation like the one Giltza creates, in a
-**separate file** — do not add it to the UI-managed automations file:
-HA does not support `!secret` in the UI YAML editor for automations, so
-a `!secret` there is rejected (`unknown scalar tag !<!secret>`) and
-breaks viewing/editing YAML automations in the UI (HA docs, "Secrets in
-automations and scripts"). The **Copy automation** button in the
-sync-failure warning copies exactly the separate-file YAML below for
-you.
+version). Then set the automation up yourself — the **Copy automation**
+button in the sync-failure warning copies exactly the two blocks below
+for you, clearly separated and labelled with where each goes:
 
 1. Put a Giltza **write-scope** API token into HA `secrets.yaml` (the
    full header value, space included — never commit it):
 
-   ```yaml
-   # secrets.yaml
-   giltza_approval_auth: "Bearer gz_REPLACE_WITH_YOUR_WRITE_TOKEN"
-   ```
+```yaml
+# secrets.yaml
+giltza_approval_auth: "Bearer gz_REPLACE_WITH_YOUR_WRITE_TOKEN"
+```
 
-2. Create `automations-giltza.yaml` in your Home Assistant configuration
-   directory containing exactly the copied YAML:
+2. Add the **manual-flavour** `rest_command:` block to `configuration.yaml`
+   (this is the only place the `!secret` reference belongs), then reload
+   the REST commands or restart HA and verify the two actions exist:
 
 ```yaml
-# Giltza approval automation (manual copy) — save this content as a separate file
-# in your Home Assistant configuration directory (suggested: automations-giltza.yaml).
-# Do not add it to the UI-managed automations file: HA does not support !secret there.
-# In configuration.yaml, alongside your existing UI automations include, add:
-#   automation giltza: !include automations-giltza.yaml
-# Then reload automations (Settings > Tools > YAML > Automations) or restart HA.
-# Requires the HA secret giltza_approval_auth (see the manual instructions in DOCS.md).
+# configuration.yaml — manual flavour (Authorization from the HA secret)
+rest_command:
+  giltza_approve_open:
+    url: "https://YOUR_GILTZA_PUBLIC_URL/api/giltza/open-requests/{{ request_id }}/approve"
+    method: "post"
+    headers:
+      Authorization: !secret giltza_approval_auth
+      Content-Type: "application/json"
+    payload: "{}"
+    content_type: "application/json"
+    timeout: 20
+  giltza_deny_open:
+    url: "https://YOUR_GILTZA_PUBLIC_URL/api/giltza/open-requests/{{ request_id }}/deny"
+    method: "post"
+    headers:
+      Authorization: !secret giltza_approval_auth
+      Content-Type: "application/json"
+    payload: "{}"
+    content_type: "application/json"
+    timeout: 20
+```
+
+3. Add the automation below to your HA automations — via the UI editor
+   (Settings → Automations & scenes) paste/create it there. This block
+   contains **no `!secret` and no credential at all** (the HA UI editor
+   rejects `!secret` tags inside `automations.yaml`, which is why the
+   Authorization header lives in the `configuration.yaml` block above);
+   it only calls the two `rest_command` actions with the request id from
+   the notification event tag:
+
+```yaml
+# automations.yaml / UI editor — manual copy (no secrets in this block)
 - id: "giltza_open_approvals"
   alias: "Giltza: open approvals"
   description: "Manual copy of the Giltza-managed automation"
@@ -351,59 +442,32 @@ you.
             - condition: "template"
               value_template: "{{ trigger.event.data.action == 'giltza_approve_open' }}"
           sequence:
-            - action: "http_request"
-              method: "POST"
-              url: "https://YOUR_GILTZA_PUBLIC_URL/api/giltza/open-requests/{{ trigger.event.data.tag }}/approve"
-              headers:
-                Authorization: !secret giltza_approval_auth
-                Content-Type: "application/json"
-              content_type: "application/json"
-              payload: "{}"
-              timeout: 20
+            - action: "rest_command.giltza_approve_open"
+              data:
+                request_id: "{{ trigger.event.data.tag }}"
         - conditions:
             - condition: "template"
               value_template: "{{ trigger.event.data.action == 'giltza_deny_open' }}"
           sequence:
-            - action: "http_request"
-              method: "POST"
-              url: "https://YOUR_GILTZA_PUBLIC_URL/api/giltza/open-requests/{{ trigger.event.data.tag }}/deny"
-              headers:
-                Authorization: !secret giltza_approval_auth
-                Content-Type: "application/json"
-              content_type: "application/json"
-              payload: "{}"
-              timeout: 20
+            - action: "rest_command.giltza_deny_open"
+              data:
+                request_id: "{{ trigger.event.data.tag }}"
   mode: "single"
 ```
 
-3. Include that file from `configuration.yaml`, next to your existing
-   automations include. Following the HA secrets example, write the
-   pair as two labelled blocks — if your existing line is the plain
-   `automation: !include automations.yaml`, relabel it to the `ui` form
-   shown here:
-
-   ```yaml
-   # The main automations editable in the UI
-   automation ui: !include automations.yaml
-
-   # These automations may contain secrets, and will be read-only in the UI
-   automation giltza: !include automations-giltza.yaml
-   ```
-
-4. Reload automations (Settings → Tools → YAML → Automations) or restart
-   HA.
-
-5. This automation is **read-only in the frontend UI by design** (that
-   is the point of the separate file: the rest of your automations stay
-   editable normally). Following the HA caution, note that secrets used
-   in automations are exposed to HA administrators when viewed in the
-   UI, such as in the YAML source viewer and the trace viewer — protect
-   HA admin access accordingly.
-
-`YOUR_GILTZA_PUBLIC_URL` must be reachable **from HA** (the managed button
-uses the configured public URL, or the console's origin, for exactly this).
-The notification `tag` Giltza sends is the numeric request id, which the
-templates above interpolate into the callback URL.
+Credential (manual): the **automation block embeds no credential**; the
+`configuration.yaml` `rest_command:` block references the HA secret
+`giltza_approval_auth`, which holds your **write-scope** Giltza API token
+(`"Bearer gz_…"`). That is the alternative to the managed path's dedicated
+callback secret, which is embedded only in the auto-created automation.
+The two flavours share the `rest_command.giltza_approve_open` /
+`giltza_deny_open` names but have different definitions — install the
+flavour matching how your automation was created, and if you switch from
+manual to managed (or back), swap the block accordingly and reload/restart
+HA. `YOUR_GILTZA_PUBLIC_URL` must be reachable **from HA**. The
+notification `tag` Giltza sends is the numeric request id: the automation
+passes it as `request_id`, and the `rest_command` templates interpolate it
+into the callback URL.
 
 ## Telegram migration note (v1.2)
 
