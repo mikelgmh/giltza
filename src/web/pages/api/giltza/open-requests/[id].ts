@@ -7,14 +7,16 @@ import {
 } from "@/db";
 import { getClientIp, json } from "@/shared/giltza";
 import { openRequestPollRateLimiter } from "@/shared/rate-limit";
-import { openRequestResultView } from "@/shared/open-request-service";
+import { cancelOpenRequestForGuest, openRequestResultView } from "@/shared/open-request-service";
 
 /**
  * Guest polling for an approval request. Authenticated ONLY by the
  * per-request polling token issued at creation (Authorization: Bearer …
  * or X-Polling-Token header); the stored value is its SHA-256 hash.
- * Returns status pending/approved(with open result)/denied/expired,
- * lazily expiring stale pending rows on read.
+ * GET returns status pending/approved(with open result)/denied/expired/
+ * cancelled, lazily expiring stale pending rows on read.
+ * DELETE (Phase 4B) cancels the guest's own pending request; approval
+ * tokens die with it and nothing is executed.
  */
 export const GET: APIRoute = async ({ request, params, clientAddress }) => {
   const ip = getClientIp(request, clientAddress);
@@ -53,4 +55,39 @@ export const GET: APIRoute = async ({ request, params, clientAddress }) => {
     decidedAt: req.decidedAt,
     result: openRequestResultView(req),
   });
+};
+
+export const DELETE: APIRoute = async ({ request, params, clientAddress }) => {
+  const ip = getClientIp(request, clientAddress);
+  const limited = openRequestPollRateLimiter.check(ip);
+  if (!limited.allowed) {
+    return json(
+      { error: "Too many attempts", code: "rate_limited", retryAfter: limited.retryAfter },
+      429,
+    );
+  }
+
+  const id = Number(params.id);
+  if (!Number.isInteger(id) || id <= 0) {
+    return json({ error: "Open request not found", code: "request_not_found" }, 404);
+  }
+  const req = await getOpenRequestById(id);
+  if (!req) {
+    return json({ error: "Open request not found", code: "request_not_found" }, 404);
+  }
+
+  const bearer = /^Bearer\s+(.+)$/i.exec(request.headers.get("authorization") ?? "")?.[1]?.trim() ?? "";
+  const token = bearer || (request.headers.get("x-polling-token") ?? "").trim();
+  if (!verifyPollToken(token, req.pollTokenHash)) {
+    return json({ error: "Invalid polling token", code: "request_token_invalid" }, 401);
+  }
+
+  const result = await cancelOpenRequestForGuest(id, {
+    kind: "guest_polling",
+    id: `request:${id}`,
+    label: "guest polling",
+    scope: null,
+    ip,
+  });
+  return json(result.body, result.status);
 };

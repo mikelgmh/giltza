@@ -1430,6 +1430,10 @@ async function pollPendingRequest(entityId: string): Promise<void> {
     setEntityMessage(entityId, t("g.request.denied"), "error");
     sliderState.value = { ...sliderState.value, [entityId]: "idle" };
     slideP.value = { ...slideP.value, [entityId]: 0 };
+  } else if (status === "cancelled") {
+    setEntityMessage(entityId, t("g.request.cancelled"), "error");
+    sliderState.value = { ...sliderState.value, [entityId]: "idle" };
+    slideP.value = { ...slideP.value, [entityId]: 0 };
   } else {
     setEntityMessage(entityId, t("g.request.expired"), "error");
     sliderState.value = { ...sliderState.value, [entityId]: "idle" };

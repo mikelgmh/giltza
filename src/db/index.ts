@@ -111,6 +111,7 @@ export {
   countOpenRequestsByStatus,
   listRecentDecidedOpenRequests,
   claimOpenRequestApproval,
+  cancelOpenRequest,
   denyOpenRequest,
   storeOpenRequestResult,
   hashPollToken,

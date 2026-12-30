@@ -16,11 +16,12 @@ import { adminAuditLogTable, getDb } from "./connection";
  * off/on mode change instead of coordinates at all.
  */
 
-export type AuditActorKind = "admin_session" | "api_token";
+export type AuditActorKind = "admin_session" | "api_token" | "guest_polling";
 
 export interface AuditActor {
   kind: AuditActorKind;
-  /** Session kind (`session`/`ingress`) or the API token id as a string. */
+  /** Session kind (`session`/`ingress`), the API token id as a string, or
+   *  `request:<id>` for guest-polling actions (Phase 4B cancel). */
   id: string;
   /** Token label (api_token) or session kind repeated for display. */
   label?: string | null;
@@ -134,7 +135,7 @@ function rowToEntry(row: any): AdminAuditEntry {
   const kindRaw = String(row.actorKind ?? row.actor_kind ?? "");
   return {
     id: Number(row.id),
-    actorKind: kindRaw === "api_token" ? "api_token" : "admin_session",
+    actorKind: kindRaw === "api_token" || kindRaw === "guest_polling" ? kindRaw : "admin_session",
     actorId: String(row.actorId ?? row.actor_id ?? ""),
     actorLabel: row.actorLabel ?? row.actor_label ?? null,
     actorScope: row.actorScope ?? row.actor_scope ?? null,

@@ -838,6 +838,7 @@
   "g.slideRequest": "Desliza para solicitar",
   "g.request.waiting": "Pedido enviado. A aguardar a aprovação do administrador.",
   "g.request.denied": "O administrador negou este pedido.",
+  "g.request.cancelled": "Pedido cancelado.",
   "g.request.expired": "Este pedido expirou sem resposta. Solicita-o de novo.",
   "g.request.failed": "O pedido não pôde ser concluído.",
   "g.request.waitShort": "A aguardar aprovação…",
@@ -874,6 +875,7 @@
   "req.statusApproved": "Aprovado",
   "req.statusDenied": "Rejeitado",
   "req.statusExpired": "Expirado",
+  "req.statusCancelled": "Cancelada",
   "req.statusPending": "Pendente",
   "a.approval.wantsToEnter": "{name} quer entrar"
 }

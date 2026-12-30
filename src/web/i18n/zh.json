@@ -838,6 +838,7 @@
   "g.slideRequest": "滑动以申请",
   "g.request.waiting": "请求已发送。正在等待管理员批准。",
   "g.request.denied": "管理员拒绝了此请求。",
+  "g.request.cancelled": "请求已取消。",
   "g.request.expired": "此请求已在无答复的情况下过期。请重新申请。",
   "g.request.failed": "无法完成该请求。",
   "g.request.waitShort": "正在等待批准…",
@@ -874,6 +875,7 @@
   "req.statusApproved": "已批准",
   "req.statusDenied": "已拒绝",
   "req.statusExpired": "已过期",
+  "req.statusCancelled": "已取消",
   "req.statusPending": "待处理",
   "a.approval.wantsToEnter": "{name} 想要进入"
 }

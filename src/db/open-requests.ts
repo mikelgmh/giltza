@@ -19,7 +19,7 @@ import { parseStoredApprovalNotifyServices, encodeApprovalNotifyServices } from 
 
 export const OPEN_REQUEST_TTL_MS = 5 * 60_000;
 
-export type OpenRequestStatus = "pending" | "approved" | "denied" | "expired";
+export type OpenRequestStatus = "pending" | "approved" | "denied" | "expired" | "cancelled";
 /** Phase 3: `api_token` decisions come only from the dedicated `approve`
  *  scope (never from a generic write token); `decidedVia` holds `token:<id>`. */
 export type OpenRequestDecidedBy = "console" | "approval_link" | "api_token";
@@ -163,7 +163,7 @@ function toNumOrNull(v: unknown): number | null {
 function rowToOpenRequest(row: any): OpenRequest {
   const statusRaw = String(row.status ?? "pending");
   const status: OpenRequestStatus =
-    statusRaw === "approved" || statusRaw === "denied" || statusRaw === "expired" ? statusRaw : "pending";
+    statusRaw === "approved" || statusRaw === "denied" || statusRaw === "expired" || statusRaw === "cancelled" ? statusRaw : "pending";
   const decidedByRaw = row.decidedBy ?? row.decided_by ?? null;
   return {
     id: Number(row.id),
@@ -367,6 +367,22 @@ export async function claimOpenRequestApproval(id: number, decidedBy: OpenReques
   const updated = await db
     .update(openRequestsTable)
     .set({ status: "approved", decidedBy, decidedVia: decidedVia ?? null, decidedAt: nowSql })
+    .where(and(eq(openRequestsTable.id, id), eq(openRequestsTable.status, "pending")))
+    .returning({ id: openRequestsTable.id });
+  return updated.length > 0;
+}
+
+/**
+ * Phase 4B: conditional pending -> cancelled (guest withdrawing their own
+ * request via the polling token). `decidedBy`/`decidedVia` stay null (the
+ * guest is not an approver); `decidedAt` stamps the terminal transition.
+ * Returns true when this caller won the transition.
+ */
+export async function cancelOpenRequest(id: number): Promise<boolean> {
+  const db = await getDb();
+  const updated = await db
+    .update(openRequestsTable)
+    .set({ status: "cancelled", decidedAt: nowSql })
     .where(and(eq(openRequestsTable.id, id), eq(openRequestsTable.status, "pending")))
     .returning({ id: openRequestsTable.id });
   return updated.length > 0;

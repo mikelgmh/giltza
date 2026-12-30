@@ -838,6 +838,7 @@
   "g.slideRequest": "Irristatu eskatzeko",
   "g.request.waiting": "Eskaera bidalita. Administratzailearen onespenaren zain.",
   "g.request.denied": "Administratzaileak eskaera hau ukatu du.",
+  "g.request.cancelled": "Eskaera bertaratua.",
   "g.request.expired": "Eskaera hau erantzunik gabe iraungi da. Eskatu berriro.",
   "g.request.failed": "Eskaera ezin izan da osatu.",
   "g.request.waitShort": "Onespenaren zain…",
@@ -874,6 +875,7 @@
   "req.statusApproved": "Onartua",
   "req.statusDenied": "Ukatua",
   "req.statusExpired": "Iraungia",
+  "req.statusCancelled": "Bertaratua",
   "req.statusPending": "Zain",
   "a.approval.wantsToEnter": "{name} sartu nahi du"
 }

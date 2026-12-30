@@ -5,6 +5,7 @@ import {
   isGuestAccessValid,
   logGuestAccess,
   getOpenRequestById,
+  cancelOpenRequest as cancelOpenRequestDb,
   claimOpenRequestApproval,
   denyOpenRequest,
   expireOpenRequest,
@@ -391,7 +392,9 @@ export async function decideOpenRequest(
     if (req.status === "approved") {
       return { status: 200, body: toOpenRequestPublic(req) };
     }
-    if (req.status === "denied") {
+    // Phase 4B: a guest-cancelled request is terminal — approval tokens die
+    // with it and nothing may resurrect or execute it.
+    if (req.status === "denied" || req.status === "cancelled") {
       return { status: 409, body: { error: "Open request already decided", code: "request_not_pending", ...toOpenRequestPublic(req) } };
     }
     if (req.status === "expired") {
@@ -513,4 +516,69 @@ export async function decideOpenRequestAudited(
     }
   }
   return result;
+}
+
+/** Polling-GET response shape (guest surface), reused by cancel (Phase 4B). */
+function pollingShape(req: OpenRequest): Record<string, unknown> {
+  return {
+    id: req.id,
+    status: req.status,
+    expiresAt: req.expiresAt,
+    decidedAt: req.decidedAt,
+    result: openRequestResultView(req),
+  };
+}
+
+/**
+ * Phase 4B: the guest cancels their OWN pending request (polling-token
+ * authenticated at the route). Semantics mirror `decideOpenRequest`:
+ * pending -> cancelled (200, audited once as `open_request.cancel` with a
+ * `guest_polling` actor); already-cancelled -> 200 idempotent replay (no
+ * second audit row); expired -> 409 `request_expired`; approved/denied ->
+ * 409 `request_not_pending`. Nothing is ever executed or resurrected, and
+ * approval tokens die with the request (decide paths require `pending`).
+ */
+export async function cancelOpenRequestForGuest(id: number, actor: AuditActor): Promise<DecideResult> {
+  return withDecisionLock(`open-request:${id}`, async () => {
+    let req = await getOpenRequestById(id);
+    if (!req) {
+      return { status: 404, body: { error: "Open request not found", code: "request_not_found" } };
+    }
+    if (req.status === "pending" && isOpenRequestExpired(req)) {
+      await expireOpenRequest(req.id);
+      req = (await getOpenRequestById(id)) ?? req;
+    }
+    if (req.status === "cancelled") {
+      return { status: 200, body: pollingShape(req) };
+    }
+    if (req.status === "expired") {
+      return { status: 409, body: { error: "Open request has expired", code: "request_expired", ...pollingShape(req) } };
+    }
+    if (req.status !== "pending") {
+      return { status: 409, body: { error: "Open request already decided", code: "request_not_pending", ...pollingShape(req) } };
+    }
+
+    const cancelled = await cancelOpenRequestDb(req.id);
+    const after = await getOpenRequestById(id);
+    if (!cancelled || !after || after.status !== "cancelled") {
+      // Lost a cross-process race: report the winner's terminal state.
+      if (after?.status === "cancelled") return { status: 200, body: pollingShape(after) };
+      return { status: 409, body: { error: "Open request already decided", code: "request_not_pending", ...pollingShape(after ?? req) } };
+    }
+    try {
+      await recordAdminAudit({
+        actor,
+        action: "open_request.cancel",
+        entityKind: "open_request",
+        entityRef: String(id),
+        details: { requestId: id, status: "cancelled", guestSlug: after.guestSlug, entityId: after.entityId },
+      });
+    } catch (e) {
+      console.error(
+        `[audit] failed to record open_request.cancel for ${id}:`,
+        e instanceof Error ? e.message : String(e),
+      );
+    }
+    return { status: 200, body: pollingShape(after) };
+  });
 }

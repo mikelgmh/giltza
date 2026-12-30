@@ -917,6 +917,7 @@
   "g.slideRequest": "Slide to request",
   "g.request.waiting": "Request sent. Waiting for the administrator to approve.",
   "g.request.denied": "The administrator denied this request.",
+  "g.request.cancelled": "Request cancelled.",
   "g.request.expired": "This request expired without an answer. Request it again.",
   "g.request.failed": "The request could not be completed.",
   "g.request.waitShort": "Waiting for approval…",
@@ -953,6 +954,7 @@
   "req.statusApproved": "Approved",
   "req.statusDenied": "Denied",
   "req.statusExpired": "Expired",
+  "req.statusCancelled": "Cancelled",
   "req.statusPending": "Pending",
   "a.approval.wantsToEnter": "{name} wants to enter"
 }

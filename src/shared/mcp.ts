@@ -207,7 +207,7 @@ function registerTools(server: McpServer, scope: ApiTokenScope, actor: AuditActo
     {
       description: "List guest opening requests. Default status=pending. Read tokens get the sanitised view (guest/door names, requested-at, countdown, status — no slug, IP, user-agent or geo); write and approve tokens additionally get IP + user-agent and geo only when the access has geofencing enabled. Deciding is separate: approve_open_request/deny_open_request (approve scope only).",
       inputSchema: {
-        status: z.enum(["pending", "approved", "denied", "expired", "all"]).optional().describe("Defaults to pending"),
+        status: z.enum(["pending", "approved", "denied", "expired", "cancelled", "all"]).optional().describe("Defaults to pending"),
         limit: z.number().int().min(1).max(100).optional(),
         offset: z.number().int().min(0).optional(),
       },

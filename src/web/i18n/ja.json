@@ -838,6 +838,7 @@
   "g.slideRequest": "スライドしてリクエスト",
   "g.request.waiting": "リクエストを送信しました。管理者の承認をお待ちください。",
   "g.request.denied": "管理者がこのリクエストを拒否しました。",
+  "g.request.cancelled": "リクエストはキャンセルされました。",
   "g.request.expired": "このリクエストは回答なしで期限切れになりました。再度リクエストしてください。",
   "g.request.failed": "リクエストを完了できませんでした。",
   "g.request.waitShort": "承認待ち…",
@@ -874,6 +875,7 @@
   "req.statusApproved": "承認済み",
   "req.statusDenied": "拒否済み",
   "req.statusExpired": "期限切れ",
+  "req.statusCancelled": "キャンセル済み",
   "req.statusPending": "保留中",
   "a.approval.wantsToEnter": "{name} が入ろうとしています"
 }

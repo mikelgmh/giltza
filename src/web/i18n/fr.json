@@ -838,6 +838,7 @@
   "g.slideRequest": "Glissez pour demander",
   "g.request.waiting": "Demande envoyée. En attente de l’approbation de l’administrateur.",
   "g.request.denied": "L’administrateur a refusé cette demande.",
+  "g.request.cancelled": "Demande annulée.",
   "g.request.expired": "Cette demande a expiré sans réponse. Demandez-la à nouveau.",
   "g.request.failed": "La demande n’a pas pu être complétée.",
   "g.request.waitShort": "En attente de l’approbation…",
@@ -874,6 +875,7 @@
   "req.statusApproved": "Approuvée",
   "req.statusDenied": "Refusée",
   "req.statusExpired": "Expirée",
+  "req.statusCancelled": "Annulée",
   "req.statusPending": "En attente",
   "a.approval.wantsToEnter": "{name} veut entrer"
 }

@@ -838,6 +838,7 @@
   "g.slideRequest": "Zum Anfordern wischen",
   "g.request.waiting": "Anfrage gesendet. Warte auf die Freigabe des Administrators.",
   "g.request.denied": "Der Administrator hat diese Anfrage abgelehnt.",
+  "g.request.cancelled": "Anfrage abgebrochen.",
   "g.request.expired": "Diese Anfrage ist ohne Antwort abgelaufen. Fordere sie erneut an.",
   "g.request.failed": "Die Anfrage konnte nicht abgeschlossen werden.",
   "g.request.waitShort": "Warte auf Freigabe…",
@@ -874,6 +875,7 @@
   "req.statusApproved": "Genehmigt",
   "req.statusDenied": "Abgelehnt",
   "req.statusExpired": "Abgelaufen",
+  "req.statusCancelled": "Abgebrochen",
   "req.statusPending": "Ausstehend",
   "a.approval.wantsToEnter": "{name} möchte eintreten"
 }

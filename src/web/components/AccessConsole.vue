@@ -3484,6 +3484,7 @@ function openRequestStatusLabel(status: string): string {
   if (status === "approved") return t("req.statusApproved");
   if (status === "denied") return t("req.statusDenied");
   if (status === "expired") return t("req.statusExpired");
+  if (status === "cancelled") return t("req.statusCancelled");
   return t("req.statusPending");
 }
 async function decideOpenRequest(id: number, verb: "approve" | "deny"): Promise<void> {

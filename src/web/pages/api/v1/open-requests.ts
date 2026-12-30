@@ -14,7 +14,7 @@ import type { OpenRequestListStatus } from "@/db";
  * dedicated `approve` scope. Bare-array JSON + `X-Total-Count`, like
  * `/api/v1/activity`. Defaults: `status=pending` (the console queue shape).
  */
-const STATUSES: OpenRequestListStatus[] = ["pending", "approved", "denied", "expired", "all"];
+const STATUSES: OpenRequestListStatus[] = ["pending", "approved", "denied", "expired", "cancelled", "all"];
 
 function parseCount(raw: string | null, fallback: number, min: number, max: number): number {
   const n = Number(raw);
@@ -29,7 +29,7 @@ export const GET: APIRoute = async ({ request, clientAddress }) => {
   const url = new URL(request.url);
   const statusParam = url.searchParams.get("status") ?? "pending";
   if (!STATUSES.includes(statusParam as OpenRequestListStatus)) {
-    return json({ error: "Invalid status filter (pending|approved|denied|expired|all)", code: "invalid_body" }, 400);
+    return json({ error: "Invalid status filter (pending|approved|denied|expired|cancelled|all)", code: "invalid_body" }, 400);
   }
   const limit = parseCount(url.searchParams.get("limit"), 50, 1, 100);
   const offset = parseCount(url.searchParams.get("offset"), 0, 0, 1_000_000);
