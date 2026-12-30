@@ -329,6 +329,78 @@ test("passkey linked here (local id enrolled server-side): doors visible, no enr
     .toBe(JSON.stringify([LOCAL_CRED_ID]));
 });
 
+// Regression (owner report): a browser linked BEFORE the enrolled-ids
+// binding (legacy giltza.passkey.<slug>="1", which the reader now clears
+// as untrusted) whose deviceKey is still bound server-side
+// (deviceRegistered=true, e.g. the linking-only tier binds the deviceKey
+// under the passkey authorization at link time) rendered BOTH the
+// "Link this device with your passkey" card (showPasskeyMissingHere ignored
+// deviceRegistered) AND the footer "This device is linked" (which counts
+// deviceRegistered), next to the doors (also via deviceRegistered).
+test("device already bound server-side (legacy passkey flag): no link card, doors visible, footer linked", async ({ page }) => {
+  await page.addInitScript((slug) => {
+    localStorage.setItem(`giltza.passkey.${slug}`, "1");
+  }, SLUG);
+  await mockAccess(page, async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify(
+        accessPayload({
+          linkable: true,
+          deviceRegistered: true,
+          requireApproval: true,
+          requirePasskey: true,
+          requirePasskeyToOpen: false,
+          passkeyEnrolled: true,
+          passkeyCount: 1,
+          passkeyCredentialIds: [ELSEWHERE_CRED_ID],
+        }),
+      ),
+    });
+  });
+
+  await page.goto(`/guest/${SLUG}`);
+  await expect(page.getByText("Front door")).toBeVisible();
+  await expect(page.getByText("This device is linked")).toBeVisible();
+  await expect(page.getByText("Link this device with your passkey")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /Link with my passkey/ })).toHaveCount(0);
+});
+
+// Mirror invariant, per-open tier: a deviceKey bound before passkeys were
+// required (deviceRegistered=true) does NOT count as passkey-linked here —
+// per-open openings ignore the deviceKey server-side and require an
+// assertion — so the link card shows WITHOUT operative door cards and the
+// footer must not claim "linked" next to it.
+test("per-open legacy device bind without local passkey id: link card, no slider, footer not linked", async ({ page }) => {
+  await mockAccess(page, async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify(
+        accessPayload({
+          linkable: true,
+          deviceRegistered: true,
+          requireApproval: true,
+          requirePasskey: true,
+          requirePasskeyToOpen: true,
+          passkeyEnrolled: true,
+          passkeyCount: 1,
+          passkeyCredentialIds: [ELSEWHERE_CRED_ID],
+        }),
+      ),
+    });
+  });
+
+  await page.goto(`/guest/${SLUG}`);
+  await expect(page.getByText("Link this device with your passkey")).toBeVisible();
+  await expect(page.getByRole("button", { name: /Link with my passkey/ })).toBeVisible();
+  await expect(page.getByText("Front door")).toHaveCount(0);
+  await expect(page.locator(".slide-track")).toHaveCount(0);
+  await expect(page.getByRole("slider")).toHaveCount(0);
+  await expect(page.getByText("This device is linked")).toHaveCount(0);
+});
+
 test("fresh browser, passkey enrolled elsewhere: add-device card, no slider", async ({ page }) => {
   await mockAccess(page, async (route) => {
     await route.fulfill({

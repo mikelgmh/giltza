@@ -963,6 +963,28 @@ const showExpired = computed(() => statusBase.value && effectiveAccessStatus.val
 const showScheduled = computed(() => statusBase.value && effectiveAccessStatus.value === "programado");
 const showOutsideSchedule = computed(() => statusBase.value && effectiveAccessStatus.value === "fuera_de_horario");
 const showContent = computed(() => statusBase.value && effectiveAccessStatus.value === "vigente");
+/** Single "linked on this device/browser" gate shared by the door cards,
+ *  the trust footer and the passkey link/enroll cards, so the three can
+ *  never disagree (doors + linked footer next to a link card). Non-passkey
+ *  accesses: the server-bound deviceKey. Passkey accesses: linked this
+ *  session (linkDone), or passkeyLinkedHere (the local credential ids
+ *  intersected with the server-enrolled ids), or — linking-only tier
+ *  only — deviceRegistered: that deviceKey binding is created server-side
+ *  only under passkey authorization and it is what authorizes openings
+ *  there. In the per-open tier deviceRegistered alone (e.g. a device bound
+ *  before passkey mode was enabled) must NOT count: openings ignore the
+ *  deviceKey entirely and require an assertion. */
+const linkedHere = computed(() => {
+  if (!info.value) return linkDone.value;
+  if (info.value.requirePasskey) {
+    return (
+      linkDone.value ||
+      passkeyLinkedHere.value ||
+      (info.value.requirePasskeyToOpen === false && info.value.deviceRegistered)
+    );
+  }
+  return info.value.deviceRegistered || linkDone.value;
+});
 const showLinkWarning = computed(
   () =>
     showContent.value &&
@@ -979,6 +1001,7 @@ const showPasskeyEnroll = computed(
     showContent.value &&
     Boolean(info.value!.requirePasskey) &&
     !info.value!.passkeyEnrolled &&
+    !linkedHere.value &&
     !linkDone.value &&
     !info.value!.bindExpired,
 );
@@ -999,6 +1022,7 @@ const showPasskeyMissingHere = computed(
     Boolean(info.value!.requirePasskey) &&
     Boolean(info.value!.passkeyEnrolled) &&
     !passkeyLinkedHere.value &&
+    !linkedHere.value &&
     !linkDone.value,
 );
 const showTaken = computed(
@@ -1685,14 +1709,7 @@ function entityPres(entity: GuestEntity): DevicePresentation {
   return presentDevice({ ...entity, domain: entity.domain ?? entity.entity_id.split(".")[0] ?? "" });
 }
 
-const showEntities = computed(
-  () =>
-    showContent.value &&
-    info.value !== null &&
-    (info.value.deviceRegistered ||
-      linkDone.value ||
-      Boolean(info.value.requirePasskey && passkeyLinkedHere.value)),
-);
+const showEntities = computed(() => showContent.value && info.value !== null && linkedHere.value);
 
 /** Aviso de fuera de área tras deslizar: nunca revela dónde hay que estar. */
 const geoAlert = ref(false);
@@ -2022,7 +2039,7 @@ async function retryGeoReading(): Promise<void> {
         <div class="guest-trust flex items-center gap-3 rounded-2xl border bg-card p-4 shadow-xs">
           <span class="trust-mark grid size-8 shrink-0 place-items-center rounded-full bg-secondary text-secondary-foreground"><Icon name="check" :size="14" /></span>
           <span class="grid text-sm"
-            ><strong>{{ info.deviceRegistered || linkDone || passkeyLinkedHere ? t("g.paired") : t("g.pairing") }}</strong
+            ><strong>{{ linkedHere ? t("g.paired") : t("g.pairing") }}</strong
             ><small class="text-xs text-muted-foreground">{{ linkDone || passkeyLinkedHere ? t("g.unlinked.done") : t("g.pairNote") }}</small></span
           >
         </div>
