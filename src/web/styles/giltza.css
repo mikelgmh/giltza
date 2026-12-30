@@ -633,14 +633,14 @@ select[data-slot="native-select"]:disabled {
   /* Responsive tables: stack as labelled blocks. Leaving table layout
      entirely (colgroup hidden) is essential: with table-fixed the desktop
      column percentages keep squeezing the block cells to a few px. */
-  .people-table, .devices-table, .activity-table, .security-table,
-  .people-table tbody, .devices-table tbody, .activity-table tbody, .security-table tbody,
-  .people-table tr, .devices-table tr, .activity-table tr, .security-table tr,
-  .people-table td, .devices-table td, .activity-table td, .security-table td {
+  .people-table, .devices-table, .activity-table, .security-table, .resolved-table,
+  .people-table tbody, .devices-table tbody, .activity-table tbody, .security-table tbody, .resolved-table tbody,
+  .people-table tr, .devices-table tr, .activity-table tr, .security-table tr, .resolved-table tr,
+  .people-table td, .devices-table td, .activity-table td, .security-table td, .resolved-table td {
     display: block;
     width: auto;
   }
-  .people-table colgroup, .devices-table colgroup, .activity-table colgroup {
+  .people-table colgroup, .devices-table colgroup, .activity-table colgroup, .resolved-table colgroup {
     display: none;
   }
 
@@ -652,12 +652,22 @@ select[data-slot="native-select"]:disabled {
 
   /* Compact mobile rows: primary field full width, the two secondary
      fields side by side, actions on their own row — no tall empty cells. */
-  .people-table tr, .devices-table tr, .activity-table tr, .security-table tr {
+  .people-table tr, .devices-table tr, .activity-table tr, .security-table tr, .resolved-table tr {
     display: flex;
     flex-wrap: wrap;
   }
-  .people-table td, .devices-table td, .activity-table td, .security-table td {
+  .people-table td, .devices-table td, .activity-table td, .security-table td, .resolved-table td {
     flex: 1 1 100%;
+  }
+  /* Resolved: long unbreakable values (guest names/slugs, IPs, places)
+     truncate inside their full-width cell instead of stretching the row;
+     the timestamp cell drops nowrap so a long locale date wraps inside
+     its half-width cell rather than pushing layout. */
+  .resolved-table td {
+    min-width: 0;
+  }
+  .resolved-table td:nth-child(5) {
+    white-space: normal;
   }
   .security-table td:nth-child(2), .security-table td:nth-child(3) {
     flex: 1 1 0;
@@ -665,6 +675,12 @@ select[data-slot="native-select"]:disabled {
   }
   .people-table .expiry-cell, .people-table .status-cell,
   .activity-table td:nth-child(2), .activity-table td:nth-child(3) {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+  /* Resolved: timestamp + status pill share the last row, mirroring the
+     people table's expiry + status pairing. */
+  .resolved-table td:nth-child(5), .resolved-table td:nth-child(6) {
     flex: 1 1 0;
     min-width: 0;
   }
@@ -688,15 +704,25 @@ select[data-slot="native-select"]:disabled {
   }
 
   /* Spanish-first mobile density: stacked table rows breathe much less. */
-  .people-table td, .devices-table td, .activity-table td, .security-table td {
+  .people-table td, .devices-table td, .activity-table td, .security-table td, .resolved-table td {
     padding-top: 6px;
     padding-bottom: 6px;
   }
-  .people-table tr > td:first-child, .devices-table tr > td:first-child, .activity-table tr > td:first-child {
+  .people-table tr > td:first-child, .devices-table tr > td:first-child, .activity-table tr > td:first-child, .resolved-table tr > td:first-child {
     padding-top: 10px;
   }
-  .people-table tr > td:last-child, .devices-table tr > td:last-child, .activity-table tr > td:last-child {
+  .people-table tr > td:last-child, .devices-table tr > td:last-child, .activity-table tr > td:last-child, .resolved-table tr > td:last-child {
     padding-bottom: 10px;
+  }
+
+  /* Resolved controls: comfortable touch targets on mobile (the desktop
+     36px icon buttons / 32px select triggers stay untouched above 700px). */
+  .resolved-pagination button {
+    min-width: 40px;
+    min-height: 40px;
+  }
+  section[aria-labelledby="resolved-title"] [data-slot="select-trigger"] {
+    min-height: 40px;
   }
 
   /* Panel headers (Dispositivos/Ajustes): the action button drops to its
