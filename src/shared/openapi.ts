@@ -909,6 +909,22 @@ export const openapiSpec = {
         type: "object",
         properties: {
           haConnected: { type: "boolean" },
+          setup: {
+            type: "object",
+            description:
+              "Redacted setup completeness (Phase 4C): logical missing keys (haUrl/haToken/localAccount/web) and boolean flags only — never config values, URLs or secrets.",
+            properties: {
+              complete: { type: "boolean" },
+              missing: { type: "array", items: { type: "string" } },
+              haUrlSet: { type: "boolean" },
+              haTokenSet: { type: "boolean" },
+              externalUrlSet: { type: "boolean" },
+              localAccountSet: { type: "boolean" },
+              oidcConfigured: { type: "boolean" },
+              setupSeen: { type: "boolean" },
+              managedByAddon: { type: "boolean" },
+            },
+          },
           haVersion: { type: ["string", "null"] },
           appVersion: { type: "string" },
           externalUrl: { type: ["string", "null"] },

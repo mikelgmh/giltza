@@ -1,8 +1,8 @@
-import { getAllEntities, getRecentLogs, isGuestAccessValid, listGuests, pingDb } from "@/db";
+import { getAllEntities, hasLocalAccount, getRecentLogs, isGuestAccessValid, listGuests, pingDb } from "@/db";
 import { APP_VERSION } from "@/env";
 import { fetchHaVersion, resolveHaConfig } from "@/shared/giltza";
 import { checkHaConnection } from "@/shared/ha-client";
-import { getEffectiveConfig } from "@/shared/setup";
+import { computeSetupStatus, getEffectiveConfig } from "@/shared/setup";
 import {
   assessCronHeartbeat,
   readCronHeartbeat,
@@ -54,6 +54,62 @@ export interface BuildStatusDeps {
 }
 
 const EMPTY_COUNTS = { guests: 0, activeGuests: 0, devices: 0, todayAccesses: 0 };
+
+export interface SetupStatusRedacted {
+  complete: boolean;
+  missing: string[];
+  haUrlSet: boolean;
+  haTokenSet: boolean;
+  externalUrlSet: boolean;
+  localAccountSet: boolean;
+  oidcConfigured: boolean;
+  setupSeen: boolean;
+  managedByAddon: boolean;
+}
+
+/**
+ * Phase 4C: redacted setup completeness for v1/MCP — booleans and logical
+ * missing keys ONLY, never values (no haUrl, no haToken, no OIDC ids or
+ * secrets). Completeness is the wizard's own `computeSetupStatus` over the
+ * effective config, not a re-implementation. Never throws (status contract).
+ */
+export async function buildSetupStatusRedacted(): Promise<SetupStatusRedacted> {
+  try {
+    const cfg = await getEffectiveConfig();
+    const localAccount = await hasLocalAccount().catch(() => undefined);
+    const { complete, missing } = computeSetupStatus({
+      haUrl: cfg.haUrl,
+      haToken: cfg.haToken,
+      managedByAddon: cfg.managedByAddon,
+      externalUrl: cfg.externalUrl,
+      setupSeen: cfg.setupSeen,
+      localAccount,
+    });
+    return {
+      complete,
+      missing,
+      haUrlSet: Boolean(cfg.haUrl),
+      haTokenSet: Boolean(cfg.haToken),
+      externalUrlSet: Boolean(cfg.externalUrl),
+      localAccountSet: localAccount ?? false,
+      oidcConfigured: cfg.oidcEnabled === true,
+      setupSeen: cfg.setupSeen,
+      managedByAddon: cfg.managedByAddon,
+    };
+  } catch {
+    return {
+      complete: false,
+      missing: ["haUrl", "haToken"],
+      haUrlSet: false,
+      haTokenSet: false,
+      externalUrlSet: false,
+      localAccountSet: false,
+      oidcConfigured: false,
+      setupSeen: false,
+      managedByAddon: false,
+    };
+  }
+}
 
 export async function buildStatus(deps: BuildStatusDeps = {}) {
   const ping = deps.pingDb ?? pingDb;
@@ -120,5 +176,7 @@ export async function buildStatus(deps: BuildStatusDeps = {}) {
     counts,
     ready: readiness.ready,
     readiness,
+    // Phase 4C additive block (redacted booleans/keys only — see above).
+    setup: await buildSetupStatusRedacted(),
   };
 }

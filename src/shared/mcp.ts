@@ -26,7 +26,7 @@ import {
 } from "@/shared/guest-api";
 import { getClientIp } from "@/shared/giltza";
 import { decideOpenRequestAudited, listOpenRequestsForApi } from "@/shared/open-request-service";
-import { buildStatus } from "@/shared/status-api";
+import { buildSetupStatusRedacted, buildStatus } from "@/shared/status-api";
 
 /**
  * MCP (Model Context Protocol) server over stateless Streamable HTTP,
@@ -199,6 +199,12 @@ function registerTools(server: McpServer, scope: ApiTokenScope, actor: AuditActo
 
     server.registerTool("get_status", { description: "Instance status: Home Assistant connectivity/version, app version, public URL and guest/device/activity counters." }, async () =>
       textResult(await buildStatus()),
+    );
+
+    server.registerTool(
+      "get_setup_status",
+      { description: "Redacted setup completeness: complete flag, logical missing keys (haUrl/haToken/localAccount/web) and boolean flags only — never config values or secrets." },
+      async () => textResult(await buildSetupStatusRedacted()),
     );
   }
 
