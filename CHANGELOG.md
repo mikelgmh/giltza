@@ -1,3 +1,10 @@
+## [2.41.1](https://github.com/mikelgmh/giltza/compare/v2.41.0...v2.41.1) (2026-12-30)
+
+
+### Bug Fixes
+
+* **guest:** unify linked-here gate for doors, footer and passkey link card ([1d638d5](https://github.com/mikelgmh/giltza/commit/1d638d566af7990db27eb117e06af3c4b1bb4712))
+
 # [2.41.0](https://github.com/mikelgmh/giltza/compare/v2.40.2...v2.41.0) (2026-12-30)
 
 
