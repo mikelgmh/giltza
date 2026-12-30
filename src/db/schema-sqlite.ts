@@ -175,6 +175,9 @@ export const openRequests = sqliteTable("open_requests", {
   pollTokenHash: text("poll_token_hash").notNull(),
   deviceLabel: text("device_label"),
   ip: text("ip"),
+  // Raw User-Agent of the requesting browser (admin solicitudes context;
+  // parsed with parseUserAgent at serialization). NULL on legacy rows.
+  userAgent: text("user_agent"),
   geoLat: real("geo_lat"),
   geoLng: real("geo_lng"),
   geoAccuracy: real("geo_accuracy"),

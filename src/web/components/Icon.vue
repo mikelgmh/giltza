@@ -14,6 +14,7 @@ import chevronsLeft from "lucide-static/icons/chevrons-left.svg?raw";
 import chevronsRight from "lucide-static/icons/chevrons-right.svg?raw";
 import panelLeft from "lucide-static/icons/panel-left.svg?raw";
 import arrowRight from "lucide-static/icons/arrow-right.svg?raw";
+import bell from "lucide-static/icons/bell.svg?raw";
 import database from "lucide-static/icons/database.svg?raw";
 import chevronRight from "lucide-static/icons/chevron-right.svg?raw";
 import chevronsUpDown from "lucide-static/icons/chevrons-up-down.svg?raw";
@@ -82,6 +83,7 @@ const sources: Record<string, string> = {
   "chevrons-right": chevronsRight,
   "panel-left": panelLeft,
   "arrow-right": arrowRight,
+  bell,
   database,
   "chevron-right": chevronRight,
   "chevrons-up-down": chevronsUpDown,

@@ -11,6 +11,8 @@ import {
   createOpenRequest,
   getPendingOpenRequest,
   listPendingOpenRequests,
+  listRecentDecidedOpenRequests,
+  getAllEntities,
   generatePollToken,
   hashPollToken,
   generateApprovalToken,
@@ -28,7 +30,7 @@ import {
 import { notifyOpenResult, notifyApprovalRequest, resolveDefaultNotifyTargetKey } from "@/shared/admin-notify";
 import { getEffectiveConfig } from "@/shared/setup";
 import { isFromHa, getAdminUserId } from "@/shared/admin-auth";
-import { toOpenRequestPublic } from "@/shared/open-request-service";
+import { toOpenRequestAdminView } from "@/shared/open-request-service";
 import {
   PayloadTooLargeError,
   payloadTooLargeResponse,
@@ -191,15 +193,22 @@ export const POST: APIRoute = async ({ request, clientAddress }) => {
       : [await resolveDefaultNotifyTargetKey().catch(() => "notify/persistent_notification")];
   const approvalTokensByService: Record<string, string> = {};
   for (const target of notifyTargets) approvalTokensByService[target] = generateApprovalToken();
+  // Context capture for the admin solicitudes screen: the client IP comes
+  // from the server-side request (trusted-proxy aware, see getClientIp
+  // above) and the browser is parsed later from this raw User-Agent. GPS
+  // coordinates are stored ONLY when the access has geofencing enabled —
+  // with geofencing off they are not collected at all, whatever the client
+  // sent.
   const created = await createOpenRequest({
     guestSlug: slug,
     entityId: entity_id,
     pollTokenHash: hashPollToken(pollingToken),
     deviceLabel,
     ip,
-    geoLat: lat ?? null,
-    geoLng: lng ?? null,
-    geoAccuracy: accuracy ?? null,
+    userAgent: request.headers.get("user-agent"),
+    geoLat: guest.hasGeo ? lat ?? null : null,
+    geoLng: guest.hasGeo ? lng ?? null : null,
+    geoAccuracy: guest.hasGeo ? accuracy ?? null : null,
     notifyService: guest.approvalNotifyService,
     notifyServices: notifyTargets,
   });
@@ -247,11 +256,23 @@ export const GET: APIRoute = async ({ request, cookies, clientAddress }) => {
     return json({ error: "Forbidden", code: "forbidden" }, 403);
   }
   const pending = await listPendingOpenRequests();
-  const requests = await Promise.all(
-    pending.map(async (r) => {
-      const guest = await getGuestBySlug(r.guestSlug).catch(() => null);
-      return { ...toOpenRequestPublic(r), guestName: guest?.name ?? null };
-    }),
-  );
-  return json({ requests });
+  const history = await listRecentDecidedOpenRequests(20).catch(() => []);
+  const entities = await getAllEntities().catch(() => []);
+  const entityNameById = new Map(entities.map((e) => [e.entity_id, e.name] as const));
+  const toAdmin = async (r: (typeof pending)[number]) => {
+    const guest = await getGuestBySlug(r.guestSlug).catch(() => null);
+    return toOpenRequestAdminView(r, {
+      guestName: guest?.name ?? null,
+      entityName: entityNameById.get(r.entityId) ?? null,
+      // Location context only when geofencing is enabled on the access;
+      // the view nulls the coordinates otherwise (req: no map/location
+      // without geofencing, even for legacy rows that stored some).
+      hasGeo: Boolean(guest?.hasGeo),
+      geoLat: guest?.geoLat ?? null,
+      geoLng: guest?.geoLng ?? null,
+    });
+  };
+  const requests = await Promise.all(pending.map(toAdmin));
+  const historyViews = await Promise.all(history.map(toAdmin));
+  return json({ requests, history: historyViews });
 };

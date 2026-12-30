@@ -374,7 +374,16 @@ interface MockRequestRow {
   guestSlug: string;
   guestName: string;
   entityId: string;
+  entityName?: string;
   deviceLabel: string;
+  ip?: string;
+  browser?: string;
+  os?: string;
+  hasGeo?: boolean;
+  geoLat?: number | null;
+  geoLng?: number | null;
+  geoAccuracy?: number | null;
+  distanceM?: number | null;
   createdAt: string;
   expiresAt: string;
 }
@@ -422,13 +431,19 @@ async function mockConsoleWithRequests(page: Page, rows: MockRequestRow[]) {
 
 const sampleRequests = (): MockRequestRow[] => [
   {
-    id: 7, guestSlug: "guest-uno", guestName: "Guest One", entityId: "lock.front_door",
-    deviceLabel: "Móvil Uno", createdAt: "2026-12-29 10:00:00",
+    id: 7, guestSlug: "guest-uno", guestName: "Guest One", entityId: "lock.front_door", entityName: "Front door",
+    deviceLabel: "Móvil Uno", ip: "203.0.113.24", browser: "Safari", os: "iOS",
+    hasGeo: true, geoLat: 40.4169, geoLng: -3.7035, geoAccuracy: 12, distanceM: 20,
+    createdAt: "2026-12-29 10:00:00",
     expiresAt: new Date(Date.now() + 240_000).toISOString().replace("T", " ").slice(0, 19),
   },
   {
-    id: 8, guestSlug: "guest-dos", guestName: "Guest Two", entityId: "lock.front_door",
-    deviceLabel: "Móvil Dos", createdAt: "2026-12-29 10:01:00",
+    id: 8, guestSlug: "guest-dos", guestName: "Guest Two", entityId: "lock.front_door", entityName: "Front door",
+    deviceLabel: "Móvil Dos", ip: "198.51.100.7", browser: "Chrome", os: "Android",
+    // Geofencing off on this access: coords in the payload must NOT render
+    // a location row or a map (the server also nulls them; belt and braces).
+    hasGeo: false, geoLat: 40.42, geoLng: -3.69, geoAccuracy: 30, distanceM: 500,
+    createdAt: "2026-12-29 10:01:00",
     expiresAt: new Date(Date.now() + 180_000).toISOString().replace("T", " ").slice(0, 19),
   },
 ];
@@ -445,7 +460,7 @@ test("Opening requests screen: badge count, focus/tab into actions, deny + appro
   await expect(page.getByRole("heading", { name: "Opening requests", exact: true })).toBeVisible();
   await expect(page.getByText(/Guest One/)).toBeVisible();
   await expect(page.getByText(/Guest Two/)).toBeVisible();
-  await expect(page.getByText(/Expires in \d+:\d{2}/).first()).toBeVisible();
+  await expect(page.getByText(/^\d+:\d{2}$/).first()).toBeVisible();
   // Focus stays on the nav button after activating it (consistent with
   // every other view); tabbing from there walks sidebar -> header ->
   // Refresh -> first Approve, which is the first decision action.
@@ -458,20 +473,36 @@ test("Opening requests screen: badge count, focus/tab into actions, deny + appro
   }
   expect(reachedApprove).toBe(true);
 
+  // Request context (prototype "Detalles"): IP + browser always; location
+  // only when geofencing is enabled on that access.
+  await page.getByRole("button", { name: /Details/ }).first().click();
+  await expect(page.getByText("203.0.113.24")).toBeVisible();
+  await expect(page.getByText("Safari · iOS")).toBeVisible();
+  await expect(page.getByText(/About 20 m from the door/).first()).toBeVisible();
+  await page.getByRole("button", { name: /Details/ }).first().click();
+  await page.getByRole("button", { name: /Details/ }).nth(1).click();
+  await expect(page.getByText("198.51.100.7")).toBeVisible();
+  await expect(page.getByText(/About 500 m from the door/)).toHaveCount(0);
+  await page.getByRole("button", { name: /Details/ }).nth(1).click();
+
   // The requests list no longer lives in Security.
   await page.getByRole("button", { name: "Security" }).first().click();
   await expect(page.getByText("Pending opening requests")).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Approve" })).toHaveCount(0);
 
   // Back on the dedicated screen: deny the first, approve the second.
+  // Decisions go through the slider now: tap a half to arm it, then End
+  // completes the slide (the prototype keyboard path).
   await navItem.click();
   await expect(page.getByText(/Guest One/)).toBeVisible();
   await page.getByRole("button", { name: "Deny" }).first().click();
+  await page.keyboard.press("End");
   await expect.poll(() => decisions).toEqual([{ id: 7, verb: "deny" }]);
   await expect(page.getByText(/Guest One/)).toHaveCount(0);
   await expect(navItem).toContainText("1");
 
   await page.getByRole("button", { name: "Approve" }).first().click();
+  await page.keyboard.press("End");
   await expect.poll(() => decisions).toEqual([
     { id: 7, verb: "deny" },
     { id: 8, verb: "approve" },
@@ -528,12 +559,14 @@ test("approval page from captured notification URI: details shown, nothing execu
   await expect(page.getByText("Page Guest")).toBeVisible();
   await expect(page.getByText("Front door")).toBeVisible();
   await expect(page.getByText("Page Phone")).toBeVisible();
-  await expect(page.getByText(/Expires in|Caduca en/)).toBeVisible();
+  await expect(page.getByText(/^\d+:\d{2}$/)).toBeVisible();
   await expect(page.locator("meta[name='robots']")).toHaveAttribute("content", "noindex,nofollow");
   // Merely opening the page (or the notification tap) executed nothing.
   expect(decisions).toHaveLength(0);
 
-  await page.getByRole("button", { name: "Approve and open" }).click();
+  // Arm the approve half, then complete the slide with End.
+  await page.getByRole("button", { name: "Approve" }).click();
+  await page.keyboard.press("End");
   await expect(page.getByText(/Request approved: the door has been opened/)).toBeVisible();
   expect(decisions).toEqual([{ verb: "approve", auth: "Bearer e2e-device-token", service: "notify/mobile_app_phone" }]);
   // Token stripped from the address bar after reading.
@@ -567,6 +600,7 @@ test("approval page from captured URI: Deny intent highlights and Deny confirm d
   await expect(page.getByText("Deny Guest")).toBeVisible();
   expect(decisions).toHaveLength(0);
   await page.getByRole("button", { name: "Deny" }).click();
+  await page.keyboard.press("End");
   await expect(page.getByText(/Request denied/)).toBeVisible();
   expect(decisions).toEqual(["deny"]);
 });
@@ -578,7 +612,7 @@ test("approval page with a wrong token shows only the generic invalid message (n
   await page.goto("/approval/9#token=wrong-token-0123456789&intent=approve&device=notify%2Fmobile_app_phone");
   await expect(page.getByText(/approval link is not valid/)).toBeVisible();
   await expect(page.getByText("Front door")).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "Approve and open" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Approve" })).toHaveCount(0);
 });
 
 test("Opening requests screen on mobile 390px: drawer item navigates and closes the drawer", async ({ page }) => {

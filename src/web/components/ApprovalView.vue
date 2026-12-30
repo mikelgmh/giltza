@@ -2,6 +2,8 @@
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import { apiUrl } from "../lib/api";
 import { useI18n } from "../lib/i18n";
+import Icon from "./Icon.vue";
+import DecisionSlider from "./DecisionSlider.vue";
 
 /**
  * Public approval page (`/approval/<id>#token=…&intent=…`): the landing
@@ -10,13 +12,19 @@ import { useI18n } from "../lib/i18n";
  * to servers/logs); it is read once here, stripped from the address
  * bar, and then presented as a Bearer header to the token-authenticated
  * approval-info/approve/deny endpoints. Opening this page executes
- * nothing — Approve/Deny are explicit POSTs from the buttons below, so
+ * nothing — the decision slider POSTs only after a completed slide, so
  * link scanners, prefetch and accidental notification taps cannot open
  * a door. The fragment `intent` (from which notification button was
- * tapped) only pre-highlights the suggested button.
+ * tapped) only pre-highlights the suggested slider side.
+ *
+ * Privacy: this public page shows only what approval-info already
+ * exposed (guest, door, device label, requested time, countdown). The
+ * IP/browser/GPS context stays on the private solicitudes screen.
+ * The header is the guest page header, reused verbatim (real logo).
  */
 const props = defineProps<{ id?: string | number }>();
 const { t, lang } = useI18n();
+const logoUrl = computed(() => apiUrl("/giltza.svg"));
 
 interface ApprovalInfo {
   id: number;
@@ -52,12 +60,20 @@ const remainingLabel = computed(() => {
   const s = String(totalSec % 60).padStart(2, "0");
   return `${m}:${s}`;
 });
+/** Progress-bar fill of the 5-minute TTL. */
+const progressPct = computed(() => {
+  if (remainingMs.value === null) return 0;
+  return Math.min(100, Math.max(0, (remainingMs.value / 300_000) * 100));
+});
 const requestedLabel = computed(() => {
   if (!info.value) return "—";
   const raw = info.value.requestedAt;
   const d = new Date(raw.includes("T") ? raw : `${raw.replace(" ", "T")}Z`);
   return Number.isNaN(d.getTime()) ? raw : d.toLocaleString(lang.value === "es" ? "es-ES" : "en-GB");
 });
+const titleText = computed(() =>
+  info.value?.guestName ? t("a.approval.wantsToEnter", { name: info.value.guestName }) : t("a.approval.title"),
+);
 
 function resolveFromUrl(): void {
   const fromProps = props.id !== undefined && props.id !== "" ? Number(props.id) : NaN;
@@ -148,72 +164,58 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <main class="mx-auto grid w-full max-w-md gap-4 px-4 pt-10 pb-10">
-    <h1 class="m-0 text-2xl font-semibold tracking-tight">
-      Giltza <span class="text-primary">.</span>
-    </h1>
-    <p class="m-0 text-lg font-medium">{{ t("a.approval.title") }}</p>
-
-    <div v-if="state === 'loading'" class="rounded-3xl border bg-card p-5 shadow-sm">
-      <p class="m-0 text-sm text-muted-foreground">{{ t("a.approval.loading") }}</p>
-    </div>
-
-    <div v-else-if="state === 'invalid' || state === 'expired'" class="rounded-3xl border bg-card p-5 shadow-sm" role="alert">
-      <p class="m-0 text-sm">{{ state === "expired" ? t("a.approval.expired") : t("a.approval.invalid") }}</p>
-    </div>
-
-    <div v-else-if="state === 'done'" class="rounded-3xl border bg-card p-5 shadow-sm" role="status">
-      <p class="m-0 text-sm">{{ doneVerb === "deny" ? t("a.approval.denied") : t("a.approval.opened") }}</p>
-    </div>
-
-    <div v-else-if="state === 'failed'" class="rounded-3xl border bg-card p-5 shadow-sm" role="alert">
-      <p class="m-0 text-sm text-destructive">{{ t("a.approval.failed") }}</p>
-    </div>
-
-    <div v-else-if="info" class="grid gap-4 rounded-3xl border bg-card p-5 shadow-sm">
-      <dl class="m-0 grid gap-2 text-sm">
-        <div class="flex justify-between gap-3">
-          <dt class="text-muted-foreground">{{ t("a.approval.guest") }}</dt>
-          <dd class="m-0 font-medium">{{ info.guestName ?? "—" }}</dd>
+  <main class="flex min-h-dvh flex-col bg-muted text-foreground">
+    <header class="rise mx-auto flex w-full max-w-md items-center gap-2 px-4 pt-5 pb-2 text-lg font-semibold">
+      <a class="brand flex items-center gap-2 text-foreground no-underline" :href="apiUrl('/')" :aria-label="t('g.brand.home')"><img class="brand-logo brand-logo-light size-8" :src="logoUrl" alt="giltza" width="32" height="32" /><img class="brand-logo brand-logo-dark size-8" :src="apiUrl('/giltza-dark.svg')" alt="" aria-hidden="true" width="32" height="32" /><span>giltza<span class="text-primary">.</span></span></a>
+      <a class="guest-login-link ml-auto grid size-11 shrink-0 place-items-center rounded-md text-foreground transition-colors hover:bg-accent hover:text-accent-foreground dark:hover:bg-accent/50 [&_svg]:pointer-events-none" :href="apiUrl('/login')" :aria-label="t('g.login')" :title="t('g.login')"><Icon name="log-in" :size="20" /></a>
+    </header>
+    <section class="mx-auto grid w-full max-w-md flex-1 content-center px-4 py-6">
+      <div class="grid w-full gap-4 rounded-2xl border bg-card p-5 shadow-sm animate-in fade-in slide-in-from-bottom-6 duration-500">
+        <div v-if="state === 'loading'">
+          <p class="m-0 text-sm text-muted-foreground">{{ t("a.approval.loading") }}</p>
         </div>
-        <div class="flex justify-between gap-3">
-          <dt class="text-muted-foreground">{{ t("a.approval.door") }}</dt>
-          <dd class="m-0 font-medium">{{ info.entityName ?? info.entityId }}</dd>
+
+        <div v-else-if="state === 'invalid' || state === 'expired'" class="grid justify-items-center gap-3 py-4 text-center" role="alert">
+          <span class="grid size-16 place-items-center rounded-full bg-muted animate-in zoom-in"><Icon v-if="state === 'expired'" name="clock-3" :size="22" /><Icon v-else name="x" :size="22" /></span>
+          <p class="m-0 text-sm">{{ state === "expired" ? t("a.approval.expired") : t("a.approval.invalid") }}</p>
         </div>
-        <div v-if="info.deviceLabel" class="flex justify-between gap-3">
-          <dt class="text-muted-foreground">{{ t("a.approval.device") }}</dt>
-          <dd class="m-0 font-medium">{{ info.deviceLabel }}</dd>
+
+        <div v-else-if="state === 'done'" class="grid justify-items-center gap-3 py-4 text-center" role="status">
+          <span class="grid size-16 place-items-center rounded-full animate-in zoom-in" :class="doneVerb === 'approve' ? 'bg-green-700 text-white' : 'bg-muted'"><Icon v-if="doneVerb === 'approve'" name="check" :size="22" /><Icon v-else name="x" :size="22" /></span>
+          <p class="m-0 text-sm">{{ doneVerb === "deny" ? t("a.approval.denied") : t("a.approval.opened") }}</p>
         </div>
-        <div class="flex justify-between gap-3">
-          <dt class="text-muted-foreground">{{ t("a.approval.requestedAt") }}</dt>
-          <dd class="m-0 font-medium">{{ requestedLabel }}</dd>
+
+        <div v-else-if="state === 'failed'" role="alert">
+          <p class="m-0 text-sm text-destructive">{{ t("a.approval.failed") }}</p>
         </div>
-        <div class="flex justify-between gap-3">
-          <dt class="text-muted-foreground">{{ t("a.approval.expiresIn") }}</dt>
-          <dd class="m-0 font-medium tabular-nums">{{ remainingLabel }}</dd>
-        </div>
-      </dl>
-      <p class="m-0 text-xs text-muted-foreground">{{ t("a.approval.confirmHint") }}</p>
-      <div class="flex gap-3">
-        <button
-          type="button"
-          class="flex-1 rounded-full bg-primary px-4 py-2.5 text-sm font-medium text-primary-foreground disabled:opacity-50"
-          :class="intent === 'approve' ? 'ring-2 ring-primary ring-offset-2' : ''"
-          :disabled="deciding"
-          @click="decide('approve')"
-        >
-          {{ t("a.approval.approve") }}
-        </button>
-        <button
-          type="button"
-          class="flex-1 rounded-full border px-4 py-2.5 text-sm font-medium disabled:opacity-50"
-          :class="intent === 'deny' ? 'ring-2 ring-destructive ring-offset-2' : ''"
-          :disabled="deciding"
-          @click="decide('deny')"
-        >
-          {{ t("a.approval.deny") }}
-        </button>
+
+        <template v-else-if="info">
+          <div class="flex items-start justify-between gap-3">
+            <div class="min-w-0">
+              <h1 class="m-0 text-2xl font-semibold">{{ titleText }}</h1>
+              <p class="m-0 text-muted-foreground">{{ info.entityName ?? info.entityId }}</p>
+            </div>
+            <span class="flex shrink-0 items-center gap-1 rounded-full bg-muted px-3 py-1 text-sm tabular-nums" :class="remainingMs !== null && remainingMs < 60_000 ? 'animate-pulse text-destructive' : ''">
+              <Icon name="clock-3" :size="16" /><span class="sr-only">{{ t("a.approval.expiresIn") }}</span><span aria-hidden="true">{{ remainingLabel }}</span>
+            </span>
+          </div>
+          <div class="h-1 overflow-hidden rounded-full bg-muted" role="img" :aria-label="`${t('a.approval.expiresIn')} ${remainingLabel}`">
+            <div class="h-full bg-primary transition-[width] duration-1000 ease-linear" :style="{ width: `${progressPct}%` }" />
+          </div>
+          <dl class="m-0 grid gap-2 text-sm">
+            <div v-if="info.deviceLabel" class="flex justify-between gap-3">
+              <dt class="text-muted-foreground">{{ t("a.approval.device") }}</dt>
+              <dd class="m-0 font-medium">{{ info.deviceLabel }}</dd>
+            </div>
+            <div class="flex justify-between gap-3">
+              <dt class="text-muted-foreground">{{ t("a.approval.requestedAt") }}</dt>
+              <dd class="m-0 font-medium">{{ requestedLabel }}</dd>
+            </div>
+          </dl>
+          <DecisionSlider :suggested="intent" :disabled="deciding" @decide="(kind) => decide(kind)" />
+          <p class="m-0 text-center text-xs text-muted-foreground">{{ t("a.approval.confirmHint") }}</p>
+        </template>
       </div>
-    </div>
+    </section>
   </main>
 </template>

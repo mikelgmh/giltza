@@ -454,6 +454,10 @@ button {
 .geo-search-results {
   animation: giltza-fade-enter 150ms var(--ease-out) backwards;
 }
+/* Solicitudes: expandable request-context details (owner prototype). */
+.expand-enter-active, .expand-leave-active { transition: max-height .4s ease, opacity .3s ease; }
+.expand-enter-from, .expand-leave-to { max-height: 0; opacity: 0; }
+.expand-enter-to, .expand-leave-from { max-height: 32rem; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     animation-duration: 0.01ms !important;

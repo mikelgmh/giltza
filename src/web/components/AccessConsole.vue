@@ -42,6 +42,8 @@ import { isStrongGuestPassword } from "@/shared/guest-password";
 import { isValidLocalPassword, isValidLocalUsername } from "@/shared/local-account";
 import { isValidTrustedProxies } from "@/shared/trusted-proxies";
 import GeoMapPicker from "./GeoMapPicker.vue";
+import DecisionSlider from "./DecisionSlider.vue";
+import RequestContext from "./RequestContext.vue";
 import { Button } from "./ui/button";
 import { Input } from "./ui/input";
 import { NativeSelect } from "./ui/native-select";
@@ -663,6 +665,7 @@ onBeforeUnmount(() => {
   stopBindWaitTimers();
   bindWaitTrap?.release();
   window.clearInterval(secTimer);
+  window.clearInterval(reqTickTimer);
   window.clearInterval(nowTicker);
 });
 const openMenuSlug = ref<string | null>(null);
@@ -3385,6 +3388,7 @@ interface RateLimiterInfo {
 const secLimiters = ref<RateLimiterInfo[]>([]);
 const secLoading = ref(false);
 let secTimer: number | undefined;
+let reqTickTimer: number | undefined;
 const secBucketCount = computed(() => secLimiters.value.reduce((n, l) => n + l.buckets.length, 0));
 const secBlockedCount = computed(() => secLimiters.value.reduce((n, l) => n + l.buckets.filter((b) => b.blocked).length, 0));
 const secUniqueIps = computed(() => new Set(secLimiters.value.flatMap((l) => l.buckets.map((b) => b.ip).filter(Boolean))).size);
@@ -3407,28 +3411,78 @@ interface OpenRequestItem {
   guestSlug: string;
   guestName?: string | null;
   entityId: string;
+  entityName?: string | null;
   deviceLabel?: string | null;
+  ip?: string | null;
+  browser?: string | null;
+  os?: string | null;
+  hasGeo?: boolean | null;
+  geoLat?: number | null;
+  geoLng?: number | null;
+  geoAccuracy?: number | null;
+  distanceM?: number | null;
   expiresAt: string;
   createdAt: string;
+  decidedAt?: string | null;
+  decidedBy?: string | null;
+  decidedVia?: string | null;
 }
 const openRequests = ref<OpenRequestItem[]>([]);
+const openRequestHistory = ref<OpenRequestItem[]>([]);
 const decidingRequestId = ref<number | null>(null);
+/** Expanded context card (prototype "Detalles" toggle); one at a time. */
+const openDetailsId = ref<number | null>(null);
+/** 1 s clock for countdowns/progress bars while the solicitudes view is open. */
+const reqNowMs = ref(Date.now());
+const sliderRefs = ref<Record<number, { reset?: () => void } | null>>({});
+function setSliderRef(id: number, el: unknown): void {
+  sliderRefs.value[id] = (el as { reset?: () => void } | null) ?? null;
+}
 async function loadOpenRequests(silent = false): Promise<void> {
   try {
-    const data = await api<{ requests: OpenRequestItem[] }>("/api/giltza/open-requests");
+    const data = await api<{ requests: OpenRequestItem[]; history?: OpenRequestItem[] }>("/api/giltza/open-requests");
     openRequests.value = Array.isArray(data.requests) ? data.requests : [];
+    openRequestHistory.value = Array.isArray(data.history) ? data.history : [];
   } catch (e) {
     if (!silent) showNotice(t("c.sec.loadError", { error: errorText(e, t) }), "error");
   }
 }
-/** Remaining validity of a pending request as m:ss (DB timestamps are UTC walls). */
-function openRequestRemaining(r: OpenRequestItem): string {
-  if (!r.expiresAt) return "";
+function openRequestRemainingSecs(r: OpenRequestItem): number | null {
+  if (!r.expiresAt) return null;
   const iso = r.expiresAt.includes("T") ? r.expiresAt : `${r.expiresAt.replace(" ", "T")}Z`;
   const exp = new Date(iso);
-  if (Number.isNaN(exp.getTime())) return r.expiresAt;
-  const secs = Math.max(0, Math.floor((exp.getTime() - Date.now()) / 1000));
+  if (Number.isNaN(exp.getTime())) return null;
+  return Math.max(0, Math.floor((exp.getTime() - reqNowMs.value) / 1000));
+}
+/** Remaining validity of a pending request as m:ss (DB timestamps are UTC walls). */
+function openRequestRemaining(r: OpenRequestItem): string {
+  const secs = openRequestRemainingSecs(r);
+  if (secs === null) return r.expiresAt;
   return `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, "0")}`;
+}
+/** Progress-bar fill of the 5-minute TTL (prototype: left/300). */
+function openRequestProgress(r: OpenRequestItem): number {
+  const secs = openRequestRemainingSecs(r);
+  if (secs === null) return 0;
+  return Math.min(100, Math.max(0, (secs / 300) * 100));
+}
+function formatDistanceM(m: number): string {
+  if (m < 1000) return `${Math.round(m)} m`;
+  const locales: Record<string, string> = { es: "es-ES", en: "en-US", pt: "pt-PT", it: "it-IT", fr: "fr-FR", de: "de-DE", eu: "eu-ES", zh: "zh-CN", ja: "ja-JP" };
+  return `${new Intl.NumberFormat(locales[lang.value] ?? "en-US", { maximumFractionDigits: 1 }).format(m / 1000)} km`;
+}
+/** One-line place summary for a card header row (geofencing on + fix only). */
+function openRequestPlace(r: OpenRequestItem): string {
+  if (r.hasGeo && typeof r.distanceM === "number" && Number.isFinite(r.distanceM)) {
+    return t("req.distanceFromDoor", { d: formatDistanceM(r.distanceM) });
+  }
+  return r.deviceLabel ?? "";
+}
+function openRequestStatusLabel(status: string): string {
+  if (status === "approved") return t("req.statusApproved");
+  if (status === "denied") return t("req.statusDenied");
+  if (status === "expired") return t("req.statusExpired");
+  return t("req.statusPending");
 }
 async function decideOpenRequest(id: number, verb: "approve" | "deny"): Promise<void> {
   if (decidingRequestId.value !== null) return;
@@ -3439,6 +3493,10 @@ async function decideOpenRequest(id: number, verb: "approve" | "deny"): Promise<
   } catch (e) {
     showErrorNotice(errorText(e, t));
     await loadOpenRequests(true);
+    // The slider already fired; if the request is still pending, hand the
+    // idle halves back so the admin can retry instead of facing a stuck
+    // completed slider.
+    sliderRefs.value[id]?.reset?.();
   } finally {
     decidingRequestId.value = null;
   }
@@ -3472,11 +3530,17 @@ watch(view, (v) => {
       void loadSecurity(true);
     }, 5000);
   }
+  window.clearInterval(reqTickTimer);
+  reqTickTimer = undefined;
   if (v === "peticiones") {
     void loadOpenRequests(true);
     secTimer = window.setInterval(() => {
       void loadOpenRequests(true);
     }, 5000);
+    reqNowMs.value = Date.now();
+    reqTickTimer = window.setInterval(() => {
+      reqNowMs.value = Date.now();
+    }, 1000);
   }
 });
 
@@ -4901,24 +4965,66 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
         </section>
 
         <section v-if="view === 'peticiones'" class="view-panel grid gap-4">
-          <div class="flex flex-wrap items-center justify-between gap-2">
-            <p class="m-0 max-w-xl text-sm text-muted-foreground">{{ t("c.desc.openRequests") }}</p>
+          <div class="flex flex-wrap items-center justify-end gap-2">
             <Button variant="outline" size="sm" type="button" @click="loadOpenRequests()"><Icon name="refresh-cw" :size="14" /> {{ t("c.sec.refresh") }}</Button>
           </div>
-          <section class="rounded-2xl border bg-card shadow-xs">
-            <div class="flex flex-wrap items-center justify-between gap-2 border-b p-4">
-              <h2 class="m-0 text-sm font-medium">{{ t("c.sec.requestsTitle") }}</h2>
-            </div>
-            <div class="grid gap-3 p-4">
-              <p v-if="openRequests.length === 0" class="m-0 text-sm text-muted-foreground">{{ t("c.sec.requestsEmpty") }}</p>
-              <div v-for="r in openRequests" :key="r.id" class="flex flex-wrap items-center gap-3 rounded-lg border p-3">
-                <div class="grid min-w-0 flex-1 gap-0.5">
-                  <strong class="truncate text-sm font-medium">{{ r.guestName || r.guestSlug }} · {{ r.entityId }}</strong>
-                  <small class="truncate text-xs text-muted-foreground">{{ [r.deviceLabel, formatEventDate(r.createdAt), t("c.sec.requestExpiresIn", { time: openRequestRemaining(r) })].filter(Boolean).join(" · ") }}</small>
-                </div>
-                <Button size="sm" type="button" :disabled="decidingRequestId !== null" @click="decideOpenRequest(r.id, 'approve')">{{ t("c.sec.approve") }}</Button>
-                <Button variant="outline" size="sm" type="button" :disabled="decidingRequestId !== null" @click="decideOpenRequest(r.id, 'deny')">{{ t("c.sec.deny") }}</Button>
+          <ul class="m-0 grid w-full max-w-2xl list-none gap-3 p-0">
+            <li
+              v-for="(r, i) in openRequests"
+              :key="r.id"
+              class="grid gap-3 rounded-2xl border bg-card p-4 shadow-xs animate-in fade-in slide-in-from-bottom-4 fill-mode-both duration-500"
+              :style="{ animationDelay: `${i * 90}ms` }"
+            >
+              <div class="flex items-center gap-3">
+                <span class="grid size-10 shrink-0 place-items-center rounded-full bg-muted font-medium" aria-hidden="true">{{ (r.guestName || r.guestSlug || "?").trim().charAt(0).toUpperCase() }}</span>
+                <span class="min-w-0 flex-1">
+                  <strong class="block truncate">{{ r.guestName || r.guestSlug }}</strong>
+                  <span class="block truncate text-sm text-muted-foreground">{{ r.entityName || r.entityId }}</span>
+                </span>
+                <span class="flex shrink-0 items-center gap-1 text-sm tabular-nums" :class="openRequestRemainingSecs(r) !== null && openRequestRemainingSecs(r)! < 60 ? 'animate-pulse text-destructive' : ''">
+                  <Icon name="clock-3" :size="16" /><span class="sr-only">{{ t("c.sec.requestExpiresIn", { time: openRequestRemaining(r) }) }}</span><span aria-hidden="true">{{ openRequestRemaining(r) }}</span>
+                </span>
               </div>
+              <div class="h-1 overflow-hidden rounded-full bg-muted" role="img" :aria-label="t('c.sec.requestExpiresIn', { time: openRequestRemaining(r) })">
+                <div class="h-full bg-primary transition-[width] duration-1000 ease-linear" :style="{ width: `${openRequestProgress(r)}%` }" />
+              </div>
+              <button
+                type="button"
+                class="flex items-center justify-between gap-2 text-left text-sm text-muted-foreground hover:text-foreground"
+                :aria-expanded="openDetailsId === r.id"
+                :aria-controls="`req-details-${r.id}`"
+                @click="openDetailsId = openDetailsId === r.id ? null : r.id"
+              >
+                <span class="min-w-0 truncate">{{ openRequestPlace(r) }}</span>
+                <span class="flex shrink-0 items-center gap-1">{{ t("req.details") }}<Icon name="chevron-down" :size="16" class="transition-transform duration-300" :class="openDetailsId === r.id ? 'rotate-180' : ''" /></span>
+              </button>
+              <Transition name="expand">
+                <div v-if="openDetailsId === r.id" :id="`req-details-${r.id}`" class="overflow-hidden">
+                  <RequestContext
+                    :ip="r.ip ?? null"
+                    :browser="r.browser ?? null"
+                    :os="r.os ?? null"
+                    :device-label="r.deviceLabel ?? null"
+                    :has-geo="Boolean(r.hasGeo)"
+                    :geo-lat="r.hasGeo ? r.geoLat ?? null : null"
+                    :geo-lng="r.hasGeo ? r.geoLng ?? null : null"
+                    :geo-accuracy="r.hasGeo ? r.geoAccuracy ?? null : null"
+                    :distance-m="r.hasGeo ? r.distanceM ?? null : null"
+                  />
+                </div>
+              </Transition>
+              <DecisionSlider :ref="(el) => setSliderRef(r.id, el)" :disabled="decidingRequestId !== null" @decide="(kind) => decideOpenRequest(r.id, kind === 'approve' ? 'approve' : 'deny')" />
+            </li>
+          </ul>
+          <div v-if="openRequests.length === 0" class="grid max-w-2xl justify-items-center gap-2 rounded-xl border border-dashed p-10 text-center text-muted-foreground animate-in fade-in zoom-in-95 duration-500">
+            <Icon name="bell" :size="20" />
+            <p class="m-0 text-sm">{{ t("c.sec.requestsEmpty") }}</p>
+          </div>
+          <section v-if="openRequestHistory.length" class="max-w-2xl rounded-xl border bg-card animate-in fade-in slide-in-from-bottom-4">
+            <h2 class="m-0 border-b p-4 text-base font-semibold">{{ t("req.historyTitle") }}</h2>
+            <div v-for="r in openRequestHistory" :key="r.id" class="flex justify-between gap-3 border-b px-4 py-3 text-sm last:border-0">
+              <span class="min-w-0">{{ r.guestName || r.guestSlug }} · {{ r.entityName || r.entityId }}<span v-if="[r.ip, openRequestPlace(r)].filter(Boolean).length" class="block truncate text-xs text-muted-foreground">{{ [r.ip, openRequestPlace(r)].filter(Boolean).join(" · ") }}</span></span>
+              <span class="shrink-0">{{ openRequestStatusLabel(r.status) }}</span>
             </div>
           </section>
         </section>

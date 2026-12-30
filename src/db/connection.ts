@@ -367,6 +367,7 @@ async function init() {
       poll_token_hash TEXT NOT NULL,
       device_label TEXT NULL,
       ip TEXT NULL,
+      user_agent TEXT NULL,
       geo_lat REAL NULL,
       geo_lng REAL NULL,
       geo_accuracy REAL NULL,
@@ -404,6 +405,7 @@ async function init() {
     addColumn("guests.require_approval", () => _db.run(sql`ALTER TABLE guests ADD COLUMN require_approval INTEGER NOT NULL DEFAULT 0`));
     addColumn("guests.approval_notify_service", () => _db.run(sql`ALTER TABLE guests ADD COLUMN approval_notify_service TEXT NULL`));
     addColumn("open_requests.decided_via", () => _db.run(sql`ALTER TABLE open_requests ADD COLUMN decided_via TEXT NULL`));
+    addColumn("open_requests.user_agent", () => _db.run(sql`ALTER TABLE open_requests ADD COLUMN user_agent TEXT NULL`));
     _db.run(sql`CREATE TABLE IF NOT EXISTS open_request_approval_tokens (
       request_id INTEGER NOT NULL,
       notify_service TEXT NOT NULL,
@@ -561,6 +563,7 @@ async function init() {
       poll_token_hash TEXT NOT NULL,
       device_label TEXT NULL,
       ip TEXT NULL,
+      user_agent TEXT NULL,
       geo_lat REAL NULL,
       geo_lng REAL NULL,
       geo_accuracy REAL NULL,
@@ -595,6 +598,7 @@ async function init() {
     await addColumnAsync("guests.require_approval", () => _db.execute(sql`ALTER TABLE guests ADD COLUMN IF NOT EXISTS require_approval INTEGER NOT NULL DEFAULT 0`));
     await addColumnAsync("guests.approval_notify_service", () => _db.execute(sql`ALTER TABLE guests ADD COLUMN IF NOT EXISTS approval_notify_service TEXT NULL`));
     await addColumnAsync("open_requests.decided_via", () => _db.execute(sql`ALTER TABLE open_requests ADD COLUMN IF NOT EXISTS decided_via TEXT NULL`));
+    await addColumnAsync("open_requests.user_agent", () => _db.execute(sql`ALTER TABLE open_requests ADD COLUMN IF NOT EXISTS user_agent TEXT NULL`));
     await _db.execute(sql`CREATE TABLE IF NOT EXISTS open_request_approval_tokens (
       request_id INTEGER NOT NULL,
       notify_service TEXT NOT NULL,

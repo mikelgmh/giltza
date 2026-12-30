@@ -92,6 +92,7 @@ export {
   expireOpenRequest,
   expireStaleOpenRequests,
   listPendingOpenRequests,
+  listRecentDecidedOpenRequests,
   claimOpenRequestApproval,
   denyOpenRequest,
   storeOpenRequestResult,

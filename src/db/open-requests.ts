@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, sql } from "drizzle-orm";
+import { and, asc, desc, eq, ne, sql } from "drizzle-orm";
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { getDb, openRequestsTable, openRequestApprovalTokensTable, nowSql } from "./connection";
 import { parseStoredApprovalNotifyServices, encodeApprovalNotifyServices } from "@/shared/ha-client";
@@ -30,6 +30,9 @@ export interface OpenRequest {
   pollTokenHash: string;
   deviceLabel: string | null;
   ip: string | null;
+  /** Raw User-Agent header of the requesting browser; null on legacy rows
+   *  and when the client sent none. Parsed only at admin serialization. */
+  userAgent: string | null;
   geoLat: number | null;
   geoLng: number | null;
   geoAccuracy: number | null;
@@ -55,6 +58,7 @@ export interface CreateOpenRequestParams {
   pollTokenHash: string;
   deviceLabel?: string | null;
   ip?: string | null;
+  userAgent?: string | null;
   geoLat?: number | null;
   geoLng?: number | null;
   geoAccuracy?: number | null;
@@ -166,6 +170,7 @@ function rowToOpenRequest(row: any): OpenRequest {
     pollTokenHash: row.pollTokenHash ?? row.poll_token_hash ?? "",
     deviceLabel: row.deviceLabel ?? row.device_label ?? null,
     ip: row.ip ?? null,
+    userAgent: row.userAgent ?? row.user_agent ?? null,
     geoLat: toNumOrNull(row.geoLat ?? row.geo_lat),
     geoLng: toNumOrNull(row.geoLng ?? row.geo_lng),
     geoAccuracy: toNumOrNull(row.geoAccuracy ?? row.geo_accuracy),
@@ -200,6 +205,7 @@ export async function createOpenRequest(params: CreateOpenRequestParams): Promis
       pollTokenHash: params.pollTokenHash,
       deviceLabel: params.deviceLabel ?? null,
       ip: params.ip ?? null,
+      userAgent: params.userAgent ?? null,
       geoLat: params.geoLat ?? null,
       geoLng: params.geoLng ?? null,
       geoAccuracy: params.geoAccuracy ?? null,
@@ -291,6 +297,22 @@ export async function listPendingOpenRequests(now: Date = new Date()): Promise<O
     .from(openRequestsTable)
     .where(eq(openRequestsTable.status, "pending"))
     .orderBy(asc(openRequestsTable.id));
+  return rows.map(rowToOpenRequest);
+}
+
+/** Recent decided requests (approved/denied/expired) for the console
+ *  solicitudes history, newest first. Bounded: the console only shows the
+ *  latest resolved ones, never the full audit trail (that lives in the
+ *  activity/access log). */
+export async function listRecentDecidedOpenRequests(limit = 20): Promise<OpenRequest[]> {
+  const db = await getDb();
+  const safeLimit = Math.max(1, Math.min(100, Math.floor(limit) || 20));
+  const rows = await db
+    .select()
+    .from(openRequestsTable)
+    .where(ne(openRequestsTable.status, "pending"))
+    .orderBy(desc(openRequestsTable.id))
+    .limit(safeLimit);
   return rows.map(rowToOpenRequest);
 }
 

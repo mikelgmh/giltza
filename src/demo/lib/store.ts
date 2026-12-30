@@ -145,6 +145,7 @@ export interface DemoOpenRequest {
   decidedVia: string | null;
   deviceLabel: string | null;
   ip: string;
+  userAgent: string | null;
   geoLat: number | null;
   geoLng: number | null;
   geoAccuracy: number | null;

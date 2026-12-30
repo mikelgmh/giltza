@@ -17,6 +17,8 @@ import {
   type OpenRequestDecidedBy,
 } from "@/db";
 import { getAdminUserId, isFromHa } from "./admin-auth";
+import { haversineM } from "./geo";
+import { parseUserAgent } from "./user-agent";
 import { actuateGuestOpen } from "./open-execution";
 import { notifyOpenResult } from "./admin-notify";
 import { json } from "./giltza";
@@ -148,6 +150,55 @@ export function openRequestResultView(req: OpenRequest): Record<string, unknown>
     verified: req.openVerified,
     verification: req.openVerification,
     code: req.openErrorCode,
+  };
+}
+
+/**
+ * Admin-console view of a request (solicitudes screen): the public fields
+ * PLUS the request context an authorised admin may see — client IP, browser
+ * /OS parsed from the stored User-Agent, and (only when the access has
+ * geofencing enabled) the GPS fix captured at request time with its
+ * distance to the access point. Coordinates are NEVER included when the
+ * access has geofencing off, even if a legacy row stored some. This view
+ * must only be serialized behind an admin session / HA ingress: the guest
+ * polling and approval-link responses keep using `toOpenRequestPublic` /
+ * `getApprovalInfo`, which expose none of this.
+ */
+export function toOpenRequestAdminView(
+  req: OpenRequest,
+  ctx: {
+    guestName?: string | null;
+    entityName?: string | null;
+    hasGeo?: boolean;
+    geoLat?: number | null;
+    geoLng?: number | null;
+  } = {},
+): Record<string, unknown> {
+  const { browser, os } = parseUserAgent(req.userAgent ?? "");
+  const hasGeo = Boolean(ctx.hasGeo);
+  const lat = hasGeo ? req.geoLat : null;
+  const lng = hasGeo ? req.geoLng : null;
+  const hasCoords =
+    hasGeo &&
+    typeof lat === "number" && Number.isFinite(lat) &&
+    typeof lng === "number" && Number.isFinite(lng);
+  const centerLat = typeof ctx.geoLat === "number" && Number.isFinite(ctx.geoLat) ? ctx.geoLat : null;
+  const centerLng = typeof ctx.geoLng === "number" && Number.isFinite(ctx.geoLng) ? ctx.geoLng : null;
+  return {
+    ...toOpenRequestPublic(req),
+    guestName: ctx.guestName ?? null,
+    entityName: ctx.entityName ?? null,
+    ip: req.ip,
+    browser,
+    os,
+    hasGeo,
+    geoLat: hasCoords ? lat : null,
+    geoLng: hasCoords ? lng : null,
+    geoAccuracy: hasCoords ? req.geoAccuracy : null,
+    distanceM:
+      hasCoords && centerLat !== null && centerLng !== null
+        ? Math.round(haversineM({ lat: centerLat, lng: centerLng }, { lat: lat as number, lng: lng as number }))
+        : null,
   };
 }
 

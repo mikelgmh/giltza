@@ -879,6 +879,31 @@ function demoRequestPublic(store: Store, r: Store["openRequests"][number]) {
   };
 }
 
+/** Admin solicitudes view (production parity): context fields only behind
+ *  the demo admin gate; geo only when the access has geofencing on. */
+function demoRequestAdmin(store: Store, r: Store["openRequests"][number]) {
+  const guest = findGuest(store, r.guestSlug);
+  const entity = store.entities.find((e) => e.entity_id === r.entityId);
+  const hasGeo = guest ? guestHasGeo(guest) : false;
+  const { browser, os } = parseUa(r.userAgent ?? "");
+  const hasCoords = hasGeo && r.geoLat !== null && r.geoLng !== null;
+  return {
+    ...demoRequestPublic(store, r),
+    entityName: entity?.name ?? null,
+    ip: r.ip,
+    browser,
+    os,
+    hasGeo,
+    geoLat: hasCoords ? r.geoLat : null,
+    geoLng: hasCoords ? r.geoLng : null,
+    geoAccuracy: hasCoords ? r.geoAccuracy : null,
+    distanceM:
+      hasCoords && guest?.geoLat != null && guest?.geoLng != null
+        ? Math.round(haversineMeters(guest.geoLat, guest.geoLng, r.geoLat!, r.geoLng!))
+        : null,
+  };
+}
+
 function demoExpireStale(store: Store): void {
   const now = Date.now();
   for (const r of store.openRequests) {
@@ -953,9 +978,11 @@ function openRequestsRouter(ctx: Ctx, seg: string[]): Response | null {
       decidedVia: null,
       deviceLabel: matched?.label ?? null,
       ip: "203.0.113.10",
-      geoLat: lat,
-      geoLng: lng,
-      geoAccuracy: accuracy,
+      userAgent: ctx.headers.get("user-agent"),
+      // GPS only when the access has geofencing on (production parity).
+      geoLat: guestHasGeo(guest) ? lat : null,
+      geoLng: guestHasGeo(guest) ? lng : null,
+      geoAccuracy: guestHasGeo(guest) ? accuracy : null,
       status: "pending",
       notifyService: guest.approvalNotifyServices?.[0] ?? guest.approvalNotifyService ?? null,
       notifyServices: [...(guest.approvalNotifyServices ?? [])],
@@ -1010,8 +1037,13 @@ function openRequestsRouter(ctx: Ctx, seg: string[]): Response | null {
     if (denied) return denied;
     demoExpireStale(store);
     saveStore(store);
-    const requests = store.openRequests.filter((r) => r.status === "pending").map((r) => demoRequestPublic(store, r));
-    return jsonRes({ requests });
+    const requests = store.openRequests.filter((r) => r.status === "pending").map((r) => demoRequestAdmin(store, r));
+    const history = store.openRequests
+      .filter((r) => r.status !== "pending")
+      .reverse()
+      .slice(0, 20)
+      .map((r) => demoRequestAdmin(store, r));
+    return jsonRes({ requests, history });
   }
   const id = Number(seg[1]);
   if (!Number.isInteger(id)) return errRes("Open request not found", "request_not_found", 404);

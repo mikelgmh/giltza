@@ -132,11 +132,11 @@ async function cleanup(s: Setup) {
   await deleteEntity(s.entity.id);
 }
 
-async function callCreate(s: Setup, body: Record<string, unknown> = {}, keyOverride?: string) {
+async function callCreate(s: Setup, body: Record<string, unknown> = {}, keyOverride?: string, userAgent?: string) {
   const { POST } = await import("@/web/pages/api/giltza/open-requests");
   const req = new Request("http://localhost/api/giltza/open-requests", {
     method: "POST",
-    headers: { "content-type": "application/json" },
+    headers: { "content-type": "application/json", ...(userAgent ? { "user-agent": userAgent } : {}) },
     body: JSON.stringify({
       slug: s.guest.slug,
       deviceKey: keyOverride ?? s.key,
@@ -639,6 +639,63 @@ describe("decisions", () => {
     } finally {
       await cleanup(s);
       await cleanup(other);
+    }
+  });
+
+  test("context capture: IP + raw UA stored; geofencing off stores no coordinates even when sent", async () => {
+    const s = await makeSetup({ geo: false });
+    try {
+      const ua = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1";
+      const created = await callCreate(s, { lat: 40.4168, lng: -3.7038, accuracy: 12 }, undefined, ua);
+      expect(created.status).toBe(202);
+      const { getOpenRequestById } = await import("@/db/open-requests");
+      const req = await getOpenRequestById(created.body.id);
+      expect(req?.ip).toBe(s.ip);
+      expect(req?.userAgent).toBe(ua);
+      // Geofencing off on the access: coordinates are not collected at all.
+      expect(req?.geoLat).toBeNull();
+      expect(req?.geoLng).toBeNull();
+      expect(req?.geoAccuracy).toBeNull();
+
+      const { toOpenRequestAdminView } = await import("@/shared/open-request-service");
+      const view = toOpenRequestAdminView(req!, { guestName: "APR Guest", hasGeo: false, geoLat: 40.4168, geoLng: -3.7038 });
+      expect(view.browser).toBe("Safari");
+      expect(view.os).toBe("iOS");
+      expect(view.ip).toBe(s.ip);
+      expect(view.geoLat).toBeNull();
+      expect(view.distanceM).toBeNull();
+    } finally {
+      await cleanup(s);
+    }
+  });
+
+  test("admin view: geofencing on exposes coords + distance; legacy row without UA degrades to nulls", async () => {
+    const s = await makeSetup({ geo: true });
+    try {
+      const created = await callCreate(s, { lat: 40.4168, lng: -3.7038, accuracy: 12 });
+      expect(created.status).toBe(202);
+      const { getOpenRequestById } = await import("@/db/open-requests");
+      const req = await getOpenRequestById(created.body.id);
+      expect(req?.geoLat).toBe(40.4168);
+      expect(req?.geoAccuracy).toBe(12);
+      expect(req?.userAgent).toBeNull();
+
+      const { toOpenRequestAdminView } = await import("@/shared/open-request-service");
+      const view = toOpenRequestAdminView(req!, { guestName: "APR Guest", hasGeo: true, geoLat: 40.4168, geoLng: -3.7038 });
+      expect(view.hasGeo).toBe(true);
+      expect(view.geoLat).toBe(40.4168);
+      expect(view.geoLng).toBe(-3.7038);
+      expect(view.distanceM).toBe(0);
+      expect(view.browser).toBeNull();
+      expect(view.os).toBeNull();
+
+      // Even a stored fix is hidden by the view when geofencing is off.
+      const offView = toOpenRequestAdminView(req!, { guestName: "APR Guest", hasGeo: false, geoLat: 40.4168, geoLng: -3.7038 });
+      expect(offView.geoLat).toBeNull();
+      expect(offView.geoAccuracy).toBeNull();
+      expect(offView.distanceM).toBeNull();
+    } finally {
+      await cleanup(s);
     }
   });
 
