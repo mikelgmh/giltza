@@ -33,6 +33,7 @@ const TABLES = [
   ["api_tokens", "apiTokens"],
   ["open_requests", "openRequests"],
   ["open_request_approval_tokens", "openRequestApprovalTokens"],
+  ["admin_audit_log", "adminAuditLog"],
 ] as const;
 
 interface DdlColumn {

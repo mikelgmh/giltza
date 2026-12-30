@@ -1,7 +1,7 @@
 import type { APIRoute } from "astro";
-import { authenticateApiToken, requireApiToken } from "@/shared/api-auth";
-import { json } from "@/shared/giltza";
-import { createGuestFromBody, listGuestsWithMeta } from "@/shared/guest-api";
+import { authenticateApiToken } from "@/shared/api-auth";
+import { getClientIp, json } from "@/shared/giltza";
+import { apiTokenActor, createGuestFromBody, listGuestsWithMeta } from "@/shared/guest-api";
 
 /**
  * Programmatic guest API (Bearer token, scope `read` / `write`).
@@ -20,8 +20,9 @@ export const GET: APIRoute = async ({ request, clientAddress }) => {
 };
 
 export const POST: APIRoute = async ({ request, clientAddress }) => {
-  const denied = await requireApiToken(request, "write", clientAddress);
-  if (denied) return denied;
+  const auth = await authenticateApiToken(request, "write", clientAddress);
+  if (!auth.ok) return auth.response;
+  const actor = apiTokenActor(auth, getClientIp(request, clientAddress));
 
   let body: any;
   try {
@@ -30,7 +31,7 @@ export const POST: APIRoute = async ({ request, clientAddress }) => {
     return json({ error: "Invalid JSON body", code: "invalid_body" }, 400);
   }
 
-  const result = await createGuestFromBody(body, { requestOrigin: new URL(request.url).origin });
+  const result = await createGuestFromBody(body, { requestOrigin: new URL(request.url).origin, actor });
   return result.ok
     ? json(result.body, result.status)
     : json({ error: result.error, code: result.code }, result.status);

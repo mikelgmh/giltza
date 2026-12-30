@@ -182,6 +182,24 @@ export const openRequestApprovalTokens = pgTable("open_request_approval_tokens",
   pk: primaryKey({ columns: [table.requestId, table.notifyService] }),
 }));
 
+// Phase 1A admin audit log (see schema-sqlite.ts for the contract).
+export const adminAuditLog = pgTable("admin_audit_log", {
+  id: serial("id").primaryKey(),
+  actorKind: text("actor_kind").notNull(),
+  actorId: text("actor_id").notNull(),
+  actorLabel: text("actor_label"),
+  actorScope: text("actor_scope"),
+  action: text("action").notNull(),
+  entityKind: text("entity_kind").notNull(),
+  entityRef: text("entity_ref").notNull(),
+  details: text("details"),
+  ip: text("ip"),
+  createdAt: text("created_at").notNull().default(sql`TO_CHAR(NOW(), 'YYYY-MM-DD HH24:MI:SS')`),
+}, (table) => ({
+  byEntity: index("admin_audit_log_entity_idx").on(table.entityKind, table.entityRef),
+  byCreated: index("admin_audit_log_created_idx").on(table.createdAt),
+}));
+
 export const guestDevices = pgTable("guest_devices", {
   id: serial("id").primaryKey(),
   guestSlug: text("guest_slug").notNull(),

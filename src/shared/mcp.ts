@@ -8,14 +8,17 @@ import { authenticateApiToken } from "@/shared/api-auth";
 import { ACTIVITY_TOTAL_HEADER, activityResponse } from "@/shared/activity-api";
 import { listDevicesWithState } from "@/shared/device-api";
 import {
+  apiTokenActor,
   createGuestFromBody,
   guestWithMeta,
   listGuestsWithMeta,
   patchGuestActive,
   regenerateGuest,
   setCustomGuestSlug,
+  type AuditActor,
   type CoreResult,
 } from "@/shared/guest-api";
+import { getClientIp } from "@/shared/giltza";
 import { buildStatus } from "@/shared/status-api";
 
 /**
@@ -84,7 +87,7 @@ const guestScheduleSchema = z
     "Optional access schedule. Mode once needs a valid startDate with end after start; daily/weekdays/custom need startTime+endTime (overnight allowed); custom also needs non-empty days. Invalid schedules are rejected (invalid_schedule), never stored as permanent access",
   );
 
-function registerTools(server: McpServer, scope: ApiTokenScope): void {
+function registerTools(server: McpServer, scope: ApiTokenScope, actor: AuditActor): void {
   // T16: read-scope tokens receive the read projection (no guest slug, no
   // exact geofence coordinates); write tokens keep the full payload.
   const guestView = scope === "write" ? "full" : "read";
@@ -172,7 +175,7 @@ function registerTools(server: McpServer, scope: ApiTokenScope): void {
         geoRadiusM: z.number().optional(),
       },
     },
-    async (args) => fromCore(await createGuestFromBody(args)),
+    async (args) => fromCore(await createGuestFromBody(args, { actor })),
   );
 
   server.registerTool(
@@ -181,13 +184,13 @@ function registerTools(server: McpServer, scope: ApiTokenScope): void {
       description: "Activate or deactivate (revoke) a guest pass by slug. Deactivation is reversible and does not delete the guest or its history.",
       inputSchema: { slug: slugSchema, active: z.boolean().describe("true to enable the pass, false to revoke it") },
     },
-    async ({ slug, active }) => fromCore(await patchGuestActive(slug, { active })),
+    async ({ slug, active }) => fromCore(await patchGuestActive(slug, { active }, actor)),
   );
 
   server.registerTool(
     "regenerate_guest_link",
     { description: "Rotate a guest's personal link: mints a fresh slug and moves grants to it. The old link stops working and device bindings are dropped.", inputSchema: { slug: slugSchema } },
-    async ({ slug }) => fromCore(await regenerateGuest(slug)),
+    async ({ slug }) => fromCore(await regenerateGuest(slug, actor)),
   );
 
   server.registerTool(
@@ -196,7 +199,7 @@ function registerTools(server: McpServer, scope: ApiTokenScope): void {
       description: "Set a personalised link slug for a guest. The slug itself is the public credential, so it must be hard to guess: 16-50 chars mixing letters and digits; short or predictable slugs are rejected and the generated link is safer. Grants follow, device bindings are dropped and the 5-minute first-bind window restarts.",
       inputSchema: { slug: slugSchema, customSlug: z.string().min(1).describe("Desired slug: 16-50 chars, lowercase letters, digits and hyphens, at least one letter and one digit, hard to guess") },
     },
-    async ({ slug, customSlug }) => fromCore(await setCustomGuestSlug(slug, customSlug)),
+    async ({ slug, customSlug }) => fromCore(await setCustomGuestSlug(slug, customSlug, actor)),
   );
 }
 
@@ -220,7 +223,8 @@ export async function handleMcpRequest(request: Request, clientAddress?: string)
   if (!auth.ok) return auth.response;
 
   const server = new McpServer({ name: "giltza", version: APP_VERSION });
-  registerTools(server, auth.scope);
+  const actor = apiTokenActor(auth, getClientIp(request, clientAddress));
+  registerTools(server, auth.scope, actor);
   const transport = new WebStandardStreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
   await server.connect(transport);
   try {

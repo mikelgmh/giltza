@@ -16,8 +16,8 @@ import {
   validateGuestSchedule,
 } from "@/db";
 import { isFromHa, getAdminUserId } from "@/shared/admin-auth";
-import { computeGuestExpiry, json, type ExpiryPreset } from "@/shared/giltza";
-import { patchGuestActive } from "@/shared/guest-api";
+import { computeGuestExpiry, getClientIp, json, type ExpiryPreset } from "@/shared/giltza";
+import { adminSessionActor, patchGuestActive } from "@/shared/guest-api";
 import { isStrongGuestPassword } from "@/shared/guest-password";
 import { isValidGeo } from "@/shared/geo";
 import { getEffectiveConfig } from "@/shared/setup";
@@ -27,9 +27,11 @@ import { validateApprovalNotifyServices } from "@/shared/ha-client";
 const PRESETS: ExpiryPreset[] = ["24h", "today22", "7d", "permanent", "custom"];
 
 export const PATCH: APIRoute = async ({ request, cookies, params, clientAddress }) => {
-  if (!(await isFromHa(request, clientAddress)) && !(await getAdminUserId(request, cookies, clientAddress))) {
+  const adminId = await getAdminUserId(request, cookies, clientAddress);
+  if (!adminId) {
     return json({ error: "Forbidden", code: "forbidden" }, 403);
   }
+  const actor = adminSessionActor(adminId, getClientIp(request, clientAddress));
 
   const slug = params.slug;
   if (!slug) {
@@ -42,7 +44,7 @@ export const PATCH: APIRoute = async ({ request, cookies, params, clientAddress 
     return json({ error: "Invalid JSON body", code: "invalid_body" }, 400);
   }
 
-  const result = await patchGuestActive(slug, body);
+  const result = await patchGuestActive(slug, body, actor);
   return result.ok
     ? json(result.body, result.status)
     : json({ error: result.error, code: result.code }, result.status);

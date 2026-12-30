@@ -24,6 +24,7 @@ export let apiTokensTable: any;
 export let openIdempotencyTable: any;
 export let openRequestsTable: any;
 export let openRequestApprovalTokensTable: any;
+export let adminAuditLogTable: any;
 export let nowSql: NowSql;
 
 async function createDb(prov: Dialect, url: string) {
@@ -88,10 +89,10 @@ function assertPgPassword(url: string): void {
 async function loadSchema(prov: Dialect) {
   if (prov === "postgres") {
     const mod = await import("./schema-pg");
-    return { entities: mod.entities, config: mod.config, accessLog: mod.accessLog, guests: mod.guests, guestEntities: mod.guestEntities, guestDevices: mod.guestDevices, guestCredentials: mod.guestCredentials, localAccounts: mod.localAccounts, adminCredentials: mod.adminCredentials, apiTokens: mod.apiTokens, openIdempotency: mod.openIdempotency, openRequests: mod.openRequests, openRequestApprovalTokens: mod.openRequestApprovalTokens };
+    return { entities: mod.entities, config: mod.config, accessLog: mod.accessLog, guests: mod.guests, guestEntities: mod.guestEntities, guestDevices: mod.guestDevices, guestCredentials: mod.guestCredentials, localAccounts: mod.localAccounts, adminCredentials: mod.adminCredentials, apiTokens: mod.apiTokens, openIdempotency: mod.openIdempotency, openRequests: mod.openRequests, openRequestApprovalTokens: mod.openRequestApprovalTokens, adminAuditLog: mod.adminAuditLog };
   }
   const mod = await import("./schema-sqlite");
-  return { entities: mod.entities, config: mod.config, accessLog: mod.accessLog, guests: mod.guests, guestEntities: mod.guestEntities, guestDevices: mod.guestDevices, guestCredentials: mod.guestCredentials, localAccounts: mod.localAccounts, adminCredentials: mod.adminCredentials, apiTokens: mod.apiTokens, openIdempotency: mod.openIdempotency, openRequests: mod.openRequests, openRequestApprovalTokens: mod.openRequestApprovalTokens };
+  return { entities: mod.entities, config: mod.config, accessLog: mod.accessLog, guests: mod.guests, guestEntities: mod.guestEntities, guestDevices: mod.guestDevices, guestCredentials: mod.guestCredentials, localAccounts: mod.localAccounts, adminCredentials: mod.adminCredentials, apiTokens: mod.apiTokens, openIdempotency: mod.openIdempotency, openRequests: mod.openRequests, openRequestApprovalTokens: mod.openRequestApprovalTokens, adminAuditLog: mod.adminAuditLog };
 }
 
 /** Tables dropped on boot (guest-links-only rewrite keeps no per-user tables). */
@@ -228,6 +229,7 @@ async function init() {
   openIdempotencyTable = schema.openIdempotency;
   openRequestsTable = schema.openRequests;
   openRequestApprovalTokensTable = schema.openRequestApprovalTokens;
+  adminAuditLogTable = schema.adminAuditLog;
 
   if (prov === "postgres") {
     nowSql = sql`TO_CHAR(NOW(), 'YYYY-MM-DD HH24:MI:SS')`;
@@ -413,6 +415,24 @@ async function init() {
       created_at TEXT NOT NULL DEFAULT (datetime('now')),
       PRIMARY KEY (request_id, notify_service)
     )`);
+    // Phase 1A: admin audit log. CREATE TABLE IF NOT EXISTS only — existing
+    // installs gain the empty table on boot, no ALTER needed, old rows simply
+    // have no audit entries.
+    _db.run(sql`CREATE TABLE IF NOT EXISTS admin_audit_log (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      actor_kind TEXT NOT NULL,
+      actor_id TEXT NOT NULL,
+      actor_label TEXT NULL,
+      actor_scope TEXT NULL,
+      action TEXT NOT NULL,
+      entity_kind TEXT NOT NULL,
+      entity_ref TEXT NOT NULL,
+      details TEXT NULL,
+      ip TEXT NULL,
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    )`);
+    _db.run(sql`CREATE INDEX IF NOT EXISTS admin_audit_log_entity_idx ON admin_audit_log (entity_kind, entity_ref)`);
+    _db.run(sql`CREATE INDEX IF NOT EXISTS admin_audit_log_created_idx ON admin_audit_log (created_at)`);
     addColumn("guests.password_hash", () => _db.run(sql`ALTER TABLE guests ADD COLUMN password_hash TEXT NULL`));
     addColumn("guests.geo_lat", () => _db.run(sql`ALTER TABLE guests ADD COLUMN geo_lat REAL NULL`));
     addColumn("guests.geo_lng", () => _db.run(sql`ALTER TABLE guests ADD COLUMN geo_lng REAL NULL`));
@@ -606,6 +626,22 @@ async function init() {
       created_at TEXT NOT NULL DEFAULT TO_CHAR(NOW(), 'YYYY-MM-DD HH24:MI:SS'),
       PRIMARY KEY (request_id, notify_service)
     )`);
+    // Phase 1A: admin audit log (see the SQLite branch).
+    await _db.execute(sql`CREATE TABLE IF NOT EXISTS admin_audit_log (
+      id SERIAL PRIMARY KEY,
+      actor_kind TEXT NOT NULL,
+      actor_id TEXT NOT NULL,
+      actor_label TEXT NULL,
+      actor_scope TEXT NULL,
+      action TEXT NOT NULL,
+      entity_kind TEXT NOT NULL,
+      entity_ref TEXT NOT NULL,
+      details TEXT NULL,
+      ip TEXT NULL,
+      created_at TEXT NOT NULL DEFAULT TO_CHAR(NOW(), 'YYYY-MM-DD HH24:MI:SS')
+    )`);
+    await _db.execute(sql`CREATE INDEX IF NOT EXISTS admin_audit_log_entity_idx ON admin_audit_log (entity_kind, entity_ref)`);
+    await _db.execute(sql`CREATE INDEX IF NOT EXISTS admin_audit_log_created_idx ON admin_audit_log (created_at)`);
     await addColumnAsync("guests.password_hash", () => _db.execute(sql`ALTER TABLE guests ADD COLUMN IF NOT EXISTS password_hash TEXT NULL`));
     await addColumnAsync("guests.geo_lat", () => _db.execute(sql`ALTER TABLE guests ADD COLUMN IF NOT EXISTS geo_lat REAL NULL`));
     await addColumnAsync("guests.geo_lng", () => _db.execute(sql`ALTER TABLE guests ADD COLUMN IF NOT EXISTS geo_lng REAL NULL`));

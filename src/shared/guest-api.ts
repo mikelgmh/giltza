@@ -14,10 +14,43 @@ import {
   setGuestActive,
   setGuestCustomSlug as dbSetGuestCustomSlug,
   setGuestEntities,
+  recordAdminAudit,
   validateEntityLimits,
   validateEntityResets,
   validateGuestSchedule,
+  type AuditActor,
 } from "@/db";
+
+export type { AuditActor } from "@/db";
+
+/**
+ * Audit actor for the shared cores: console routes pass the admin-session
+ * actor, v1/MCP routes the API-token actor (`api_token`, token id + label +
+ * scope, never the token). Callers that omit it (legacy tests/scripts) are
+ * recorded as an `unknown` admin session so no mutation escapes the log.
+ */
+export function adminSessionActor(id: string, ip?: string | null): AuditActor {
+  return { kind: "admin_session", id, label: id, scope: null, ip: ip ?? null };
+}
+
+export function apiTokenActor(auth: { tokenId: number; name: string; scope: string }, ip?: string | null): AuditActor {
+  return { kind: "api_token", id: String(auth.tokenId), label: auth.name, scope: auth.scope, ip: ip ?? null };
+}
+
+async function auditGuest(actor: AuditActor | undefined, action: string, entityRef: string, details: unknown): Promise<void> {
+  try {
+    await recordAdminAudit({
+      actor: actor ?? { kind: "admin_session", id: "unknown", label: null, scope: null, ip: null },
+      action,
+      entityKind: "guest",
+      entityRef,
+      details,
+    });
+  } catch (e) {
+    // Audit must never turn a successful mutation into a failed request.
+    console.error(`[audit] failed to record ${action} for ${entityRef}:`, e instanceof Error ? e.message : String(e));
+  }
+}
 import { computeGuestExpiry, type ExpiryPreset } from "@/shared/giltza";
 import { isStrongGuestPassword } from "@/shared/guest-password";
 import { isValidGeo } from "@/shared/geo";
@@ -79,7 +112,7 @@ export async function listGuestsWithMeta(view: GuestView = "full") {
 
 export async function createGuestFromBody(
   body: any,
-  opts?: { requestOrigin?: string | null },
+  opts?: { requestOrigin?: string | null; actor?: AuditActor },
 ): Promise<CoreResult<any>> {
   const fail = (error: string, code: string, status = 400): CoreResult<any> => ({ ok: false, status, error, code });
 
@@ -250,6 +283,22 @@ export async function createGuestFromBody(
     geoRadiusM,
   });
   await setGuestEntities(guest.slug, normalizeEntityGrants(entityIds, limitsParsed.limits, resetsParsed.resets));
+  await auditGuest(opts?.actor, "guest.create", guest.slug, {
+    name: guest.name,
+    relation: guest.relation,
+    expiryPreset: guest.expiryPreset,
+    expiresAt: guest.expiresAt,
+    entityIds,
+    hasGeo: guest.hasGeo,
+    ...(guest.hasGeo ? { geoRadiusM: guest.geoRadiusM } : {}),
+    allowMultiDevice: Boolean(guest.allowMultiDevice),
+    hasPassword: guest.hasPassword,
+    requirePasskey: guest.requirePasskey,
+    requirePasskeyToOpen: guest.requirePasskeyToOpen,
+    requireApproval: guest.requireApproval,
+    approvalNotifyServices: guest.approvalNotifyServices,
+    scheduleMode: guest.schedule?.mode ?? null,
+  });
   return {
     ok: true,
     status: 201,
@@ -261,7 +310,7 @@ export async function createGuestFromBody(
   };
 }
 
-export async function patchGuestActive(slug: string, body: any): Promise<CoreResult<any>> {
+export async function patchGuestActive(slug: string, body: any, actor?: AuditActor): Promise<CoreResult<any>> {
   if (typeof body?.active !== "boolean") {
     return { ok: false, status: 400, error: "active (boolean) required", code: "invalid_body" };
   }
@@ -270,14 +319,16 @@ export async function patchGuestActive(slug: string, body: any): Promise<CoreRes
     return { ok: false, status: 404, error: "Guest not found", code: "guest_not_found" };
   }
   await setGuestActive(slug, body.active);
+  await auditGuest(actor, "guest.set_active", slug, { active: { before: Boolean(guest.active), after: body.active } });
   return { ok: true, status: 200, body: await getGuestBySlug(slug) };
 }
 
-export async function regenerateGuest(slug: string): Promise<CoreResult<any>> {
+export async function regenerateGuest(slug: string, actor?: AuditActor): Promise<CoreResult<any>> {
   const rotated = await regenerateGuestSlug(slug);
   if (!rotated) {
     return { ok: false, status: 404, error: "Guest not found", code: "guest_not_found" };
   }
+  await auditGuest(actor, "guest.regenerate_link", rotated.slug, { previousSlug: slug, newSlug: rotated.slug });
   return { ok: true, status: 200, body: { ...rotated, valid: isGuestAccessValid(rotated), entities: await getGuestEntities(rotated.slug) } };
 }
 
@@ -363,7 +414,7 @@ export function validateCustomSlug(
   return { ok: true, slug };
 }
 
-export async function setCustomGuestSlug(slug: string, rawCustom: unknown): Promise<CoreResult<any>> {
+export async function setCustomGuestSlug(slug: string, rawCustom: unknown, actor?: AuditActor): Promise<CoreResult<any>> {
   const checked = validateCustomSlug(rawCustom);
   if (!checked.ok) {
     return { ok: false, status: 400, error: checked.error, code: checked.code };
@@ -382,5 +433,6 @@ export async function setCustomGuestSlug(slug: string, rawCustom: unknown): Prom
   if (updated === "taken") {
     return { ok: false, status: 409, error: "That link is already taken", code: "slug_taken" };
   }
+  await auditGuest(actor, "guest.set_custom_link", updated.slug, { previousSlug: slug, newSlug: updated.slug });
   return { ok: true, status: 200, body: { ...updated, valid: isGuestAccessValid(updated), entities: await getGuestEntities(updated.slug) } };
 }

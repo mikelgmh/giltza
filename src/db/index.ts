@@ -35,6 +35,16 @@ export {
 } from "./local-account";
 export { logAccess, getRecentLogs, getRecentLogsWithUsers, getActivityLogs, countActivityLogs, type ActivityFilters } from "./access-log";
 export {
+  recordAdminAudit,
+  listAdminAudit,
+  countAdminAudit,
+  sanitizeAuditDetails,
+  type AuditActor,
+  type AuditActorKind,
+  type AdminAuditEntry,
+  type AdminAuditFilters,
+} from "./admin-audit";
+export {
   createGuest,
   getGuestBySlug,
   listGuests,

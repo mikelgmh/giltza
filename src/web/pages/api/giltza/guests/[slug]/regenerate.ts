@@ -1,7 +1,7 @@
 import type { APIRoute } from "astro";
-import { isFromHa, getAdminUserId } from "@/shared/admin-auth";
-import { json } from "@/shared/giltza";
-import { regenerateGuest } from "@/shared/guest-api";
+import { getAdminUserId } from "@/shared/admin-auth";
+import { getClientIp, json } from "@/shared/giltza";
+import { adminSessionActor, regenerateGuest } from "@/shared/guest-api";
 
 /**
  * Admin: rotates a guest link. Mints a fresh unique slug and moves the
@@ -10,16 +10,18 @@ import { regenerateGuest } from "@/shared/guest-api";
  * shape as PUT). Shared core: `@/shared/guest-api` (also backs v1).
  */
 export const POST: APIRoute = async ({ request, cookies, params, clientAddress }) => {
-  if (!(await isFromHa(request, clientAddress)) && !(await getAdminUserId(request, cookies, clientAddress))) {
+  const adminId = await getAdminUserId(request, cookies, clientAddress);
+  if (!adminId) {
     return json({ error: "Forbidden", code: "forbidden" }, 403);
   }
+  const actor = adminSessionActor(adminId, getClientIp(request, clientAddress));
 
   const slug = params.slug;
   if (!slug) {
     return json({ error: "Missing slug", code: "invalid_body" }, 400);
   }
 
-  const result = await regenerateGuest(slug);
+  const result = await regenerateGuest(slug, actor);
   return result.ok
     ? json(result.body, result.status)
     : json({ error: result.error, code: result.code }, result.status);

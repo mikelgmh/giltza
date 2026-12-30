@@ -209,6 +209,29 @@ export const openRequestApprovalTokens = sqliteTable("open_request_approval_toke
   pk: primaryKey({ columns: [table.requestId, table.notifyService] }),
 }));
 
+// Phase 1A admin audit log: one row per successful administrative mutation
+// (guest create/update/toggle/link changes) with the actor (admin session or
+// API token id + label + scope — never the token itself) and a REDACTED JSON
+// diff in `details` (see recordAdminAudit in admin-audit.ts: secret fields
+// are stripped, geo coordinates never stored exactly). Console-read only;
+// deliberately not exposed via v1/MCP.
+export const adminAuditLog = sqliteTable("admin_audit_log", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  actorKind: text("actor_kind").notNull(),
+  actorId: text("actor_id").notNull(),
+  actorLabel: text("actor_label"),
+  actorScope: text("actor_scope"),
+  action: text("action").notNull(),
+  entityKind: text("entity_kind").notNull(),
+  entityRef: text("entity_ref").notNull(),
+  details: text("details"),
+  ip: text("ip"),
+  createdAt: text("created_at").notNull().default(sql`(datetime('now'))`),
+}, (table) => ({
+  byEntity: index("admin_audit_log_entity_idx").on(table.entityKind, table.entityRef),
+  byCreated: index("admin_audit_log_created_idx").on(table.createdAt),
+}));
+
 export const guestDevices = sqliteTable("guest_devices", {
   id: integer("id").primaryKey({ autoIncrement: true }),
   guestSlug: text("guest_slug").notNull(),

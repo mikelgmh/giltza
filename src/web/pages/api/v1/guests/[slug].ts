@@ -1,8 +1,8 @@
 import type { APIRoute } from "astro";
 import { getGuestBySlug } from "@/db";
-import { authenticateApiToken, requireApiToken } from "@/shared/api-auth";
-import { json } from "@/shared/giltza";
-import { guestWithMeta, patchGuestActive } from "@/shared/guest-api";
+import { authenticateApiToken } from "@/shared/api-auth";
+import { getClientIp, json } from "@/shared/giltza";
+import { apiTokenActor, guestWithMeta, patchGuestActive } from "@/shared/guest-api";
 
 /**
  * Single guest read (scope `read`) / active toggle (scope `write`).
@@ -26,8 +26,9 @@ export const GET: APIRoute = async ({ request, params, clientAddress }) => {
 };
 
 export const PATCH: APIRoute = async ({ request, params, clientAddress }) => {
-  const denied = await requireApiToken(request, "write", clientAddress);
-  if (denied) return denied;
+  const auth = await authenticateApiToken(request, "write", clientAddress);
+  if (!auth.ok) return auth.response;
+  const actor = apiTokenActor(auth, getClientIp(request, clientAddress));
 
   const slug = params.slug;
   if (!slug) {
@@ -41,7 +42,7 @@ export const PATCH: APIRoute = async ({ request, params, clientAddress }) => {
     return json({ error: "Invalid JSON body", code: "invalid_body" }, 400);
   }
 
-  const result = await patchGuestActive(slug, body);
+  const result = await patchGuestActive(slug, body, actor);
   return result.ok
     ? json(result.body, result.status)
     : json({ error: result.error, code: result.code }, result.status);
