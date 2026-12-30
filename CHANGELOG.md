@@ -1,3 +1,26 @@
+# [2.42.0](https://github.com/mikelgmh/giltza/compare/v2.41.1...v2.42.0) (2026-12-30)
+
+
+### Features
+
+* **api:** paginate the resolved open-requests history ([b0d2599](https://github.com/mikelgmh/giltza/commit/b0d2599449a3174c1b6c8a586f4b654dfb248dab))
+* **audit:** admin audit-log foundation with actor threading (Phase 1A) ([cb4e636](https://github.com/mikelgmh/giltza/commit/cb4e636c1ac7628b4465833b7d114f57d557670f))
+* **devices:** door cores + v1/MCP discover/create/rename with audit (Phase 2B) ([21cbd53](https://github.com/mikelgmh/giltza/commit/21cbd5312952ea8720c388f273c7bc92c122fedd))
+* **guests:** binding recovery unlink-all + revoke passkey in v1/MCP (Phase 2C) ([5e06ce8](https://github.com/mikelgmh/giltza/commit/5e06ce8910ac3f3379f222069e12160063043eb8))
+* **guests:** delete_guest v1+MCP with confirm and audit; lifecycle cores (Phase 2A) ([a64183d](https://github.com/mikelgmh/giltza/commit/a64183de81820291ad23d2a91126c46f60ada42c))
+* **guests:** reset_guest_uses v1+MCP with dedicated DB reset (Phase 2D) ([0e3d608](https://github.com/mikelgmh/giltza/commit/0e3d6083cd403b4023119519373f6a47ed08ff28))
+* **guests:** update_guest end-to-end (PUT v1 + MCP) over extracted core (Phase 1B) ([de7c467](https://github.com/mikelgmh/giltza/commit/de7c467587f8ed6344aea2a7fb7fe83edb7e90f9))
+* **lists:** pagination/filtering for v1+MCP guests and devices (Phase 4A) ([0086366](https://github.com/mikelgmh/giltza/commit/008636672b13c3c0d9f673c1a876343eeac2ba4b))
+* **mcp:** giltza:// status/guests/devices resources scoped by token (Phase 4D) ([48c915b](https://github.com/mikelgmh/giltza/commit/48c915b88dd2d1d829f97c2c9987f91cfaa50a8e))
+* **notify:** localize approval notification and show door name ([ea1a1a2](https://github.com/mikelgmh/giltza/commit/ea1a1a29f80c632474bf8be693fd35571ff36c8a))
+* **notify:** localize open-result, first-bind and expiry notifications ([413b561](https://github.com/mikelgmh/giltza/commit/413b5613eddf3cb331df819490bb916fa839e820))
+* **open-requests:** approve/deny endpoints + MCP tools for approve scope, audited (Phase 3 slice 2) ([3cdd7d2](https://github.com/mikelgmh/giltza/commit/3cdd7d233bd2b9535dabcc8bb0292525546a6c02))
+* **open-requests:** guest cancel own request via polling token (Phase 4B) ([ae390c3](https://github.com/mikelgmh/giltza/commit/ae390c3c5a8a4fe9520502d000d5eef74ee07b36))
+* **open-requests:** read-only list_open_requests in v1 + MCP (Phase 1C) ([f8b9372](https://github.com/mikelgmh/giltza/commit/f8b9372fb297e9c9c56a7ae4a6941564b0bef8b0))
+* **status:** redacted setup completeness in v1 status + MCP get_setup_status (Phase 4C) ([48c489d](https://github.com/mikelgmh/giltza/commit/48c489df4bd962f5ba702d294597140458f76342))
+* **tokens:** approve scope model, capability checks, step-up minting and UI (Phase 3 slice 1) ([0c07e00](https://github.com/mikelgmh/giltza/commit/0c07e003781fe6b3ec7a434ff6ee545eb67d5aec))
+* **web:** show resolved requests in the accesses-style paginated table ([6fb8e08](https://github.com/mikelgmh/giltza/commit/6fb8e0835c1c64ab5f00c3cf42b281376046e064))
+
 ## [2.41.1](https://github.com/mikelgmh/giltza/compare/v2.41.0...v2.41.1) (2026-12-30)
 
 
