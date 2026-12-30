@@ -9,8 +9,9 @@ import {
   isGuestAccessValid,
   deriveGuestAccessStatus,
   getGuestPasswordHash,
+  formatDbUtc,
 } from "@/db";
-import { resolveHaConfig, fetchHaStates, ensureTrustedProxies, getClientIp, json, formatDbDatetime } from "@/shared/giltza";
+import { resolveHaConfig, fetchHaStates, ensureTrustedProxies, getClientIp, json } from "@/shared/giltza";
 import { isFirstBindExpired, linkBindDeadline } from "@/shared/guest-api";
 import { guestAccessRateLimiter } from "@/shared/rate-limit";
 
@@ -140,7 +141,9 @@ export const GET: APIRoute = async ({ params, request, clientAddress }) => {
         ? !bindExpired
         : allowMulti,
     bindExpired,
-    bindDeadlineAt: bindDeadline ? formatDbDatetime(bindDeadline) : null,
+    // bindDeadlineAt is a UTC wall like the other DB timestamps (linkIssuedAt
+    // etc.): formatDbUtc keeps the wire format TZ-independent.
+    bindDeadlineAt: bindDeadline ? formatDbUtc(bindDeadline) : null,
     // Geofencing: el invitado solo sabe si hay restricción + radio aproximado,
     // nunca el punto exacto (vive solo en el servidor / consola admin).
     hasGeo,

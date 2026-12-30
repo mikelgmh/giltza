@@ -9,7 +9,7 @@ export const entities = pgTable("entities", {
   service: text("service").notNull(),
   // B10: optional extra service-call data as JSON text (see schema-sqlite).
   payload: text("payload"),
-  createdAt: text("created_at").notNull().default(sql`TO_CHAR(NOW(), 'YYYY-MM-DD HH24:MI:SS')`),
+  createdAt: text("created_at").notNull().default(sql`TO_CHAR(NOW() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')`),
 });
 
 export const config = pgTable("config", {
@@ -29,7 +29,7 @@ export const accessLog = pgTable("access_log", {
   // codes B06 will add; NULL on legacy rows.
   errorCode: text("error_code"),
   deviceLabel: text("device_label"),
-  createdAt: text("created_at").notNull().default(sql`TO_CHAR(NOW(), 'YYYY-MM-DD HH24:MI:SS')`),
+  createdAt: text("created_at").notNull().default(sql`TO_CHAR(NOW() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')`),
 });
 
 export const guests = pgTable("guests", {
@@ -55,8 +55,8 @@ export const guests = pgTable("guests", {
   geoLng: real("geo_lng"),
   geoRadiusM: integer("geo_radius_m"),
   linkIssuedAt: text("link_issued_at"),
-  createdAt: text("created_at").notNull().default(sql`TO_CHAR(NOW(), 'YYYY-MM-DD HH24:MI:SS')`),
-  updatedAt: text("updated_at").notNull().default(sql`TO_CHAR(NOW(), 'YYYY-MM-DD HH24:MI:SS')`),
+  createdAt: text("created_at").notNull().default(sql`TO_CHAR(NOW() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')`),
+  updatedAt: text("updated_at").notNull().default(sql`TO_CHAR(NOW() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')`),
 });
 
 export const guestEntities = pgTable("guest_entities", {
@@ -80,7 +80,7 @@ export const localAccounts = pgTable("local_accounts", {
   // so the database itself (not an app-level check) admits at most one
   // local administrator account, even under concurrent creates.
   singletonKey: text("singleton_key").notNull().default("admin").unique(),
-  createdAt: text("created_at").notNull().default(sql`TO_CHAR(NOW(), 'YYYY-MM-DD HH24:MI:SS')`),
+  createdAt: text("created_at").notNull().default(sql`TO_CHAR(NOW() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')`),
 });
 
 // WebAuthn credentials for the standalone local administrator (see schema-sqlite).
@@ -94,7 +94,7 @@ export const adminCredentials = pgTable("admin_credentials", {
   deviceType: text("device_type"),
   backedUp: integer("backed_up").notNull().default(0),
   label: text("label"),
-  createdAt: text("created_at").notNull().default(sql`TO_CHAR(NOW(), 'YYYY-MM-DD HH24:MI:SS')`),
+  createdAt: text("created_at").notNull().default(sql`TO_CHAR(NOW() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')`),
   lastUsedAt: text("last_used_at"),
 });
 
@@ -111,7 +111,7 @@ export const apiTokens = pgTable("api_tokens", {
   // (see schema-sqlite).
   expiresAt: text("expires_at"),
   tokenEpoch: integer("token_epoch").notNull().default(0),
-  createdAt: text("created_at").notNull().default(sql`TO_CHAR(NOW(), 'YYYY-MM-DD HH24:MI:SS')`),
+  createdAt: text("created_at").notNull().default(sql`TO_CHAR(NOW() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')`),
   lastUsedAt: text("last_used_at"),
   revokedAt: text("revoked_at"),
 });
@@ -127,7 +127,7 @@ export const guestCredentials = pgTable("guest_credentials", {
   deviceType: text("device_type"),
   backedUp: integer("backed_up").notNull().default(0),
   label: text("label"),
-  createdAt: text("created_at").notNull().default(sql`TO_CHAR(NOW(), 'YYYY-MM-DD HH24:MI:SS')`),
+  createdAt: text("created_at").notNull().default(sql`TO_CHAR(NOW() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')`),
   lastUsedAt: text("last_used_at"),
 });
 
@@ -141,7 +141,7 @@ export const openIdempotency = pgTable("open_idempotency", {
   status: integer("status").notNull(),
   body: text("body").notNull(),
   expiresAt: integer("expires_at").notNull(),
-  createdAt: text("created_at").notNull().default(sql`TO_CHAR(NOW(), 'YYYY-MM-DD HH24:MI:SS')`),
+  createdAt: text("created_at").notNull().default(sql`TO_CHAR(NOW() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')`),
 });
 
 // Pending guest opening requests (see schema-sqlite for the contract).
@@ -165,7 +165,7 @@ export const openRequests = pgTable("open_requests", {
   openVerified: integer("open_verified"),
   openVerification: text("open_verification"),
   openErrorCode: text("open_error_code"),
-  createdAt: text("created_at").notNull().default(sql`TO_CHAR(NOW(), 'YYYY-MM-DD HH24:MI:SS')`),
+  createdAt: text("created_at").notNull().default(sql`TO_CHAR(NOW() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')`),
   expiresAt: text("expires_at").notNull(),
   decidedAt: text("decided_at"),
 }, (table) => ({
@@ -177,7 +177,7 @@ export const openRequestApprovalTokens = pgTable("open_request_approval_tokens",
   requestId: integer("request_id").notNull(),
   notifyService: text("notify_service").notNull(),
   tokenHash: text("token_hash").notNull(),
-  createdAt: text("created_at").notNull().default(sql`TO_CHAR(NOW(), 'YYYY-MM-DD HH24:MI:SS')`),
+  createdAt: text("created_at").notNull().default(sql`TO_CHAR(NOW() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')`),
 }, (table) => ({
   pk: primaryKey({ columns: [table.requestId, table.notifyService] }),
 }));
@@ -194,7 +194,7 @@ export const adminAuditLog = pgTable("admin_audit_log", {
   entityRef: text("entity_ref").notNull(),
   details: text("details"),
   ip: text("ip"),
-  createdAt: text("created_at").notNull().default(sql`TO_CHAR(NOW(), 'YYYY-MM-DD HH24:MI:SS')`),
+  createdAt: text("created_at").notNull().default(sql`TO_CHAR(NOW() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')`),
 }, (table) => ({
   byEntity: index("admin_audit_log_entity_idx").on(table.entityKind, table.entityRef),
   byCreated: index("admin_audit_log_created_idx").on(table.createdAt),
@@ -207,7 +207,7 @@ export const guestDevices = pgTable("guest_devices", {
   label: text("label"),
   ip: text("ip"),
   userAgent: text("user_agent"),
-  createdAt: text("created_at").notNull().default(sql`TO_CHAR(NOW(), 'YYYY-MM-DD HH24:MI:SS')`),
+  createdAt: text("created_at").notNull().default(sql`TO_CHAR(NOW() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')`),
 }, (table) => ({
   uq: unique().on(table.guestSlug, table.deviceHash),
 }));

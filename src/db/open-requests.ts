@@ -12,7 +12,7 @@ import { parseStoredApprovalNotifyServices, encodeApprovalNotifyServices } from 
  * plaintext token is returned once at creation to the creating browser.
  *
  * Timestamps are DB text in UTC wall format ("YYYY-MM-DD HH:MM:SS"), the
- * same format the boot-DDL `datetime('now')` / `TO_CHAR(NOW(), …)` defaults
+ * same format the boot-DDL `datetime('now')` / `TO_CHAR(NOW() AT TIME ZONE 'UTC', …)` defaults
  * produce, so `createdAt`/`decidedAt` can rely on `nowSql` while
  * `expiresAt` is computed explicitly in JS (UTC, see formatDbUtc below).
  */

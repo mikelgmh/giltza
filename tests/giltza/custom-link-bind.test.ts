@@ -116,7 +116,9 @@ describe("custom link + first-bind window", () => {
     expect(await db.countGuestDevices("mikel-custom-77x")).toBe(0);
     const stored = (await db.getGuestBySlug("mikel-custom-77x"))!;
     expect(stored.linkIssuedAt).toBeString();
-    expect(Date.now() - Date.parse(stored.linkIssuedAt!.replace(" ", "T"))).toBeLessThan(60_000);
+    // linkIssuedAt is a DB UTC wall: parse as UTC (append Z) so the diff is
+    // TZ-independent — a local parse shifts it by the process TZ offset.
+    expect(Date.now() - Date.parse(stored.linkIssuedAt!.replace(" ", "T") + "Z")).toBeLessThan(60_000);
     // The new link binds immediately.
     expect((await bindDevice("mikel-custom-77x", "device-key-beta-22")).status).toBe(201);
   });
@@ -160,6 +162,8 @@ describe("custom link + first-bind window", () => {
     expect(access.status).toBe(200);
     expect(access.body.bindExpired).toBe(true);
     expect(access.body.linkable).toBe(false);
+    // bindDeadlineAt is a UTC wall (backdated issued-at 2020-01-01 00:00:00 UTC
+    // + 5 min) — must read 00:05:00 under any process TZ, not a local wall.
     expect(access.body.bindDeadlineAt).toBe("2020-01-01 00:05:00");
   });
 

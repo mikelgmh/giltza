@@ -232,7 +232,7 @@ async function init() {
   adminAuditLogTable = schema.adminAuditLog;
 
   if (prov === "postgres") {
-    nowSql = sql`TO_CHAR(NOW(), 'YYYY-MM-DD HH24:MI:SS')`;
+    nowSql = sql`TO_CHAR(NOW() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')`;
   } else {
     nowSql = sql`datetime('now')`;
   }
@@ -460,7 +460,7 @@ async function init() {
       domain TEXT NOT NULL,
       service TEXT NOT NULL,
       payload TEXT NULL,
-      created_at TEXT NOT NULL DEFAULT TO_CHAR(NOW(), 'YYYY-MM-DD HH24:MI:SS')
+      created_at TEXT NOT NULL DEFAULT TO_CHAR(NOW() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
     )`);
     await _db.execute(sql`CREATE TABLE IF NOT EXISTS config (
       key TEXT PRIMARY KEY,
@@ -476,7 +476,7 @@ async function init() {
       guest_slug TEXT NULL,
       error_code TEXT NULL,
       device_label TEXT NULL,
-      created_at TEXT NOT NULL DEFAULT TO_CHAR(NOW(), 'YYYY-MM-DD HH24:MI:SS')
+      created_at TEXT NOT NULL DEFAULT TO_CHAR(NOW() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
     )`);
     await _db.execute(sql`CREATE TABLE IF NOT EXISTS guests (
       slug TEXT PRIMARY KEY,
@@ -497,8 +497,8 @@ async function init() {
       geo_lng REAL NULL,
       geo_radius_m INTEGER NULL,
       link_issued_at TEXT NULL,
-      created_at TEXT NOT NULL DEFAULT TO_CHAR(NOW(), 'YYYY-MM-DD HH24:MI:SS'),
-      updated_at TEXT NOT NULL DEFAULT TO_CHAR(NOW(), 'YYYY-MM-DD HH24:MI:SS')
+      created_at TEXT NOT NULL DEFAULT TO_CHAR(NOW() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS'),
+      updated_at TEXT NOT NULL DEFAULT TO_CHAR(NOW() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
     )`);
     await _db.execute(sql`CREATE TABLE IF NOT EXISTS guest_entities (
       guest_slug TEXT NOT NULL,
@@ -516,7 +516,7 @@ async function init() {
       label TEXT NULL,
       ip TEXT NULL,
       user_agent TEXT NULL,
-      created_at TEXT NOT NULL DEFAULT TO_CHAR(NOW(), 'YYYY-MM-DD HH24:MI:SS'),
+      created_at TEXT NOT NULL DEFAULT TO_CHAR(NOW() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS'),
       UNIQUE(guest_slug, device_hash)
     )`);
     await _db.execute(sql`CREATE TABLE IF NOT EXISTS guest_credentials (
@@ -529,7 +529,7 @@ async function init() {
       device_type TEXT NULL,
       backed_up INTEGER NOT NULL DEFAULT 0,
       label TEXT NULL,
-      created_at TEXT NOT NULL DEFAULT TO_CHAR(NOW(), 'YYYY-MM-DD HH24:MI:SS'),
+      created_at TEXT NOT NULL DEFAULT TO_CHAR(NOW() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS'),
       last_used_at TEXT NULL
     )`);
     await _db.execute(sql`CREATE TABLE IF NOT EXISTS local_accounts (
@@ -537,7 +537,7 @@ async function init() {
       username TEXT NOT NULL UNIQUE,
       password_hash TEXT NOT NULL,
       singleton_key TEXT NOT NULL DEFAULT 'admin' UNIQUE,
-      created_at TEXT NOT NULL DEFAULT TO_CHAR(NOW(), 'YYYY-MM-DD HH24:MI:SS')
+      created_at TEXT NOT NULL DEFAULT TO_CHAR(NOW() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
     )`);
     await _db.execute(sql`CREATE TABLE IF NOT EXISTS api_tokens (
       id SERIAL PRIMARY KEY,
@@ -547,7 +547,7 @@ async function init() {
       scope TEXT NOT NULL DEFAULT 'read',
       expires_at TEXT NULL,
       token_epoch INTEGER NOT NULL DEFAULT 0,
-      created_at TEXT NOT NULL DEFAULT TO_CHAR(NOW(), 'YYYY-MM-DD HH24:MI:SS'),
+      created_at TEXT NOT NULL DEFAULT TO_CHAR(NOW() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS'),
       last_used_at TEXT NULL,
       revoked_at TEXT NULL
     )`);
@@ -561,7 +561,7 @@ async function init() {
       device_type TEXT NULL,
       backed_up INTEGER NOT NULL DEFAULT 0,
       label TEXT NULL,
-      created_at TEXT NOT NULL DEFAULT TO_CHAR(NOW(), 'YYYY-MM-DD HH24:MI:SS'),
+      created_at TEXT NOT NULL DEFAULT TO_CHAR(NOW() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS'),
       last_used_at TEXT NULL
     )`);
     // T18: Idempotency-Key records for POST /api/giltza/open (see SQLite).
@@ -573,7 +573,7 @@ async function init() {
       status INTEGER NOT NULL,
       body TEXT NOT NULL,
       expires_at BIGINT NOT NULL,
-      created_at TEXT NOT NULL DEFAULT TO_CHAR(NOW(), 'YYYY-MM-DD HH24:MI:SS')
+      created_at TEXT NOT NULL DEFAULT TO_CHAR(NOW() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
     )`);
     // Approval-mode pending requests (see SQLite branch).
     await _db.execute(sql`CREATE TABLE IF NOT EXISTS open_requests (
@@ -594,7 +594,7 @@ async function init() {
       open_verified INTEGER NULL,
       open_verification TEXT NULL,
       open_error_code TEXT NULL,
-      created_at TEXT NOT NULL DEFAULT TO_CHAR(NOW(), 'YYYY-MM-DD HH24:MI:SS'),
+      created_at TEXT NOT NULL DEFAULT TO_CHAR(NOW() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS'),
       expires_at TEXT NOT NULL,
       decided_at TEXT NULL
     )`);
@@ -623,7 +623,7 @@ async function init() {
       request_id INTEGER NOT NULL,
       notify_service TEXT NOT NULL,
       token_hash TEXT NOT NULL,
-      created_at TEXT NOT NULL DEFAULT TO_CHAR(NOW(), 'YYYY-MM-DD HH24:MI:SS'),
+      created_at TEXT NOT NULL DEFAULT TO_CHAR(NOW() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS'),
       PRIMARY KEY (request_id, notify_service)
     )`);
     // Phase 1A: admin audit log (see the SQLite branch).
@@ -638,7 +638,7 @@ async function init() {
       entity_ref TEXT NOT NULL,
       details TEXT NULL,
       ip TEXT NULL,
-      created_at TEXT NOT NULL DEFAULT TO_CHAR(NOW(), 'YYYY-MM-DD HH24:MI:SS')
+      created_at TEXT NOT NULL DEFAULT TO_CHAR(NOW() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
     )`);
     await _db.execute(sql`CREATE INDEX IF NOT EXISTS admin_audit_log_entity_idx ON admin_audit_log (entity_kind, entity_ref)`);
     await _db.execute(sql`CREATE INDEX IF NOT EXISTS admin_audit_log_created_idx ON admin_audit_log (created_at)`);
