@@ -108,6 +108,13 @@ describe("GET /api/giltza/health", () => {
 });
 
 describe("public-health client logic (pure)", () => {
+  it("pins the README doc anchor (no leading dash)", async () => {
+    const { PUBLIC_HEALTH_DOC_URL } = await import("@/web/lib/public-health");
+    expect(PUBLIC_HEALTH_DOC_URL).toBe("https://github.com/mikelgmh/giltza#exposing-the-console-publicly");
+    expect(PUBLIC_HEALTH_DOC_URL.endsWith("#exposing-the-console-publicly")).toBe(true);
+    expect(PUBLIC_HEALTH_DOC_URL).not.toContain("#-exposing");
+  });
+
   it("joins the health path without double slashes", async () => {
     const { publicHealthUrl } = await import("@/web/lib/public-health");
     expect(publicHealthUrl("https://puertas.example.com/")).toBe("https://puertas.example.com/api/giltza/health");

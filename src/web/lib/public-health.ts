@@ -9,7 +9,7 @@
 export const PUBLIC_HEALTH_PATH = "/api/giltza/health";
 export const PUBLIC_HEALTH_TIMEOUT_MS = 8000;
 export const PUBLIC_HEALTH_DOC_URL =
-  "https://github.com/mikelgmh/giltza#-exposing-the-console-publicly";
+  "https://github.com/mikelgmh/giltza#exposing-the-console-publicly";
 
 export type PublicHealthState =
   | "unknown"
