@@ -1,3 +1,10 @@
+## [2.42.1](https://github.com/mikelgmh/giltza/compare/v2.42.0...v2.42.1) (2026-12-30)
+
+
+### Bug Fixes
+
+* **open-requests:** keep guest polling while approved execution is in flight ([214e4a5](https://github.com/mikelgmh/giltza/commit/214e4a504af0e6aeec5d422571a54f521c3176c9))
+
 # [2.42.0](https://github.com/mikelgmh/giltza/compare/v2.41.1...v2.42.0) (2026-12-30)
 
 
