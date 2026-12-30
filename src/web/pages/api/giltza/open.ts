@@ -8,6 +8,7 @@ import {
   logGuestAccess,
   getGuestCredentialByCredentialId,
   touchGuestCredential,
+  getAllEntities,
   hashDeviceKey,
   normalizeIdempotencyKey,
   openPayloadFingerprint,
@@ -24,7 +25,8 @@ import {
   json,
 } from "@/shared/giltza";
 import { actuateGuestOpen } from "@/shared/open-execution";
-import { notifyOpenResult } from "@/shared/admin-notify";
+import { notifyOpenResult, NOTIFY_FAILURE_CODES } from "@/shared/admin-notify";
+import { resolveRequestNotifyLang } from "@/shared/notify-i18n";
 import {
   PayloadTooLargeError,
   payloadTooLargeResponse,
@@ -124,13 +126,25 @@ export const POST: APIRoute = async ({ request, clientAddress }) => {
     deviceLabel = await getDeviceLabel(slug, deviceKey);
   } catch {}
 
+  // Notification language + door name, from the same signals as the
+  // approval path: this browser's `lang` cookie / Accept-Language, and
+  // the entities record's display `name` (builder falls back to entity_id).
+  const notifyLang = resolveRequestNotifyLang(request.headers);
+
   const fail = async (status: number, error: string, code: string) => {
     try {
       await logGuestAccess({ guestSlug: slug, entityId: entity_id, success: false, ip, errorCode: code, deviceLabel });
     } catch {}
     // B08: admin notification for relevant motive codes only (helper
-    // filters); never throws and never changes this response.
-    await notifyOpenResult({ slug, entityId: entity_id, success: false, code, deviceLabel });
+    // filters); never throws and never changes this response. The door
+    // name lookup only runs for codes that will actually notify.
+    let entityName: string | null = null;
+    if (NOTIFY_FAILURE_CODES.has(code)) {
+      try {
+        entityName = (await getAllEntities()).find((e) => e.entity_id === entity_id)?.name ?? null;
+      } catch {}
+    }
+    await notifyOpenResult({ slug, entityId: entity_id, entityName, lang: notifyLang, success: false, code, deviceLabel });
     return json({ error, code }, status);
   };
 
@@ -240,7 +254,7 @@ export const POST: APIRoute = async ({ request, clientAddress }) => {
     // Actuation + verification + audit + notify + atomic consume live in
     // the shared execution path (also used for approved requests) so both
     // entry points behave exactly once and identically from here on.
-    const acted = await actuateGuestOpen({ slug, entityId: entity_id, ip, deviceLabel });
+    const acted = await actuateGuestOpen({ slug, entityId: entity_id, ip, deviceLabel, lang: notifyLang });
     return json(acted.body, acted.status);
   };
 

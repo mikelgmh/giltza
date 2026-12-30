@@ -957,5 +957,16 @@
   "notify.approval.message": "{door} · request #{id}{device} · {who}",
   "notify.approval.consoleHint": "Approve in the console: {url} (request #{id})",
   "notify.approval.approve": "Approve",
-  "notify.approval.deny": "Deny"
+  "notify.approval.deny": "Deny",
+  "notify.openSuccess.title": "Giltza: door opened",
+  "notify.openSuccess.message": "{door} · {how}{device} · link {slug}",
+  "notify.openSuccess.verified": "verified",
+  "notify.openSuccess.unverified": "accepted (not verified)",
+  "notify.openFailure.title": "Giltza: opening failed",
+  "notify.openFailure.message": "{door} · {code}{device} · link {slug}",
+  "notify.firstBind.title": "Giltza: device linked",
+  "notify.firstBind.message": "First device linked to link {slug}",
+  "notify.firstBind.messageNamed": "{name} ({slug}) · first device linked",
+  "notify.expiringSoon.title": "Giltza: link expiring soon",
+  "notify.expiringSoon.message": "{name} ({slug}) expires on {expiresAt}"
 }

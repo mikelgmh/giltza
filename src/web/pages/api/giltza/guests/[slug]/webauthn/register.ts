@@ -10,6 +10,7 @@ import {
   touchGuestCredential,
 } from "@/db";
 import { notifyFirstDeviceBind } from "@/shared/admin-notify";
+import { resolveRequestNotifyLang } from "@/shared/notify-i18n";
 import { ensureTrustedProxies, getClientIp, json } from "@/shared/giltza";
 import { isFirstBindExpired } from "@/shared/guest-api";
 import { isUniqueViolation, withGuestBindLock } from "@/shared/guest-bind-lock";
@@ -122,7 +123,11 @@ const postRegister: APIRoute = async ({ params, request, clientAddress }) => {
         userAgent: request.headers.get("user-agent"),
       });
       if (boundBefore === 0) {
-        await notifyFirstDeviceBind(slug);
+        await notifyFirstDeviceBind({
+          slug,
+          guestName: guest.name,
+          lang: resolveRequestNotifyLang(request.headers),
+        });
       }
       return json({ success: true, credentialId: existingCredential.credentialId }, 201);
     }
@@ -182,7 +187,11 @@ const postRegister: APIRoute = async ({ params, request, clientAddress }) => {
       userAgent: request.headers.get("user-agent"),
     });
     if (boundBefore === 0) {
-      await notifyFirstDeviceBind(slug);
+      await notifyFirstDeviceBind({
+        slug,
+        guestName: guest.name,
+        lang: resolveRequestNotifyLang(request.headers),
+      });
     }
   }
   return json({ success: true, credentialId: verified.credentialId }, 201);

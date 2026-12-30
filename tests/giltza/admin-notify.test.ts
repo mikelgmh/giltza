@@ -10,7 +10,13 @@ import {
   type Guest,
   type Entity,
 } from "@/db";
-import { notifyExpiringSoon, resetNotifyDedupeForTests } from "@/shared/admin-notify";
+import {
+  notifyExpiringSoon,
+  resetNotifyDedupeForTests,
+  buildOpenResultNotifyPayload,
+  buildFirstDeviceBindNotifyPayload,
+  buildExpiringSoonNotifyPayload,
+} from "@/shared/admin-notify";
 
 // B08 acceptance (T8) against SIMULATED HA only (stubbed global fetch):
 //  - open success (B05 verified)      -> exactly 1 notify call
@@ -123,11 +129,16 @@ async function cleanup(s: Setup) {
   } catch {}
 }
 
-async function callOpen(s: Setup, body: Record<string, unknown> = {}, keyOverride?: string) {
+async function callOpen(
+  s: Setup,
+  body: Record<string, unknown> = {},
+  keyOverride?: string,
+  extraHeaders: Record<string, string> = {},
+) {
   const { POST } = await import("@/web/pages/api/giltza/open");
   const req = new Request("http://localhost/api/giltza/open", {
     method: "POST",
-    headers: { "content-type": "application/json" },
+    headers: { "content-type": "application/json", ...extraHeaders },
     body: JSON.stringify({
       slug: s.guest.slug,
       deviceKey: keyOverride ?? s.key,
@@ -153,7 +164,9 @@ describe("admin notifications on open (B08)", () => {
       expect(serviceCalls).toBe(1);
       expect(notifyCalls).toHaveLength(1);
       expect(notifyCalls[0].url).toBe(`${STUB_BASE}/api/services/notify/persistent_notification`);
-      expect(notifyCalls[0].body.message).toContain(s.entity.entity_id);
+      // Door named by its entities-record name, never the raw entity_id.
+      expect(notifyCalls[0].body.message).toContain("Puerta B08");
+      expect(notifyCalls[0].body.message).not.toContain(s.entity.entity_id);
       expect(notifyCalls[0].body.message).toContain("verified");
       expect(notifyCalls[0].body.title).toContain("Giltza");
     } finally {
@@ -302,6 +315,190 @@ describe("first-bind and expiry-soon notifications (B08)", () => {
     } finally {
       await cleanup(s);
       await cleanup(far);
+    }
+  });
+});
+
+// Sibling notification builders: same language/door-name contract as the
+// approval notification (buildApprovalNotifyPayload). Pure-builder unit
+// tests assert en/de title+body, door-by-name with entity_id fallback,
+// and default-locale fallback; integration tests prove the HTTP callers
+// thread lang cookie / Accept-Language through.
+describe("sibling notify builders: language + door name (unit)", () => {
+  const openBase = {
+    slug: "unit-guest",
+    entityId: "button.efijefi_erfref_erfer",
+    entityName: "Intercom",
+    success: true,
+    code: "ok_verified",
+    verified: true,
+    deviceLabel: "Móvil",
+  };
+
+  test("open result: en/de titles+bodies, door by name (never button.*), verified/unverified wording, code verbatim", () => {
+    expect(buildOpenResultNotifyPayload({ ...openBase, lang: "en" })).toEqual({
+      title: "Giltza: door opened",
+      message: "Intercom · verified · Móvil · link unit-guest",
+    });
+    expect(buildOpenResultNotifyPayload({ ...openBase, lang: "de-DE" })).toEqual({
+      title: "Giltza: Tür geöffnet",
+      message: "Intercom · verifiziert · Móvil · Link unit-guest",
+    });
+    expect(buildOpenResultNotifyPayload({ ...openBase, verified: false, lang: "en" })?.message).toBe(
+      "Intercom · accepted (not verified) · Móvil · link unit-guest",
+    );
+    expect(buildOpenResultNotifyPayload({ ...openBase, verified: undefined, lang: "de" })?.message).toBe(
+      "Intercom · akzeptiert (nicht verifiziert) · Móvil · Link unit-guest",
+    );
+    // Failure: the persisted audit code stays verbatim in every locale.
+    const failBase = { ...openBase, success: false, verified: undefined, code: "ha_error" };
+    expect(buildOpenResultNotifyPayload({ ...failBase, lang: "en" })).toEqual({
+      title: "Giltza: opening failed",
+      message: "Intercom · ha_error · Móvil · link unit-guest",
+    });
+    expect(buildOpenResultNotifyPayload({ ...failBase, lang: "de" })).toEqual({
+      title: "Giltza: Öffnen fehlgeschlagen",
+      message: "Intercom · ha_error · Móvil · Link unit-guest",
+    });
+    // Irrelevant failure codes still never notify (builder null).
+    expect(buildOpenResultNotifyPayload({ ...failBase, code: "outside_area", lang: "de" })).toBeNull();
+  });
+
+  test("open result: empty/missing door name falls back to entity_id; unsupported lang falls back to en", () => {
+    for (const entityName of ["", "   ", null, undefined] as const) {
+      const payload = buildOpenResultNotifyPayload({ ...openBase, entityName, lang: "en" });
+      expect(payload?.message).toContain("button.efijefi_erfref_erfer · verified");
+    }
+    for (const lang of ["xx", "", null, undefined] as const) {
+      const payload = buildOpenResultNotifyPayload({ ...openBase, lang });
+      expect(payload?.title).toBe("Giltza: door opened");
+      expect(payload?.message).not.toContain("puerta abierta");
+    }
+  });
+
+  test("first device bind: en/de titles+bodies, guest name when supplied, slug-only wording otherwise", () => {
+    const named = { slug: "unit-guest", guestName: "Unit Guest" };
+    expect(buildFirstDeviceBindNotifyPayload({ ...named, lang: "en" })).toEqual({
+      title: "Giltza: device linked",
+      message: "Unit Guest (unit-guest) · first device linked",
+    });
+    expect(buildFirstDeviceBindNotifyPayload({ ...named, lang: "de" })).toEqual({
+      title: "Giltza: Gerät verknüpft",
+      message: "Unit Guest (unit-guest) · erstes Gerät verknüpft",
+    });
+    for (const guestName of ["", "   ", null, undefined] as const) {
+      expect(buildFirstDeviceBindNotifyPayload({ slug: "unit-guest", guestName, lang: "en" }).message).toBe(
+        "First device linked to link unit-guest",
+      );
+      expect(buildFirstDeviceBindNotifyPayload({ slug: "unit-guest", guestName, lang: "de" }).message).toBe(
+        "Erstes Gerät mit Link unit-guest verknüpft",
+      );
+    }
+    expect(buildFirstDeviceBindNotifyPayload({ ...named, lang: "xx" }).title).toBe("Giltza: device linked");
+  });
+
+  test("expiring soon: en/de titles+bodies; unsupported/missing lang falls back to en (no entity is named here)", () => {
+    const base = { guestName: "Unit Guest", slug: "unit-guest", expiresAt: "2026-01-02 03:04:05" };
+    expect(buildExpiringSoonNotifyPayload({ ...base, lang: "en" })).toEqual({
+      title: "Giltza: link expiring soon",
+      message: "Unit Guest (unit-guest) expires on 2026-01-02 03:04:05",
+    });
+    expect(buildExpiringSoonNotifyPayload({ ...base, lang: "de" })).toEqual({
+      title: "Giltza: Link läuft bald ab",
+      message: "Unit Guest (unit-guest) läuft am 2026-01-02 03:04:05 ab",
+    });
+    for (const lang of ["xx", "", null, undefined] as const) {
+      expect(buildExpiringSoonNotifyPayload({ ...base, lang }).title).toBe("Giltza: link expiring soon");
+    }
+  });
+});
+
+describe("sibling notify callers: request language threaded (integration)", () => {
+  test("POST /open success with lang cookie de -> German door-opened notification naming the door", async () => {
+    const s = await makeSetup();
+    onService = () => {
+      stubState = "unlocked";
+      return new Response("{}", { status: 200 });
+    };
+    try {
+      const { status } = await callOpen(s, {}, undefined, { cookie: "lang=de" });
+      expect(status).toBe(200);
+      expect(notifyCalls).toHaveLength(1);
+      expect(notifyCalls[0].body.title).toBe("Giltza: Tür geöffnet");
+      expect(notifyCalls[0].body.message).toContain("Puerta B08 · verifiziert");
+      expect(notifyCalls[0].body.message).not.toContain(s.entity.entity_id);
+    } finally {
+      await cleanup(s);
+    }
+  });
+
+  test("POST /open HA failure with Accept-Language only -> German opening-failed notification naming the door", async () => {
+    const s = await makeSetup();
+    onService = () => new Response("boom", { status: 500 });
+    try {
+      const { status } = await callOpen(s, {}, undefined, { "accept-language": "de-DE,de;q=0.9" });
+      expect(status).toBe(500);
+      expect(notifyCalls).toHaveLength(1);
+      expect(notifyCalls[0].body.title).toBe("Giltza: Öffnen fehlgeschlagen");
+      expect(notifyCalls[0].body.message).toContain("Puerta B08 · ha_error");
+      expect(notifyCalls[0].body.message).not.toContain(s.entity.entity_id);
+    } finally {
+      await cleanup(s);
+    }
+  });
+
+  test("POST /open failure: lang cookie wins over Accept-Language", async () => {
+    const s = await makeSetup();
+    try {
+      const { status } = await callOpen(s, {}, `foreign-key-${s.guest.slug}`, {
+        cookie: "lang=fr",
+        "accept-language": "de-DE,de;q=0.9",
+      });
+      expect(status).toBe(403);
+      expect(notifyCalls).toHaveLength(1);
+      expect(notifyCalls[0].body.title).toBe("Giltza: ouverture échouée");
+      expect(notifyCalls[0].body.message).toContain("Puerta B08 · device_not_registered");
+      expect(notifyCalls[0].body.message).not.toContain(s.entity.entity_id);
+    } finally {
+      await cleanup(s);
+    }
+  });
+
+  test("first device bind endpoint with lang cookie de -> German notification with guest name", async () => {
+    const s = await makeSetup({ register: false });
+    try {
+      const { POST } = await import("@/web/pages/api/giltza/guests/[slug]/devices");
+      const req = new Request(`http://localhost/api/giltza/guests/${s.guest.slug}/devices`, {
+        method: "POST",
+        headers: { "content-type": "application/json", "user-agent": "B08 test", cookie: "lang=de" },
+        body: JSON.stringify({ deviceKey: s.key }),
+      });
+      const res = (await POST({ params: { slug: s.guest.slug }, request: req, clientAddress: s.ip } as any)) as Response;
+      expect(res.status).toBe(201);
+      expect(notifyCalls).toHaveLength(1);
+      expect(notifyCalls[0].body.title).toBe("Giltza: Gerät verknüpft");
+      expect(notifyCalls[0].body.message).toBe(`B08 Guest (${s.guest.slug}) · erstes Gerät verknüpft`);
+    } finally {
+      await cleanup(s);
+    }
+  });
+
+  test("expiry-soon cron pass -> default locale (en), never hardcoded Spanish (no request signal exists)", async () => {
+    const soon = new Date(Date.now() + 12 * 3600_000).toISOString();
+    const s = await makeSetup({ expiresAt: soon });
+    try {
+      const sent = await notifyExpiringSoon(new Date());
+      expect(sent).toBeGreaterThanOrEqual(1);
+      // The pass is global (shared test DB may hold other guests), so
+      // assert on THIS guest's notification wherever it landed.
+      const call = notifyCalls.find((c) => String(c.body?.message ?? "").includes(s.guest.slug));
+      expect(call).toBeDefined();
+      expect(call!.body.title).toBe("Giltza: link expiring soon");
+      expect(call!.body.message).toContain(`B08 Guest (${s.guest.slug})`);
+      expect(call!.body.message).toContain(soon);
+      expect(call!.body.message).not.toContain("caduca");
+    } finally {
+      await cleanup(s);
     }
   });
 });

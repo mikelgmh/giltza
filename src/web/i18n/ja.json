@@ -878,5 +878,16 @@
   "notify.approval.message": "{door} · リクエスト #{id}{device} · {who}",
   "notify.approval.consoleHint": "コンソールで承認：{url}（リクエスト #{id}）",
   "notify.approval.approve": "承認",
-  "notify.approval.deny": "拒否"
+  "notify.approval.deny": "拒否",
+  "notify.openSuccess.title": "Giltza: ドアが開きました",
+  "notify.openSuccess.message": "{door} · {how}{device} · リンク {slug}",
+  "notify.openSuccess.verified": "確認済み",
+  "notify.openSuccess.unverified": "受け付け済み（未確認）",
+  "notify.openFailure.title": "Giltza: 開門に失敗",
+  "notify.openFailure.message": "{door} · {code}{device} · リンク {slug}",
+  "notify.firstBind.title": "Giltza: デバイスを連携",
+  "notify.firstBind.message": "リンク {slug} に最初のデバイスを連携",
+  "notify.firstBind.messageNamed": "{name}（{slug}）· 最初のデバイスを連携",
+  "notify.expiringSoon.title": "Giltza: リンクの有効期限が近づいています",
+  "notify.expiringSoon.message": "{name}（{slug}）は {expiresAt} に期限切れ"
 }

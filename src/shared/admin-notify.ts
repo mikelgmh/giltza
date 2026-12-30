@@ -102,6 +102,20 @@ export async function notifyAdmin(title: string, message: string, dedupeKey: str
 export interface OpenNotifyInfo {
   slug: string;
   entityId: string;
+  /**
+   * Door display name from the entities record (`name`, e.g. "Intercom").
+   * Shown in the notification in place of the raw `entityId`; falls back
+   * to `entityId` when empty/missing (same contract as the approval
+   * notification's `entityName`).
+   */
+  entityName?: string | null;
+  /**
+   * Language signal captured from the opening browser's `lang` cookie /
+   * Accept-Language (`resolveRequestNotifyLang`, notify-i18n.ts), threaded
+   * by the HTTP caller (`POST /open`, `POST /open-requests`, approval
+   * execution). Unsupported/missing resolves to the default locale ("en").
+   */
+  lang?: string | null;
   success: boolean;
   /** Persisted audit code (ok_verified / ok_unverified / ha_* / motive). */
   code: string;
@@ -110,27 +124,43 @@ export interface OpenNotifyInfo {
 }
 
 /**
+ * Pure payload builder for an open-result notification, localized through
+ * the web catalogs (`notify.*` keys) in `info.lang` with the door named by
+ * its entities-record display name (`entityName`, falling back to
+ * `entityId`) — the same contract as `buildApprovalNotifyPayload`. The
+ * persisted audit `code` stays verbatim (it is a machine code, not prose).
+ * Returns null for failures outside NOTIFY_FAILURE_CODES (never notified).
+ */
+export function buildOpenResultNotifyPayload(info: OpenNotifyInfo): { title: string; message: string } | null {
+  const lang = resolveNotifyLang(info.lang);
+  const door = info.entityName?.trim() ? info.entityName.trim() : info.entityId;
+  const device = info.deviceLabel ? ` · ${info.deviceLabel}` : "";
+  if (info.success) {
+    const how = notifyT(lang, info.verified ? "notify.openSuccess.verified" : "notify.openSuccess.unverified");
+    return {
+      title: notifyT(lang, "notify.openSuccess.title"),
+      message: notifyT(lang, "notify.openSuccess.message", { door, how, device, slug: info.slug }),
+    };
+  }
+  if (!NOTIFY_FAILURE_CODES.has(info.code)) return null;
+  return {
+    title: notifyT(lang, "notify.openFailure.title"),
+    message: notifyT(lang, "notify.openFailure.message", { door, code: info.code, device, slug: info.slug }),
+  };
+}
+
+/**
  * Notify about an open attempt: successes always (with the B05 verification
  * result when present), failures only for NOTIFY_FAILURE_CODES.
  */
 export async function notifyOpenResult(info: OpenNotifyInfo): Promise<boolean> {
   try {
-    if (info.success) {
-      const how = info.verified ? "verified" : "accepted (not verified)";
-      const who = info.deviceLabel ? ` · ${info.deviceLabel}` : "";
-      return await notifyAdmin(
-        "Giltza: puerta abierta",
-        `${info.entityId} · ${how}${who} · enlace ${info.slug}`,
-        `open-ok:${info.slug}:${info.entityId}`,
-      );
-    }
-    if (!NOTIFY_FAILURE_CODES.has(info.code)) return false;
-    const who = info.deviceLabel ? ` · ${info.deviceLabel}` : "";
-    return await notifyAdmin(
-      "Giltza: apertura fallida",
-      `${info.entityId} · ${info.code}${who} · enlace ${info.slug}`,
-      `open-fail:${info.slug}:${info.entityId}:${info.code}`,
-    );
+    const payload = buildOpenResultNotifyPayload(info);
+    if (!payload) return false;
+    const dedupeKey = info.success
+      ? `open-ok:${info.slug}:${info.entityId}`
+      : `open-fail:${info.slug}:${info.entityId}:${info.code}`;
+    return await notifyAdmin(payload.title, payload.message, dedupeKey);
   } catch {
     return false;
   }
@@ -343,14 +373,84 @@ export async function notifyApprovalRequest(info: ApprovalNotifyInfo): Promise<b
   }
 }
 
-/** First device bound to a guest link (fires once: only on the 0->1 bind). */
-export async function notifyFirstDeviceBind(slug: string): Promise<boolean> {
-  return notifyAdmin("Giltza: dispositivo vinculado", `Primer dispositivo vinculado al enlace ${slug}`, `bind:${slug}`);
+export interface FirstDeviceBindNotifyInfo {
+  slug: string;
+  /**
+   * Guest display name, when the caller already has it (the bind endpoints
+   * fetched the guest record). Threaded for display only; the slug-only
+   * wording is kept when empty/missing.
+   */
+  guestName?: string | null;
+  /**
+   * Language signal captured from the binding browser's `lang` cookie /
+   * Accept-Language (`resolveRequestNotifyLang`, notify-i18n.ts).
+   * Unsupported/missing resolves to the default locale ("en").
+   */
+  lang?: string | null;
+}
+
+/**
+ * Pure payload builder for the first-device-bind notification, localized
+ * through the web catalogs (`notify.firstBind.*`) in `info.lang`. This
+ * notification never named a door, so no entity name is involved; the
+ * guest name is shown only when the caller supplied one.
+ */
+export function buildFirstDeviceBindNotifyPayload(info: FirstDeviceBindNotifyInfo): { title: string; message: string } {
+  const lang = resolveNotifyLang(info.lang);
+  const name = info.guestName?.trim() ? info.guestName.trim() : null;
+  return {
+    title: notifyT(lang, "notify.firstBind.title"),
+    message: name
+      ? notifyT(lang, "notify.firstBind.messageNamed", { name, slug: info.slug })
+      : notifyT(lang, "notify.firstBind.message", { slug: info.slug }),
+  };
+}
+
+/**
+ * First device bound to a guest link (fires once: only on the 0->1 bind).
+ * Accepts the legacy bare slug or the info struct threaded by the bind
+ * endpoints (guest name + request language).
+ */
+export async function notifyFirstDeviceBind(
+  slugOrInfo: string | FirstDeviceBindNotifyInfo,
+): Promise<boolean> {
+  const info: FirstDeviceBindNotifyInfo = typeof slugOrInfo === "string" ? { slug: slugOrInfo } : slugOrInfo;
+  try {
+    const payload = buildFirstDeviceBindNotifyPayload(info);
+    return await notifyAdmin(payload.title, payload.message, `bind:${info.slug}`);
+  } catch {
+    return false;
+  }
 }
 
 function parseDbDatetime(value: string): Date | null {
   const d = new Date(value.includes("T") ? value : value.replace(" ", "T"));
   return Number.isNaN(d.getTime()) ? null : d;
+}
+
+export interface ExpiringSoonNotifyInfo {
+  guestName: string;
+  slug: string;
+  expiresAt: string;
+  lang?: string | null;
+}
+
+/**
+ * Pure payload builder for the expiring-soon notification, localized
+ * through the web catalogs (`notify.expiringSoon.*`). This notification
+ * never named a door (guest name + slug + expiry only), so no entity name
+ * is involved.
+ */
+export function buildExpiringSoonNotifyPayload(info: ExpiringSoonNotifyInfo): { title: string; message: string } {
+  const lang = resolveNotifyLang(info.lang);
+  return {
+    title: notifyT(lang, "notify.expiringSoon.title"),
+    message: notifyT(lang, "notify.expiringSoon.message", {
+      name: info.guestName,
+      slug: info.slug,
+      expiresAt: info.expiresAt,
+    }),
+  };
 }
 
 /**
@@ -360,6 +460,12 @@ function parseDbDatetime(value: string): Date | null {
  * marker is written only after HA accepts the notification, so a transient
  * HA outage retries on the next pass instead of losing the warning.
  * Returns how many notifications were sent. Never throws.
+ *
+ * Language: the cron has NO incoming HTTP request and no language is stored
+ * on guests/config, so there is no cookie/Accept-Language signal to read.
+ * The notification therefore uses the system default locale via
+ * `resolveNotifyLang(undefined)` ("en", the web i18n default) — never a
+ * hardcoded language. No stored-language setting was invented for this.
  */
 export async function notifyExpiringSoon(now: Date = new Date()): Promise<number> {
   let sent = 0;
@@ -377,11 +483,13 @@ export async function notifyExpiringSoon(now: Date = new Date()): Promise<number
         marker = await getConfig(markerKey);
       } catch {}
       if (marker === g.expiresAt) continue;
-      const ok = await notifyAdmin(
-        "Giltza: enlace próximo a caducar",
-        `${g.name} (${g.slug}) caduca el ${g.expiresAt}`,
-        `expiry:${g.slug}:${g.expiresAt}`,
-      );
+      const payload = buildExpiringSoonNotifyPayload({
+        guestName: g.name,
+        slug: g.slug,
+        expiresAt: g.expiresAt,
+        lang: resolveNotifyLang(undefined),
+      });
+      const ok = await notifyAdmin(payload.title, payload.message, `expiry:${g.slug}:${g.expiresAt}`);
       if (ok) {
         sent++;
         try {

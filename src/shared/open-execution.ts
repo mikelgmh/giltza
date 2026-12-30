@@ -39,14 +39,26 @@ export async function actuateGuestOpen(params: {
   entityId: string;
   ip: string;
   deviceLabel: string | null;
+  /**
+   * Notification language signal from the HTTP caller that triggered this
+   * actuation (direct open: the guest browser; approval execution: the
+   * approving browser). Absent resolves to the default locale in the
+   * notify builder; the door name comes from the entity record loaded
+   * here, never from the caller.
+   */
+  lang?: string | null;
 }): Promise<ActuateOpenResult> {
-  const { slug, entityId, ip, deviceLabel } = params;
+  const { slug, entityId, ip, deviceLabel, lang } = params;
+
+  // Filled in once the entity record is loaded below (the early `fail`
+  // for a missing entity stays on the entity_id fallback in the builder).
+  let notifyEntityName: string | null = null;
 
   const fail = async (status: number, error: string, code: string): Promise<ActuateOpenResult> => {
     try {
       await logGuestAccess({ guestSlug: slug, entityId, success: false, ip, errorCode: code, deviceLabel });
     } catch {}
-    await notifyOpenResult({ slug, entityId, success: false, code, deviceLabel });
+    await notifyOpenResult({ slug, entityId, entityName: notifyEntityName, lang, success: false, code, deviceLabel });
     return { status, body: { error, code }, code };
   };
 
@@ -55,6 +67,7 @@ export async function actuateGuestOpen(params: {
   if (!entity) {
     return fail(404, "Entity not found", "not_found");
   }
+  notifyEntityName = entity.name;
 
   const { url, token } = await resolveHaConfig();
   if (!token) {
@@ -63,7 +76,7 @@ export async function actuateGuestOpen(params: {
     } catch {}
     // Relevant failure (no effective HA token) — notify, best effort.
     // (No HA call is possible without a token; this resolves to false.)
-    await notifyOpenResult({ slug, entityId, success: false, code: "ha_token_missing", deviceLabel });
+    await notifyOpenResult({ slug, entityId, entityName: entity.name, lang, success: false, code: "ha_token_missing", deviceLabel });
     return { status: 500, body: { error: "HA token is not set", code: "ha_token_missing" }, code: "ha_token_missing" };
   }
   // Re-check the counter right before acting. Under the caller's lock this
@@ -132,6 +145,8 @@ export async function actuateGuestOpen(params: {
   await notifyOpenResult({
     slug,
     entityId,
+    entityName: entity.name,
+    lang,
     success: result.success,
     code,
     verified,
