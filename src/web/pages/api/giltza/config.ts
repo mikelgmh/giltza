@@ -1,3 +1,9 @@
+/**
+ * @deprecated Legacy HA-connection editing from before the setup wizard.
+ * Kept functional for compatibility (no in-repo callers remain); new
+ * integrations must use the setup wizard / Ajustes screens instead.
+ * Do not remove without a migration note for external callers.
+ */
 import type { APIRoute } from "astro";
 import { getConfig, setConfig } from "@/db";
 import { HA_URL, HA_TOKEN, IS_ADDON } from "@/env";

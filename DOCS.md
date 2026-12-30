@@ -358,7 +358,7 @@ the administrator password invalidates tokens minted before the change,
 while older tokens without an expiry keep working until revoked.
 Minting a `write` (or `approve`) token from a standalone session requires password or
 passkey step-up. Read-scope payloads omit guest slugs and exact geofence
-coordinates. See README → **API and MCP tokens** for the full rules. The
+coordinates. See README → **API and MCP tokens** for the full rules. The legacy `/api/giltza/config` endpoint is deprecated (kept for compatibility; use the setup wizard/Ajustes). The
 token API mirrors the console operations: list/create guests,
 activate/deactivate (`PATCH /api/v1/guests/{slug}` with `{"active": …}`),
 regenerate links, devices, activity and status. Interactive Scalar docs:

@@ -59,7 +59,7 @@ function toolText(body: any): any {
   return raw ? JSON.parse(raw) : null;
 }
 
-describe("MCP endpoint (/api/mcp)", () => {
+describe("MCP endpoint (/mcp)", () => {
   let db: typeof import("@/db");
   let readToken: string;
   let writeToken: string;

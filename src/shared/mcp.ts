@@ -30,7 +30,7 @@ import { buildSetupStatusRedacted, buildStatus } from "@/shared/status-api";
 
 /**
  * MCP (Model Context Protocol) server over stateless Streamable HTTP,
- * mounted at `/api/mcp`. Same Bearer API tokens and scopes as `/api/v1`
+ * mounted at `/mcp`. Same Bearer API tokens and scopes as `/api/v1`
  * (Phase 3 capabilities): read/write tokens see the read tools (write adds
  * mutations), `approve` tokens see only the open-request tools — tool
  * visibility follows the token scope in `tools/list`. All operations

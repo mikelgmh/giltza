@@ -475,10 +475,15 @@ function guestUpdateDiff(
  * remain the only paths) — a `slug` field in the body is ignored exactly
  * as the console route always did.
  *
- * Known discrepancy preserved deliberately (pinned by guests-put tests,
- * revisit in Phase 4): unlike create, PUT only persists `schedule` when
- * the effective preset is `custom` (otherwise it stores null, and moving
- * the preset away from custom clears it).
+ * Known discrepancy preserved deliberately (pinned by guests-put tests;
+ * re-examined in Phase 4E and kept): unlike create, PUT only persists
+ * `schedule` when the effective preset is `custom` (otherwise it stores
+ * null, and moving the preset away from custom clears it). UI evidence:
+ * AccessConsole sends `schedule` only with the custom preset on BOTH
+ * create and edit (`schedule: expires.value === "custom" ? … : null`), so
+ * PUT-custom-only is the console contract; create persisting a schedule
+ * sent directly via API with a non-custom preset remains the only
+ * divergence, and no in-repo client exercises it.
  */
 export async function updateGuestFromBody(slug: string, body: any, actor?: AuditActor): Promise<CoreResult<any>> {
   const fail = (error: string, code: string, status = 400): CoreResult<any> => ({ ok: false, status, error, code });
