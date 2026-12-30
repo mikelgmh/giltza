@@ -2,12 +2,12 @@ import type { APIRoute } from "astro";
 import { getGuestBySlug } from "@/db";
 import { authenticateApiToken } from "@/shared/api-auth";
 import { getClientIp, json } from "@/shared/giltza";
-import { apiTokenActor, guestWithMeta, patchGuestActive } from "@/shared/guest-api";
+import { apiTokenActor, guestWithMeta, patchGuestActive, updateGuestFromBody } from "@/shared/guest-api";
 
 /**
- * Single guest read (scope `read`) / active toggle (scope `write`).
- * T16: read-scope tokens get the read projection (no slug / exact geo);
- * write tokens keep the full payload.
+ * Single guest read (scope `read`) / active toggle + full update (scope
+ * `write`). T16: read-scope tokens get the read projection (no slug /
+ * exact geo); write tokens keep the full payload.
  */
 export const GET: APIRoute = async ({ request, params, clientAddress }) => {
   const auth = await authenticateApiToken(request, "read", clientAddress);
@@ -43,6 +43,39 @@ export const PATCH: APIRoute = async ({ request, params, clientAddress }) => {
   }
 
   const result = await patchGuestActive(slug, body, actor);
+  return result.ok
+    ? json(result.body, result.status)
+    : json({ error: result.error, code: result.code }, result.status);
+};
+
+/**
+ * Full guest update (scope `write`): same shared core and semantics as the
+ * console PUT (partial update; the slug itself is not editable here).
+ * Read-scope tokens get 403 `forbidden_scope` from the auth guard.
+ */
+export const PUT: APIRoute = async ({ request, params, clientAddress }) => {
+  const auth = await authenticateApiToken(request, "write", clientAddress);
+  if (!auth.ok) return auth.response;
+  const actor = apiTokenActor(auth, getClientIp(request, clientAddress));
+
+  const slug = params.slug;
+  if (!slug) {
+    return json({ error: "Missing slug", code: "invalid_body" }, 400);
+  }
+  // 404 before JSON parsing, mirroring the console PUT order.
+  const existing = await getGuestBySlug(slug);
+  if (!existing) {
+    return json({ error: "Guest not found", code: "guest_not_found" }, 404);
+  }
+
+  let body: any;
+  try {
+    body = await request.json();
+  } catch {
+    return json({ error: "Invalid JSON body", code: "invalid_body" }, 400);
+  }
+
+  const result = await updateGuestFromBody(slug, body, actor);
   return result.ok
     ? json(result.body, result.status)
     : json({ error: result.error, code: result.code }, result.status);

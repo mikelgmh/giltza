@@ -23,6 +23,7 @@ describe("OpenAPI spec (/api/v1/openapi.json, Scalar at /docs)", () => {
     // Write operations exist only where the handlers implement them.
     expect(spec.paths["/guests"].post).toBeTruthy();
     expect(spec.paths["/guests/{slug}"].patch).toBeTruthy();
+    expect(spec.paths["/guests/{slug}"].put).toBeTruthy();
     expect(spec.paths["/guests/{slug}/regenerate"].post).toBeTruthy();
     expect(spec.paths["/guests/{slug}"].delete).toBeUndefined();
   });

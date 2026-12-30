@@ -131,6 +131,31 @@ export const openapiSpec = {
           "404": errorResponse("Guest not found (`guest_not_found`)"),
         },
       },
+      put: {
+        tags: ["Guests"],
+        summary: "Update a guest pass",
+        description:
+          "Partial update with the same semantics as the admin console PUT: only the fields sent change; all other values are preserved. The slug itself is not editable here (use regenerate/custom-link). `schedule` is only stored when the effective preset is `custom`; sending all three geo fields as null removes geofencing.",
+        operationId: "updateGuest",
+        requestBody: {
+          required: true,
+          content: {
+            "application/json": { schema: { $ref: "#/components/schemas/GuestUpdate" } },
+          },
+        },
+        responses: {
+          "200": {
+            description: "Updated guest",
+            content: {
+              "application/json": { schema: { $ref: "#/components/schemas/Guest" } },
+            },
+          },
+          "400": errorResponse("Invalid body (`invalid_body`, `invalid_schedule`, `weak_password`, `passkey_not_configured`, entity `not_found`)"),
+          "401": errorResponse("Missing, invalid or revoked token"),
+          "403": errorResponse("Token scope is read-only (`forbidden_scope`)"),
+          "404": errorResponse("Guest not found (`guest_not_found`)"),
+        },
+      },
     },
     "/guests/{slug}/regenerate": {
       parameters: [{ $ref: "#/components/parameters/Slug" }],
@@ -378,6 +403,40 @@ export const openapiSpec = {
           geoLat: { type: "number", description: "Geofence: lat/lng/radius must be sent together (-90..90)" },
           geoLng: { type: "number", description: "-180..180" },
           geoRadiusM: { type: "number", description: "10..5000 metres" },
+        },
+      },
+      GuestUpdate: {
+        type: "object",
+        description:
+          "Partial update: send only the fields to change (at least one). `slug` is not editable here and is ignored if sent. Known quirk kept from the console PUT: `schedule` is only stored when the effective `expiryPreset` is `custom` (otherwise stored as null; moving the preset away from `custom` clears a stored schedule).",
+        properties: {
+          name: { type: "string", description: "Non-empty when sent" },
+          relation: { type: "string", description: "Non-empty when sent" },
+          expiryPreset: { type: "string", enum: ["24h", "today22", "7d", "permanent", "custom"] },
+          expiresAt: { type: "string", description: "Required when expiryPreset is `custom`: `YYYY-MM-DD HH:MM:SS`" },
+          schedule: { anyOf: [{ $ref: "#/components/schemas/GuestSchedule" }, { type: "null" }], description: "Only persisted with the `custom` preset" },
+          entityIds: { type: "array", items: { type: "integer" }, description: "Full replacement of granted door ids (see GET /devices)" },
+          entityLimits: {
+            type: "object",
+            additionalProperties: { type: ["integer", "null"], minimum: 1 },
+            description: "Map of entity id -> max uses (null/missing = unlimited). Keys must be granted ids.",
+          },
+          entityResets: {
+            type: "object",
+            additionalProperties: { anyOf: [{ type: "string", enum: ["daily", "weekly"] }, { type: "null" }] },
+            description: "Map of entity id -> use-counter reset window. Keys must be granted ids.",
+          },
+          active: { type: "boolean" },
+          allowMultiDevice: { type: "boolean", description: "Enabling requires a stored or newly sent strong `password`" },
+          requirePasskey: { type: "boolean", description: "When true, passkeys gate enrollment/linking (requires an https public URL with a domain); forces allowMultiDevice off" },
+          requirePasskeyToOpen: { type: "boolean", description: "Only with requirePasskey: when false, the passkey only gates linking another device" },
+          requireApproval: { type: "boolean", description: "Turning it off clears the stored notify choices" },
+          approvalNotifyService: { anyOf: [{ type: "string" }, { type: "array", items: { type: "string" } }], description: "Legacy: HA notify target(s) as domain/service, only with requireApproval effective; empty/null clears" },
+          approvalNotifyServices: { type: "array", items: { type: "string" }, description: "HA notify targets as domain/service list, at most 10, deduped; empty clears the choice" },
+          password: { type: "string", description: "8+ chars with upper, lower, number and symbol; empty string keeps the current password" },
+          geoLat: { type: ["number", "null"], description: "Geofence: send lat/lng/radius together, or all three null to remove geofencing" },
+          geoLng: { type: ["number", "null"] },
+          geoRadiusM: { type: ["number", "null"], description: "10..5000 metres" },
         },
       },
       Device: {

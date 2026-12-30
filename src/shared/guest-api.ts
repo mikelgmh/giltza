@@ -6,6 +6,7 @@ import {
   getEntity,
   getGuestBySlug,
   getGuestEntities,
+  getGuestPasswordHash,
   hashGuestPassword,
   isGuestAccessValid,
   listGuests,
@@ -14,6 +15,8 @@ import {
   setGuestActive,
   setGuestCustomSlug as dbSetGuestCustomSlug,
   setGuestEntities,
+  setGuestEntityLimits,
+  updateGuest,
   recordAdminAudit,
   validateEntityLimits,
   validateEntityResets,
@@ -310,6 +313,414 @@ export async function createGuestFromBody(
   };
 }
 
+type GuestSnap = Awaited<ReturnType<typeof getGuestBySlug>>;
+
+/**
+ * Redacted before/after diff for `guest.update` audit entries: only fields
+ * that actually changed. Secrets never appear (password is recorded as a
+ * `hasPassword` boolean flip only); geo is recorded as an off/on mode (plus
+ * radius and a coarse `centerChanged` flag) — exact coordinates are never
+ * written to the audit log.
+ */
+function guestUpdateDiff(
+  before: NonNullable<GuestSnap>,
+  after: NonNullable<GuestSnap>,
+  beforeEntityIds: number[],
+  afterEntityIds: number[],
+): Record<string, unknown> {
+  const diff: Record<string, unknown> = {};
+  const scalar = (key: string, b: unknown, a: unknown) => {
+    if (b !== a) diff[key] = { before: b, after: a };
+  };
+  scalar("name", before.name, after.name);
+  scalar("relation", before.relation, after.relation);
+  scalar("expiresAt", before.expiresAt, after.expiresAt);
+  scalar("expiresLabel", before.expiresLabel, after.expiresLabel);
+  scalar("expiryPreset", before.expiryPreset, after.expiryPreset);
+  scalar("active", Boolean(before.active), Boolean(after.active));
+  scalar("allowMultiDevice", Boolean(before.allowMultiDevice), Boolean(after.allowMultiDevice));
+  scalar("requirePasskey", before.requirePasskey, after.requirePasskey);
+  scalar("requirePasskeyToOpen", before.requirePasskeyToOpen, after.requirePasskeyToOpen);
+  scalar("requireApproval", before.requireApproval, after.requireApproval);
+  if (JSON.stringify(before.approvalNotifyServices) !== JSON.stringify(after.approvalNotifyServices)) {
+    diff.approvalNotifyServices = { before: before.approvalNotifyServices, after: after.approvalNotifyServices };
+  }
+  if (JSON.stringify(before.schedule) !== JSON.stringify(after.schedule)) {
+    diff.schedule = { beforeMode: before.schedule?.mode ?? null, afterMode: after.schedule?.mode ?? null };
+  }
+  scalar("hasPassword", before.hasPassword, after.hasPassword);
+  const geoChanged =
+    before.hasGeo !== after.hasGeo ||
+    before.geoRadiusM !== after.geoRadiusM ||
+    (before.hasGeo && after.hasGeo && (before.geoLat !== after.geoLat || before.geoLng !== after.geoLng));
+  if (geoChanged) {
+    diff.geo = {
+      before: before.hasGeo ? "on" : "off",
+      after: after.hasGeo ? "on" : "off",
+      ...(before.geoRadiusM !== after.geoRadiusM ? { geoRadiusM: { before: before.geoRadiusM, after: after.geoRadiusM } } : {}),
+      ...(before.hasGeo && after.hasGeo && (before.geoLat !== after.geoLat || before.geoLng !== after.geoLng)
+        ? { centerChanged: true }
+        : {}),
+    };
+  }
+  const idsKey = (ids: number[]) => [...ids].sort((x, y) => x - y).join(",");
+  if (idsKey(beforeEntityIds) !== idsKey(afterEntityIds)) {
+    diff.entityIds = { before: beforeEntityIds, after: afterEntityIds };
+  }
+  return diff;
+}
+
+/**
+ * Shared guest update behind console PUT `/api/giltza/guests/{slug}`, v1
+ * PUT `/api/v1/guests/{slug}` (write scope) and MCP `update_guest`. The
+ * body logic was extracted verbatim from the console PUT route: same
+ * validation order, error codes/statuses/messages and partial-update
+ * semantics; the slug itself is NOT editable here (regenerate/custom-link
+ * remain the only paths) — a `slug` field in the body is ignored exactly
+ * as the console route always did.
+ *
+ * Known discrepancy preserved deliberately (pinned by guests-put tests,
+ * revisit in Phase 4): unlike create, PUT only persists `schedule` when
+ * the effective preset is `custom` (otherwise it stores null, and moving
+ * the preset away from custom clears it).
+ */
+export async function updateGuestFromBody(slug: string, body: any, actor?: AuditActor): Promise<CoreResult<any>> {
+  const fail = (error: string, code: string, status = 400): CoreResult<any> => ({ ok: false, status, error, code });
+
+  const existing = await getGuestBySlug(slug);
+  if (!existing) {
+    return fail("Guest not found", "guest_not_found", 404);
+  }
+  if (!body || typeof body !== "object" || Array.isArray(body)) {
+    return fail("Invalid JSON body", "invalid_body");
+  }
+  const beforeEntityIds = (await getGuestEntities(slug)).map((e) => e.id);
+
+  const hasName = body?.name !== undefined;
+  const hasRelation = body?.relation !== undefined;
+  const hasPreset = body?.expiryPreset !== undefined;
+  const hasSchedule = body?.schedule !== undefined;
+  const hasEntityIds = body?.entityIds !== undefined;
+  const hasEntityLimits = body?.entityLimits !== undefined;
+  const hasEntityResets = body?.entityResets !== undefined;
+  const hasActive = body?.active !== undefined;
+  const hasMulti = body?.allowMultiDevice !== undefined;
+  const hasPasskey = body?.requirePasskey !== undefined;
+  const hasPasskeyToOpen = body?.requirePasskeyToOpen !== undefined;
+  const hasApproval = body?.requireApproval !== undefined;
+  const hasApprovalNotify = body?.approvalNotifyService !== undefined || body?.approvalNotifyServices !== undefined;
+  const hasPassword = body?.password !== undefined;
+  const hasGeo = body?.geoLat !== undefined || body?.geoLng !== undefined || body?.geoRadiusM !== undefined;
+  if (!hasName && !hasRelation && !hasPreset && !hasSchedule && !hasEntityIds && !hasEntityLimits && !hasEntityResets && !hasActive && !hasMulti && !hasPasskey && !hasPasskeyToOpen && !hasPassword && !hasGeo && !hasApproval && !hasApprovalNotify) {
+    return fail("Nothing to update", "invalid_body");
+  }
+
+  const patch: Record<string, unknown> = {};
+
+  if (hasName) {
+    const name = typeof body.name === "string" ? body.name.trim() : "";
+    if (!name) {
+      return fail("name must be a non-empty string", "invalid_body");
+    }
+    (patch as any).name = name;
+  }
+
+  if (hasRelation) {
+    if (typeof body.relation !== "string" || !body.relation.trim()) {
+      return fail("relation must be a non-empty string", "invalid_body");
+    }
+    (patch as any).relation = body.relation.trim();
+  }
+
+  // Expiry preset recalculation (same rules as POST).
+  let preset: ExpiryPreset | null = null;
+  if (hasPreset) {
+    if (!PRESETS.includes(body.expiryPreset)) {
+      return fail("Invalid expiryPreset", "invalid_body");
+    }
+    preset = body.expiryPreset as ExpiryPreset;
+    let expiry;
+    try {
+      expiry = computeGuestExpiry(preset, { expiresAt: body?.expiresAt });
+    } catch (e) {
+      return fail((e as Error).message, "invalid_body");
+    }
+    (patch as any).expiryPreset = preset;
+    (patch as any).expiresAt = expiry.expiresAt;
+    (patch as any).expiresLabel = expiry.expiresLabel;
+  }
+
+  // Schedule: only has effect with the 'custom' preset; otherwise store null.
+  if (hasSchedule) {
+    const effectivePreset = preset ?? existing.expiryPreset;
+    if (body.schedule !== null) {
+      const checked = validateGuestSchedule(body.schedule);
+      if (!checked.ok) {
+        return fail(checked.error, "invalid_schedule");
+      }
+    }
+    (patch as any).schedule = effectivePreset === "custom" ? (body.schedule ?? null) : null;
+  } else if (hasPreset && preset !== "custom") {
+    // Preset changed away from custom without an explicit schedule → clear it.
+    (patch as any).schedule = null;
+  }
+
+  let entityLimits: Record<number, number | null> = {};
+  if (hasEntityIds) {
+    if (!Array.isArray(body.entityIds)) {
+      return fail("entityIds must be an array of integer ids", "invalid_body");
+    }
+    for (const id of body.entityIds) {
+      if (!Number.isInteger(id)) {
+        return fail("entityIds must be integer ids", "invalid_body");
+      }
+      const entity = await getEntity(id);
+      if (!entity) {
+        return fail(`Entity ${id} not found`, "not_found");
+      }
+    }
+  }
+  if (hasEntityLimits) {
+    const parsed = validateEntityLimits(body.entityLimits);
+    if (!parsed.ok) {
+      return fail("entityLimits must map entity ids to integer >= 1 or null", "invalid_body");
+    }
+    entityLimits = parsed.limits;
+    for (const [idRaw, maxUses] of Object.entries(entityLimits)) {
+      const id = Number(idRaw);
+      if (maxUses !== null && (!Number.isInteger(maxUses) || maxUses < 1)) {
+        return fail("entityLimits values must be integer >= 1 or null", "invalid_body");
+      }
+      if (hasEntityIds) {
+        if (!(body.entityIds as number[]).includes(id)) {
+          return fail(`entityLimits id ${id} is not granted`, "invalid_body");
+        }
+      } else {
+        const grants = await getGuestEntities(slug);
+        if (!grants.some((g) => g.id === id)) {
+          return fail(`entityLimits id ${id} is not granted`, "invalid_body");
+        }
+      }
+      const entity = await getEntity(id);
+      if (!entity) {
+        return fail(`Entity ${id} not found`, "not_found");
+      }
+    }
+  }
+
+  let entityResets: Record<number, "daily" | "weekly" | null> = {};
+  if (hasEntityResets) {
+    const parsed = validateEntityResets(body.entityResets);
+    if (!parsed.ok) {
+      return fail("entityResets must map entity ids to daily, weekly or null", "invalid_body");
+    }
+    entityResets = parsed.resets;
+    for (const idRaw of Object.keys(entityResets)) {
+      const id = Number(idRaw);
+      if (hasEntityIds) {
+        if (!(body.entityIds as number[]).includes(id)) {
+          return fail(`entityResets id ${id} is not granted`, "invalid_body");
+        }
+      } else {
+        const grants = await getGuestEntities(slug);
+        if (!grants.some((g) => g.id === id)) {
+          return fail(`entityResets id ${id} is not granted`, "invalid_body");
+        }
+      }
+    }
+  }
+
+  if (hasActive) {
+    if (typeof body.active !== "boolean") {
+      return fail("active (boolean) required", "invalid_body");
+    }
+    (patch as any).active = body.active;
+  }
+
+  // Passkey mode replaces device binding AND the multi-device password:
+  // whenever the resulting access requires a passkey, multi-password is
+  // forced off (hash cleared) regardless of what the body asks for.
+  const effectivePasskey =
+    typeof body?.requirePasskey === "boolean" ? body.requirePasskey : Boolean(existing.requirePasskey);
+  // Per-open verification: explicit field wins; turning the master switch on
+  // from off defaults it to ON; otherwise keep the stored effective value.
+  const effectivePasskeyToOpen = !effectivePasskey
+    ? false
+    : hasPasskeyToOpen
+      ? body.requirePasskeyToOpen === true
+      : hasPasskey && body.requirePasskey === true && !existing.requirePasskey
+        ? true
+        : Boolean(existing.requirePasskeyToOpen);
+
+  // Multi-device + password: activar exige password fuerte salvo que ya tenga hash.
+  // Desactivar limpia el hash y mantiene los devices vinculados.
+  if (hasMulti) {
+    if (typeof body.allowMultiDevice !== "boolean") {
+      return fail("allowMultiDevice must be boolean", "invalid_body");
+    }
+    if (effectivePasskey) {
+      (patch as any).allowMultiDevice = false;
+      (patch as any).passwordHash = null;
+    } else {
+      (patch as any).allowMultiDevice = body.allowMultiDevice;
+      if (body.allowMultiDevice === false) {
+        (patch as any).passwordHash = null;
+      }
+    }
+  }
+  if (hasPasskey) {
+    if (typeof body.requirePasskey !== "boolean") {
+      return fail("requirePasskey must be boolean", "invalid_body");
+    }
+    if (body.requirePasskey) {
+      let externalUrl = "";
+      try {
+        externalUrl = (await getEffectiveConfig()).externalUrl;
+      } catch {
+        externalUrl = "";
+      }
+      if (!isWebAuthnExternalUrlUsable(externalUrl)) {
+        return fail(
+          "Passkeys require an https public URL with a domain (not an IP or plain http)",
+          "passkey_not_configured",
+        );
+      }
+    }
+    (patch as any).requirePasskey = body.requirePasskey;
+    if (body.requirePasskey) {
+      (patch as any).allowMultiDevice = false;
+      (patch as any).passwordHash = null;
+    }
+  }
+  if (hasPasskeyToOpen && typeof body.requirePasskeyToOpen !== "boolean") {
+    return fail("requirePasskeyToOpen must be boolean", "invalid_body");
+  }
+  if (hasPasskey || hasPasskeyToOpen) {
+    (patch as any).requirePasskeyToOpen = effectivePasskeyToOpen;
+  }
+  // Approval mode: turning it off clears the stored notify choices; every
+  // chosen target must look like domain/service (max 10, deduped). The
+  // plural list wins when present; the legacy singular string (or a list
+  // under the old name) keeps working. When only the targets are sent, the
+  // stored flag decides (targets cleared when flag is off).
+  const effectiveApproval =
+    typeof body?.requireApproval === "boolean" ? body.requireApproval : Boolean(existing.requireApproval);
+  if (hasApproval) {
+    if (typeof body.requireApproval !== "boolean") {
+      return fail("requireApproval must be boolean", "invalid_body");
+    }
+    (patch as any).requireApproval = body.requireApproval;
+    if (!body.requireApproval) {
+      (patch as any).approvalNotifyService = null;
+      (patch as any).approvalNotifyServices = [];
+    }
+  }
+  if (hasApprovalNotify) {
+    const input = body.approvalNotifyServices !== undefined ? body.approvalNotifyServices : body.approvalNotifyService;
+    if (input === null || (typeof input === "string" && input.trim() === "") || (Array.isArray(input) && input.length === 0)) {
+      (patch as any).approvalNotifyService = null;
+      (patch as any).approvalNotifyServices = [];
+    } else {
+      const checked = validateApprovalNotifyServices(input);
+      if (!checked.ok) {
+        return fail(checked.error, "invalid_body");
+      }
+      (patch as any).approvalNotifyServices = effectiveApproval ? checked.list : [];
+      (patch as any).approvalNotifyService = effectiveApproval ? (checked.list[0] ?? null) : null;
+    }
+  }
+  if (hasPassword && !effectivePasskey) {
+    const pw = typeof body.password === "string" ? body.password : "";
+    if (pw === "") {
+      // Vacío = conservar hash actual (edición sin cambio de contraseña).
+      // Si se está activando multi sin hash previo, es error (se valida abajo).
+    } else {
+      if (!isStrongGuestPassword(pw)) {
+        return fail("password must be 8+ chars with upper, lower, number and symbol", "weak_password");
+      }
+      try {
+        (patch as any).passwordHash = hashGuestPassword(pw);
+      } catch {
+        return fail("weak password", "weak_password");
+      }
+    }
+  }
+  // Si el resultado final es multi=true, debe quedar un hash (existente o nuevo).
+  {
+    const effectiveMulti =
+      (patch as any).allowMultiDevice !== undefined
+        ? Boolean((patch as any).allowMultiDevice)
+        : Boolean(existing.allowMultiDevice);
+    if (effectiveMulti && !effectivePasskey) {
+      const newHash = (patch as any).passwordHash as string | null | undefined;
+      if (newHash === null) {
+        return fail("password required when multi-device is enabled", "weak_password");
+      }
+      if (newHash === undefined) {
+        const currentHash = await getGuestPasswordHash(slug);
+        if (!currentHash) {
+          return fail("password required when multi-device is enabled", "weak_password");
+        }
+      }
+    }
+  }
+
+  // Geofencing: null en las 3 = desactivar; si alguna es número, las 3 deben ser válidas
+  // (mezclando con los valores existentes cuando el body trae solo parte).
+  if (hasGeo) {
+    const effLat = body.geoLat !== undefined ? body.geoLat : (existing as any).geoLat;
+    const effLng = body.geoLng !== undefined ? body.geoLng : (existing as any).geoLng;
+    const effR = body.geoRadiusM !== undefined ? body.geoRadiusM : (existing as any).geoRadiusM;
+    const allNull = effLat === null && effLng === null && effR === null;
+    const anyNull = effLat === null || effLng === null || effR === null;
+    if (anyNull && !allNull) {
+      return fail("geo requires lat, lng and radius", "invalid_body");
+    }
+    if (allNull) {
+      (patch as any).geoLat = null;
+      (patch as any).geoLng = null;
+      (patch as any).geoRadiusM = null;
+    } else {
+      const lat = Number(effLat);
+      const lng = Number(effLng);
+      const r = Number(effR);
+      if (!isValidGeo(lat, lng, r)) {
+        return fail("invalid geo (lat -90..90, lng -180..180, radius 10..5000)", "invalid_body");
+      }
+      (patch as any).geoLat = lat;
+      (patch as any).geoLng = lng;
+      (patch as any).geoRadiusM = r;
+    }
+  }
+
+  await updateGuest(slug, patch as any);
+  if (hasEntityIds) {
+    // Full grant replacement: preserves `uses` for kept entities, resets to 0
+    // for newly added ones; removed entities lose their counter.
+    await setGuestEntities(slug, normalizeEntityGrants(body.entityIds as number[], entityLimits, entityResets));
+  } else if (hasEntityLimits || hasEntityResets) {
+    await setGuestEntityLimits(slug, entityLimits, entityResets);
+  }
+
+  const updated = await getGuestBySlug(slug);
+  const entities = await getGuestEntities(slug);
+  await auditGuest(
+    actor,
+    "guest.update",
+    slug,
+    guestUpdateDiff(existing, updated!, beforeEntityIds, entities.map((e) => e.id)),
+  );
+  return {
+    ok: true,
+    status: 200,
+    body: {
+      ...updated,
+      valid: isGuestAccessValid(updated!),
+      entities,
+    },
+  };
+}
+
 export async function patchGuestActive(slug: string, body: any, actor?: AuditActor): Promise<CoreResult<any>> {
   if (typeof body?.active !== "boolean") {
     return { ok: false, status: 400, error: "active (boolean) required", code: "invalid_body" };
@@ -320,7 +731,15 @@ export async function patchGuestActive(slug: string, body: any, actor?: AuditAct
   }
   await setGuestActive(slug, body.active);
   await auditGuest(actor, "guest.set_active", slug, { active: { before: Boolean(guest.active), after: body.active } });
-  return { ok: true, status: 200, body: await getGuestBySlug(slug) };
+  // Enriched shape (same as PUT/create): `valid` + granted entities. The
+  // console UI still reloads its table after PATCH, so extra fields are
+  // purely additive for v1/MCP callers.
+  const updated = (await getGuestBySlug(slug)) ?? { ...guest, active: body.active ? 1 : 0 };
+  return {
+    ok: true,
+    status: 200,
+    body: { ...updated, valid: isGuestAccessValid(updated as any), entities: await getGuestEntities(slug) },
+  };
 }
 
 export async function regenerateGuest(slug: string, actor?: AuditActor): Promise<CoreResult<any>> {

@@ -15,6 +15,7 @@ import {
   patchGuestActive,
   regenerateGuest,
   setCustomGuestSlug,
+  updateGuestFromBody,
   type AuditActor,
   type CoreResult,
 } from "@/shared/guest-api";
@@ -29,7 +30,7 @@ import { buildStatus } from "@/shared/status-api";
  * All operations delegate to the shared cores behind the REST surfaces.
  */
 
-const WRITE_TOOLS = new Set(["create_guest", "set_guest_active", "regenerate_guest_link", "set_custom_link"]);
+const WRITE_TOOLS = new Set(["create_guest", "update_guest", "set_guest_active", "regenerate_guest_link", "set_custom_link"]);
 
 const textResult = (value: unknown) => ({
   content: [{ type: "text" as const, text: typeof value === "string" ? value : JSON.stringify(value) }],
@@ -176,6 +177,36 @@ function registerTools(server: McpServer, scope: ApiTokenScope, actor: AuditActo
       },
     },
     async (args) => fromCore(await createGuestFromBody(args, { actor })),
+  );
+
+  server.registerTool(
+    "update_guest",
+    {
+      description: "Update an existing guest pass (partial update, same shared core as the console PUT): name, relation, expiryPreset/expiresAt, schedule (only stored with the custom preset), entityIds/entityLimits/entityResets, active, allowMultiDevice + password, requirePasskey/requirePasskeyToOpen, requireApproval + notify targets, geoLat/geoLng/geoRadiusM (all three null removes geofencing). The slug itself is not editable here.",
+      inputSchema: {
+        slug: slugSchema,
+        name: z.string().min(1).optional(),
+        relation: z.string().optional(),
+        expiryPreset: z.enum(["24h", "today22", "7d", "permanent", "custom"]).optional(),
+        expiresAt: z.string().optional().describe("Required for custom preset: YYYY-MM-DD HH:MM:SS"),
+        schedule: guestScheduleSchema,
+        entityIds: z.array(z.number().int()).optional(),
+        entityLimits: z.record(z.string(), z.number().int().min(1).nullable()).optional(),
+        entityResets: z.record(z.string(), z.enum(["daily", "weekly"]).nullable()).optional(),
+        active: z.boolean().optional(),
+        allowMultiDevice: z.boolean().optional(),
+        requirePasskey: z.boolean().optional().describe("When true, passkeys gate enrollment/linking instead of device keys/passwords (needs an https public URL)"),
+        requirePasskeyToOpen: z.boolean().optional().describe("Only with requirePasskey: false = passkey only gates linking, openings use the bound device key (default true = every opening needs an assertion)"),
+        requireApproval: z.boolean().optional().describe("Approval mode: guest taps create a pending request an admin must approve/deny within 5 minutes instead of opening directly"),
+        approvalNotifyService: z.union([z.string(), z.array(z.string())]).optional().describe("Legacy: only with requireApproval, HA notify target(s) as domain/service for actionable approve/deny notifications (e.g. notify/mobile_app_my_phone); omit for the global/default target"),
+        approvalNotifyServices: z.array(z.string()).max(10).optional().describe("Only with requireApproval: HA notify targets as domain/service list receiving actionable approve/deny notifications, at most 10; empty clears the choice"),
+        password: z.string().optional().describe("Strong password; required to enable allowMultiDevice without a previously set password. Empty string keeps the current password"),
+        geoLat: z.number().nullable().optional().describe("Geofence latitude; send all three together, or all three null to remove geofencing"),
+        geoLng: z.number().nullable().optional(),
+        geoRadiusM: z.number().nullable().optional(),
+      },
+    },
+    async ({ slug, ...rest }) => fromCore(await updateGuestFromBody(slug, rest, actor)),
   );
 
   server.registerTool(
