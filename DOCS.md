@@ -256,7 +256,18 @@ page.
    **5 minutes** (step 4). Any other target (e.g.
    `persistent_notification`) cannot render buttons, so it receives only
    title/message plus a console deep link and **no token-bearing URL** —
-   use the console Opening requests screen (step 5) for those.
+   use the console Opening requests screen (step 5) for those. The
+   notification title, body and button labels are localized with the
+   same dictionaries as the web UI, in the language of the browser that
+   created the request (its `lang` cookie, then `Accept-Language`;
+   English when neither is supported — there is no separate server-side
+   language setting), and the door is named by its Giltza display name
+   (the name shown in the console), falling back to the raw `entity_id`
+   only when no name is set. Giltza sends this final text straight to
+   the HA notify service, so upgrading Giltza is all existing
+   installations need — there is no Home Assistant automation or
+   template to update (any old `giltza_open_approvals` automation from
+   the pre-URI flow is inert and can be deleted, see below).
 4. Tapping a notification button opens the **Giltza approval page**
    (`/approval/<id>`, public but `noindex`). Opening the page — like the
    notification tap itself — executes **nothing**: link scanners,
