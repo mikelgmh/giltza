@@ -1,8 +1,8 @@
 import type { APIRoute } from "astro";
-import { createEntity, validateEntityPayload } from "@/db";
 import { isFromHa, getAdminUserId } from "@/shared/admin-auth";
-import { json } from "@/shared/giltza";
-import { listDevicesWithState } from "@/shared/device-api";
+import { getClientIp, json } from "@/shared/giltza";
+import { createDeviceFromBody, listDevicesWithState } from "@/shared/device-api";
+import { adminSessionActor } from "@/shared/guest-api";
 
 async function requireAdmin(
   request: Request,
@@ -23,9 +23,11 @@ export const GET: APIRoute = async ({ request, cookies, clientAddress }) => {
 };
 
 export const POST: APIRoute = async ({ request, cookies, clientAddress }) => {
-  if (!(await requireAdmin(request, cookies, clientAddress))) {
+  const adminId = await getAdminUserId(request, cookies, clientAddress);
+  if (!adminId) {
     return json({ error: "Forbidden", code: "forbidden" }, 403);
   }
+  const actor = adminSessionActor(adminId, getClientIp(request, clientAddress));
 
   let body: any;
   try {
@@ -33,25 +35,9 @@ export const POST: APIRoute = async ({ request, cookies, clientAddress }) => {
   } catch {
     return json({ error: "Invalid JSON body", code: "invalid_body" }, 400);
   }
-  const { name, entity_id, domain, service } = body ?? {};
 
-  if (!entity_id || !domain || !service) {
-    return json({ error: "entity_id, domain, service required", code: "invalid_body" }, 400);
-  }
-  // B10: optional payload, validated AT SAVE (never at open). Invalid
-  // payload rejects the whole create and persists nothing.
-  const payloadCheck = validateEntityPayload((body as any)?.payload);
-  if (!payloadCheck.ok) {
-    return json({ error: `invalid payload: ${payloadCheck.error}`, code: "invalid_body" }, 400);
-  }
-  try {
-    const entity = await createEntity(name || entity_id, entity_id, domain, service, payloadCheck.value);
-    return json(entity, 201);
-  } catch (e) {
-    const msg = (e as Error).message || "";
-    if (msg.includes("UNIQUE") || msg.includes("unique") || msg.includes("duplicate")) {
-      return json({ error: "entity_id already linked", code: "conflict" }, 409);
-    }
-    throw e;
-  }
+  const result = await createDeviceFromBody(body, actor);
+  return result.ok
+    ? json(result.body, result.status)
+    : json({ error: result.error, code: result.code }, result.status);
 };

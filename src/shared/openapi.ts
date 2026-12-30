@@ -270,6 +270,79 @@ export const openapiSpec = {
           "401": errorResponse("Missing, invalid or revoked token"),
         },
       },
+      post: {
+        tags: ["Devices"],
+        summary: "Link a door/device",
+        description:
+          "Creates the door record for a Home Assistant entity (same validation as the console). `entity_id`/`domain`/`service` are immutable after creation; there is no door delete in v1/MCP (console-only). `payload` is an optional service-call JSON object (max 2048 bytes, validated at save).",
+        operationId: "createDevice",
+        requestBody: {
+          required: true,
+          content: {
+            "application/json": { schema: { $ref: "#/components/schemas/DeviceCreate" } },
+          },
+        },
+        responses: {
+          "201": {
+            description: "Created door",
+            content: {
+              "application/json": { schema: { $ref: "#/components/schemas/Device" } },
+            },
+          },
+          "400": errorResponse("Missing fields or invalid payload (`invalid_body`)"),
+          "401": errorResponse("Missing, invalid or revoked token"),
+          "403": errorResponse("Token scope is read-only (`forbidden_scope`)"),
+          "409": errorResponse("entity_id already linked (`conflict`)"),
+        },
+      },
+    },
+    "/devices/discover": {
+      get: {
+        tags: ["Devices"],
+        summary: "Discover linkable doors",
+        description:
+          "Home Assistant candidates not yet linked, with `domain`+`service` mapped per door type and additive `total`/`domainCounts` over the returned candidates. When HA is unreachable: empty list with `haReachable: false`.",
+        operationId: "discoverDevices",
+        responses: {
+          "200": {
+            description: "Discoverable candidates",
+            content: {
+              "application/json": { schema: { $ref: "#/components/schemas/DiscoverResult" } },
+            },
+          },
+          "401": errorResponse("Missing, invalid or revoked token"),
+        },
+      },
+    },
+    "/devices/{id}": {
+      parameters: [
+        { name: "id", in: "path", required: true, schema: { type: "integer" }, description: "Door id (from GET /devices)" },
+      ],
+      patch: {
+        tags: ["Devices"],
+        summary: "Rename a door",
+        description:
+          "Display name only (plus optional `payload`: set, or null to clear; absent leaves it untouched). `entity_id`/`domain`/`service` are immutable and ignored if sent.",
+        operationId: "renameDevice",
+        requestBody: {
+          required: true,
+          content: {
+            "application/json": { schema: { $ref: "#/components/schemas/DeviceRename" } },
+          },
+        },
+        responses: {
+          "200": {
+            description: "Updated door",
+            content: {
+              "application/json": { schema: { $ref: "#/components/schemas/Device" } },
+            },
+          },
+          "400": errorResponse("Missing/invalid `name` or payload (`invalid_body`)"),
+          "401": errorResponse("Missing, invalid or revoked token"),
+          "403": errorResponse("Token scope is read-only (`forbidden_scope`)"),
+          "404": errorResponse("Device not found (`not_found`)"),
+        },
+      },
     },
     "/activity": {
       get: {
@@ -501,6 +574,46 @@ export const openapiSpec = {
           geoLat: { type: ["number", "null"], description: "Geofence: send lat/lng/radius together, or all three null to remove geofencing" },
           geoLng: { type: ["number", "null"] },
           geoRadiusM: { type: ["number", "null"], description: "10..5000 metres" },
+        },
+      },
+      DeviceCreate: {
+        type: "object",
+        required: ["entity_id", "domain", "service"],
+        properties: {
+          name: { type: "string", description: "Display name; defaults to entity_id" },
+          entity_id: { type: "string", description: "Home Assistant entity_id, e.g. lock.front_door (immutable after creation)" },
+          domain: { type: "string", description: "HA domain, e.g. lock (immutable)" },
+          service: { type: "string", description: "HA service to call on open, e.g. open (immutable)" },
+          payload: { description: "Optional service-call payload: JSON object or JSON string, max 2048 bytes (validated at save)" },
+        },
+      },
+      DeviceRename: {
+        type: "object",
+        required: ["name"],
+        properties: {
+          name: { type: "string", description: "New display name (non-empty)" },
+          payload: { description: "Optional service-call payload (JSON object/string, max 2048 bytes); null clears it; absent leaves it untouched" },
+        },
+      },
+      DiscoverResult: {
+        type: "object",
+        properties: {
+          candidates: {
+            type: "array",
+            items: {
+              type: "object",
+              properties: {
+                entity_id: { type: "string" },
+                friendly_name: { type: "string" },
+                domain: { type: "string" },
+                service: { type: "string" },
+                state: { type: "string" },
+              },
+            },
+          },
+          haReachable: { type: "boolean" },
+          total: { type: "integer", description: "Candidates returned (after excluding already-linked entities)" },
+          domainCounts: { type: "object", additionalProperties: { type: "integer" }, description: "Candidate counts per domain over the returned list" },
         },
       },
       Device: {

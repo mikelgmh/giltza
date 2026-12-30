@@ -13,6 +13,8 @@ describe("OpenAPI spec (/api/v1/openapi.json, Scalar at /docs)", () => {
     expect(Object.keys(spec.paths).sort()).toEqual([
       "/activity",
       "/devices",
+      "/devices/discover",
+      "/devices/{id}",
       "/guests",
       "/guests/{slug}",
       "/guests/{slug}/custom-link",

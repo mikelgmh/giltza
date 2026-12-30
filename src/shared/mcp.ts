@@ -6,7 +6,7 @@ import { APP_VERSION } from "@/env";
 import type { ApiTokenScope } from "@/db/api-tokens";
 import { authenticateApiToken } from "@/shared/api-auth";
 import { ACTIVITY_TOTAL_HEADER, activityResponse } from "@/shared/activity-api";
-import { listDevicesWithState } from "@/shared/device-api";
+import { createDeviceFromBody, discoverDevices, listDevicesWithState, renameDeviceFromBody } from "@/shared/device-api";
 import {
   apiTokenActor,
   createGuestFromBody,
@@ -32,7 +32,7 @@ import { buildStatus } from "@/shared/status-api";
  * All operations delegate to the shared cores behind the REST surfaces.
  */
 
-const WRITE_TOOLS = new Set(["create_guest", "update_guest", "delete_guest", "set_guest_active", "regenerate_guest_link", "set_custom_link"]);
+const WRITE_TOOLS = new Set(["create_guest", "update_guest", "delete_guest", "set_guest_active", "regenerate_guest_link", "set_custom_link", "create_device", "rename_device"]);
 
 const textResult = (value: unknown) => ({
   content: [{ type: "text" as const, text: typeof value === "string" ? value : JSON.stringify(value) }],
@@ -109,6 +109,12 @@ function registerTools(server: McpServer, scope: ApiTokenScope, actor: AuditActo
 
   server.registerTool("list_devices", { description: "List linked doors/devices with their live Home Assistant state and guest count." }, async () =>
     textResult(await listDevicesWithState()),
+  );
+
+  server.registerTool(
+    "list_discoverable_devices",
+    { description: "List Home Assistant candidates not yet linked as doors (same filtering as the console discover, with total/domainCounts). Link one with create_device." },
+    async () => textResult(await discoverDevices()),
   );
 
   server.registerTool(
@@ -243,6 +249,40 @@ function registerTools(server: McpServer, scope: ApiTokenScope, actor: AuditActo
       },
     },
     async ({ slug, confirm }) => fromCore(await deleteGuestCore(slug, { actor, confirm: confirm === true, requireConfirm: true })),
+  );
+
+  const devicePayloadSchema = z
+    .union([z.string(), z.record(z.string(), z.unknown())])
+    .optional()
+    .describe("Optional service-call payload: JSON object (or its JSON string), max 2048 bytes; null clears it on rename");
+
+  server.registerTool(
+    "create_device",
+    {
+      description: "Link a door/device: creates the door record for a Home Assistant entity. Same validation as the console (entity_id/domain/service required, 409 when already linked). entity_id/domain/service are immutable afterwards.",
+      inputSchema: {
+        name: z.string().optional().describe("Display name; defaults to entity_id"),
+        entity_id: z.string().min(1).describe("Home Assistant entity_id, e.g. lock.front_door"),
+        domain: z.string().min(1),
+        service: z.string().min(1),
+        payload: devicePayloadSchema,
+      },
+    },
+    async (args) => fromCore(await createDeviceFromBody(args, actor)),
+  );
+
+  server.registerTool(
+    "rename_device",
+    {
+      description: "Rename a door (display name only, plus optional payload). entity_id/domain/service cannot be changed here (they are immutable after creation).",
+      inputSchema: {
+        id: z.number().int().describe("Door id (from list_devices)"),
+        name: z.string().min(1),
+        payload: z.union([z.string(), z.record(z.string(), z.unknown()), z.null()]).optional(),
+      },
+    },
+    async ({ id, name, payload }) =>
+      fromCore(await renameDeviceFromBody(id, payload === undefined ? { name } : { name, payload }, actor)),
   );
 
   server.registerTool(
