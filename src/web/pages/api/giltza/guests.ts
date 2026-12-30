@@ -1,7 +1,8 @@
 import type { APIRoute } from "astro";
 import { isFromHa, getAdminUserId } from "@/shared/admin-auth";
 import { getClientIp, json } from "@/shared/giltza";
-import { adminSessionActor, createGuestFromBody, listGuestsWithMeta } from "@/shared/guest-api";
+import { ACTIVITY_TOTAL_HEADER } from "@/shared/activity-api";
+import { adminSessionActor, createGuestFromBody, listGuestsPage, listGuestsWithMeta, parseListParams } from "@/shared/guest-api";
 
 // Thin session-authenticated wrapper: the shared cores in `@/shared/guest-api`
 // hold the exact list/create contract (response shapes, error codes) and are
@@ -11,7 +12,19 @@ export const GET: APIRoute = async ({ request, cookies, clientAddress }) => {
     return json({ error: "Forbidden", code: "forbidden" }, 403);
   }
 
-  return json(await listGuestsWithMeta());
+  // Phase 4A pass-through: params only when supplied; the console default
+  // (no params) returns the full list exactly as before.
+  const parsed = parseListParams(new URL(request.url).searchParams, { allowActiveValid: true });
+  if (!parsed.ok) {
+    return json({ error: parsed.error, code: parsed.code }, 400);
+  }
+  if (!parsed.present) {
+    return json(await listGuestsWithMeta());
+  }
+  const { rows, total } = await listGuestsPage(parsed.query, "full");
+  const res = json(rows);
+  res.headers.set(ACTIVITY_TOTAL_HEADER, String(total));
+  return res;
 };
 
 export const POST: APIRoute = async ({ request, cookies, clientAddress }) => {

@@ -25,9 +25,7 @@ import type { CoreResult } from "@/shared/guest-api";
  * every surface: rename only accepts `name` (+ optional `payload`); any
  * other field in the body is ignored, exactly as the console PUT did.
  */
-export async function listDevicesWithState() {
-  const entities = await getAllEntities();
-
+async function enrichDevices(entities: Awaited<ReturnType<typeof getAllEntities>>) {
   const { url, token } = await resolveHaConfig();
   const states = await fetchHaStates(url, token);
   const stateMap = new Map((states ?? []).map((s) => [s.entity_id, s.state]));
@@ -44,6 +42,27 @@ export async function listDevicesWithState() {
     state: stateMap.get(e.entity_id) ?? "unknown",
     guestCount: guestCount.get(e.id) ?? 0,
   }));
+}
+
+export async function listDevicesWithState() {
+  return enrichDevices(await getAllEntities());
+}
+
+/**
+ * Phase 4A filtered+paged device list. `q` matches name or entity_id
+ * (case-insensitive). Filters apply first (existing id order preserved),
+ * then the page is enriched with live state/guest counts.
+ */
+export async function listDevicesPage(query: { limit: number; offset: number; q?: string }) {
+  const all = await getAllEntities();
+  const needle = query.q?.trim().toLowerCase();
+  const matched = needle
+    ? all.filter(
+        (e) => e.name.toLowerCase().includes(needle) || e.entity_id.toLowerCase().includes(needle),
+      )
+    : all;
+  const page = matched.slice(query.offset, query.offset + query.limit);
+  return { rows: await enrichDevices(page), total: matched.length, limit: query.limit, offset: query.offset };
 }
 
 async function auditDevice(actor: AuditActor | undefined, action: string, entityRef: string, details: unknown): Promise<void> {

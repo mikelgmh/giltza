@@ -6,12 +6,13 @@ import { APP_VERSION } from "@/env";
 import type { ApiTokenScope } from "@/db/api-tokens";
 import { authenticateApiTokenForScopes } from "@/shared/api-auth";
 import { ACTIVITY_TOTAL_HEADER, activityResponse } from "@/shared/activity-api";
-import { createDeviceFromBody, discoverDevices, listDevicesWithState, renameDeviceFromBody } from "@/shared/device-api";
+import { createDeviceFromBody, discoverDevices, listDevicesPage, listDevicesWithState, renameDeviceFromBody } from "@/shared/device-api";
 import {
   apiTokenActor,
   createGuestFromBody,
   deleteGuestCore,
   guestWithMeta,
+  listGuestsPage,
   listGuestsWithMeta,
   patchGuestActive,
   regenerateGuest,
@@ -108,8 +109,24 @@ function registerTools(server: McpServer, scope: ApiTokenScope, actor: AuditActo
   const guestView = scope === "write" ? "full" : "read";
 
   if (canRead) {
-    server.registerTool("list_guests", { description: "List every guest pass with derived validity, expiry, active flag and granted doors." }, async () =>
-      textResult(await listGuestsWithMeta(guestView)),
+    server.registerTool(
+      "list_guests",
+      {
+        description: "List guest passes with derived validity, expiry, active flag and granted doors. With no params returns the full list; supply limit/offset/q/active/valid for a filtered page ({rows,total,limit,offset}). q matches name (plus slug for write tokens only).",
+        inputSchema: {
+          limit: z.number().int().min(1).max(100).optional(),
+          offset: z.number().int().min(0).optional(),
+          q: z.string().optional().describe("Case-insensitive substring over the guest name (and slug for write tokens)"),
+          active: z.boolean().optional(),
+          valid: z.boolean().optional().describe("True = currently usable (active and not expired/outside schedule)"),
+        },
+      },
+      async ({ limit, offset, q, active, valid }) => {
+        if (limit === undefined && offset === undefined && q === undefined && active === undefined && valid === undefined) {
+          return textResult(await listGuestsWithMeta(guestView));
+        }
+        return textResult(await listGuestsPage({ limit: limit ?? 100, offset: offset ?? 0, q, active, valid }, guestView));
+      },
     );
 
     server.registerTool(
@@ -121,8 +138,22 @@ function registerTools(server: McpServer, scope: ApiTokenScope, actor: AuditActo
       },
     );
 
-    server.registerTool("list_devices", { description: "List linked doors/devices with their live Home Assistant state and guest count." }, async () =>
-      textResult(await listDevicesWithState()),
+    server.registerTool(
+      "list_devices",
+      {
+        description: "List linked doors/devices with live Home Assistant state and guest count. With no params returns the full list; supply limit/offset/q for a filtered page ({rows,total,limit,offset}). q matches name or entity_id.",
+        inputSchema: {
+          limit: z.number().int().min(1).max(100).optional(),
+          offset: z.number().int().min(0).optional(),
+          q: z.string().optional(),
+        },
+      },
+      async ({ limit, offset, q }) => {
+        if (limit === undefined && offset === undefined && q === undefined) {
+          return textResult(await listDevicesWithState());
+        }
+        return textResult(await listDevicesPage({ limit: limit ?? 100, offset: offset ?? 0, q }));
+      },
     );
 
     server.registerTool(

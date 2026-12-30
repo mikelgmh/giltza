@@ -580,6 +580,67 @@ export async function listGuests(): Promise<Guest[]> {
   return rows.map(rowToGuest);
 }
 
+export interface GuestListFilters {
+  /** Case-insensitive substring over name (and slug when `includeSlug`). */
+  q?: string;
+  active?: boolean;
+  /** Match slug as well as name. Callers must enable this only for scopes
+   *  that already receive the slug (read projection must not leak it). */
+  includeSlug?: boolean;
+}
+
+function escapeLike(s: string): string {
+  return s.replace(/\\/g, "\\\\").replace(/%/g, "\\%").replace(/_/g, "\\_");
+}
+
+/** Phase 4A: same WHERE for page rows and total count. Order matches
+ *  `listGuests` (created_at asc) so paging stitches back to the full list. */
+function buildGuestListWhere(filters: GuestListFilters) {
+  const conds = [];
+  if (filters.active !== undefined) {
+    conds.push(eq(guestsTable.active, filters.active ? 1 : 0));
+  }
+  const q = filters.q?.trim().toLowerCase();
+  if (q) {
+    const pattern = `%${escapeLike(q)}%`;
+    conds.push(
+      filters.includeSlug
+        ? sql`(lower(name) LIKE ${pattern} ESCAPE '\\' OR lower(slug) LIKE ${pattern} ESCAPE '\\')`
+        : sql`lower(name) LIKE ${pattern} ESCAPE '\\'`,
+    );
+  }
+  return conds.length > 0 ? and(...conds) : undefined;
+}
+
+export async function listGuestsFiltered(filters: GuestListFilters, limit: number, offset: number): Promise<Guest[]> {
+  const db = await getDb();
+  let q = db.select().from(guestsTable);
+  const where = buildGuestListWhere(filters);
+  if (where) q = q.where(where);
+  const rows = await q.orderBy(asc(guestsTable.createdAt)).limit(limit).offset(offset);
+  return rows.map(rowToGuest);
+}
+
+/** All rows matching q/active (no paging): used when the `valid` filter is
+ *  applied in JS, since validity (expiry+schedule) is computed there. */
+export async function listGuestsMatching(filters: GuestListFilters): Promise<Guest[]> {
+  const db = await getDb();
+  let q = db.select().from(guestsTable);
+  const where = buildGuestListWhere(filters);
+  if (where) q = q.where(where);
+  const rows = await q.orderBy(asc(guestsTable.createdAt));
+  return rows.map(rowToGuest);
+}
+
+export async function countGuestsFiltered(filters: GuestListFilters): Promise<number> {
+  const db = await getDb();
+  let q = db.select({ total: sql<number>`count(*)` }).from(guestsTable);
+  const where = buildGuestListWhere(filters);
+  if (where) q = q.where(where);
+  const rows = await q;
+  return Number(rows[0]?.total ?? 0);
+}
+
 export async function setGuestActive(slug: string, active: boolean): Promise<void> {
   const db = await getDb();
   await db

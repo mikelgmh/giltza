@@ -1,7 +1,8 @@
 import type { APIRoute } from "astro";
 import { authenticateApiToken } from "@/shared/api-auth";
+import { ACTIVITY_TOTAL_HEADER } from "@/shared/activity-api";
 import { getClientIp, json } from "@/shared/giltza";
-import { apiTokenActor, createGuestFromBody, listGuestsWithMeta } from "@/shared/guest-api";
+import { apiTokenActor, createGuestFromBody, listGuestsPage, listGuestsWithMeta, parseListParams } from "@/shared/guest-api";
 
 /**
  * Programmatic guest API (Bearer token, scope `read` / `write`).
@@ -16,7 +17,20 @@ export const GET: APIRoute = async ({ request, clientAddress }) => {
   const auth = await authenticateApiToken(request, "read", clientAddress);
   if (!auth.ok) return auth.response;
 
-  return json(await listGuestsWithMeta(auth.scope === "write" ? "full" : "read"));
+  // Phase 4A: no paging/filter params -> legacy full array, unchanged.
+  // Any param present -> filtered/paged array + X-Total-Count total.
+  const parsed = parseListParams(new URL(request.url).searchParams, { allowActiveValid: true });
+  if (!parsed.ok) {
+    return json({ error: parsed.error, code: parsed.code }, 400);
+  }
+  const view = auth.scope === "write" ? "full" : "read";
+  if (!parsed.present) {
+    return json(await listGuestsWithMeta(view));
+  }
+  const { rows, total } = await listGuestsPage(parsed.query, view);
+  const res = json(rows);
+  res.headers.set(ACTIVITY_TOTAL_HEADER, String(total));
+  return res;
 };
 
 export const POST: APIRoute = async ({ request, clientAddress }) => {

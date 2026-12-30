@@ -1,8 +1,9 @@
 import type { APIRoute } from "astro";
 import { isFromHa, getAdminUserId } from "@/shared/admin-auth";
 import { getClientIp, json } from "@/shared/giltza";
-import { createDeviceFromBody, listDevicesWithState } from "@/shared/device-api";
-import { adminSessionActor } from "@/shared/guest-api";
+import { ACTIVITY_TOTAL_HEADER } from "@/shared/activity-api";
+import { createDeviceFromBody, listDevicesPage, listDevicesWithState } from "@/shared/device-api";
+import { adminSessionActor, parseListParams } from "@/shared/guest-api";
 
 async function requireAdmin(
   request: Request,
@@ -19,7 +20,19 @@ export const GET: APIRoute = async ({ request, cookies, clientAddress }) => {
     return json({ error: "Forbidden", code: "forbidden" }, 403);
   }
 
-  return json(await listDevicesWithState());
+  // Phase 4A pass-through only when params are supplied (console default
+  // full list unchanged otherwise).
+  const parsed = parseListParams(new URL(request.url).searchParams, { allowActiveValid: false });
+  if (!parsed.ok) {
+    return json({ error: parsed.error, code: parsed.code }, 400);
+  }
+  if (!parsed.present) {
+    return json(await listDevicesWithState());
+  }
+  const { rows, total } = await listDevicesPage(parsed.query);
+  const res = json(rows);
+  res.headers.set(ACTIVITY_TOTAL_HEADER, String(total));
+  return res;
 };
 
 export const POST: APIRoute = async ({ request, cookies, clientAddress }) => {

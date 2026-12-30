@@ -12,8 +12,11 @@ import {
   getGuestEntityGrant,
   getGuestPasswordHash,
   hashGuestPassword,
+  countGuestsFiltered,
   isGuestAccessValid,
   listGuests,
+  listGuestsFiltered,
+  listGuestsMatching,
   normalizeEntityGrants,
   regenerateGuestSlug,
   resetGuestEntityUses,
@@ -117,6 +120,93 @@ export async function guestWithMeta(g: Awaited<ReturnType<typeof getGuestBySlug>
 export async function listGuestsWithMeta(view: GuestView = "full") {
   const guests = await listGuests();
   return Promise.all(guests.map((g) => guestWithMeta(g, view)));
+}
+
+// ── Phase 4A list pagination/filtering (v1 + MCP; console passes params
+// through only when supplied, so its default full-list shape is untouched) ──
+
+export interface ListQuery {
+  limit: number;
+  offset: number;
+  q?: string;
+  active?: boolean;
+  valid?: boolean;
+}
+
+export type ListParamsResult =
+  | { ok: true; present: boolean; query: ListQuery }
+  | { ok: false; error: string; code: string };
+
+const LIST_KEYS = ["limit", "offset", "q", "active", "valid"] as const;
+
+/**
+ * Shared limit/offset/q/active/valid parsing for the JSON list endpoints.
+ * `present` is true when the caller supplied ANY paging/filter param —
+ * routes return the legacy full array untouched when it is false, and the
+ * paged array + X-Total-Count when true. Invalid numeric/boolean values
+ * are a stable 400 `invalid_body` (not activity's clamp). Devices pass
+ * `allowActiveValid=false`: active/valid are ignored there entirely
+ * (not filters, not even counted as present).
+ */
+export function parseListParams(
+  params: URLSearchParams,
+  opts: { allowActiveValid: boolean },
+): ListParamsResult {
+  const fail = (error: string): ListParamsResult => ({ ok: false, error, code: "invalid_body" });
+  const present = LIST_KEYS.some(
+    (k) => (k === "active" || k === "valid" ? opts.allowActiveValid && params.has(k) : params.has(k)),
+  );
+  let limit = 100;
+  if (params.has("limit")) {
+    const raw = params.get("limit") ?? "";
+    if (!/^\d+$/.test(raw)) return fail("limit must be an integer between 1 and 100");
+    limit = Number(raw);
+    if (limit < 1 || limit > 100) return fail("limit must be an integer between 1 and 100");
+  }
+  let offset = 0;
+  if (params.has("offset")) {
+    const raw = params.get("offset") ?? "";
+    if (!/^\d+$/.test(raw) || Number(raw) > 1_000_000) return fail("offset must be a non-negative integer");
+    offset = Number(raw);
+  }
+  const query: ListQuery = { limit, offset };
+  const q = params.get("q");
+  if (q !== null && q.trim() !== "") query.q = q;
+  if (opts.allowActiveValid) {
+    for (const key of ["active", "valid"] as const) {
+      if (!params.has(key)) continue;
+      const raw = (params.get(key) ?? "").toLowerCase();
+      if (raw === "true" || raw === "1") query[key] = true;
+      else if (raw === "false" || raw === "0") query[key] = false;
+      else return fail(`${key} must be true or false`);
+    }
+  }
+  return { ok: true, present, query };
+}
+
+/**
+ * Filtered+paged guest list in the existing order (created_at asc; filters
+ * first, then slice). `q` matches name, plus slug only for the full view
+ * (read projection must not leak slug existence through search). `valid`
+ * uses the same `isGuestAccessValid` computation as the guest views.
+ */
+export async function listGuestsPage(query: ListQuery, view: GuestView = "full") {
+  const filters = { q: query.q, active: query.active, includeSlug: view === "full" };
+  let total: number;
+  let page: Awaited<ReturnType<typeof listGuestsFiltered>>;
+  if (query.valid !== undefined) {
+    const now = new Date();
+    const matched = (await listGuestsMatching(filters)).filter(
+      (g) => isGuestAccessValid(g, now) === query.valid,
+    );
+    total = matched.length;
+    page = matched.slice(query.offset, query.offset + query.limit);
+  } else {
+    total = await countGuestsFiltered(filters);
+    page = await listGuestsFiltered(filters, query.limit, query.offset);
+  }
+  const rows = await Promise.all(page.map((g) => guestWithMeta(g, view)));
+  return { rows, total, limit: query.limit, offset: query.offset };
 }
 
 export async function createGuestFromBody(

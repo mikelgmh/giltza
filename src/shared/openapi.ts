@@ -45,16 +45,27 @@ export const openapiSpec = {
       get: {
         tags: ["Guests"],
         summary: "List guests",
+        description:
+          "All guests with derived validity and granted entities, in creation order. With NO query params the full array is returned (legacy shape). When any of limit/offset/q/active/valid is present, filters apply first (creation order preserved), then the page is sliced and the filtered total is exposed via `X-Total-Count`. `q` matches the guest name (plus the slug only for write tokens — read-scope search never leaks slug existence). `valid` uses the same validity as the `valid` field.",
         operationId: "listGuests",
+        parameters: [
+          { name: "limit", in: "query", schema: { type: "integer", minimum: 1, maximum: 100, default: 100 } },
+          { name: "offset", in: "query", schema: { type: "integer", minimum: 0, default: 0 } },
+          { name: "q", in: "query", schema: { type: "string" }, description: "Case-insensitive substring over name (and slug for write tokens)" },
+          { name: "active", in: "query", schema: { type: "string", enum: ["true", "false"] } },
+          { name: "valid", in: "query", schema: { type: "string", enum: ["true", "false"] }, description: "Currently usable (active and not expired/outside schedule)" },
+        ],
         responses: {
           "200": {
-            description: "All guests with derived validity and granted entities",
+            description: "Guests (full list, or filtered page when paging params are present)",
+            headers: HEADERS,
             content: {
               "application/json": {
                 schema: { type: "array", items: { $ref: "#/components/schemas/Guest" } },
               },
             },
           },
+          "400": errorResponse("Invalid limit/offset/active/valid (`invalid_body`)"),
           "401": errorResponse("Missing, invalid or revoked token"),
         },
       },
@@ -391,17 +402,25 @@ export const openapiSpec = {
       get: {
         tags: ["Devices"],
         summary: "List devices with live state",
-        description: "Linked entities plus their current Home Assistant state (`unknown` when HA is unreachable) and guest count.",
+        description:
+          "Linked entities plus their current Home Assistant state (`unknown` when HA is unreachable) and guest count. With NO query params the full array is returned (legacy shape). With limit/offset/q present, `q` filters by name or entity_id first (existing order preserved), then the page is sliced and the filtered total exposed via `X-Total-Count`. `active`/`valid` params are ignored for devices.",
         operationId: "listDevices",
+        parameters: [
+          { name: "limit", in: "query", schema: { type: "integer", minimum: 1, maximum: 100, default: 100 } },
+          { name: "offset", in: "query", schema: { type: "integer", minimum: 0, default: 0 } },
+          { name: "q", in: "query", schema: { type: "string" }, description: "Case-insensitive substring over name or entity_id" },
+        ],
         responses: {
           "200": {
-            description: "Devices",
+            description: "Devices (full list, or filtered page when paging params are present)",
+            headers: HEADERS,
             content: {
               "application/json": {
                 schema: { type: "array", items: { $ref: "#/components/schemas/Device" } },
               },
             },
           },
+          "400": errorResponse("Invalid limit/offset (`invalid_body`)"),
           "401": errorResponse("Missing, invalid or revoked token"),
         },
       },
