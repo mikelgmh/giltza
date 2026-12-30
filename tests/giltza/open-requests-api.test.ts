@@ -74,7 +74,7 @@ describe("list_open_requests: v1 GET + MCP redaction by scope (Phase 1C)", () =>
     readToken = (await db.createApiToken("OR read", "read")).token;
     writeToken = (await db.createApiToken("OR write", "write")).token;
 
-    const door = await db.createEntity("Front Door OR", "lock.front_door_or", "lock", "open");
+    const door = await db.createEntity("Front Door OR", `lock.front_door_or_${Date.now()}_${Math.floor(Math.random() * 1e6)}`, "lock", "open");
     const geoGuest = await db.createGuest({ name: "Geo Requester", geoLat: 40.4168, geoLng: -3.7038, geoRadiusM: 200 });
     const plainGuest = await db.createGuest({ name: "Plain Requester" });
 
@@ -128,7 +128,7 @@ describe("list_open_requests: v1 GET + MCP redaction by scope (Phase 1C)", () =>
     expect(geoRow.status).toBe("pending");
     expect(geoRow.guestName).toBe("Geo Requester");
     expect(geoRow.entityName).toBe("Front Door OR");
-    expect(geoRow.entityId).toBe("lock.front_door_or");
+    expect(geoRow.entityId).toMatch(/^lock\.front_door_or_/);
     expect(geoRow.createdAt).toBeString();
     expect(geoRow.expiresAt).toBeString();
     expect(geoRow.expiresInSeconds).toBeGreaterThan(0);

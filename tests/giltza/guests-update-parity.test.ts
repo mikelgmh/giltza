@@ -103,7 +103,7 @@ describe("guest update parity: console PUT vs v1 PUT vs MCP update_guest (Phase 
 
   it("same valid body updates identically via console PUT and v1 PUT (incl. geo + schedule with custom preset)", async () => {
     const guest = await db.createGuest({ name: "Parity Valid" });
-    const door = await db.createEntity("Parity Door", "lock.parity_door", "lock", "open");
+    const door = await db.createEntity("Parity Door", `lock.parity_door_${Date.now()}_${Math.floor(Math.random() * 1e6)}`, "lock", "open");
     const body = {
       name: "Parity Updated",
       relation: "Vecina",
@@ -239,7 +239,7 @@ describe("guest update parity: console PUT vs v1 PUT vs MCP update_guest (Phase 
   });
 
   it("PATCH set-active returns the enriched guest shape (valid + entities)", async () => {
-    const door = await db.createEntity("Patch Door", "lock.patch_door", "lock", "open");
+    const door = await db.createEntity("Patch Door", `lock.patch_door_${Date.now()}_${Math.floor(Math.random() * 1e6)}`, "lock", "open");
     const guest = await db.createGuest({ name: "Patch Enriched" });
     await db.grantGuestEntity(guest.slug, door.id);
     const { PATCH } = await import("@/web/pages/api/v1/guests/[slug]");
