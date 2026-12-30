@@ -316,6 +316,59 @@ export async function listRecentDecidedOpenRequests(limit = 20): Promise<OpenReq
   return rows.map(rowToOpenRequest);
 }
 
+/** Decided statuses the console resolved list can filter by (never pending). */
+export type OpenRequestDecidedStatus = Exclude<OpenRequestStatus, "pending">;
+
+export interface DecidedOpenRequestsQuery {
+  /** Exact decided status, or null/undefined for every decided request. */
+  status?: OpenRequestDecidedStatus | null;
+  limit?: number;
+  offset?: number;
+}
+
+/** Shared WHERE for the resolved page query and its total count, so a page
+ *  and `X-Total-Count` always describe the same filtered set. Without a
+ *  status the set is every decided request (approved/denied/expired). */
+function buildDecidedWhere(status: OpenRequestDecidedStatus | null | undefined) {
+  return status ? eq(openRequestsTable.status, status) : ne(openRequestsTable.status, "pending");
+}
+
+/**
+ * One page of decided requests for the console resolved table, most
+ * recently resolved first (`decidedAt` desc; DB timestamps are UTC-wall
+ * text so lexical order is chronological; legacy rows without a decision
+ * timestamp fall back to `createdAt` via COALESCE) with `id` desc as the
+ * stable tiebreak, so offset pages are disjoint and gap-free. Limit is
+ * capped at 100, offset at 1e6 (same bounds as /activity).
+ */
+export async function listDecidedOpenRequests(query: DecidedOpenRequestsQuery = {}): Promise<OpenRequest[]> {
+  const db = await getDb();
+  const safeLimit = Math.max(1, Math.min(100, Math.floor(query.limit ?? 10) || 10));
+  const safeOffset = Math.max(0, Math.min(1_000_000, Math.floor(query.offset ?? 0) || 0));
+  const rows = await db
+    .select()
+    .from(openRequestsTable)
+    .where(buildDecidedWhere(query.status))
+    .orderBy(
+      desc(sql`coalesce(${openRequestsTable.decidedAt}, ${openRequestsTable.createdAt})`),
+      desc(openRequestsTable.id),
+    )
+    .limit(safeLimit)
+    .offset(safeOffset);
+  return rows.map(rowToOpenRequest);
+}
+
+/** Filtered decided total (SQL COUNT over the same WHERE as
+ *  {@link listDecidedOpenRequests}, ignoring limit/offset). */
+export async function countDecidedOpenRequests(query: { status?: OpenRequestDecidedStatus | null } = {}): Promise<number> {
+  const db = await getDb();
+  const rows = await db
+    .select({ total: sql<number>`count(*)` })
+    .from(openRequestsTable)
+    .where(buildDecidedWhere(query.status));
+  return Number(rows[0]?.total ?? 0);
+}
+
 /**
  * Conditional pending -> approved claim (exactly-once gate for approval):
  * only the caller that flips the row executes the stored opening; a second
