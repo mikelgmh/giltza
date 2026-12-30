@@ -9,6 +9,7 @@ import {
 } from "@/db";
 import { ensureTrustedProxies, getClientIp, json } from "@/shared/giltza";
 import { notifyFirstDeviceBind } from "@/shared/admin-notify";
+import { resolveRequestNotifyLang } from "@/shared/notify-i18n";
 import { parseUserAgent } from "@/shared/user-agent";
 import { isFromHa, getAdminUserId } from "@/shared/admin-auth";
 import { adminSessionActor, isFirstBindExpired, unlinkGuestDevicesCore } from "@/shared/guest-api";
@@ -215,7 +216,11 @@ const postDevices: APIRoute = async ({ params, request, clientAddress }) => {
   // repeat posts of the same key return earlier with `already: true`, and
   // multi-device additions (bound >= 1) never re-fire this event.
   if (bound === 0) {
-    await notifyFirstDeviceBind(slug);
+    await notifyFirstDeviceBind({
+      slug,
+      guestName: guest.name,
+      lang: resolveRequestNotifyLang(request.headers),
+    });
   }
   return json({ success: true }, 201);
 };

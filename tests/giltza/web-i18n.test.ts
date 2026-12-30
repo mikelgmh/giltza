@@ -42,6 +42,63 @@ describe("web i18n parity (es/en)", () => {
     }
   });
 
+  it("carries the approval-notification keys in ALL nine locales (server notify builder)", () => {
+    const notifyKeys = [
+      "notify.approval.title",
+      "notify.approval.message",
+      "notify.approval.consoleHint",
+      "notify.approval.approve",
+      "notify.approval.deny",
+    ];
+    for (const lang of ["es", "en", "pt", "it", "fr", "de", "eu", "zh", "ja"]) {
+      const dict = JSON.parse(readFileSync(path.join(dir, `${lang}.json`), "utf-8")) as Record<string, string>;
+      for (const key of notifyKeys) {
+        expect(dict[key], `${lang}: ${key}`).toBeString();
+        expect(dict[key]!.length, `${lang}: ${key}`).toBeGreaterThan(0);
+      }
+      // The placeholders the builder interpolates must survive translation.
+      expect(dict["notify.approval.message"]).toContain("{door}");
+      expect(dict["notify.approval.message"]).toContain("{id}");
+      expect(dict["notify.approval.consoleHint"]).toContain("{url}");
+    }
+  });
+
+  it("carries the sibling-notification keys in ALL nine locales (server notify builders)", () => {
+    const siblingKeys = [
+      "notify.openSuccess.title",
+      "notify.openSuccess.message",
+      "notify.openSuccess.verified",
+      "notify.openSuccess.unverified",
+      "notify.openFailure.title",
+      "notify.openFailure.message",
+      "notify.firstBind.title",
+      "notify.firstBind.message",
+      "notify.firstBind.messageNamed",
+      "notify.expiringSoon.title",
+      "notify.expiringSoon.message",
+    ];
+    for (const lang of ["es", "en", "pt", "it", "fr", "de", "eu", "zh", "ja"]) {
+      const dict = JSON.parse(readFileSync(path.join(dir, `${lang}.json`), "utf-8")) as Record<string, string>;
+      for (const key of siblingKeys) {
+        expect(dict[key], `${lang}: ${key}`).toBeString();
+        expect(dict[key]!.length, `${lang}: ${key}`).toBeGreaterThan(0);
+      }
+      // The placeholders the builders interpolate must survive translation.
+      expect(dict["notify.openSuccess.message"]).toContain("{door}");
+      expect(dict["notify.openSuccess.message"]).toContain("{how}");
+      expect(dict["notify.openSuccess.message"]).toContain("{slug}");
+      expect(dict["notify.openFailure.message"]).toContain("{door}");
+      expect(dict["notify.openFailure.message"]).toContain("{code}");
+      expect(dict["notify.openFailure.message"]).toContain("{slug}");
+      expect(dict["notify.firstBind.message"]).toContain("{slug}");
+      expect(dict["notify.firstBind.messageNamed"]).toContain("{name}");
+      expect(dict["notify.firstBind.messageNamed"]).toContain("{slug}");
+      expect(dict["notify.expiringSoon.message"]).toContain("{name}");
+      expect(dict["notify.expiringSoon.message"]).toContain("{slug}");
+      expect(dict["notify.expiringSoon.message"]).toContain("{expiresAt}");
+    }
+  });
+
   it("brands the visible app as giltza (no Casa Granero leftovers)", () => {
     expect(es["c.brand.home"]).toContain("Giltza");
     expect(en["c.brand.home"]).toContain("Giltza");

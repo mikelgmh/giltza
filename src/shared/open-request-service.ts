@@ -26,7 +26,7 @@ import { getAdminUserId, isFromHa } from "./admin-auth";
 import { haversineM } from "./geo";
 import { parseUserAgent } from "./user-agent";
 import { actuateGuestOpen } from "./open-execution";
-import { notifyOpenResult } from "./admin-notify";
+import { notifyOpenResult, NOTIFY_FAILURE_CODES } from "./admin-notify";
 import { json } from "./giltza";
 
 /**
@@ -361,6 +361,13 @@ export async function decideOpenRequest(
   decision: "approve" | "deny",
   decidedBy: OpenRequestDecidedBy,
   decidedVia?: string | null,
+  /**
+   * Notification language signal from the deciding HTTP request (the
+   * approver's browser `lang` cookie / Accept-Language, resolved by the
+   * approve endpoint). Execution-time notifications reuse it; absent
+   * resolves to the default locale in the notify builder.
+   */
+  lang?: string | null,
 ): Promise<DecideResult> {
   return withDecisionLock(`open-request:${id}`, async () => {
     let req = await getOpenRequestById(id);
@@ -424,7 +431,13 @@ export async function decideOpenRequest(
           deviceLabel: req!.deviceLabel,
         });
       } catch {}
-      await notifyOpenResult({ slug: req!.guestSlug, entityId: req!.entityId, success: false, code, deviceLabel: req!.deviceLabel });
+      let entityName: string | null = null;
+      if (NOTIFY_FAILURE_CODES.has(code)) {
+        try {
+          entityName = (await getAllEntities()).find((e) => e.entity_id === req!.entityId)?.name ?? null;
+        } catch {}
+      }
+      await notifyOpenResult({ slug: req!.guestSlug, entityId: req!.entityId, entityName, lang, success: false, code, deviceLabel: req!.deviceLabel });
       await storeOpenRequestResult(req!.id, { verified: null, verification: null, errorCode: code });
       const updated = await getOpenRequestById(req!.id);
       return { status: 200, body: { ...toOpenRequestPublic(updated ?? req!), result: { success: false, verified: null, verification: null, code } } };
@@ -452,6 +465,7 @@ export async function decideOpenRequest(
       entityId: req.entityId,
       ip: req.ip ?? "unknown",
       deviceLabel: req.deviceLabel,
+      lang,
     });
     await storeOpenRequestResult(req.id, {
       verified: typeof acted.body.verified === "boolean" ? acted.body.verified : null,

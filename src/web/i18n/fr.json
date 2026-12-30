@@ -877,5 +877,21 @@
   "req.statusExpired": "Expirée",
   "req.statusCancelled": "Annulée",
   "req.statusPending": "En attente",
-  "a.approval.wantsToEnter": "{name} veut entrer"
+  "a.approval.wantsToEnter": "{name} veut entrer",
+  "notify.approval.title": "Giltza: demande d'ouverture",
+  "notify.approval.message": "{door} · demande #{id}{device} · {who}",
+  "notify.approval.consoleHint": "Approuver dans la console : {url} (demande #{id})",
+  "notify.approval.approve": "Approuver",
+  "notify.approval.deny": "Refuser",
+  "notify.openSuccess.title": "Giltza: porte ouverte",
+  "notify.openSuccess.message": "{door} · {how}{device} · lien {slug}",
+  "notify.openSuccess.verified": "vérifiée",
+  "notify.openSuccess.unverified": "acceptée (non vérifiée)",
+  "notify.openFailure.title": "Giltza: ouverture échouée",
+  "notify.openFailure.message": "{door} · {code}{device} · lien {slug}",
+  "notify.firstBind.title": "Giltza: appareil lié",
+  "notify.firstBind.message": "Premier appareil lié au lien {slug}",
+  "notify.firstBind.messageNamed": "{name} ({slug}) · premier appareil lié",
+  "notify.expiringSoon.title": "Giltza: lien proche de l'expiration",
+  "notify.expiringSoon.message": "{name} ({slug}) expire le {expiresAt}"
 }

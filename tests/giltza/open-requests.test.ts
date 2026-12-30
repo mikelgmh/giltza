@@ -132,11 +132,17 @@ async function cleanup(s: Setup) {
   await deleteEntity(s.entity.id);
 }
 
-async function callCreate(s: Setup, body: Record<string, unknown> = {}, keyOverride?: string, userAgent?: string) {
+async function callCreate(
+  s: Setup,
+  body: Record<string, unknown> = {},
+  keyOverride?: string,
+  userAgent?: string,
+  headers: Record<string, string> = {},
+) {
   const { POST } = await import("@/web/pages/api/giltza/open-requests");
   const req = new Request("http://localhost/api/giltza/open-requests", {
     method: "POST",
-    headers: { "content-type": "application/json", ...(userAgent ? { "user-agent": userAgent } : {}) },
+    headers: { "content-type": "application/json", ...(userAgent ? { "user-agent": userAgent } : {}), ...headers },
     body: JSON.stringify({
       slug: s.guest.slug,
       deviceKey: keyOverride ?? s.key,
@@ -897,5 +903,129 @@ describe("buildApprovalNotifyPayload body-tap URLs (unit)", () => {
       { domain: "notify", service: "mobile_app_phone" },
     );
     expect(payload.data).toEqual({ tag: "44" });
+  });
+});
+
+describe("approval notification language + door name", () => {
+  const MOBILE = { domain: "notify", service: "mobile_app_phone" };
+  const baseInfo = {
+    requestId: 7,
+    slug: "unit-guest",
+    guestName: "Unit",
+    entityId: "button.efijefi_erfref_erfer",
+    entityName: "Intercom",
+    consoleUrl: "https://giltza.example",
+    approvalBaseUrl: "https://giltza.example",
+    approvalTokensByService: { "notify/mobile_app_phone": "phone-token-for-test-0123456789abcdef" },
+  };
+
+  test("(a) captured lang de/en/fr/es localizes title, message and buttons; door by name", async () => {
+    const { buildApprovalNotifyPayload } = await import("@/shared/admin-notify");
+    const cases = [
+      { lang: "de", title: "Giltza: Öffnungsanfrage", message: "Intercom · Anfrage #7 · Móvil · Unit (unit-guest)", approve: "Freigeben", deny: "Ablehnen" },
+      { lang: "en", title: "Giltza: opening request", message: "Intercom · request #7 · Móvil · Unit (unit-guest)", approve: "Approve", deny: "Deny" },
+      { lang: "fr", title: "Giltza: demande d'ouverture", message: "Intercom · demande #7 · Móvil · Unit (unit-guest)", approve: "Approuver", deny: "Refuser" },
+      { lang: "es", title: "Giltza: solicitud de apertura", message: "Intercom · solicitud #7 · Móvil · Unit (unit-guest)", approve: "Aprobar", deny: "Denegar" },
+      { lang: "de-DE", title: "Giltza: Öffnungsanfrage", message: "Intercom · Anfrage #7 · Móvil · Unit (unit-guest)", approve: "Freigeben", deny: "Ablehnen" },
+    ];
+    for (const c of cases) {
+      const payload = buildApprovalNotifyPayload({ ...baseInfo, deviceLabel: "Móvil", lang: c.lang }, MOBILE);
+      expect(payload.title, c.lang).toBe(c.title);
+      expect(payload.message, c.lang).toBe(c.message);
+      expect(payload.message, c.lang).not.toContain("button.");
+      expect(payload.data?.actions?.[0]?.title, c.lang).toBe(c.approve);
+      expect(payload.data?.actions?.[1]?.title, c.lang).toBe(c.deny);
+    }
+  });
+
+  test("(b) unsupported/missing lang falls back to the default locale (en), never hardcoded Spanish", async () => {
+    const { buildApprovalNotifyPayload } = await import("@/shared/admin-notify");
+    for (const lang of ["xx", "", null, undefined] as const) {
+      const payload = buildApprovalNotifyPayload({ ...baseInfo, lang }, MOBILE);
+      expect(payload.title).toBe("Giltza: opening request");
+      expect(payload.message).toContain("request #7");
+      expect(payload.message).not.toContain("solicitud");
+      expect(payload.data?.actions?.[0]?.title).toBe("Approve");
+      expect(payload.data?.actions?.[1]?.title).toBe("Deny");
+    }
+    // No lang field at all (legacy callers): same default.
+    const legacy = buildApprovalNotifyPayload(baseInfo, MOBILE);
+    expect(legacy.title).toBe("Giltza: opening request");
+  });
+
+  test("(d) empty/missing door name falls back to entity_id", async () => {
+    const { buildApprovalNotifyPayload } = await import("@/shared/admin-notify");
+    for (const entityName of ["", "   ", null, undefined] as const) {
+      const payload = buildApprovalNotifyPayload({ ...baseInfo, entityName, lang: "en" }, MOBILE);
+      expect(payload.message).toContain("button.efijefi_erfref_erfer · request #7");
+    }
+  });
+
+  test("non-mobile console hint is localized; the #seguridad anchor and token secrecy are unchanged", async () => {
+    const { buildApprovalNotifyPayload } = await import("@/shared/admin-notify");
+    const payload = buildApprovalNotifyPayload(
+      { ...baseInfo, lang: "de", approvalTokensByService: { "notify/persistent_notification": "phone-token-for-test-0123456789abcdef" } },
+      { domain: "notify", service: "persistent_notification" },
+    );
+    expect(payload.title).toBe("Giltza: Öffnungsanfrage");
+    expect(payload.message).toContain("In der Konsole freigeben: https://giltza.example/#seguridad (Anfrage #7)");
+    expect(payload.data).toBeUndefined();
+    expect(JSON.stringify(payload)).not.toContain("phone-token-for-test");
+  });
+
+  test("(e) payload gains no IP/geo/secret fields from extra context", async () => {
+    const { buildApprovalNotifyPayload } = await import("@/shared/admin-notify");
+    const payload = buildApprovalNotifyPayload(
+      { ...baseInfo, lang: "en", ip: "203.0.113.9", geoLat: 40.4168, geoLng: -3.7038 } as any,
+      MOBILE,
+    );
+    expect(Object.keys(payload).sort()).toEqual(["data", "message", "title"]);
+    const serialized = JSON.stringify(payload);
+    expect(serialized).not.toContain("203.0.113.9");
+    expect(serialized).not.toContain("40.4168");
+    expect(serialized).not.toContain("-3.7038");
+    expect(serialized).not.toContain("geoLat");
+  });
+
+  test("request language resolution: lang cookie > Accept-Language primary subtag > default en", async () => {
+    const { resolveRequestNotifyLang } = await import("@/shared/notify-i18n");
+    const h = (init: Record<string, string>) => new Headers(init);
+    expect(resolveRequestNotifyLang(h({ cookie: "lang=de; other=1", "accept-language": "fr-FR,fr;q=0.9" }))).toBe("de");
+    expect(resolveRequestNotifyLang(h({ "accept-language": "fr-FR,fr;q=0.9,en;q=0.8" }))).toBe("fr");
+    expect(resolveRequestNotifyLang(h({ "accept-language": "pt-BR" }))).toBe("pt");
+    // Unsupported cookie does not mask a supported Accept-Language.
+    expect(resolveRequestNotifyLang(h({ cookie: "lang=xx", "accept-language": "ja-JP" }))).toBe("ja");
+    expect(resolveRequestNotifyLang(h({ "accept-language": "xx-YY, en;q=0.5" }))).toBe("en");
+    expect(resolveRequestNotifyLang(h({}))).toBe("en");
+    expect(resolveRequestNotifyLang(h({ cookie: "lang=es" }))).toBe("es");
+  });
+
+  test("(a,c) integration: lang cookie localizes the HA notification and names the door (never button.*)", async () => {
+    const s = await makeSetup({ notifyService: "notify/mobile_app_phone" });
+    try {
+      const created = await callCreate(s, {}, undefined, undefined, { cookie: "lang=de" });
+      expect(created.status).toBe(202);
+      expect(notifyCalls).toHaveLength(1);
+      expect(notifyCalls[0].body.title).toBe("Giltza: Öffnungsanfrage");
+      expect(notifyCalls[0].body.message).toContain("Puerta APR · Anfrage #");
+      expect(notifyCalls[0].body.message).not.toContain(s.entity.entity_id);
+      expect(notifyCalls[0].body.data.actions[0].title).toBe("Freigeben");
+      expect(notifyCalls[0].body.data.actions[1].title).toBe("Ablehnen");
+    } finally {
+      await cleanup(s);
+    }
+  });
+
+  test("(a) integration: Accept-Language decides when no lang cookie is sent", async () => {
+    const s = await makeSetup({ notifyService: "notify/mobile_app_phone" });
+    try {
+      const created = await callCreate(s, {}, undefined, undefined, { "accept-language": "fr-FR,fr;q=0.9" });
+      expect(created.status).toBe(202);
+      expect(notifyCalls[0].body.title).toBe("Giltza: demande d'ouverture");
+      expect(notifyCalls[0].body.message).toContain("Puerta APR · demande #");
+      expect(notifyCalls[0].body.message).not.toContain(s.entity.entity_id);
+    } finally {
+      await cleanup(s);
+    }
   });
 });

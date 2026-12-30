@@ -877,5 +877,21 @@
   "req.statusExpired": "已过期",
   "req.statusCancelled": "已取消",
   "req.statusPending": "待处理",
-  "a.approval.wantsToEnter": "{name} 想要进入"
+  "a.approval.wantsToEnter": "{name} 想要进入",
+  "notify.approval.title": "Giltza: 开门请求",
+  "notify.approval.message": "{door} · 请求 #{id}{device} · {who}",
+  "notify.approval.consoleHint": "在控制台批准：{url}（请求 #{id}）",
+  "notify.approval.approve": "批准",
+  "notify.approval.deny": "拒绝",
+  "notify.openSuccess.title": "Giltza: 门已打开",
+  "notify.openSuccess.message": "{door} · {how}{device} · 链接 {slug}",
+  "notify.openSuccess.verified": "已验证",
+  "notify.openSuccess.unverified": "已接受（未验证）",
+  "notify.openFailure.title": "Giltza: 开门失败",
+  "notify.openFailure.message": "{door} · {code}{device} · 链接 {slug}",
+  "notify.firstBind.title": "Giltza: 设备已绑定",
+  "notify.firstBind.message": "第一个设备已绑定到链接 {slug}",
+  "notify.firstBind.messageNamed": "{name}（{slug}）· 首个设备已绑定",
+  "notify.expiringSoon.title": "Giltza: 链接即将过期",
+  "notify.expiringSoon.message": "{name}（{slug}）将于 {expiresAt} 过期"
 }

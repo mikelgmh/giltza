@@ -877,5 +877,21 @@
   "req.statusExpired": "Iraungia",
   "req.statusCancelled": "Bertaratua",
   "req.statusPending": "Zain",
-  "a.approval.wantsToEnter": "{name} sartu nahi du"
+  "a.approval.wantsToEnter": "{name} sartu nahi du",
+  "notify.approval.title": "Giltza: irekiera-eskaera",
+  "notify.approval.message": "{door} · eskaera #{id}{device} · {who}",
+  "notify.approval.consoleHint": "Onartu kontsolan: {url} (eskaera #{id})",
+  "notify.approval.approve": "Onartu",
+  "notify.approval.deny": "Ukatu",
+  "notify.openSuccess.title": "Giltza: atea irekita",
+  "notify.openSuccess.message": "{door} · {how}{device} · esteka {slug}",
+  "notify.openSuccess.verified": "egiaztatuta",
+  "notify.openSuccess.unverified": "onartuta (ez egiaztatuta)",
+  "notify.openFailure.title": "Giltza: irekiera huts egin du",
+  "notify.openFailure.message": "{door} · {code}{device} · esteka {slug}",
+  "notify.firstBind.title": "Giltza: gailua lotuta",
+  "notify.firstBind.message": "Lehen gailua {slug} estekara lotuta",
+  "notify.firstBind.messageNamed": "{name} ({slug}) · lehen gailua lotuta",
+  "notify.expiringSoon.title": "Giltza: esteka laster iraungiko da",
+  "notify.expiringSoon.message": "{name} ({slug}) {expiresAt} iraungiko da"
 }

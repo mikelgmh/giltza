@@ -877,5 +877,21 @@
   "req.statusExpired": "Abgelaufen",
   "req.statusCancelled": "Abgebrochen",
   "req.statusPending": "Ausstehend",
-  "a.approval.wantsToEnter": "{name} möchte eintreten"
+  "a.approval.wantsToEnter": "{name} möchte eintreten",
+  "notify.approval.title": "Giltza: Öffnungsanfrage",
+  "notify.approval.message": "{door} · Anfrage #{id}{device} · {who}",
+  "notify.approval.consoleHint": "In der Konsole freigeben: {url} (Anfrage #{id})",
+  "notify.approval.approve": "Freigeben",
+  "notify.approval.deny": "Ablehnen",
+  "notify.openSuccess.title": "Giltza: Tür geöffnet",
+  "notify.openSuccess.message": "{door} · {how}{device} · Link {slug}",
+  "notify.openSuccess.verified": "verifiziert",
+  "notify.openSuccess.unverified": "akzeptiert (nicht verifiziert)",
+  "notify.openFailure.title": "Giltza: Öffnen fehlgeschlagen",
+  "notify.openFailure.message": "{door} · {code}{device} · Link {slug}",
+  "notify.firstBind.title": "Giltza: Gerät verknüpft",
+  "notify.firstBind.message": "Erstes Gerät mit Link {slug} verknüpft",
+  "notify.firstBind.messageNamed": "{name} ({slug}) · erstes Gerät verknüpft",
+  "notify.expiringSoon.title": "Giltza: Link läuft bald ab",
+  "notify.expiringSoon.message": "{name} ({slug}) läuft am {expiresAt} ab"
 }

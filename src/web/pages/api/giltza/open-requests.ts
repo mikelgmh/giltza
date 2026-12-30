@@ -27,7 +27,8 @@ import {
   getClientIp,
   json,
 } from "@/shared/giltza";
-import { notifyOpenResult, notifyApprovalRequest, resolveDefaultNotifyTargetKey } from "@/shared/admin-notify";
+import { notifyOpenResult, notifyApprovalRequest, resolveDefaultNotifyTargetKey, NOTIFY_FAILURE_CODES } from "@/shared/admin-notify";
+import { resolveRequestNotifyLang } from "@/shared/notify-i18n";
 import { getEffectiveConfig } from "@/shared/setup";
 import { isFromHa, getAdminUserId } from "@/shared/admin-auth";
 import { toOpenRequestAdminView } from "@/shared/open-request-service";
@@ -77,11 +78,22 @@ export const POST: APIRoute = async ({ request, clientAddress }) => {
     deviceLabel = await getDeviceLabel(slug, deviceKey);
   } catch {}
 
+  // Same notification signals as the approval notification below: this
+  // browser's `lang` cookie / Accept-Language + the entities record's
+  // display name (builder falls back to entity_id).
+  const notifyLang = resolveRequestNotifyLang(request.headers);
+
   const fail = async (status: number, error: string, code: string) => {
     try {
       await logGuestAccess({ guestSlug: slug, entityId: entity_id, success: false, ip, errorCode: code, deviceLabel });
     } catch {}
-    await notifyOpenResult({ slug, entityId: entity_id, success: false, code, deviceLabel });
+    let entityName: string | null = null;
+    if (NOTIFY_FAILURE_CODES.has(code)) {
+      try {
+        entityName = (await getAllEntities()).find((e) => e.entity_id === entity_id)?.name ?? null;
+      } catch {}
+    }
+    await notifyOpenResult({ slug, entityId: entity_id, entityName, lang: notifyLang, success: false, code, deviceLabel });
     return json({ error, code }, status);
   };
 
@@ -227,11 +239,22 @@ export const POST: APIRoute = async ({ request, clientAddress }) => {
       consoleUrl = new URL(request.url).origin;
     } catch {}
   }
+  // Notification door name + language, from the same signals the rest
+  // of the product uses: the entities record's display `name` (the
+  // console name; builder falls back to entity_id) and this requesting
+  // browser's `lang` cookie / Accept-Language (the language the guest
+  // page rendered in; no lang is stored on guests/requests/config).
+  let entityName: string | null = null;
+  try {
+    entityName = (await getAllEntities()).find((e) => e.entity_id === entity_id)?.name ?? null;
+  } catch {}
   await notifyApprovalRequest({
     requestId: created.id,
     slug,
     guestName: guest.name,
     entityId: entity_id,
+    entityName,
+    lang: resolveRequestNotifyLang(request.headers),
     deviceLabel,
     serviceOverride: guest.approvalNotifyService,
     serviceOverrides: guest.approvalNotifyServices,

@@ -877,5 +877,21 @@
   "req.statusExpired": "Scaduta",
   "req.statusCancelled": "Annullata",
   "req.statusPending": "In attesa",
-  "a.approval.wantsToEnter": "{name} vuole entrare"
+  "a.approval.wantsToEnter": "{name} vuole entrare",
+  "notify.approval.title": "Giltza: richiesta di apertura",
+  "notify.approval.message": "{door} · richiesta #{id}{device} · {who}",
+  "notify.approval.consoleHint": "Approva nella console: {url} (richiesta #{id})",
+  "notify.approval.approve": "Approva",
+  "notify.approval.deny": "Rifiuta",
+  "notify.openSuccess.title": "Giltza: porta aperta",
+  "notify.openSuccess.message": "{door} · {how}{device} · collegamento {slug}",
+  "notify.openSuccess.verified": "verificata",
+  "notify.openSuccess.unverified": "accettata (non verificata)",
+  "notify.openFailure.title": "Giltza: apertura non riuscita",
+  "notify.openFailure.message": "{door} · {code}{device} · collegamento {slug}",
+  "notify.firstBind.title": "Giltza: dispositivo collegato",
+  "notify.firstBind.message": "Primo dispositivo collegato al collegamento {slug}",
+  "notify.firstBind.messageNamed": "{name} ({slug}) · primo dispositivo collegato",
+  "notify.expiringSoon.title": "Giltza: collegamento in scadenza",
+  "notify.expiringSoon.message": "{name} ({slug}) scade il {expiresAt}"
 }

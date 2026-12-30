@@ -956,5 +956,21 @@
   "req.statusExpired": "Caducada",
   "req.statusCancelled": "Cancelada",
   "req.statusPending": "Pendiente",
-  "a.approval.wantsToEnter": "{name} quiere entrar"
+  "a.approval.wantsToEnter": "{name} quiere entrar",
+  "notify.approval.title": "Giltza: solicitud de apertura",
+  "notify.approval.message": "{door} · solicitud #{id}{device} · {who}",
+  "notify.approval.consoleHint": "Aprobar en la consola: {url} (solicitud #{id})",
+  "notify.approval.approve": "Aprobar",
+  "notify.approval.deny": "Denegar",
+  "notify.openSuccess.title": "Giltza: puerta abierta",
+  "notify.openSuccess.message": "{door} · {how}{device} · enlace {slug}",
+  "notify.openSuccess.verified": "verificado",
+  "notify.openSuccess.unverified": "aceptada (sin verificar)",
+  "notify.openFailure.title": "Giltza: apertura fallida",
+  "notify.openFailure.message": "{door} · {code}{device} · enlace {slug}",
+  "notify.firstBind.title": "Giltza: dispositivo vinculado",
+  "notify.firstBind.message": "Primer dispositivo vinculado al enlace {slug}",
+  "notify.firstBind.messageNamed": "{name} ({slug}) · primer dispositivo vinculado",
+  "notify.expiringSoon.title": "Giltza: enlace próximo a caducar",
+  "notify.expiringSoon.message": "{name} ({slug}) caduca el {expiresAt}"
 }
