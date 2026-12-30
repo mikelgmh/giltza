@@ -229,6 +229,25 @@ function registerTools(server: McpServer, scope: ApiTokenScope, actor: AuditActo
     },
   );
 
+  // Phase 4D static resources: same payloads/redactions as the read tools
+  // for the caller's scope. Registered only for read/write tokens — an
+  // approve token's resources/list is therefore empty and reads fail
+  // (the SDK derives both from the registrations on this server instance).
+  if (canRead) {
+    const jsonResource = (uri: string, build: () => Promise<unknown>) =>
+      server.registerResource(
+        uri.replace("giltza://", ""),
+        uri,
+        { description: `Giltza ${uri.replace("giltza://", "")} (same payload as the corresponding read tool)`, mimeType: "application/json" },
+        async (requestedUri: URL) => ({
+          contents: [{ uri: requestedUri.href, mimeType: "application/json", text: JSON.stringify(await build()) }],
+        }),
+      );
+    jsonResource("giltza://status", () => buildStatus());
+    jsonResource("giltza://guests", () => listGuestsWithMeta(guestView));
+    jsonResource("giltza://devices", () => listDevicesWithState());
+  }
+
   if (canApprove) {
     const decideSchema = {
       id: z.number().int().describe("Open request id (from list_open_requests)"),
