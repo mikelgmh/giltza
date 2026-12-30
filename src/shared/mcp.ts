@@ -15,6 +15,7 @@ import {
   listGuestsWithMeta,
   patchGuestActive,
   regenerateGuest,
+  resetGuestUsesCore,
   revokeGuestPasskeyCore,
   setCustomGuestSlug,
   unlinkGuestDevicesCore,
@@ -34,7 +35,7 @@ import { buildStatus } from "@/shared/status-api";
  * All operations delegate to the shared cores behind the REST surfaces.
  */
 
-const WRITE_TOOLS = new Set(["create_guest", "update_guest", "delete_guest", "set_guest_active", "regenerate_guest_link", "set_custom_link", "create_device", "rename_device", "unlink_guest_devices", "revoke_guest_passkey"]);
+const WRITE_TOOLS = new Set(["create_guest", "update_guest", "delete_guest", "set_guest_active", "regenerate_guest_link", "set_custom_link", "create_device", "rename_device", "unlink_guest_devices", "revoke_guest_passkey", "reset_guest_uses"]);
 
 const textResult = (value: unknown) => ({
   content: [{ type: "text" as const, text: typeof value === "string" ? value : JSON.stringify(value) }],
@@ -313,6 +314,18 @@ function registerTools(server: McpServer, scope: ApiTokenScope, actor: AuditActo
     },
     async ({ slug, credentialId, confirm }) =>
       fromCore(await revokeGuestPasskeyCore(slug, credentialId, { actor, confirm: confirm === true, requireConfirm: true })),
+  );
+
+  server.registerTool(
+    "reset_guest_uses",
+    {
+      description: "Reset one door use counter for a guest pass to zero (usesResetAt = today), restoring its quota under the grant use limit/reset policy. entityId is the numeric door id (from list_devices) or the HA entity_id string.",
+      inputSchema: {
+        slug: slugSchema,
+        entityId: z.union([z.number().int(), z.string().min(1)]).describe("Door id (number) or HA entity_id (string)"),
+      },
+    },
+    async ({ slug, entityId }) => fromCore(await resetGuestUsesCore(slug, entityId, actor)),
   );
 
   server.registerTool(

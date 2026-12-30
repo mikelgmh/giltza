@@ -20,6 +20,7 @@ describe("OpenAPI spec (/api/v1/openapi.json, Scalar at /docs)", () => {
       "/guests/{slug}/credentials/{credentialId}",
       "/guests/{slug}/custom-link",
       "/guests/{slug}/devices",
+      "/guests/{slug}/entities/{entityId}/reset-uses",
       "/guests/{slug}/regenerate",
       "/open-requests",
       "/status",

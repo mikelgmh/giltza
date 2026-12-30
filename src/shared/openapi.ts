@@ -341,6 +341,52 @@ export const openapiSpec = {
         },
       },
     },
+    "/guests/{slug}/entities/{entityId}/reset-uses": {
+      parameters: [
+        { $ref: "#/components/parameters/Slug" },
+        {
+          name: "entityId",
+          in: "path",
+          required: true,
+          schema: { type: "string" },
+          description: "Door id (numeric, as in entityIds grants) or HA entity_id string (e.g. lock.front_door)",
+        },
+      ],
+      post: {
+        tags: ["Guests"],
+        summary: "Reset one grant use counter",
+        description:
+          "Sets that door grant's `uses` to 0 and `usesResetAt` to today, restoring the quota under its limit/reset policy. Unknown guest → 404 `guest_not_found`; unknown entity → 404 `not_found`; door known but not granted → 404 `entity_not_granted`.",
+        operationId: "resetGuestUses",
+        responses: {
+          "200": {
+            description: "Counter reset",
+            content: {
+              "application/json": {
+                schema: {
+                  type: "object",
+                  properties: {
+                    success: { type: "boolean", enum: [true] },
+                    guestSlug: { type: "string" },
+                    entityId: { type: "integer", description: "Numeric door id" },
+                    entity_id: { type: ["string", "null"], description: "HA entity_id" },
+                    previousUses: { type: "integer", description: "Effective uses before the reset" },
+                    uses: { type: "integer", enum: [0] },
+                    maxUses: { type: ["integer", "null"] },
+                    remaining: { type: ["integer", "null"] },
+                    resetPolicy: { anyOf: [{ type: "string", enum: ["daily", "weekly"] }, { type: "null" }] },
+                    usesResetAt: { type: ["string", "null"], description: "Local YYYY-MM-DD of the reset" },
+                  },
+                },
+              },
+            },
+          },
+          "401": errorResponse("Missing, invalid or revoked token"),
+          "403": errorResponse("Token scope is read-only (`forbidden_scope`)"),
+          "404": errorResponse("Guest (`guest_not_found`), entity (`not_found`) or grant (`entity_not_granted`) not found"),
+        },
+      },
+    },
     "/devices": {
       get: {
         tags: ["Devices"],
