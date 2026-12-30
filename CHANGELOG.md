@@ -1,3 +1,10 @@
+## [2.42.2](https://github.com/mikelgmh/giltza/compare/v2.42.1...v2.42.2) (2026-12-30)
+
+
+### Bug Fixes
+
+* **open-requests:** stack the Resolved table on mobile ([e2642b4](https://github.com/mikelgmh/giltza/commit/e2642b4c945c8e1278c0c92f92a6b0c3f7ab7f60))
+
 ## [2.42.1](https://github.com/mikelgmh/giltza/compare/v2.42.0...v2.42.1) (2026-12-30)
 
 
