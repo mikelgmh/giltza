@@ -2,11 +2,11 @@ import type { APIRoute } from "astro";
 import { getGuestBySlug } from "@/db";
 import { authenticateApiToken } from "@/shared/api-auth";
 import { getClientIp, json } from "@/shared/giltza";
-import { apiTokenActor, guestWithMeta, patchGuestActive, updateGuestFromBody } from "@/shared/guest-api";
+import { apiTokenActor, deleteGuestCore, guestWithMeta, patchGuestActive, updateGuestFromBody } from "@/shared/guest-api";
 
 /**
- * Single guest read (scope `read`) / active toggle + full update (scope
- * `write`). T16: read-scope tokens get the read projection (no slug /
+ * Single guest read (scope `read`) / active toggle + full update + delete
+ * (scope `write`). T16: read-scope tokens get the read projection (no slug /
  * exact geo); write tokens keep the full payload.
  */
 export const GET: APIRoute = async ({ request, params, clientAddress }) => {
@@ -76,6 +76,34 @@ export const PUT: APIRoute = async ({ request, params, clientAddress }) => {
   }
 
   const result = await updateGuestFromBody(slug, body, actor);
+  return result.ok
+    ? json(result.body, result.status)
+    : json({ error: result.error, code: result.code }, result.status);
+};
+
+/**
+ * Delete a guest pass (scope `write`, Phase 2A): requires `confirm: true`
+ * in the JSON body; the cascade (grants/devices/credentials/requests) is
+ * the console `deleteGuest` core, audited as `guest.delete`.
+ */
+export const DELETE: APIRoute = async ({ request, params, clientAddress }) => {
+  const auth = await authenticateApiToken(request, "write", clientAddress);
+  if (!auth.ok) return auth.response;
+  const actor = apiTokenActor(auth, getClientIp(request, clientAddress));
+
+  const slug = params.slug;
+  if (!slug) {
+    return json({ error: "Missing slug", code: "invalid_body" }, 400);
+  }
+
+  let body: any = null;
+  try {
+    body = await request.json();
+  } catch {
+    body = null; // missing/unparseable body reads as confirm absent (400 in core)
+  }
+
+  const result = await deleteGuestCore(slug, { actor, confirm: body?.confirm === true, requireConfirm: true });
   return result.ok
     ? json(result.body, result.status)
     : json({ error: result.error, code: result.code }, result.status);

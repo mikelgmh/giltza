@@ -743,6 +743,24 @@ export async function setGuestEntityLimits(
   }
 }
 
+/**
+ * Phase 2D: reset one grant counter to 0 and stamp today as `usesResetAt`
+ * (the rollover policies in `isResetStale` then count from the fresh
+ * window). Returns the effective uses before the reset (window-aware), or
+ * null when the guest has no grant for that entity.
+ */
+export async function resetGuestEntityUses(guestSlug: string, entityDbId: number): Promise<number | null> {
+  const grant = await getGuestEntityGrant(guestSlug, entityDbId);
+  if (!grant) return null;
+  const previous = effectiveUses(grant.uses, grant.resetPolicy, grant.usesResetAt);
+  const db = await getDb();
+  await db
+    .update(guestEntitiesTable)
+    .set({ uses: 0, usesResetAt: localDayString() })
+    .where(and(eq(guestEntitiesTable.guestSlug, guestSlug), eq(guestEntitiesTable.entityId, entityDbId)));
+  return previous;
+}
+
 export async function deleteGuest(slug: string): Promise<void> {
   const db = await getDb();
   // T18: drop any live idempotency records for this guest so a deleted

@@ -10,6 +10,7 @@ import { listDevicesWithState } from "@/shared/device-api";
 import {
   apiTokenActor,
   createGuestFromBody,
+  deleteGuestCore,
   guestWithMeta,
   listGuestsWithMeta,
   patchGuestActive,
@@ -31,7 +32,7 @@ import { buildStatus } from "@/shared/status-api";
  * All operations delegate to the shared cores behind the REST surfaces.
  */
 
-const WRITE_TOOLS = new Set(["create_guest", "update_guest", "set_guest_active", "regenerate_guest_link", "set_custom_link"]);
+const WRITE_TOOLS = new Set(["create_guest", "update_guest", "delete_guest", "set_guest_active", "regenerate_guest_link", "set_custom_link"]);
 
 const textResult = (value: unknown) => ({
   content: [{ type: "text" as const, text: typeof value === "string" ? value : JSON.stringify(value) }],
@@ -229,6 +230,19 @@ function registerTools(server: McpServer, scope: ApiTokenScope, actor: AuditActo
       },
     },
     async ({ slug, ...rest }) => fromCore(await updateGuestFromBody(slug, rest, actor)),
+  );
+
+  server.registerTool(
+    "delete_guest",
+    {
+      description: "Permanently delete a guest pass and everything bound to it (grants, devices, passkeys, open requests). Irreversible; requires confirm: true. Prefer set_guest_active with active=false for a reversible revoke.",
+      annotations: { destructiveHint: true },
+      inputSchema: {
+        slug: slugSchema,
+        confirm: z.literal(true).describe("Must be exactly true to delete"),
+      },
+    },
+    async ({ slug, confirm }) => fromCore(await deleteGuestCore(slug, { actor, confirm: confirm === true, requireConfirm: true })),
   );
 
   server.registerTool(

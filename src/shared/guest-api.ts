@@ -2,20 +2,26 @@ import {
   countGuestCredentials,
   countGuestDevices,
   createGuest,
+  deleteGuest,
+  deleteGuestCredential,
   deriveGuestAccessStatus,
   getEntity,
+  getAllEntities,
   getGuestBySlug,
   getGuestEntities,
+  getGuestEntityGrant,
   getGuestPasswordHash,
   hashGuestPassword,
   isGuestAccessValid,
   listGuests,
   normalizeEntityGrants,
   regenerateGuestSlug,
+  resetGuestEntityUses,
   setGuestActive,
   setGuestCustomSlug as dbSetGuestCustomSlug,
   setGuestEntities,
   setGuestEntityLimits,
+  unlinkGuestDevices,
   updateGuest,
   recordAdminAudit,
   validateEntityLimits,
@@ -854,4 +860,158 @@ export async function setCustomGuestSlug(slug: string, rawCustom: unknown, actor
   }
   await auditGuest(actor, "guest.set_custom_link", updated.slug, { previousSlug: slug, newSlug: updated.slug });
   return { ok: true, status: 200, body: { ...updated, valid: isGuestAccessValid(updated), entities: await getGuestEntities(updated.slug) } };
+}
+
+// ── Phase 2 lifecycle cores (shared by console, v1 and MCP) ──
+
+export interface ConfirmOpts {
+  actor?: AuditActor;
+  /** Explicit confirm flag from the caller (required on v1/MCP surfaces). */
+  confirm?: boolean;
+  /** When true, `confirm: true` is mandatory (v1/MCP destructive ops). */
+  requireConfirm?: boolean;
+}
+
+function confirmGate(opts?: ConfirmOpts): CoreResult<any> | null {
+  if (opts?.requireConfirm && opts.confirm !== true) {
+    return { ok: false, status: 400, error: "confirm: true is required for this operation", code: "confirm_required" };
+  }
+  return null;
+}
+
+/**
+ * Delete a guest pass and everything bound to it (grants, devices,
+ * credentials, open requests, idempotency records — see `deleteGuest`).
+ * Audited BEFORE the cascade with a redacted summary (name/active/geo mode
+ * only). The console DELETE passes no confirm requirement (unchanged
+ * behaviour); v1/MCP require `confirm: true`.
+ */
+export async function deleteGuestCore(slug: string, opts?: ConfirmOpts): Promise<CoreResult<any>> {
+  const guest = await getGuestBySlug(slug);
+  if (!guest) {
+    return { ok: false, status: 404, error: "Guest not found", code: "guest_not_found" };
+  }
+  const denied = confirmGate(opts);
+  if (denied) return denied;
+  await auditGuest(opts?.actor, "guest.delete", slug, {
+    name: guest.name,
+    active: Boolean(guest.active),
+    hasGeo: guest.hasGeo,
+    ...(guest.hasGeo ? { geoRadiusM: guest.geoRadiusM } : {}),
+  });
+  await deleteGuest(slug);
+  return { ok: true, status: 200, body: { success: true } };
+}
+
+/**
+ * Binding recovery: unlink ALL bound devices (and passkey credentials, as
+ * the DB core does) so the link can bind again — mirrors console
+ * DELETE /guests/[slug]/devices exactly (the console has no refusal rules
+ * here; unlinking is the recovery path in every mode).
+ */
+export async function unlinkGuestDevicesCore(slug: string, opts?: ConfirmOpts): Promise<CoreResult<any>> {
+  const guest = await getGuestBySlug(slug);
+  if (!guest) {
+    return { ok: false, status: 404, error: "Guest not found", code: "guest_not_found" };
+  }
+  const denied = confirmGate(opts);
+  if (denied) return denied;
+  const credentialsBefore = await countGuestCredentials(slug);
+  const removed = await unlinkGuestDevices(slug);
+  await auditGuest(opts?.actor, "guest.unlink_devices", slug, {
+    removedDevices: removed,
+    removedCredentials: credentialsBefore,
+  });
+  return { ok: true, status: 200, body: { success: true, removed } };
+}
+
+/** Revoke exactly ONE passkey credential (lost authenticator), leaving the rest intact. */
+export async function revokeGuestPasskeyCore(
+  slug: string,
+  credentialId: unknown,
+  opts?: ConfirmOpts,
+): Promise<CoreResult<any>> {
+  const guest = await getGuestBySlug(slug);
+  if (!guest) {
+    return { ok: false, status: 404, error: "Guest not found", code: "guest_not_found" };
+  }
+  const denied = confirmGate(opts);
+  if (denied) return denied;
+  const id = typeof credentialId === "string" ? credentialId.trim() : "";
+  if (!id) {
+    return { ok: false, status: 400, error: "credentialId required", code: "invalid_body" };
+  }
+  const removed = await deleteGuestCredential(slug, id);
+  if (!removed) {
+    return { ok: false, status: 404, error: "Credential not found", code: "credential_not_found" };
+  }
+  await auditGuest(opts?.actor, "guest.revoke_passkey", slug, { credentialId: id });
+  return { ok: true, status: 200, body: { success: true, removed: 1 } };
+}
+
+/**
+ * Reset one grant use counter to 0 with `usesResetAt` = today, following the
+ * DB reset-window semantics (the counter then counts against the fresh
+ * window). `entityParam` is the numeric door id (as in `entityIds` grants)
+ * or the HA `entity_id` string; both resolve to the same grant.
+ */
+export async function resetGuestUsesCore(
+  slug: string,
+  entityParam: number | string,
+  actor?: AuditActor,
+): Promise<CoreResult<any>> {
+  const guest = await getGuestBySlug(slug);
+  if (!guest) {
+    return { ok: false, status: 404, error: "Guest not found", code: "guest_not_found" };
+  }
+  let entityDbId: number | null = null;
+  let haEntityId: string | null = null;
+  if (typeof entityParam === "number" && Number.isInteger(entityParam)) {
+    entityDbId = entityParam;
+    const entity = await getEntity(entityDbId);
+    haEntityId = entity?.entity_id ?? null;
+  } else if (typeof entityParam === "string" && /^\d+$/.test(entityParam.trim())) {
+    entityDbId = Number(entityParam.trim());
+    const entity = await getEntity(entityDbId);
+    haEntityId = entity?.entity_id ?? null;
+  } else if (typeof entityParam === "string" && entityParam.trim()) {
+    const entities = await getAllEntities();
+    const found = entities.find((e) => e.entity_id === entityParam.trim());
+    if (!found) {
+      return { ok: false, status: 404, error: "Entity not found", code: "not_found" };
+    }
+    entityDbId = found.id;
+    haEntityId = found.entity_id;
+  } else {
+    return { ok: false, status: 400, error: "entityId required", code: "invalid_body" };
+  }
+
+  const grant = await getGuestEntityGrant(slug, entityDbId);
+  if (!grant) {
+    return { ok: false, status: 404, error: "Entity not granted to this guest", code: "entity_not_granted" };
+  }
+  const previousUses = await resetGuestEntityUses(slug, entityDbId);
+  await auditGuest(actor, "guest.reset_uses", slug, {
+    entityId: entityDbId,
+    ...(haEntityId ? { entity_id: haEntityId } : {}),
+    previousUses: previousUses ?? grant.uses,
+    newUses: 0,
+  });
+  const fresh = await getGuestEntityGrant(slug, entityDbId);
+  return {
+    ok: true,
+    status: 200,
+    body: {
+      success: true,
+      guestSlug: slug,
+      entityId: entityDbId,
+      entity_id: haEntityId,
+      previousUses: previousUses ?? grant.uses,
+      uses: 0,
+      maxUses: fresh?.maxUses ?? grant.maxUses,
+      remaining: (fresh?.maxUses ?? grant.maxUses) === null ? null : (fresh?.maxUses ?? grant.maxUses),
+      resetPolicy: fresh?.resetPolicy ?? grant.resetPolicy,
+      usesResetAt: fresh?.usesResetAt ?? null,
+    },
+  };
 }

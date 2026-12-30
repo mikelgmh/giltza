@@ -26,7 +26,7 @@ describe("OpenAPI spec (/api/v1/openapi.json, Scalar at /docs)", () => {
     expect(spec.paths["/guests/{slug}"].patch).toBeTruthy();
     expect(spec.paths["/guests/{slug}"].put).toBeTruthy();
     expect(spec.paths["/guests/{slug}/regenerate"].post).toBeTruthy();
-    expect(spec.paths["/guests/{slug}"].delete).toBeUndefined();
+    expect(spec.paths["/guests/{slug}"].delete).toBeTruthy();
   });
 
   it("serves the spec as JSON without auth", async () => {

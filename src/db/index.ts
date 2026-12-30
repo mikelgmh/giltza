@@ -61,6 +61,7 @@ export {
   validateEntityResets,
   validateGuestSchedule,
   getGuestEntityGrantRaw,
+  resetGuestEntityUses,
   isResetStale,
   effectiveUses,
   localDayString,

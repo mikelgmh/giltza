@@ -157,6 +157,42 @@ export const openapiSpec = {
           "404": errorResponse("Guest not found (`guest_not_found`)"),
         },
       },
+      delete: {
+        tags: ["Guests"],
+        summary: "Delete a guest pass",
+        description:
+          "Permanently deletes the pass and everything bound to it (door grants, linked devices, passkey credentials, open requests, idempotency records). Irreversible — to merely revoke access use PATCH `{\"active\": false}`. Requires explicit `confirm: true` in the JSON body.",
+        operationId: "deleteGuest",
+        requestBody: {
+          required: true,
+          content: {
+            "application/json": {
+              schema: {
+                type: "object",
+                required: ["confirm"],
+                properties: {
+                  confirm: { const: true, description: "Must be exactly true to delete" },
+                },
+                example: { confirm: true },
+              },
+            },
+          },
+        },
+        responses: {
+          "200": {
+            description: "Deleted",
+            content: {
+              "application/json": {
+                schema: { type: "object", properties: { success: { type: "boolean", enum: [true] } } },
+              },
+            },
+          },
+          "400": errorResponse("Missing/invalid `confirm` (`confirm_required`)"),
+          "401": errorResponse("Missing, invalid or revoked token"),
+          "403": errorResponse("Token scope is read-only (`forbidden_scope`)"),
+          "404": errorResponse("Guest not found (`guest_not_found`)"),
+        },
+      },
     },
     "/guests/{slug}/regenerate": {
       parameters: [{ $ref: "#/components/parameters/Slug" }],
