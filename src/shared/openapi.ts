@@ -252,6 +252,95 @@ export const openapiSpec = {
         },
       },
     },
+    "/guests/{slug}/devices": {
+      parameters: [{ $ref: "#/components/parameters/Slug" }],
+      delete: {
+        tags: ["Guests"],
+        summary: "Unlink all guest devices (binding recovery)",
+        description:
+          "Removes ALL device bindings (and passkey credentials) for the pass so the link can bind again from a fresh device — mirrors the console recovery action exactly. Requires explicit `confirm: true` in the JSON body.",
+        operationId: "unlinkGuestDevices",
+        requestBody: {
+          required: true,
+          content: {
+            "application/json": {
+              schema: {
+                type: "object",
+                required: ["confirm"],
+                properties: { confirm: { const: true, description: "Must be exactly true to unlink" } },
+                example: { confirm: true },
+              },
+            },
+          },
+        },
+        responses: {
+          "200": {
+            description: "Unlinked",
+            content: {
+              "application/json": {
+                schema: {
+                  type: "object",
+                  properties: {
+                    success: { type: "boolean", enum: [true] },
+                    removed: { type: "integer", description: "Device bindings removed" },
+                  },
+                },
+              },
+            },
+          },
+          "400": errorResponse("Missing/invalid `confirm` (`confirm_required`)"),
+          "401": errorResponse("Missing, invalid or revoked token"),
+          "403": errorResponse("Token scope is read-only (`forbidden_scope`)"),
+          "404": errorResponse("Guest not found (`guest_not_found`)"),
+        },
+      },
+    },
+    "/guests/{slug}/credentials/{credentialId}": {
+      parameters: [
+        { $ref: "#/components/parameters/Slug" },
+        { name: "credentialId", in: "path", required: true, schema: { type: "string" }, description: "Passkey credential id to revoke" },
+      ],
+      delete: {
+        tags: ["Guests"],
+        summary: "Revoke one guest passkey",
+        description:
+          "Revokes exactly one passkey credential (e.g. a lost phone), leaving other credentials and device bindings intact — mirrors the console action. Requires explicit `confirm: true` in the JSON body.",
+        operationId: "revokeGuestPasskey",
+        requestBody: {
+          required: true,
+          content: {
+            "application/json": {
+              schema: {
+                type: "object",
+                required: ["confirm"],
+                properties: { confirm: { const: true, description: "Must be exactly true to revoke" } },
+                example: { confirm: true },
+              },
+            },
+          },
+        },
+        responses: {
+          "200": {
+            description: "Revoked",
+            content: {
+              "application/json": {
+                schema: {
+                  type: "object",
+                  properties: {
+                    success: { type: "boolean", enum: [true] },
+                    removed: { type: "integer", enum: [1] },
+                  },
+                },
+              },
+            },
+          },
+          "400": errorResponse("Missing/invalid `confirm` (`confirm_required`)"),
+          "401": errorResponse("Missing, invalid or revoked token"),
+          "403": errorResponse("Token scope is read-only (`forbidden_scope`)"),
+          "404": errorResponse("Guest not found (`guest_not_found`) or credential not found (`credential_not_found`)"),
+        },
+      },
+    },
     "/devices": {
       get: {
         tags: ["Devices"],

@@ -4,7 +4,6 @@ import {
   registerDevice,
   countGuestDevices,
   isDeviceRegistered,
-  unlinkGuestDevices,
   getGuestPasswordHash,
   verifyGuestPassword,
 } from "@/db";
@@ -12,7 +11,7 @@ import { ensureTrustedProxies, getClientIp, json } from "@/shared/giltza";
 import { notifyFirstDeviceBind } from "@/shared/admin-notify";
 import { parseUserAgent } from "@/shared/user-agent";
 import { isFromHa, getAdminUserId } from "@/shared/admin-auth";
-import { isFirstBindExpired } from "@/shared/guest-api";
+import { adminSessionActor, isFirstBindExpired, unlinkGuestDevicesCore } from "@/shared/guest-api";
 import { isUniqueViolation, withGuestBindLock } from "@/shared/guest-bind-lock";
 import { deviceBindRateLimiter, guestPasswordGlobalRateLimiter, guestPasswordRateLimiter } from "@/shared/rate-limit";
 
@@ -86,19 +85,19 @@ export const GET: APIRoute = async ({ params, request, cookies, clientAddress })
 
 /** Admin recovery: remove ALL device bindings so the link can bind once again. */
 export const DELETE: APIRoute = async ({ params, request, cookies, clientAddress }) => {
-  if (!(await isFromHa(request, clientAddress)) && !(await getAdminUserId(request, cookies, clientAddress))) {
+  const adminId = await getAdminUserId(request, cookies, clientAddress);
+  if (!adminId) {
     return json({ error: "Forbidden", code: "forbidden" }, 403);
   }
   const slug = params.slug;
   if (!slug) {
     return json({ error: "Missing slug", code: "invalid_body" }, 400);
   }
-  const guest = await getGuestBySlug(slug);
-  if (!guest) {
-    return json({ error: "Guest not found", code: "guest_not_found" }, 404);
-  }
-  const removed = await unlinkGuestDevices(slug);
-  return json({ success: true, removed });
+  const actor = adminSessionActor(adminId, getClientIp(request, clientAddress));
+  const result = await unlinkGuestDevicesCore(slug, { actor });
+  return result.ok
+    ? json(result.body, result.status)
+    : json({ error: result.error, code: result.code }, result.status);
 };
 
 /**

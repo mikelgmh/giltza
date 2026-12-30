@@ -15,7 +15,9 @@ import {
   listGuestsWithMeta,
   patchGuestActive,
   regenerateGuest,
+  revokeGuestPasskeyCore,
   setCustomGuestSlug,
+  unlinkGuestDevicesCore,
   updateGuestFromBody,
   type AuditActor,
   type CoreResult,
@@ -32,7 +34,7 @@ import { buildStatus } from "@/shared/status-api";
  * All operations delegate to the shared cores behind the REST surfaces.
  */
 
-const WRITE_TOOLS = new Set(["create_guest", "update_guest", "delete_guest", "set_guest_active", "regenerate_guest_link", "set_custom_link", "create_device", "rename_device"]);
+const WRITE_TOOLS = new Set(["create_guest", "update_guest", "delete_guest", "set_guest_active", "regenerate_guest_link", "set_custom_link", "create_device", "rename_device", "unlink_guest_devices", "revoke_guest_passkey"]);
 
 const textResult = (value: unknown) => ({
   content: [{ type: "text" as const, text: typeof value === "string" ? value : JSON.stringify(value) }],
@@ -283,6 +285,34 @@ function registerTools(server: McpServer, scope: ApiTokenScope, actor: AuditActo
     },
     async ({ id, name, payload }) =>
       fromCore(await renameDeviceFromBody(id, payload === undefined ? { name } : { name, payload }, actor)),
+  );
+
+  server.registerTool(
+    "unlink_guest_devices",
+    {
+      description: "Binding recovery: unlink ALL devices bound to a guest pass (and its passkey credentials) so the link can bind again from a fresh device. Mirrors the console recovery action; requires confirm: true.",
+      annotations: { destructiveHint: true },
+      inputSchema: {
+        slug: slugSchema,
+        confirm: z.literal(true).describe("Must be exactly true to unlink"),
+      },
+    },
+    async ({ slug, confirm }) => fromCore(await unlinkGuestDevicesCore(slug, { actor, confirm: confirm === true, requireConfirm: true })),
+  );
+
+  server.registerTool(
+    "revoke_guest_passkey",
+    {
+      description: "Revoke exactly one passkey credential of a guest (e.g. a lost phone), leaving other credentials and device bindings intact. Requires confirm: true.",
+      annotations: { destructiveHint: true },
+      inputSchema: {
+        slug: slugSchema,
+        credentialId: z.string().min(1).describe("Passkey credential id (from the console credentials list)"),
+        confirm: z.literal(true).describe("Must be exactly true to revoke"),
+      },
+    },
+    async ({ slug, credentialId, confirm }) =>
+      fromCore(await revokeGuestPasskeyCore(slug, credentialId, { actor, confirm: confirm === true, requireConfirm: true })),
   );
 
   server.registerTool(
