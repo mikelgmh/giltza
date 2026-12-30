@@ -1,3 +1,10 @@
+# [2.41.0](https://github.com/mikelgmh/giltza/compare/v2.40.2...v2.41.0) (2026-12-30)
+
+
+### Features
+
+* **solicitudes:** prototype interior, DecisionSlider and request context ([1191cd2](https://github.com/mikelgmh/giltza/commit/1191cd25914682a3080fef3849f113ec7d59f608))
+
 ## [2.40.2](https://github.com/mikelgmh/giltza/compare/v2.40.1...v2.40.2) (2026-12-30)
 
 
