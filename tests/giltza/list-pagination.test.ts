@@ -41,6 +41,7 @@ describe("list pagination/filtering: guests + devices, v1 + MCP (Phase 4A)", () 
   let readToken: string;
   let writeToken: string;
   let seeded: { slug: string; name: string }[] = [];
+  let prefix = "";
 
   async function v1Guests(query: string, token: string = writeToken) {
     const { GET } = await import("@/web/pages/api/v1/guests");
@@ -92,6 +93,7 @@ describe("list pagination/filtering: guests + devices, v1 + MCP (Phase 4A)", () 
 
     // Validation prefix so other suites' rows on a shared DB cannot leak in.
     const p = `Pg${uniq()}`;
+    prefix = p;
     const mk = async (name: string, extra: Record<string, unknown> = {}) => {
       const g = await db.createGuest({ name: `${p} ${name}`, ...extra } as any);
       seeded.push({ slug: g.slug, name: g.name });
@@ -133,16 +135,16 @@ describe("list pagination/filtering: guests + devices, v1 + MCP (Phase 4A)", () 
     const all = onlySeeded((await jsonOf(await v1Guests(""))).body);
     const allIds = all.map((r: any) => r.slug);
 
-    const page1 = await v1Guests("?limit=2&offset=0");
+    const page1 = await v1Guests(`?q=${prefix}&limit=2&offset=0`);
     const p1 = await page1.json();
     expect(Number(page1.headers.get("X-Total-Count"))).toBe(5);
-    const page2 = await v1Guests("?limit=2&offset=2");
+    const page2 = await v1Guests(`?q=${prefix}&limit=2&offset=2`);
     const p2 = await page2.json();
-    const page3 = await v1Guests("?limit=2&offset=4");
+    const page3 = await v1Guests(`?q=${prefix}&limit=2&offset=4`);
     const p3 = await page3.json();
     expect([...p1, ...p2, ...p3].map((r: any) => r.slug)).toEqual(allIds);
 
-    const beyond = await jsonOf(await v1Guests("?limit=2&offset=99"));
+    const beyond = await jsonOf(await v1Guests(`?q=${prefix}&limit=2&offset=99`));
     expect(beyond.status).toBe(200);
     expect(beyond.body).toEqual([]);
     expect(Number(beyond.headers.get("X-Total-Count"))).toBe(5);
@@ -164,24 +166,24 @@ describe("list pagination/filtering: guests + devices, v1 + MCP (Phase 4A)", () 
   });
 
   it("active/valid filters incl. expired-but-active edge", async () => {
-    const inactive = onlySeeded((await jsonOf(await v1Guests("?active=false"))).body);
+    const inactive = onlySeeded((await jsonOf(await v1Guests(`?q=${prefix}&active=false`))).body);
     expect(inactive.map((r: any) => r.name)).toEqual([seeded[1]!.name]);
 
-    const active = onlySeeded((await jsonOf(await v1Guests("?active=true"))).body);
+    const active = onlySeeded((await jsonOf(await v1Guests(`?q=${prefix}&active=true`))).body);
     expect(active.map((r: any) => r.name).sort()).toEqual(
       [seeded[0]!.name, seeded[2]!.name, seeded[3]!.name, seeded[4]!.name].sort(),
     );
 
-    const valid = onlySeeded((await jsonOf(await v1Guests("?valid=true"))).body);
+    const valid = onlySeeded((await jsonOf(await v1Guests(`?q=${prefix}&valid=true`))).body);
     expect(valid.map((r: any) => r.name).sort()).toEqual(
       [seeded[0]!.name, seeded[3]!.name, seeded[4]!.name].sort(),
     );
 
     // valid=false: inactive Beta AND expired-but-active Gamma.
-    const invalid = onlySeeded((await jsonOf(await v1Guests("?valid=false"))).body);
+    const invalid = onlySeeded((await jsonOf(await v1Guests(`?q=${prefix}&valid=false`))).body);
     expect(invalid.map((r: any) => r.name).sort()).toEqual([seeded[1]!.name, seeded[2]!.name].sort());
 
-    const res = await v1Guests("?valid=false");
+    const res = await v1Guests(`?q=${prefix}&valid=false`);
     expect(Number(res.headers.get("X-Total-Count"))).toBe(2);
   });
 
