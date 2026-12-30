@@ -15,6 +15,7 @@ import {
   devicesWithState,
   effectiveUses,
   fmtDb,
+  fmtDbUtc,
   fmtDay,
   guestBinds,
   guestEntitiesInfo,
@@ -29,6 +30,7 @@ import {
   loadStore,
   DEMO_DEFAULT_NOTIFY_SERVICE,
   parseDbLocal,
+  parseDbUtc,
   validateDemoApprovalNotifyServices,
   saveStore,
   setDemoAdmin,
@@ -329,7 +331,7 @@ function createGuestCore(store: Store, body: any): Core<any> {
     if (findGuest(store, checked.slug)) return fail(409, "That link is already taken", "slug_taken");
     slug = checked.slug;
   }
-  const nowDb = fmtDb(new Date());
+  const nowDbUtc = fmtDbUtc(new Date());
   const guest: Store["guests"][number] = {
     slug: slug ?? generateSlug(name),
     name,
@@ -349,9 +351,9 @@ function createGuestCore(store: Store, body: any): Core<any> {
     geoLat,
     geoLng,
     geoRadiusM,
-    linkIssuedAt: nowDb,
-    createdAt: nowDb,
-    updatedAt: nowDb,
+    linkIssuedAt: nowDbUtc,
+    createdAt: nowDbUtc,
+    updatedAt: nowDbUtc,
     grants: entityIds.map((entityId) => ({
       entityId,
       maxUses: limits[entityId] ?? null,
@@ -379,7 +381,7 @@ function patchActiveCore(store: Store, slug: string, body: any): Core<any> {
   const g = findGuest(store, slug);
   if (!g) return fail(404, "Guest not found", "guest_not_found");
   g.active = body.active ? 1 : 0;
-  g.updatedAt = fmtDb(new Date());
+  g.updatedAt = fmtDbUtc(new Date());
   saveStore(store);
   return { ok: true, status: 200, body: guestRow(g) };
 }
@@ -393,7 +395,7 @@ function regenerateCore(store: Store, slug: string): Core<any> {
   store.boundDevices = store.boundDevices.filter((b) => b.guestSlug !== g.slug);
   g.slug = next;
   g.demoSeededBound = false;
-  g.linkIssuedAt = fmtDb(new Date());
+  g.linkIssuedAt = fmtDbUtc(new Date());
   g.updatedAt = g.linkIssuedAt;
   saveStore(store);
   return { ok: true, status: 200, body: { ...guestRow(g), valid: isGuestValid(g), entities: guestEntitiesInfo(store, g) } };
@@ -410,7 +412,7 @@ function customLinkCore(store: Store, slug: string, raw: unknown): Core<any> {
   g.slug = checked.slug;
   store.boundDevices = store.boundDevices.filter((b) => b.guestSlug !== old);
   g.demoSeededBound = false;
-  g.linkIssuedAt = fmtDb(new Date());
+  g.linkIssuedAt = fmtDbUtc(new Date());
   g.updatedAt = g.linkIssuedAt;
   saveStore(store);
   return { ok: true, status: 200, body: { ...guestRow(g), valid: isGuestValid(g), entities: guestEntitiesInfo(store, g) } };
@@ -557,7 +559,7 @@ function updateGuestCore(store: Store, slug: string, body: any): Core<any> {
       g.geoRadiusM = r;
     }
   }
-  g.updatedAt = fmtDb(new Date());
+  g.updatedAt = fmtDbUtc(new Date());
   saveStore(store);
   return {
     ok: true,
@@ -799,11 +801,11 @@ function bearerAuth(ctx: Ctx, required: "read" | "write"): BearerOk | Response {
   if (!record) return errRes("Invalid API token", "token_invalid", 401);
   if (record.revokedAt) return errRes("API token revoked", "token_revoked", 401);
   if (record.expiresAt) {
-    const exp = parseDbLocal(record.expiresAt);
+    const exp = parseDbUtc(record.expiresAt);
     if (exp && exp.getTime() <= Date.now()) return errRes("API token expired", "token_expired", 401);
   }
   if (required === "write" && record.scope !== "write") return errRes("API token scope is read-only", "forbidden_scope", 403);
-  record.lastUsedAt = fmtDb(new Date());
+  record.lastUsedAt = fmtDbUtc(new Date());
   saveStore(ctx.store);
   return { ok: true, scope: record.scope, tokenId: record.id };
 }
@@ -908,10 +910,10 @@ function demoExpireStale(store: Store): void {
   const now = Date.now();
   for (const r of store.openRequests) {
     if (r.status === "pending") {
-      const exp = parseDbLocal(r.expiresAt);
+      const exp = parseDbUtc(r.expiresAt);
       if (exp && exp.getTime() <= now) {
         r.status = "expired";
-        r.decidedAt = fmtDb(new Date());
+        r.decidedAt = fmtDbUtc(new Date());
       }
     }
   }
@@ -988,8 +990,8 @@ function openRequestsRouter(ctx: Ctx, seg: string[]): Response | null {
       notifyServices: [...(guest.approvalNotifyServices ?? [])],
       decidedBy: null,
       result: null,
-      createdAt: fmtDb(new Date()),
-      expiresAt: fmtDb(new Date(Date.now() + 5 * 60_000)),
+      createdAt: fmtDbUtc(new Date()),
+      expiresAt: fmtDbUtc(new Date(Date.now() + 5 * 60_000)),
       decidedAt: null,
     };
     store.openRequests.push(rec);
@@ -1022,7 +1024,7 @@ function openRequestsRouter(ctx: Ctx, seg: string[]): Response | null {
         service,
         title: "Giltza: solicitud de apertura",
         message: `${entityId} · solicitud #${rec.id} · ${guest.name} (${slug})`,
-        createdAt: fmtDb(new Date()),
+        createdAt: fmtDbUtc(new Date()),
         actions,
         url: bodyUrl,
         clickAction: bodyUrl,
@@ -1110,7 +1112,7 @@ function openRequestsRouter(ctx: Ctx, seg: string[]): Response | null {
     saveStore(store);
     const guest = findGuest(store, rec.guestSlug);
     const entity = store.entities.find((e) => e.entity_id === rec.entityId);
-    const exp = parseDbLocal(rec.expiresAt);
+    const exp = parseDbUtc(rec.expiresAt);
     return jsonRes({
       id: rec.id,
       status: rec.status,
@@ -1141,7 +1143,7 @@ function openRequestsRouter(ctx: Ctx, seg: string[]): Response | null {
         rec.status = "denied";
         rec.decidedBy = decidedBy;
         rec.decidedVia = decidedVia;
-        rec.decidedAt = fmtDb(new Date());
+        rec.decidedAt = fmtDbUtc(new Date());
         saveStore(store);
         return jsonRes(demoRequestPublic(store, rec));
       }
@@ -1160,7 +1162,7 @@ function openRequestsRouter(ctx: Ctx, seg: string[]): Response | null {
       rec.status = "approved";
       rec.decidedBy = decidedBy;
       rec.decidedVia = decidedVia;
-      rec.decidedAt = fmtDb(new Date());
+      rec.decidedAt = fmtDbUtc(new Date());
       rec.result = { success: false, verified: null, verification: null, code: "not_found" };
       saveStore(store);
       return jsonRes(demoRequestPublic(store, rec));
@@ -1181,7 +1183,7 @@ function openRequestsRouter(ctx: Ctx, seg: string[]): Response | null {
     rec.status = "approved";
     rec.decidedBy = decidedBy;
     rec.decidedVia = decidedVia;
-    rec.decidedAt = fmtDb(new Date());
+    rec.decidedAt = fmtDbUtc(new Date());
     rec.result = { success: true, verified, verification: verified ? "verified" : "accepted_unverified", code: verified ? "ok_verified" : "ok_unverified" };
     saveStore(store);
     return jsonRes(demoRequestPublic(store, rec));
@@ -1390,7 +1392,7 @@ function giltzaRouter(ctx: Ctx, seg: string[]): Response | null {
         service,
         payload: payloadCheck.value,
         state: "unknown",
-        created_at: fmtDb(new Date()),
+        created_at: fmtDbUtc(new Date()),
       };
       store.entities.push(created);
       saveStore(store);
@@ -1549,7 +1551,7 @@ function giltzaRouter(ctx: Ctx, seg: string[]): Response | null {
           os,
           ip: "203.0.113.10",
           userAgent: ua,
-          createdAt: fmtDb(new Date()),
+          createdAt: fmtDbUtc(new Date()),
         });
         saveStore(store);
         return jsonRes({ success: true }, 201);
@@ -1611,15 +1613,15 @@ function giltzaRouter(ctx: Ctx, seg: string[]): Response | null {
       if (scope !== "read" && scope !== "write") return errRes("scope must be read or write", "invalid_body", 400);
       let expiresAt: string | null = null;
       if (ctx.body?.expiresAt !== undefined && ctx.body?.expiresAt !== null) {
-        const parsed = typeof ctx.body.expiresAt === "string" ? parseDbLocal(ctx.body.expiresAt) : null;
+        const parsed = typeof ctx.body.expiresAt === "string" ? parseDbUtc(ctx.body.expiresAt) : null;
         if (!parsed || parsed.getTime() <= Date.now()) return errRes("expiresAt must be a future date-time", "invalid_body", 400, { field: "expiresAt" });
-        expiresAt = fmtDb(parsed);
+        expiresAt = fmtDbUtc(parsed);
       } else if (ctx.body?.expiresInDays !== undefined) {
         const days = ctx.body.expiresInDays;
         if (!Number.isInteger(days) || days < 1 || days > 3650) return errRes("expiresInDays must be an integer between 1 and 3650", "invalid_body", 400, { field: "expiresInDays" });
-        expiresAt = fmtDb(new Date(Date.now() + days * 86_400_000));
+        expiresAt = fmtDbUtc(new Date(Date.now() + days * 86_400_000));
       } else {
-        expiresAt = fmtDb(new Date(Date.now() + 90 * 86_400_000));
+        expiresAt = fmtDbUtc(new Date(Date.now() + 90 * 86_400_000));
       }
       if (scope === "write") {
         const currentPassword = typeof ctx.body?.currentPassword === "string" ? ctx.body.currentPassword : "";
@@ -1634,7 +1636,7 @@ function giltzaRouter(ctx: Ctx, seg: string[]): Response | null {
         scope,
         token,
         expiresAt,
-        createdAt: fmtDb(new Date()),
+        createdAt: fmtDbUtc(new Date()),
         lastUsedAt: null,
         revokedAt: null,
         tokenEpoch: 0,
@@ -1650,7 +1652,7 @@ function giltzaRouter(ctx: Ctx, seg: string[]): Response | null {
       if (!Number.isInteger(id) || id < 1) return errRes("Invalid token id", "invalid_body", 400);
       const record = store.tokens.find((t) => t.id === id);
       if (!record) return errRes("Token not found", "token_not_found", 404);
-      record.revokedAt = fmtDb(new Date());
+      record.revokedAt = fmtDbUtc(new Date());
       saveStore(store);
       return jsonRes({ success: true });
     }

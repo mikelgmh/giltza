@@ -291,12 +291,20 @@ export function validateDemoApprovalNotifyServices(
   return { ok: true, list };
 }
 
-// ── date helpers (DB wall format "YYYY-MM-DD HH:MM:SS", local) ──
+// ── date helpers (DB wall format "YYYY-MM-DD HH:MM:SS"): fmtDb = local walls (guest expiry/schedules), fmtDbUtc = UTC walls (DB-generated timestamps) ──
 
 const pad = (n: number) => String(n).padStart(2, "0");
 
 export function fmtDb(d: Date): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+}
+
+/** DB-convention UTC wall ("YYYY-MM-DD HH:MM:SS"): DB-generated timestamps
+ *  (linkIssuedAt, activity, tokens, …) are UTC walls like `datetime('now')`
+ *  in production, and shared consumers parse them as UTC. Guest `expiresAt`
+ *  and schedule-adjacent stamps stay LOCAL (fmtDb) — see computeExpiry. */
+export function fmtDbUtc(d: Date): string {
+  return `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())} ${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}:${pad(d.getUTCSeconds())}`;
 }
 
 export function fmtDay(d: Date): string {
@@ -306,6 +314,15 @@ export function fmtDay(d: Date): string {
 export function parseDbLocal(value: string | null | undefined): Date | null {
   if (!value) return null;
   const d = new Date(value.includes("T") ? value : value.replace(" ", "T"));
+  return Number.isNaN(d.getTime()) ? null : d;
+}
+
+/** Parse a DB UTC-wall timestamp; counterpart of fmtDbUtc for the demo's
+ *  own DB-convention fields (open-request expiry, API-token expiry). */
+export function parseDbUtc(value: string | null | undefined): Date | null {
+  if (!value) return null;
+  const iso = value.includes("T") ? value : value.replace(" ", "T");
+  const d = new Date(/[zZ]$|[+-]\d{2}:?\d{2}$/.test(iso) ? iso : `${iso}Z`);
   return Number.isNaN(d.getTime()) ? null : d;
 }
 
@@ -335,9 +352,9 @@ function seedStore(): DemoStore {
   const tomorrow = fmtDay(atDays(now, 1));
 
   const entities: DemoEntity[] = [
-    { id: 1, name: "Puerta principal DEMO", entity_id: "lock.front_door", domain: "lock", service: "unlock", payload: null, state: "locked", created_at: fmtDb(atDays(now, -30)) },
-    { id: 2, name: "Persiana garaje DEMO", entity_id: "cover.garage_door", domain: "cover", service: "open_cover", payload: null, state: "closed", created_at: fmtDb(atDays(now, -30)) },
-    { id: 3, name: "Botón timbre DEMO", entity_id: "button.doorbell", domain: "button", service: "press", payload: null, state: "on", created_at: fmtDb(atDays(now, -30)) },
+    { id: 1, name: "Puerta principal DEMO", entity_id: "lock.front_door", domain: "lock", service: "unlock", payload: null, state: "locked", created_at: fmtDbUtc(atDays(now, -30)) },
+    { id: 2, name: "Persiana garaje DEMO", entity_id: "cover.garage_door", domain: "cover", service: "open_cover", payload: null, state: "closed", created_at: fmtDbUtc(atDays(now, -30)) },
+    { id: 3, name: "Botón timbre DEMO", entity_id: "button.doorbell", domain: "button", service: "press", payload: null, state: "on", created_at: fmtDbUtc(atDays(now, -30)) },
   ];
 
   const baseGuest = {
@@ -365,9 +382,9 @@ function seedStore(): DemoStore {
       expiryPreset: "permanent",
       schedule: null,
       active: 1,
-      linkIssuedAt: fmtDb(atDays(now, -21, 10, 15)),
-      createdAt: fmtDb(atDays(now, -21, 10, 15)),
-      updatedAt: fmtDb(atDays(now, -21, 10, 15)),
+      linkIssuedAt: fmtDbUtc(atDays(now, -21, 10, 15)),
+      createdAt: fmtDbUtc(atDays(now, -21, 10, 15)),
+      updatedAt: fmtDbUtc(atDays(now, -21, 10, 15)),
       grants: [
         { entityId: 1, maxUses: null, uses: 0, resetPolicy: null, usesResetAt: null },
         { entityId: 2, maxUses: null, uses: 0, resetPolicy: null, usesResetAt: null },
@@ -383,9 +400,9 @@ function seedStore(): DemoStore {
       expiryPreset: "custom",
       schedule: { mode: "once", startDate: tomorrow, startTime: "09:00", endDate: tomorrow, endTime: "18:00", days: [] },
       active: 1,
-      linkIssuedAt: fmtDb(atDays(now, -2, 9, 0)),
-      createdAt: fmtDb(atDays(now, -2, 9, 0)),
-      updatedAt: fmtDb(atDays(now, -2, 9, 0)),
+      linkIssuedAt: fmtDbUtc(atDays(now, -2, 9, 0)),
+      createdAt: fmtDbUtc(atDays(now, -2, 9, 0)),
+      updatedAt: fmtDbUtc(atDays(now, -2, 9, 0)),
       grants: [{ entityId: 1, maxUses: null, uses: 0, resetPolicy: null, usesResetAt: null }],
     },
     {
@@ -397,9 +414,9 @@ function seedStore(): DemoStore {
       expiryPreset: "7d",
       schedule: null,
       active: 1,
-      linkIssuedAt: fmtDb(atDays(now, -8, 11, 30)),
-      createdAt: fmtDb(atDays(now, -8, 11, 30)),
-      updatedAt: fmtDb(atDays(now, -8, 11, 30)),
+      linkIssuedAt: fmtDbUtc(atDays(now, -8, 11, 30)),
+      createdAt: fmtDbUtc(atDays(now, -8, 11, 30)),
+      updatedAt: fmtDbUtc(atDays(now, -8, 11, 30)),
       grants: [{ entityId: 1, maxUses: null, uses: 0, resetPolicy: null, usesResetAt: null }],
     },
     {
@@ -411,9 +428,9 @@ function seedStore(): DemoStore {
       expiryPreset: "permanent",
       schedule: null,
       active: 0,
-      linkIssuedAt: fmtDb(atDays(now, -14, 16, 45)),
-      createdAt: fmtDb(atDays(now, -14, 16, 45)),
-      updatedAt: fmtDb(atDays(now, -14, 16, 45)),
+      linkIssuedAt: fmtDbUtc(atDays(now, -14, 16, 45)),
+      createdAt: fmtDbUtc(atDays(now, -14, 16, 45)),
+      updatedAt: fmtDbUtc(atDays(now, -14, 16, 45)),
       grants: [{ entityId: 1, maxUses: null, uses: 0, resetPolicy: null, usesResetAt: null }],
     },
     {
@@ -428,9 +445,9 @@ function seedStore(): DemoStore {
       geoLat: 40.4168,
       geoLng: -3.7038,
       geoRadiusM: 150,
-      linkIssuedAt: fmtDb(atDays(now, -10, 13, 20)),
-      createdAt: fmtDb(atDays(now, -10, 13, 20)),
-      updatedAt: fmtDb(atDays(now, -10, 13, 20)),
+      linkIssuedAt: fmtDbUtc(atDays(now, -10, 13, 20)),
+      createdAt: fmtDbUtc(atDays(now, -10, 13, 20)),
+      updatedAt: fmtDbUtc(atDays(now, -10, 13, 20)),
       grants: [{ entityId: 1, maxUses: null, uses: 0, resetPolicy: null, usesResetAt: null }],
     },
     {
@@ -444,9 +461,9 @@ function seedStore(): DemoStore {
       active: 1,
       allowMultiDevice: 1,
       password: "DemoVisita1!",
-      linkIssuedAt: fmtDb(atDays(now, -4, 15, 5)),
-      createdAt: fmtDb(atDays(now, -4, 15, 5)),
-      updatedAt: fmtDb(atDays(now, -4, 15, 5)),
+      linkIssuedAt: fmtDbUtc(atDays(now, -4, 15, 5)),
+      createdAt: fmtDbUtc(atDays(now, -4, 15, 5)),
+      updatedAt: fmtDbUtc(atDays(now, -4, 15, 5)),
       grants: [{ entityId: 1, maxUses: 3, uses: 1, resetPolicy: "daily", usesResetAt: today }],
     },
   ];
@@ -461,7 +478,7 @@ function seedStore(): DemoStore {
       os: "Android",
       ip: "203.0.113.10",
       userAgent: "Mozilla/5.0 (Linux; Android 13; SM-S918B) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Mobile Safari/537.36",
-      createdAt: fmtDb(atDays(now, -20, 10, 16)),
+      createdAt: fmtDbUtc(atDays(now, -20, 10, 16)),
     },
   ];
 
@@ -478,13 +495,13 @@ function seedStore(): DemoStore {
   const failCodes = ["outside_area", "outside_schedule", "device_not_registered", "entity_not_granted", "guest_inactive", "gps_inaccurate", "ha_error"];
   type Row = Omit<DemoActivity, "id">;
   const rows: Row[] = [
-    { createdAt: fmtDb(atDays(now, 0, 9, 12)), guestSlug: ANA_SLUG, entityId: "cover.garage_door", success: true, errorCode: "ok_verified", deviceLabel: "Móvil DEMO", ip: ips[ANA_SLUG]! },
-    { createdAt: fmtDb(atDays(now, 0, 11, 3)), guestSlug: NADIA_SLUG, entityId: "lock.front_door", success: true, errorCode: "ok_verified", deviceLabel: null, ip: ips[NADIA_SLUG]! },
-    { createdAt: fmtDb(atDays(now, -20, 10, 15)), guestSlug: ANA_SLUG, entityId: "lock.front_door", success: true, errorCode: "ok_verified", deviceLabel: "Móvil DEMO", ip: ips[ANA_SLUG]! },
-    { createdAt: fmtDb(atDays(now, -9, 18, 40)), guestSlug: guests[4]!.slug, entityId: "lock.front_door", success: false, errorCode: "outside_area", deviceLabel: null, ip: ips[guests[4]!.slug]! },
-    { createdAt: fmtDb(atDays(now, -6, 8, 5)), guestSlug: guests[1]!.slug, entityId: "lock.front_door", success: false, errorCode: "outside_schedule", deviceLabel: null, ip: ips[guests[1]!.slug]! },
-    { createdAt: fmtDb(atDays(now, -5, 12, 0)), guestSlug: null, entityId: "button.doorbell", success: true, errorCode: "ok_unverified", deviceLabel: null, ip: "127.0.0.1" },
-    { createdAt: fmtDb(atDays(now, -3, 23, 59)), guestSlug: guests[2]!.slug, entityId: "lock.front_door", success: false, errorCode: "guest_expired", deviceLabel: null, ip: ips[guests[2]!.slug]! },
+    { createdAt: fmtDbUtc(atDays(now, 0, 9, 12)), guestSlug: ANA_SLUG, entityId: "cover.garage_door", success: true, errorCode: "ok_verified", deviceLabel: "Móvil DEMO", ip: ips[ANA_SLUG]! },
+    { createdAt: fmtDbUtc(atDays(now, 0, 11, 3)), guestSlug: NADIA_SLUG, entityId: "lock.front_door", success: true, errorCode: "ok_verified", deviceLabel: null, ip: ips[NADIA_SLUG]! },
+    { createdAt: fmtDbUtc(atDays(now, -20, 10, 15)), guestSlug: ANA_SLUG, entityId: "lock.front_door", success: true, errorCode: "ok_verified", deviceLabel: "Móvil DEMO", ip: ips[ANA_SLUG]! },
+    { createdAt: fmtDbUtc(atDays(now, -9, 18, 40)), guestSlug: guests[4]!.slug, entityId: "lock.front_door", success: false, errorCode: "outside_area", deviceLabel: null, ip: ips[guests[4]!.slug]! },
+    { createdAt: fmtDbUtc(atDays(now, -6, 8, 5)), guestSlug: guests[1]!.slug, entityId: "lock.front_door", success: false, errorCode: "outside_schedule", deviceLabel: null, ip: ips[guests[1]!.slug]! },
+    { createdAt: fmtDbUtc(atDays(now, -5, 12, 0)), guestSlug: null, entityId: "button.doorbell", success: true, errorCode: "ok_unverified", deviceLabel: null, ip: "127.0.0.1" },
+    { createdAt: fmtDbUtc(atDays(now, -3, 23, 59)), guestSlug: guests[2]!.slug, entityId: "lock.front_door", success: false, errorCode: "guest_expired", deviceLabel: null, ip: ips[guests[2]!.slug]! },
   ];
   const entityByGuest: Record<string, string[]> = {
     [ANA_SLUG]: ["lock.front_door", "cover.garage_door"],
@@ -494,7 +511,7 @@ function seedStore(): DemoStore {
     const dayOffset = -1 - Math.floor(rand() * 29); // yesterday..29d ago (never today)
     const d = atDays(now, dayOffset, Math.floor(rand() * 24), Math.floor(rand() * 60), Math.floor(rand() * 60));
     if (rand() < 0.06) {
-      rows.push({ createdAt: fmtDb(d), guestSlug: null, entityId: "button.doorbell", success: true, errorCode: "ok_unverified", deviceLabel: null, ip: "127.0.0.1" });
+      rows.push({ createdAt: fmtDbUtc(d), guestSlug: null, entityId: "button.doorbell", success: true, errorCode: "ok_unverified", deviceLabel: null, ip: "127.0.0.1" });
       continue;
     }
     const guest = guests[Math.floor(rand() * guests.length)]!;
@@ -502,7 +519,7 @@ function seedStore(): DemoStore {
     const entityId = pool[Math.floor(rand() * pool.length)]!;
     const ok = rand() < 0.78;
     rows.push({
-      createdAt: fmtDb(d),
+      createdAt: fmtDbUtc(d),
       guestSlug: guest.slug,
       entityId,
       success: ok,
@@ -535,8 +552,8 @@ function seedStore(): DemoStore {
         prefix: SEEDED_READ_TOKEN.slice(0, 12),
         scope: "read",
         token: SEEDED_READ_TOKEN,
-        expiresAt: fmtDb(atDays(now, 90)),
-        createdAt: fmtDb(atDays(now, -30)),
+        expiresAt: fmtDbUtc(atDays(now, 90)),
+        createdAt: fmtDbUtc(atDays(now, -30)),
         lastUsedAt: null,
         revokedAt: null,
         tokenEpoch: 0,
@@ -838,7 +855,7 @@ export function accessPayload(store: DemoStore, g: DemoGuest, deviceKey: string)
     passkeyCredentialIds: [] as string[],
     linkable: binds.length === 0 ? true : allowMulti,
     bindExpired: false,
-    bindDeadlineAt: fmtDb(new Date(Date.now() + 30 * 86_400_000)),
+    bindDeadlineAt: fmtDbUtc(new Date(Date.now() + 30 * 86_400_000)),
     hasGeo,
     geoRestricted: hasGeo,
     geoRadiusM: g.geoRadiusM,
@@ -855,7 +872,7 @@ export function devicesWithState(store: DemoStore) {
 
 export function statusPayload(store: DemoStore) {
   const now = new Date();
-  const today = fmtDay(now);
+  const today = fmtDbUtc(now).slice(0, 10); // activity createdAt is a UTC wall; real status counts by UTC day
   const cronAge = 5000;
   return {
     haConnected: true,
@@ -950,7 +967,7 @@ export function appendActivity(
 ): void {
   store.activity.push({
     id: store.nextActivityId++,
-    createdAt: row.createdAt ?? fmtDb(new Date()),
+    createdAt: row.createdAt ?? fmtDbUtc(new Date()),
     guestSlug: row.guestSlug,
     entityId: row.entityId,
     success: row.success,
