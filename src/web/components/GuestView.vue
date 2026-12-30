@@ -1381,6 +1381,17 @@ function showOpenSuccessPause(entityId: string, kind: "confirmed" | "sent"): voi
 
 const REQUEST_POLL_MS = 3000;
 
+/** Request expiry as epoch ms. DB UTC text ("YYYY-MM-DD HH:MM:SS", naive =
+ *  UTC) and ISO strings (with Z/offset) both parse; null when absent or
+ *  unparseable. */
+function requestExpiryMs(value: string | null | undefined): number | null {
+  if (!value) return null;
+  const iso = value.includes("T") ? value : value.replace(" ", "T");
+  const d = new Date(/[zZ]$|[+-]\d{2}:?\d{2}$/.test(iso) ? iso : `${iso}Z`);
+  const ms = d.getTime();
+  return Number.isNaN(ms) ? null : ms;
+}
+
 async function pollPendingRequest(entityId: string): Promise<void> {
   const pending = pendingRequests.value[entityId];
   if (!pending) return;
@@ -1393,7 +1404,8 @@ async function pollPendingRequest(entityId: string): Promise<void> {
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
   } catch {
     // Transient failure: keep polling until the request deadline passes.
-    if (Date.now() < Date.parse(pending.expiresAt.replace(" ", "T") + (pending.expiresAt.includes("Z") ? "" : "Z"))) {
+    const expMs = requestExpiryMs(pending.expiresAt);
+    if (expMs !== null && Date.now() < expMs) {
       pendingPollTimers.value[entityId] = window.setTimeout(() => void pollPendingRequest(entityId), REQUEST_POLL_MS);
     } else {
       clearPendingRequest(entityId);
@@ -1409,9 +1421,31 @@ async function pollPendingRequest(entityId: string): Promise<void> {
     pendingPollTimers.value[entityId] = window.setTimeout(() => void pollPendingRequest(entityId), REQUEST_POLL_MS);
     return;
   }
+  const result = (body?.result ?? null) as { success?: boolean; verified?: boolean } | null;
+  // Approval is claimed on the server BEFORE the door actuation runs and
+  // its result is stored, so a poll in that window observes `executing`
+  // (derived guest-polling status) — or, from an older server, `approved`
+  // with `result: null`. Both mean "execution in flight", NEVER a finished
+  // request: keep the pending request (memory + localStorage), keep the
+  // knob pinned and keep polling. Only a stored result ends polling as
+  // success/failure. Boundary: this wait is bounded by the request
+  // expiry — the first poll at/after `expiresAt` that still carries no
+  // result ends terminally as expired instead of polling forever (a
+  // result stored by then is honoured whenever a poll observes it).
+  if (status === "executing" || (status === "approved" && result === null)) {
+    const expMs = requestExpiryMs(body?.expiresAt ?? pending.expiresAt);
+    if (expMs === null || Date.now() < expMs) {
+      pendingPollTimers.value[entityId] = window.setTimeout(() => void pollPendingRequest(entityId), REQUEST_POLL_MS);
+      return;
+    }
+    clearPendingRequest(entityId);
+    setEntityMessage(entityId, t("g.request.expired"), "error");
+    sliderState.value = { ...sliderState.value, [entityId]: "idle" };
+    slideP.value = { ...slideP.value, [entityId]: 0 };
+    return;
+  }
   clearPendingRequest(entityId);
   if (status === "approved") {
-    const result = body.result as { success?: boolean; verified?: boolean } | null;
     try {
       await fetchAccess(slug.value, deviceKey.value);
     } catch { /* counter refresh is best-effort */ }

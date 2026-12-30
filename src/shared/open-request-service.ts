@@ -165,6 +165,23 @@ export function openRequestResultView(req: OpenRequest): Record<string, unknown>
 }
 
 /**
+ * Wire status for the GUEST polling endpoint only (derived, never stored:
+ * the DB/admin/API views keep the raw `approved`). Approval is claimed
+ * (status `approved`) BEFORE the HA actuation runs and its result is
+ * stored, so a guest poll in that window would otherwise read
+ * approved-without-result and older clients treated it as a completed
+ * (failed) request. While execution is in flight the guest surface
+ * reports `executing` with `result: null`: an in-progress state, never a
+ * terminal one — only a stored result ends polling as success/failure.
+ * The current guest client also treats legacy `approved`+null as
+ * in-progress, so mixed-version behaviour is safe either way.
+ */
+export function openRequestPollingStatus(req: OpenRequest): string {
+  if (req.status === "approved" && openRequestResultView(req) === null) return "executing";
+  return req.status;
+}
+
+/**
  * Admin-console view of a request (solicitudes screen): the public fields
  * PLUS the request context an authorised admin may see — client IP, browser
  * /OS parsed from the stored User-Agent, and (only when the access has
@@ -532,11 +549,15 @@ export async function decideOpenRequestAudited(
   return result;
 }
 
-/** Polling-GET response shape (guest surface), reused by cancel (Phase 4B). */
+/** Polling-GET response shape (guest surface), reused by cancel (Phase 4B).
+ *  `status` is the derived guest-polling wire status (`executing` while an
+ *  approved request's actuation is still in flight — see
+ *  {@link openRequestPollingStatus}); every other surface keeps the raw
+ *  stored status. */
 function pollingShape(req: OpenRequest): Record<string, unknown> {
   return {
     id: req.id,
-    status: req.status,
+    status: openRequestPollingStatus(req),
     expiresAt: req.expiresAt,
     decidedAt: req.decidedAt,
     result: openRequestResultView(req),

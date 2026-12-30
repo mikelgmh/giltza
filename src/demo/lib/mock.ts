@@ -1093,7 +1093,13 @@ function openRequestsRouter(ctx: Ctx, seg: string[]): Response | null {
     if (token !== rec.token) return errRes("Invalid polling token", "request_token_invalid", 401);
     demoExpireStale(store);
     saveStore(store);
-    return jsonRes({ id: rec.id, status: rec.status, expiresAt: rec.expiresAt, decidedAt: rec.decidedAt, result: rec.result });
+    // Production parity (guest polling only): an approved record whose
+    // execution result is not stored yet is in flight — report the
+    // derived "executing" wire status with result null, never a terminal
+    // shape, so a delayed demo approval keeps the guest waiting. The
+    // stored/admin status stays "approved".
+    const pollStatus = rec.status === "approved" && rec.result === null ? "executing" : rec.status;
+    return jsonRes({ id: rec.id, status: pollStatus, expiresAt: rec.expiresAt, decidedAt: rec.decidedAt, result: rec.result });
   }
   if (seg.length === 3 && seg[2] === "approval-info" && m === "GET") {
     const bearer = /^Bearer\s+(.+)$/i.exec((ctx.headers.get("authorization") ?? "").trim())?.[1]?.trim() ?? "";
