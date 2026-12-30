@@ -873,5 +873,10 @@
   "req.statusDenied": "已拒绝",
   "req.statusExpired": "已过期",
   "req.statusPending": "待处理",
-  "a.approval.wantsToEnter": "{name} 想要进入"
+  "a.approval.wantsToEnter": "{name} 想要进入",
+  "notify.approval.title": "Giltza: 开门请求",
+  "notify.approval.message": "{door} · 请求 #{id}{device} · {who}",
+  "notify.approval.consoleHint": "在控制台批准：{url}（请求 #{id}）",
+  "notify.approval.approve": "批准",
+  "notify.approval.deny": "拒绝"
 }

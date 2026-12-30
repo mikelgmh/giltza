@@ -873,5 +873,10 @@
   "req.statusDenied": "Rejeitado",
   "req.statusExpired": "Expirado",
   "req.statusPending": "Pendente",
-  "a.approval.wantsToEnter": "{name} quer entrar"
+  "a.approval.wantsToEnter": "{name} quer entrar",
+  "notify.approval.title": "Giltza: pedido de abertura",
+  "notify.approval.message": "{door} · pedido #{id}{device} · {who}",
+  "notify.approval.consoleHint": "Aprovar na consola: {url} (pedido #{id})",
+  "notify.approval.approve": "Aprovar",
+  "notify.approval.deny": "Negar"
 }

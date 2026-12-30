@@ -873,5 +873,10 @@
   "req.statusDenied": "Refusée",
   "req.statusExpired": "Expirée",
   "req.statusPending": "En attente",
-  "a.approval.wantsToEnter": "{name} veut entrer"
+  "a.approval.wantsToEnter": "{name} veut entrer",
+  "notify.approval.title": "Giltza: demande d'ouverture",
+  "notify.approval.message": "{door} · demande #{id}{device} · {who}",
+  "notify.approval.consoleHint": "Approuver dans la console : {url} (demande #{id})",
+  "notify.approval.approve": "Approuver",
+  "notify.approval.deny": "Refuser"
 }

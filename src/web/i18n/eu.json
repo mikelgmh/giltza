@@ -873,5 +873,10 @@
   "req.statusDenied": "Ukatua",
   "req.statusExpired": "Iraungia",
   "req.statusPending": "Zain",
-  "a.approval.wantsToEnter": "{name} sartu nahi du"
+  "a.approval.wantsToEnter": "{name} sartu nahi du",
+  "notify.approval.title": "Giltza: irekiera-eskaera",
+  "notify.approval.message": "{door} · eskaera #{id}{device} · {who}",
+  "notify.approval.consoleHint": "Onartu kontsolan: {url} (eskaera #{id})",
+  "notify.approval.approve": "Onartu",
+  "notify.approval.deny": "Ukatu"
 }

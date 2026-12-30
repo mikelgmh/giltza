@@ -952,5 +952,10 @@
   "req.statusDenied": "Denied",
   "req.statusExpired": "Expired",
   "req.statusPending": "Pending",
-  "a.approval.wantsToEnter": "{name} wants to enter"
+  "a.approval.wantsToEnter": "{name} wants to enter",
+  "notify.approval.title": "Giltza: opening request",
+  "notify.approval.message": "{door} · request #{id}{device} · {who}",
+  "notify.approval.consoleHint": "Approve in the console: {url} (request #{id})",
+  "notify.approval.approve": "Approve",
+  "notify.approval.deny": "Deny"
 }

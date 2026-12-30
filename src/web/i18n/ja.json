@@ -873,5 +873,10 @@
   "req.statusDenied": "拒否済み",
   "req.statusExpired": "期限切れ",
   "req.statusPending": "保留中",
-  "a.approval.wantsToEnter": "{name} が入ろうとしています"
+  "a.approval.wantsToEnter": "{name} が入ろうとしています",
+  "notify.approval.title": "Giltza: 開門リクエスト",
+  "notify.approval.message": "{door} · リクエスト #{id}{device} · {who}",
+  "notify.approval.consoleHint": "コンソールで承認：{url}（リクエスト #{id}）",
+  "notify.approval.approve": "承認",
+  "notify.approval.deny": "拒否"
 }

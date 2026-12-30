@@ -9,6 +9,7 @@ import {
   isIosMobileAppNotifyTarget,
   type NotifyPayload,
 } from "./ha-client";
+import { notifyT, resolveNotifyLang } from "./notify-i18n";
 
 /**
  * B08: admin notifications via HA, reusing the EFFECTIVE credentials
@@ -140,6 +141,19 @@ export interface ApprovalNotifyInfo {
   slug: string;
   guestName?: string | null;
   entityId: string;
+  /**
+   * Door display name from the entities record (`name`, e.g. "Intercom":
+   * the HA friendly_name the owner confirmed at discovery, editable in
+   * the console). Shown in the notification in place of the raw
+   * `entityId`; falls back to `entityId` when empty/missing.
+   */
+  entityName?: string | null;
+  /**
+   * Language signal captured at request creation (the creating
+   * browser's `lang` cookie / Accept-Language; see notify-i18n.ts).
+   * Unsupported/missing resolves to the default locale ("en").
+   */
+  lang?: string | null;
   deviceLabel?: string | null;
   /** Per-access chosen "domain/service"; null = global config / default. */
   serviceOverride?: string | null;
@@ -203,6 +217,13 @@ export async function resolveDefaultNotifyTargetKey(): Promise<string> {
  * Other targets (e.g. persistent_notification) get title/message only —
  * they cannot render buttons, so no token-bearing URL is sent to them;
  * they rely on the console Opening requests screen instead.
+ *
+ * Text is localized via notifyT (web catalogs) in `info.lang` and the
+ * door is shown by its entities-record display name (`entityName`,
+ * falling back to `entityId`). Giltza POSTs this final title/message
+ * straight to the HA notify service — there is no HA-side automation
+ * template rendering it, so this builder is the only place the
+ * wording lives.
  */
 export function buildApprovalNotifyPayload(
   info: ApprovalNotifyInfo,
@@ -211,13 +232,20 @@ export function buildApprovalNotifyPayload(
   const who = info.guestName ? `${info.guestName} (${info.slug})` : info.slug;
   const device = info.deviceLabel ? ` · ${info.deviceLabel}` : "";
   const mobile = isMobileAppNotifyTarget(target);
-  let message = `${info.entityId} · solicitud #${info.requestId}${device} · ${who}`;
+  // Title/body/buttons are localized through the web catalogs
+  // (notify-i18n.ts) in the language captured at request creation;
+  // the door is named by its Giltza display name, never the raw
+  // entity_id when a name exists. Neither field adds IP/geo/secrets:
+  // the payload content is otherwise exactly as before.
+  const lang = resolveNotifyLang(info.lang);
+  const door = info.entityName?.trim() ? info.entityName.trim() : info.entityId;
+  let message = notifyT(lang, "notify.approval.message", { door, id: info.requestId, device, who });
   if (!mobile && info.consoleUrl) {
     const base = info.consoleUrl.replace(/\/+$/, "");
-    message += ` · Aprobar en la consola: ${base}/#seguridad (solicitud #${info.requestId})`;
+    message += ` · ${notifyT(lang, "notify.approval.consoleHint", { url: `${base}/#seguridad`, id: info.requestId })}`;
   }
   const payload: NotifyPayload = {
-    title: "Giltza: solicitud de apertura",
+    title: notifyT(lang, "notify.approval.title"),
     message,
   };
   if (mobile) {
@@ -239,13 +267,13 @@ export function buildApprovalNotifyPayload(
       payload.data.actions = [
         {
           action: buttonAction,
-          title: "Approve",
+          title: notifyT(lang, "notify.approval.approve"),
           uri: `${page}#token=${encodeURIComponent(token)}&intent=approve&device=${device}`,
           activationMode: "foreground",
         },
         {
           action: buttonAction,
-          title: "Deny",
+          title: notifyT(lang, "notify.approval.deny"),
           uri: `${page}#token=${encodeURIComponent(token)}&intent=deny&device=${device}`,
           activationMode: "foreground",
           destructive: true,

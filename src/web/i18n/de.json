@@ -873,5 +873,10 @@
   "req.statusDenied": "Abgelehnt",
   "req.statusExpired": "Abgelaufen",
   "req.statusPending": "Ausstehend",
-  "a.approval.wantsToEnter": "{name} möchte eintreten"
+  "a.approval.wantsToEnter": "{name} möchte eintreten",
+  "notify.approval.title": "Giltza: Öffnungsanfrage",
+  "notify.approval.message": "{door} · Anfrage #{id}{device} · {who}",
+  "notify.approval.consoleHint": "In der Konsole freigeben: {url} (Anfrage #{id})",
+  "notify.approval.approve": "Freigeben",
+  "notify.approval.deny": "Ablehnen"
 }
