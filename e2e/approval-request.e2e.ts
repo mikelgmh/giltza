@@ -114,6 +114,121 @@ test("request -> denied shows the denial message", async ({ page }) => {
   await expect(page.getByText(/administrator denied this request/)).toBeVisible({ timeout: 15_000 });
 });
 
+test("guest approval: executing / approved-without-result polls keep waiting (no failed message, pending retained), then the stored result opens", async ({ page }) => {
+  // Regression for the approval polling race: the server claims the
+  // approval before the HA actuation finishes, so a guest poll in that
+  // window sees `executing` (new wire status) or legacy
+  // `approved`+result:null. Neither may end polling as failed; only the
+  // stored result may.
+  let polls = 0;
+  let phase: "executing" | "approved-null" | "approved-result" = "executing";
+  const future = () => new Date(Date.now() + 300_000).toISOString();
+  await page.route("**/api/giltza/guests/*/access", async (route) => {
+    await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(accessPayload()) });
+  });
+  await page.route("**/api/giltza/open-requests", async (route) => {
+    if (route.request().method() !== "POST") {
+      await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ requests: [] }) });
+      return;
+    }
+    await route.fulfill({
+      status: 202,
+      contentType: "application/json",
+      body: JSON.stringify({ id: 7, status: "pending", pollingToken: "e2e-polling-token", expiresAt: future() }),
+    });
+  });
+  await page.route("**/api/giltza/open-requests/7", async (route) => {
+    polls++;
+    const body =
+      phase === "executing"
+        ? { id: 7, status: "executing", expiresAt: future(), decidedAt: null, result: null }
+        : phase === "approved-null"
+          ? { id: 7, status: "approved", expiresAt: future(), decidedAt: null, result: null }
+          : { id: 7, status: "approved", expiresAt: future(), decidedAt: null, result: { success: true, verified: true, verification: "verified", code: "ok_verified" } };
+    await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
+  });
+  await page.route("**/api/giltza/open", async (route) => {
+    await route.fulfill({ status: 409, contentType: "application/json", body: JSON.stringify({ error: "no", code: "approval_required" }) });
+  });
+
+  await page.goto(`/guest/${SLUG}`);
+  await expect(page.getByText("Front door")).toBeVisible();
+  await slideToRequest(page);
+  await expect(page.getByText(/Waiting for the administrator to approve/)).toBeVisible();
+
+  const pendingKey = `giltza.openRequest.${SLUG}.lock.front_door`;
+  const assertStillWaiting = async () => {
+    await expect(page.getByText("The request could not be completed.")).toHaveCount(0);
+    await expect(page.getByText(/Waiting for the administrator to approve/)).toBeVisible();
+    await expect(page.locator(".pending-hourglass")).toBeVisible();
+    const stored = await page.evaluate((k) => localStorage.getItem(k), pendingKey);
+    expect(stored).toBeTruthy();
+    expect(stored).toContain("e2e-polling-token");
+  };
+
+  // Poll(s) observed `executing` with no result yet: still waiting.
+  await expect.poll(() => polls).toBeGreaterThanOrEqual(1);
+  await page.waitForTimeout(300);
+  await assertStillWaiting();
+
+  // Legacy server shape `approved`+null must behave exactly the same.
+  const pollsBeforeLegacy = polls;
+  phase = "approved-null";
+  await expect.poll(() => polls).toBeGreaterThan(pollsBeforeLegacy);
+  await page.waitForTimeout(300);
+  await assertStillWaiting();
+
+  // Only the stored result ends polling — as the opened success.
+  phase = "approved-result";
+  await expect(page.getByText("Front door is open.")).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByText("The request could not be completed.")).toHaveCount(0);
+});
+
+test("guest approval: executing without result at expiresAt ends expired and clears the pending request", async ({ page }) => {
+  // Boundary of the in-progress wait: executing+null polls keep waiting
+  // only until expiresAt; the first poll at/after it with still no stored
+  // result is terminal (expired) instead of polling forever.
+  const past = () => new Date(Date.now() - 1_000).toISOString();
+  await page.route("**/api/giltza/guests/*/access", async (route) => {
+    await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(accessPayload()) });
+  });
+  await page.route("**/api/giltza/open-requests", async (route) => {
+    if (route.request().method() !== "POST") {
+      await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ requests: [] }) });
+      return;
+    }
+    await route.fulfill({
+      status: 202,
+      contentType: "application/json",
+      body: JSON.stringify({ id: 7, status: "pending", pollingToken: "e2e-polling-token", expiresAt: past() }),
+    });
+  });
+  await page.route("**/api/giltza/open-requests/7", async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({ id: 7, status: "executing", expiresAt: past(), decidedAt: null, result: null }),
+    });
+  });
+  await page.route("**/api/giltza/open", async (route) => {
+    await route.fulfill({ status: 409, contentType: "application/json", body: JSON.stringify({ error: "no", code: "approval_required" }) });
+  });
+
+  await page.goto(`/guest/${SLUG}`);
+  await expect(page.getByText("Front door")).toBeVisible();
+  await slideToRequest(page);
+
+  await expect(page.getByText(/This request expired without an answer/)).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByText("The request could not be completed.")).toHaveCount(0);
+  const stored = await page.evaluate(
+    (k) => localStorage.getItem(k),
+    `giltza.openRequest.${SLUG}.lock.front_door`,
+  );
+  expect(stored).toBeNull();
+  // Slider back to idle (arm button offered again).
+  await expect(page.getByRole("button", { name: /Request access/ })).toBeVisible();
+});
+
 test("access modal: multiple notification devices selectable, saved, and still selected on reopen", async ({ page }) => {
   const door = { id: 1, name: "Front door", entity_id: "lock.front_door", domain: "lock", service: "unlock", payload: null, state: "locked", guestCount: 0 };
   let storedGuest: Record<string, unknown> | null = null;
