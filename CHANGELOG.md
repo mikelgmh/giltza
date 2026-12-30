@@ -1,3 +1,11 @@
+## [2.40.2](https://github.com/mikelgmh/giltza/compare/v2.40.1...v2.40.2) (2026-12-30)
+
+
+### Bug Fixes
+
+* **guest:** bind passkey-linked state to enrolled credential ids ([66b789f](https://github.com/mikelgmh/giltza/commit/66b789fab5ec567ce64c8b5058902547eadbb2c9))
+* **guest:** expose enrolled passkey credential ids in access payload ([cad664c](https://github.com/mikelgmh/giltza/commit/cad664cc527ed39f557523e0ec9b3bd71c367b72))
+
 ## [2.40.1](https://github.com/mikelgmh/giltza/compare/v2.40.0...v2.40.1) (2026-12-29)
 
 

@@ -1,6 +1,6 @@
 {
   "name": "giltza",
-  "version": "2.40.1",
+  "version": "2.40.2",
   "license": "MIT",
   "module": "src/cron.ts",
   "type": "module",
