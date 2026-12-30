@@ -249,6 +249,113 @@ test("deciding a pending card puts the new resolution at the top of page 1 of th
   await expect(first).toContainText("Denied");
 });
 
+test("mobile 390/320: resolved rows stack full-width with visible field labels, no horizontal overflow, controls reachable", async ({ page }) => {
+  // Seed long unbreakable values on every third row: pre-fix (without the
+  // .resolved-table 700px CSS) the table-fixed colgroup squeezed each cell
+  // to ~19% (~64px at 390px) even though the rows were display:block.
+  await mockConsole(page, {
+    history: Array.from({ length: 23 }, (_, k) => {
+      const r = decidedRow(k);
+      return k % 3 === 0
+        ? {
+            ...r,
+            guestName: "Alejandro Konstantinopolitanosupercalifragilistico",
+            guestSlug: "un-slug-de-invitado-extremadamente-largo-sin-espacios",
+            entityName: "Puerta principal de acceso con un nombre extraordinariamente largo",
+            ip: "2001:0db8:85a3:0000:0000:8a2e:0370:7334",
+          }
+        : r;
+    }),
+  });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/", { waitUntil: "networkidle" });
+  await page.getByTestId("mobile-drawer-toggle").click();
+  await page.locator("#mobile-drawer").getByRole("button", { name: /Opening requests/ }).click();
+  await expect(page.getByRole("heading", { name: "Resolved", exact: true })).toBeVisible();
+  await expect(rows(page)).toHaveCount(10);
+
+  const firstRow = rows(page).first();
+  // Visible field labels on the mobile stack (status stays sr-only, its
+  // pill text is self-explanatory — same as the people table).
+  const labels = firstRow.locator(".cell-field-label");
+  const labelTexts = ["Guest", "Door", "IP", "Location", "Resolved"];
+  for (const [i, text] of labelTexts.entries()) {
+    await expect(labels.nth(i)).toHaveText(text);
+    const box = await labels.nth(i).boundingBox();
+    expect(box, `label ${text} visible`).not.toBeNull();
+    expect(box!.height).toBeGreaterThan(0);
+  }
+
+  for (const width of [390, 320]) {
+    if (width === 320) await page.setViewportSize({ width, height: 844 });
+    // No horizontal page overflow at either width (scrollWidth measured
+    // equal to clientWidth in-browser; +1 tolerance only on the 320 leg).
+    const layout = await page.evaluate(() => {
+      const de = document.documentElement;
+      const row = document.querySelector(".resolved-table .resolved-row")!;
+      const cells = [...row.querySelectorAll("td")];
+      const rects = cells.map((td) => td.getBoundingClientRect());
+      return {
+        scrollWidth: de.scrollWidth,
+        clientWidth: de.clientWidth,
+        rowDisplay: getComputedStyle(row).display,
+        colgroupDisplay: getComputedStyle(document.querySelector(".resolved-table colgroup")!).display,
+        guestWidth: rects[0]!.width,
+        resolvedTop: rects[4]!.top,
+        statusTop: rects[5]!.top,
+        statusLeft: rects[5]!.left,
+        resolvedRight: rects[4]!.right,
+      };
+    });
+    expect(layout.scrollWidth, `${width}px no horizontal overflow`).toBeLessThanOrEqual(width === 390 ? layout.clientWidth : layout.clientWidth + 1);
+    expect(layout.rowDisplay).toBe("flex");
+    expect(layout.colgroupDisplay).toBe("none");
+    // Guest cell spans (almost) the full row width — pre-fix it was ~64px.
+    expect(layout.guestWidth).toBeGreaterThan(layout.clientWidth * 0.6);
+    // Resolved timestamp + status pill share the last flex row (people-table pairing).
+    expect(Math.abs(layout.resolvedTop - layout.statusTop)).toBeLessThanOrEqual(2);
+    expect(layout.statusLeft).toBeGreaterThanOrEqual(layout.resolvedRight - 1);
+
+    // Pagination + selects stay inside the viewport with >=40px touch targets.
+    const nextBox = await nextBtn(page).boundingBox();
+    expect(nextBox, "Next button box").not.toBeNull();
+    expect(nextBox!.x + nextBox!.width).toBeLessThanOrEqual(width + 1);
+    expect(nextBox!.height).toBeGreaterThanOrEqual(40);
+    expect(nextBox!.width).toBeGreaterThanOrEqual(40);
+    const rowsPerPageBox = await page.getByLabel("Rows per page").boundingBox();
+    expect(rowsPerPageBox, "rows-per-page trigger box").not.toBeNull();
+    expect(rowsPerPageBox!.height).toBeGreaterThanOrEqual(40);
+    expect(rowsPerPageBox!.x + rowsPerPageBox!.width).toBeLessThanOrEqual(width + 1);
+    const statusBox = await page.getByLabel("Request status").boundingBox();
+    expect(statusBox, "status filter trigger box").not.toBeNull();
+    expect(statusBox!.height).toBeGreaterThanOrEqual(40);
+    expect(statusBox!.x + statusBox!.width).toBeLessThanOrEqual(width + 1);
+  }
+
+  // Stacked rows still page: Next works at mobile width.
+  await nextBtn(page).click();
+  await expect(page.getByText("Page 2 of 3")).toBeVisible();
+  await expect(rows(page).first()).toHaveAttribute("data-request-id", "90");
+});
+
+test("desktop guard: resolved table keeps real table layout and hidden mobile labels above 700px", async ({ page }) => {
+  await openResolved(page);
+  const layout = await page.evaluate(() => {
+    const row = document.querySelector(".resolved-table .resolved-row")!;
+    const label = row.querySelector(".cell-field-label")!;
+    return {
+      rowDisplay: getComputedStyle(row).display,
+      cellDisplay: getComputedStyle(row.querySelector("td")!).display,
+      labelDisplay: getComputedStyle(label).display,
+      colgroupDisplay: getComputedStyle(document.querySelector(".resolved-table colgroup")!).display,
+    };
+  });
+  expect(layout.rowDisplay).toBe("table-row");
+  expect(layout.cellDisplay).toBe("table-cell");
+  expect(layout.labelDisplay).toBe("none");
+  expect(layout.colgroupDisplay).toBe("table-column-group");
+});
+
 test("empty state: zero resolved requests still renders the table shell with its empty row and disabled paging", async ({ page }) => {
   await mockConsole(page, { history: [] });
   await page.goto("/", { waitUntil: "networkidle" });
