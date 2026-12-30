@@ -38,6 +38,7 @@
   "c.pub.mismatch": "URL publikoak beste bertsio batekin erantzuten du ({version} {expected} beharrean): inplementazio edo proxy zaharkitua egon daiteke. Loturak etxetik kanpo huts egin dezakete.",
   "c.pub.unreachable": "Ezin da URL publikora iritsi nabigatzaile honetatik: gonbidatu-loturak etxetik kanpo ez dute funtzionatuko. Egiaztatu alderantzizko proxya eta https ziurtagiria.",
   "c.pub.notConfigured": "URL publiko gabe: gonbidatu-loturak etxean bakarrik funtzionatuko dute. Konfiguratu https URL bat kanpoan partekatzeko.",
+  "c.pub.savedNotVerified": "Gordeta, egiaztatu gabe: hau http edo tokiko helbide bat da — gonbidatu-loturak baliteke etxetik kanpo ez funtzionatzea.",
   "c.pub.retry": "Saiatu berriro",
   "c.pub.checking": "Sarbide publikoa egiaztatzen…",
   "c.pub.doc": "Nola jarri publikoki",

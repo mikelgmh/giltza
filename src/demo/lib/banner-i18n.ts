@@ -18,6 +18,8 @@ export interface DemoBannerCopy {
   creds: string;
   ana: string;
   nadia: string;
+  openConsole: string;
+  openAsGuest: string;
   reset: string;
   skip: string;
 }
@@ -32,6 +34,8 @@ export const DEMO_BANNER_COPY: Record<DemoBannerLang, DemoBannerCopy> = {
     creds: "Usuario demo: demo-admin · Contraseña demo: DemoAdmin1!",
     ana: "Puerta invitada: Ana DEMO",
     nadia: "Puerta invitada: Nadia DEMO",
+    openConsole: "Abrir la consola de administración",
+    openAsGuest: "Abrir una puerta como invitado",
     reset: "Restablecer datos demo",
     skip: "Saltar al contenido principal",
   },
@@ -42,6 +46,8 @@ export const DEMO_BANNER_COPY: Record<DemoBannerLang, DemoBannerCopy> = {
     creds: "Demo user: demo-admin · Demo password: DemoAdmin1!",
     ana: "Guest pass: Ana DEMO",
     nadia: "Guest pass: Nadia DEMO",
+    openConsole: "Open the admin console",
+    openAsGuest: "Open a door as a guest",
     reset: "Reset demo data",
     skip: "Skip to main content",
   },
@@ -52,6 +58,8 @@ export const DEMO_BANNER_COPY: Record<DemoBannerLang, DemoBannerCopy> = {
     creds: "Utilizador demo: demo-admin · Palavra-passe demo: DemoAdmin1!",
     ana: "Acesso de convidada: Ana DEMO",
     nadia: "Acesso de convidada: Nadia DEMO",
+    openConsole: "Abrir o painel de administração",
+    openAsGuest: "Abrir uma porta como convidado",
     reset: "Repor dados demo",
     skip: "Ir para o conteúdo principal",
   },
@@ -62,6 +70,8 @@ export const DEMO_BANNER_COPY: Record<DemoBannerLang, DemoBannerCopy> = {
     creds: "Utente demo: demo-admin · Password demo: DemoAdmin1!",
     ana: "Accesso ospite: Ana DEMO",
     nadia: "Accesso ospite: Nadia DEMO",
+    openConsole: "Apri la console di amministrazione",
+    openAsGuest: "Apri una porta come ospite",
     reset: "Reimposta dati demo",
     skip: "Vai al contenuto principale",
   },
@@ -72,6 +82,8 @@ export const DEMO_BANNER_COPY: Record<DemoBannerLang, DemoBannerCopy> = {
     creds: "Utilisateur démo : demo-admin · Mot de passe démo : DemoAdmin1!",
     ana: "Accès invité : Ana DEMO",
     nadia: "Accès invité : Nadia DEMO",
+    openConsole: "Ouvrir la console d'administration",
+    openAsGuest: "Ouvrir une porte en tant qu'invité",
     reset: "Réinitialiser les données démo",
     skip: "Aller au contenu principal",
   },
@@ -82,6 +94,8 @@ export const DEMO_BANNER_COPY: Record<DemoBannerLang, DemoBannerCopy> = {
     creds: "Demo-Benutzername: demo-admin · Demo-Passwort: DemoAdmin1!",
     ana: "Gastzugang: Ana DEMO",
     nadia: "Gastzugang: Nadia DEMO",
+    openConsole: "Admin-Konsole öffnen",
+    openAsGuest: "Eine Tür als Gast öffnen",
     reset: "Demo-Daten zurücksetzen",
     skip: "Zum Hauptinhalt springen",
   },
@@ -92,6 +106,8 @@ export const DEMO_BANNER_COPY: Record<DemoBannerLang, DemoBannerCopy> = {
     creds: "Erabiltzaile demo: demo-admin · Pasahitz demo: DemoAdmin1!",
     ana: "Gonbidatu-sarera: Ana DEMO",
     nadia: "Gonbidatu-sarera: Nadia DEMO",
+    openConsole: "Administrazio-kontsola ireki",
+    openAsGuest: "Ate bat gonbidatu gisa ireki",
     reset: "Berrezarri demo datuak",
     skip: "Joan eduki nagusira",
   },
@@ -102,6 +118,8 @@ export const DEMO_BANNER_COPY: Record<DemoBannerLang, DemoBannerCopy> = {
     creds: "演示用户：demo-admin · 演示密码：DemoAdmin1!",
     ana: "访客通行证：Ana DEMO",
     nadia: "访客通行证：Nadia DEMO",
+    openConsole: "打开管理员控制台",
+    openAsGuest: "以访客身份打开一扇门",
     reset: "重置演示数据",
     skip: "跳到主要内容",
   },
@@ -112,6 +130,8 @@ export const DEMO_BANNER_COPY: Record<DemoBannerLang, DemoBannerCopy> = {
     creds: "デモユーザー：demo-admin · デモパスワード：DemoAdmin1!",
     ana: "ゲストパス：Ana DEMO",
     nadia: "ゲストパス：Nadia DEMO",
+    openConsole: "管理コンソールを開く",
+    openAsGuest: "ゲストとしてドアを開く",
     reset: "デモデータをリセット",
     skip: "メインコンテンツへスキップ",
   },
@@ -158,6 +178,8 @@ const TEXT_BY_ID: Array<[string, keyof DemoBannerCopy]> = [
   ["giltza-demo-creds", "creds"],
   ["giltza-demo-ana", "ana"],
   ["giltza-demo-nadia", "nadia"],
+  ["giltza-demo-console", "openConsole"],
+  ["giltza-demo-guest", "openAsGuest"],
   ["giltza-demo-reset", "reset"],
 ];
 

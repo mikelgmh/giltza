@@ -38,6 +38,7 @@
   "c.pub.mismatch": "公共 URL 的响应版本不同（{version} 而非 {expected}）：可能有过时的部署或代理。链接在家庭外可能失效。",
   "c.pub.unreachable": "无法从此浏览器访问公共 URL：访客链接在家庭外将无法使用。请检查反向代理和 https 证书。",
   "c.pub.notConfigured": "没有公共 URL：访客链接仅可在家中工作。配置 https URL 以在外部共享。",
+  "c.pub.savedNotVerified": "已保存，未验证：这是 http 或本地地址——访客链接在家庭外可能无法使用。",
   "c.pub.retry": "重试",
   "c.pub.checking": "正在检查公共访问…",
   "c.pub.doc": "如何公开暴露",

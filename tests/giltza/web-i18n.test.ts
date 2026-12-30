@@ -99,6 +99,26 @@ describe("web i18n parity (es/en)", () => {
     }
   });
 
+  it("carries the public-reachability banner keys in ALL nine locales", () => {
+    const pubKeys = [
+      "c.pub.ok",
+      "c.pub.mismatch",
+      "c.pub.unreachable",
+      "c.pub.notConfigured",
+      "c.pub.savedNotVerified",
+      "c.pub.retry",
+      "c.pub.checking",
+      "c.pub.doc",
+    ];
+    for (const lang of ["es", "en", "pt", "it", "fr", "de", "eu", "zh", "ja"]) {
+      const dict = JSON.parse(readFileSync(path.join(dir, `${lang}.json`), "utf-8")) as Record<string, string>;
+      for (const key of pubKeys) {
+        expect(dict[key], `${lang}: ${key}`).toBeString();
+        expect(dict[key]!.length, `${lang}: ${key}`).toBeGreaterThan(0);
+      }
+    }
+  });
+
   it("brands the visible app as giltza (no Casa Granero leftovers)", () => {
     expect(es["c.brand.home"]).toContain("Giltza");
     expect(en["c.brand.home"]).toContain("Giltza");

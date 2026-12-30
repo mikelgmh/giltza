@@ -37,6 +37,7 @@ import {
   statusPayload,
 } from "./store";
 import { demoOpenapiSpec } from "./openapi";
+import { isPublicWebUrl } from "../../web/lib/public-health";
 
 const MOCK_HEADER = "x-giltza-demo-mock";
 const PASS_HOSTS = new Set(["basemaps.cartocdn.com", "demotiles.maplibre.org"]);
@@ -2002,6 +2003,29 @@ export function installDemoMock(): void {
       }
     }
     const ctx: Ctx = { store, method, query: url.searchParams, body, bodyOk, headers, slug: "" };
+    // Public-health gate: the pathname router would answer the health
+    // payload for ANY origin, giving every saved public URL a false ok
+    // in the demo. Only same-origin probes get the mock payload (normal
+    // demo health checks). Cross-origin https-public probes pass through
+    // to the real network (unreachable in a sandbox; a real Giltza
+    // server would answer honestly). All other cross-origin probes
+    // (http/local/private) are simulated unreachable — the real
+    // interpreter maps a non-200 response to the unreachable state.
+    if (
+      kind === "giltza" &&
+      method === "GET" &&
+      seg.length === 1 &&
+      seg[0] === "health" &&
+      url.origin !== window.location.origin
+    ) {
+      if (isPublicWebUrl(url.href)) return original(input as RequestInfo, init);
+      console.warn("[giltza-demo] health probe to a non-public address simulated unreachable:", urlStr);
+      return jsonRes(
+        { error: "Blocked by the Giltza demo mock (health probe to a non-public address)", code: "demo_health_unreachable" },
+        502,
+        { "Access-Control-Allow-Origin": "*" },
+      );
+    }
     try {
       let res: Response | null = null;
       if (kind === "giltza") res = giltzaRouter(ctx, seg.map((s) => decodeURIComponent(s)));

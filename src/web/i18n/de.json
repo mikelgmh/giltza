@@ -38,6 +38,7 @@
   "c.pub.mismatch": "Die öffentliche URL antwortet mit einer anderen Version ({version} statt {expected}): Es könnte eine veraltete Bereitstellung oder ein Proxy sein. Links könnten außerhalb des Hauses fehlschlagen.",
   "c.pub.unreachable": "Die öffentliche URL ist aus diesem Browser nicht erreichbar: Gast-Links funktionieren außerhalb des Hauses nicht. Prüfe Reverse-Proxy und https-Zertifikat.",
   "c.pub.notConfigured": "Keine öffentliche URL: Gast-Links funktionieren nur zu Hause. Konfiguriere eine https-URL, um sie extern zu teilen.",
+  "c.pub.savedNotVerified": "Gespeichert, nicht verifiziert: Das ist eine http- oder lokale Adresse — Gast-Links funktionieren außerhalb des Hauses möglicherweise nicht.",
   "c.pub.retry": "Erneut versuchen",
   "c.pub.checking": "Öffentlichen Zugang prüfen…",
   "c.pub.doc": "Wie man ihn öffentlich zugänglich macht",

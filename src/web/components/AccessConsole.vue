@@ -6,7 +6,7 @@ import Icon from "./Icon.vue";
 import SetupWizard from "./SetupWizard.vue";
 import type { SetupValues } from "@/shared/setup";
 import { apiUrl, guestUrl } from "../lib/api";
-import { checkPublicHealth, PUBLIC_HEALTH_DOC_URL, type PublicHealthState } from "../lib/public-health";
+import { checkPublicHealth, isPublicWebUrl, PUBLIC_HEALTH_DOC_URL, type PublicHealthDisplayState, type PublicHealthState } from "../lib/public-health";
 import { useI18n, LANGUAGE_OPTIONS, type Lang } from "../lib/i18n";
 import { formatExpiryLabel } from "../lib/expiry-label";
 import { codedError, errorText } from "../lib/errors";
@@ -1204,28 +1204,59 @@ const pubState = ref<PublicHealthState>("unknown");
 const pubVersion = ref<string | null>(null);
 const pubDocUrl = PUBLIC_HEALTH_DOC_URL;
 
+/** Saved public URL (Settings values win over the status snapshot). */
+function savedExternalUrlValue(): string {
+  return (setupStatus.value?.values.externalUrl ?? status.value?.externalUrl ?? "").trim();
+}
+
+/**
+ * Banner state actually shown, in precedence order:
+ * 1. no saved URL → not-configured;
+ * 2. saved URL not public-classified (http/local/private) → saved-not-verified
+ *    once the probe settles, whatever it answered — the address may respond
+ *    on this LAN, but guest links may not work away from home;
+ * 3. public-classified + probe ok → ok (reachable wording);
+ * 4. public-classified + probe unreachable → unreachable.
+ * Checking/unknown pass through unchanged.
+ */
+const pubDisplayState = computed<PublicHealthDisplayState>(() => {
+  const s = pubState.value;
+  if (
+    (s === "ok" || s === "version-mismatch" || s === "unreachable") &&
+    savedExternalUrlValue() &&
+    !isPublicWebUrl(savedExternalUrlValue())
+  ) {
+    return "saved-not-verified";
+  }
+  return s;
+});
+
 const pubClass = computed(() =>
-  pubState.value === "ok"
+  pubDisplayState.value === "ok"
     ? "pub-ok"
-    : pubState.value === "checking" || pubState.value === "not-configured"
+    : pubDisplayState.value === "checking" || pubDisplayState.value === "not-configured"
       ? "pub-idle"
       : "pub-warn",
 );
 
 const pubIcon = computed(() =>
-  pubState.value === "ok"
+  pubDisplayState.value === "ok"
     ? "shield-check"
-    : pubState.value === "not-configured"
-      ? "link-2"
-      : pubState.value === "checking"
-        ? "activity"
-        : "x",
+    : pubDisplayState.value === "saved-not-verified"
+      ? "shield-off"
+      : pubDisplayState.value === "not-configured"
+        ? "link-2"
+        : pubDisplayState.value === "checking"
+          ? "activity"
+          : "x",
 );
 
 const pubText = computed(() => {
-  switch (pubState.value) {
+  switch (pubDisplayState.value) {
     case "ok":
       return t("c.pub.ok");
+    case "saved-not-verified":
+      return t("c.pub.savedNotVerified");
     case "version-mismatch":
       return t("c.pub.mismatch", {
         version: pubVersion.value ?? "—",
@@ -1301,8 +1332,13 @@ const cpOpen = ref(false);
 const cpShow = ref(false);
 const oidcConfigOpen = ref(false);
 
-/** Saved public URL present? Drives the guest-links status pill/hint. */
-const connIsPublic = computed(() => !!(setupStatus.value?.values.externalUrl ?? "").trim());
+/** Saved public URL present *and* public-classified? Drives the guest-links pill/hint.
+ * A saved http/local URL falls back to the neutral home-only pill so it
+ * never claims guest links work away from home. */
+const connIsPublic = computed(() => {
+  const ext = (setupStatus.value?.values.externalUrl ?? "").trim();
+  return !!ext && isPublicWebUrl(ext);
+});
 const haHintKey = computed(() =>
   setupStatus.value?.values.managedByAddon ? "c.set.ha.hintAddon" : "c.set.ha.hintLocal",
 );
@@ -4294,12 +4330,12 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
         </template>
 
         <template v-if="view === 'accesos'">
-          <div v-if="pubState !== 'unknown'" :class="pubClass" class="login-note pub-banner" role="status">
+          <div v-if="pubDisplayState !== 'unknown'" :class="pubClass" class="login-note pub-banner" role="status">
             <Icon :name="pubIcon" :size="14" />
             <span class="pub-text">{{ pubText }}</span>
             <span class="pub-actions">
               <a
-                v-if="pubState !== 'ok' && pubState !== 'checking'"
+                v-if="pubDisplayState !== 'ok' && pubDisplayState !== 'checking'"
                 class="pub-doc font-medium underline underline-offset-4 hover:text-foreground"
                 :href="pubDocUrl"
                 target="_blank"
@@ -5281,12 +5317,12 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
             </TabsList>
 
             <TabsContent value="conexion" class="grid gap-4">
-              <div v-if="pubState !== 'unknown'" :class="pubClass" class="login-note pub-banner" role="status">
+              <div v-if="pubDisplayState !== 'unknown'" :class="pubClass" class="login-note pub-banner" role="status">
                 <Icon :name="pubIcon" :size="14" />
                 <span class="pub-text">{{ pubText }}</span>
                 <span class="pub-actions">
                   <a
-                    v-if="pubState !== 'ok' && pubState !== 'checking'"
+                    v-if="pubDisplayState !== 'ok' && pubDisplayState !== 'checking'"
                     class="pub-doc font-medium underline underline-offset-4 hover:text-foreground"
                     :href="pubDocUrl"
                     target="_blank"
