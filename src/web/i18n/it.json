@@ -873,5 +873,13 @@
   "req.statusDenied": "Rifiutata",
   "req.statusExpired": "Scaduta",
   "req.statusPending": "In attesa",
+  "req.colGuest": "Ospite",
+  "req.colDoor": "Porta",
+  "req.colResolvedAt": "Risolta",
+  "req.colStatus": "Stato",
+  "req.historyEmpty": "Nessuna richiesta risolta.",
+  "req.showing": "Mostrati {shown} di {total} richieste risolte",
+  "req.filterAll": "Tutte",
+  "req.filterStatus": "Stato della richiesta",
   "a.approval.wantsToEnter": "{name} vuole entrare"
 }

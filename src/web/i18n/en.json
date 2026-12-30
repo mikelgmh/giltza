@@ -952,5 +952,13 @@
   "req.statusDenied": "Denied",
   "req.statusExpired": "Expired",
   "req.statusPending": "Pending",
+  "req.colGuest": "Guest",
+  "req.colDoor": "Door",
+  "req.colResolvedAt": "Resolved",
+  "req.colStatus": "Status",
+  "req.historyEmpty": "No resolved requests yet.",
+  "req.showing": "Showing {shown} of {total} resolved requests",
+  "req.filterAll": "All",
+  "req.filterStatus": "Request status",
   "a.approval.wantsToEnter": "{name} wants to enter"
 }

@@ -873,5 +873,13 @@
   "req.statusDenied": "Ukatua",
   "req.statusExpired": "Iraungia",
   "req.statusPending": "Zain",
+  "req.colGuest": "Pertsona",
+  "req.colDoor": "Atea",
+  "req.colResolvedAt": "Ebazpen-data",
+  "req.colStatus": "Egoera",
+  "req.historyEmpty": "Ez dago oraindik ebatzitako eskaerarik.",
+  "req.showing": "{total} ebatzitako eskaeretatik {shown} erakusten",
+  "req.filterAll": "Guztiak",
+  "req.filterStatus": "Eskaeraren egoera",
   "a.approval.wantsToEnter": "{name} sartu nahi du"
 }

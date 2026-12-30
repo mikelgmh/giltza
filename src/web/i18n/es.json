@@ -952,5 +952,13 @@
   "req.statusDenied": "Rechazada",
   "req.statusExpired": "Caducada",
   "req.statusPending": "Pendiente",
+  "req.colGuest": "Persona",
+  "req.colDoor": "Puerta",
+  "req.colResolvedAt": "Resuelta",
+  "req.colStatus": "Estado",
+  "req.historyEmpty": "Todavía no hay solicitudes resueltas.",
+  "req.showing": "Mostrando {shown} de {total} solicitudes resueltas",
+  "req.filterAll": "Todas",
+  "req.filterStatus": "Estado de la solicitud",
   "a.approval.wantsToEnter": "{name} quiere entrar"
 }

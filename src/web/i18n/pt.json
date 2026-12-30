@@ -873,5 +873,13 @@
   "req.statusDenied": "Rejeitado",
   "req.statusExpired": "Expirado",
   "req.statusPending": "Pendente",
+  "req.colGuest": "Pessoa",
+  "req.colDoor": "Porta",
+  "req.colResolvedAt": "Resolvido",
+  "req.colStatus": "Estado",
+  "req.historyEmpty": "Ainda não há pedidos resolvidos.",
+  "req.showing": "A mostrar {shown} de {total} pedidos resolvidos",
+  "req.filterAll": "Todos",
+  "req.filterStatus": "Estado do pedido",
   "a.approval.wantsToEnter": "{name} quer entrar"
 }

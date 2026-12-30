@@ -873,5 +873,13 @@
   "req.statusDenied": "拒否済み",
   "req.statusExpired": "期限切れ",
   "req.statusPending": "保留中",
+  "req.colGuest": "ゲスト",
+  "req.colDoor": "ドア",
+  "req.colResolvedAt": "解決日時",
+  "req.colStatus": "状態",
+  "req.historyEmpty": "まだ解決済みのリクエストはありません。",
+  "req.showing": "{total}件の解決済みリクエストのうち{shown}件を表示",
+  "req.filterAll": "すべて",
+  "req.filterStatus": "リクエストの状態",
   "a.approval.wantsToEnter": "{name} が入ろうとしています"
 }

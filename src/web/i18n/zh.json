@@ -873,5 +873,13 @@
   "req.statusDenied": "已拒绝",
   "req.statusExpired": "已过期",
   "req.statusPending": "待处理",
+  "req.colGuest": "访客",
+  "req.colDoor": "门",
+  "req.colResolvedAt": "处理时间",
+  "req.colStatus": "状态",
+  "req.historyEmpty": "还没有已处理的请求。",
+  "req.showing": "显示 {total} 个已处理请求中的 {shown} 个",
+  "req.filterAll": "全部",
+  "req.filterStatus": "请求状态",
   "a.approval.wantsToEnter": "{name} 想要进入"
 }

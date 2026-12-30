@@ -873,5 +873,13 @@
   "req.statusDenied": "Abgelehnt",
   "req.statusExpired": "Abgelaufen",
   "req.statusPending": "Ausstehend",
+  "req.colGuest": "Gast",
+  "req.colDoor": "Tür",
+  "req.colResolvedAt": "Gelöst",
+  "req.colStatus": "Status",
+  "req.historyEmpty": "Noch keine gelösten Anfragen.",
+  "req.showing": "{shown} von {total} gelösten Anfragen angezeigt",
+  "req.filterAll": "Alle",
+  "req.filterStatus": "Anfragestatus",
   "a.approval.wantsToEnter": "{name} möchte eintreten"
 }

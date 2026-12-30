@@ -873,5 +873,13 @@
   "req.statusDenied": "Refusée",
   "req.statusExpired": "Expirée",
   "req.statusPending": "En attente",
+  "req.colGuest": "Invité",
+  "req.colDoor": "Porte",
+  "req.colResolvedAt": "Résolue",
+  "req.colStatus": "Statut",
+  "req.historyEmpty": "Aucune demande résolue pour le moment.",
+  "req.showing": "Affichage de {shown} sur {total} demandes résolues",
+  "req.filterAll": "Toutes",
+  "req.filterStatus": "Statut de la demande",
   "a.approval.wantsToEnter": "{name} veut entrer"
 }
