@@ -102,6 +102,8 @@ export {
   expireOpenRequest,
   expireStaleOpenRequests,
   listPendingOpenRequests,
+  listOpenRequestsByStatus,
+  countOpenRequestsByStatus,
   listRecentDecidedOpenRequests,
   claimOpenRequestApproval,
   denyOpenRequest,
@@ -120,6 +122,7 @@ export {
   isOpenRequestExpired,
   type OpenRequest,
   type OpenRequestStatus,
+  type OpenRequestListStatus,
   type OpenRequestDecidedBy,
   type CreateOpenRequestParams,
 } from "./open-requests";

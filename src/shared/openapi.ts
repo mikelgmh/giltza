@@ -36,6 +36,7 @@ export const openapiSpec = {
     { name: "Guests", description: "Guest passes (personas/accesos)" },
     { name: "Devices", description: "Linked doors/devices with live Home Assistant state" },
     { name: "Activity", description: "Access log" },
+    { name: "Open Requests", description: "Guest opening requests awaiting administrator approval (read-only here)" },
     { name: "Status", description: "Health and counters" },
   ],
   security: [{ bearerAuth: [] }],
@@ -268,6 +269,33 @@ export const openapiSpec = {
         },
       },
     },
+    "/open-requests": {
+      get: {
+        tags: ["Open Requests"],
+        summary: "List open requests (read-only)",
+        description:
+          "Guest opening requests created by approval-mode passes, oldest pending first (the console queue shape). Read-only: approving/denying stays in the admin console or the per-device approval link — this endpoint never decides or opens anything. Read-scope tokens get the sanitised view (guest/door names, requested-at, countdown, status; no guest slug, IP, user-agent or geo). Write-scope tokens additionally get `ip`, `browser`/`os`/`userAgent`, and geo coordinates ONLY when that request's access has geofencing enabled.",
+        operationId: "listOpenRequests",
+        parameters: [
+          { name: "status", in: "query", schema: { type: "string", enum: ["pending", "approved", "denied", "expired", "all"], default: "pending" } },
+          { name: "limit", in: "query", schema: { type: "integer", minimum: 1, maximum: 100, default: 50 } },
+          { name: "offset", in: "query", schema: { type: "integer", minimum: 0, default: 0 } },
+        ],
+        responses: {
+          "200": {
+            description: "Open requests (bare array, redaction depends on token scope)",
+            headers: HEADERS,
+            content: {
+              "application/json": {
+                schema: { type: "array", items: { $ref: "#/components/schemas/OpenRequest" } },
+              },
+            },
+          },
+          "400": errorResponse("Invalid status filter (`invalid_body`)"),
+          "401": errorResponse("Missing, invalid or revoked token"),
+        },
+      },
+    },
     "/status": {
       get: {
         tags: ["Status"],
@@ -466,6 +494,36 @@ export const openapiSpec = {
           deviceLabel: { type: ["string", "null"] },
           ip: { type: ["string", "null"] },
           label: { type: "string", description: "Localized summary: result · door · person [· error] [· device]" },
+        },
+      },
+      OpenRequest: {
+        type: "object",
+        description:
+          "Read-scope projection: guest/door names, requested-at, countdown (`expiresInSeconds`) and status only — no `guestSlug`, `ip`, `userAgent` or geo fields. Write-scope additionally returns `guestSlug`, `ip`, `browser`, `os`, `userAgent`; geo fields (`geoLat`/`geoLng`/`geoAccuracy`/`distanceM`) are present only when the request's access has geofencing enabled.",
+        properties: {
+          id: { type: "integer" },
+          status: { type: "string", enum: ["pending", "approved", "denied", "expired"] },
+          guestName: { type: ["string", "null"] },
+          guestSlug: { type: "string", description: "Write scope only (read scope: omitted — the slug is a bearer credential)" },
+          entityId: { type: "string", description: "Home Assistant entity_id" },
+          entityName: { type: ["string", "null"] },
+          deviceLabel: { type: ["string", "null"] },
+          createdAt: { type: "string", description: "Requested-at, DB datetime `YYYY-MM-DD HH:MM:SS`" },
+          expiresAt: { type: "string", description: "Decision deadline (5 minutes after creation)" },
+          expiresInSeconds: { type: ["integer", "null"], description: "Seconds until expiry (0 once passed)" },
+          decidedAt: { type: ["string", "null"] },
+          decidedBy: { type: ["string", "null"], enum: ["console", "approval_link", null] },
+          decidedVia: { type: ["string", "null"] },
+          result: { type: "object", description: "Stored open result (approved requests only; null otherwise)", additionalProperties: true },
+          ip: { type: ["string", "null"], description: "Write scope only" },
+          userAgent: { type: ["string", "null"], description: "Raw User-Agent of the requesting browser; write scope only" },
+          browser: { type: ["string", "null"], description: "Parsed from userAgent; write scope only" },
+          os: { type: ["string", "null"], description: "Parsed from userAgent; write scope only" },
+          hasGeo: { type: "boolean", description: "Write scope only: whether the access has geofencing enabled" },
+          geoLat: { type: ["number", "null"], description: "Write scope + geofenced access only" },
+          geoLng: { type: ["number", "null"], description: "Write scope + geofenced access only" },
+          geoAccuracy: { type: ["number", "null"], description: "Write scope + geofenced access only" },
+          distanceM: { type: ["integer", "null"], description: "Metres from the request fix to the access geofence centre; write scope + geofenced access only" },
         },
       },
       Status: {

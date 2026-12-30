@@ -12,9 +12,12 @@ import {
   isOpenRequestExpired,
   verifyApprovalToken,
   listApprovalTokens,
+  listOpenRequestsByStatus,
+  countOpenRequestsByStatus,
   parseDbUtc,
   type OpenRequest,
   type OpenRequestDecidedBy,
+  type OpenRequestListStatus,
 } from "@/db";
 import { getAdminUserId, isFromHa } from "./admin-auth";
 import { haversineM } from "./geo";
@@ -200,6 +203,98 @@ export function toOpenRequestAdminView(
         ? Math.round(haversineM({ lat: centerLat, lng: centerLng }, { lat: lat as number, lng: lng as number }))
         : null,
   };
+}
+
+function expiresInSeconds(req: OpenRequest, now: Date = new Date()): number | null {
+  const exp = parseDbUtc(req.expiresAt);
+  return exp ? Math.max(0, Math.floor((exp.getTime() - now.getTime()) / 1000)) : null;
+}
+
+/**
+ * Phase 1C read-scope view (v1/MCP): the sanitised public shape — guest and
+ * door names, requested-at, countdown and status. NO guest slug (it is a
+ * bearer credential, stripped for read tokens everywhere else too), NO IP,
+ * NO user-agent, NO geo of any kind.
+ */
+export function toOpenRequestReadView(
+  req: OpenRequest,
+  ctx: { guestName?: string | null; entityName?: string | null } = {},
+): Record<string, unknown> {
+  return {
+    id: req.id,
+    status: req.status,
+    guestName: ctx.guestName ?? null,
+    entityId: req.entityId,
+    entityName: ctx.entityName ?? null,
+    deviceLabel: req.deviceLabel,
+    createdAt: req.createdAt,
+    expiresAt: req.expiresAt,
+    expiresInSeconds: expiresInSeconds(req),
+    decidedAt: req.decidedAt,
+    decidedBy: req.decidedBy,
+    decidedVia: req.decidedVia,
+    result: openRequestResultView(req),
+  };
+}
+
+/**
+ * Phase 1C write-scope view (v1/MCP): the console admin view (IP, parsed
+ * browser/OS, geo ONLY when the access has geofencing enabled — gating
+ * inherited from `toOpenRequestAdminView`) plus the raw user-agent string
+ * and the countdown. This is a read-only listing: nothing here approves,
+ * denies or opens anything (that stays console/approval-link only).
+ */
+export function toOpenRequestWriteView(
+  req: OpenRequest,
+  ctx: {
+    guestName?: string | null;
+    entityName?: string | null;
+    hasGeo?: boolean;
+    geoLat?: number | null;
+    geoLng?: number | null;
+  } = {},
+): Record<string, unknown> {
+  return {
+    ...toOpenRequestAdminView(req, ctx),
+    userAgent: req.userAgent,
+    expiresInSeconds: expiresInSeconds(req),
+  };
+}
+
+/**
+ * Paginated open-request listing behind GET /api/v1/open-requests and MCP
+ * `list_open_requests`. Read scope gets the sanitised view; write scope the
+ * admin-gated view. Read-only by design (Phase 1C): no decision paths.
+ */
+export async function listOpenRequestsForApi(opts: {
+  status: OpenRequestListStatus;
+  limit: number;
+  offset: number;
+  scope: "read" | "write";
+}): Promise<{ rows: Record<string, unknown>[]; total: number }> {
+  const [requests, total, entities] = await Promise.all([
+    listOpenRequestsByStatus(opts.status, opts.limit, opts.offset),
+    countOpenRequestsByStatus(opts.status),
+    getAllEntities().catch(() => []),
+  ]);
+  const entityNameById = new Map(entities.map((e) => [e.entity_id, e.name] as const));
+  const guestCache = new Map<string, Awaited<ReturnType<typeof getGuestBySlug>>>();
+  const rows: Record<string, unknown>[] = [];
+  for (const req of requests) {
+    if (!guestCache.has(req.guestSlug)) {
+      guestCache.set(req.guestSlug, await getGuestBySlug(req.guestSlug).catch(() => null));
+    }
+    const guest = guestCache.get(req.guestSlug) ?? null;
+    const ctx = {
+      guestName: guest?.name ?? null,
+      entityName: entityNameById.get(req.entityId) ?? null,
+      hasGeo: Boolean(guest?.hasGeo),
+      geoLat: guest?.geoLat ?? null,
+      geoLng: guest?.geoLng ?? null,
+    };
+    rows.push(opts.scope === "write" ? toOpenRequestWriteView(req, ctx) : toOpenRequestReadView(req, ctx));
+  }
+  return { rows, total };
 }
 
 export function toOpenRequestPublic(req: OpenRequest): Record<string, unknown> {

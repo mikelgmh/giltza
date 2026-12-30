@@ -20,6 +20,7 @@ import {
   type CoreResult,
 } from "@/shared/guest-api";
 import { getClientIp } from "@/shared/giltza";
+import { listOpenRequestsForApi } from "@/shared/open-request-service";
 import { buildStatus } from "@/shared/status-api";
 
 /**
@@ -146,6 +147,27 @@ function registerTools(server: McpServer, scope: ApiTokenScope, actor: AuditActo
 
   server.registerTool("get_status", { description: "Instance status: Home Assistant connectivity/version, app version, public URL and guest/device/activity counters." }, async () =>
     textResult(await buildStatus()),
+  );
+
+  server.registerTool(
+    "list_open_requests",
+    {
+      description: "List guest opening requests (read-only; approving/denying stays console-only). Default status=pending. Read tokens get the sanitised view (guest/door names, requested-at, countdown, status — no slug, IP, user-agent or geo); write tokens additionally get IP + user-agent and geo only when the access has geofencing enabled.",
+      inputSchema: {
+        status: z.enum(["pending", "approved", "denied", "expired", "all"]).optional().describe("Defaults to pending"),
+        limit: z.number().int().min(1).max(100).optional(),
+        offset: z.number().int().min(0).optional(),
+      },
+    },
+    async ({ status, limit, offset }) => {
+      const { rows, total } = await listOpenRequestsForApi({
+        status: status ?? "pending",
+        limit: limit ?? 50,
+        offset: offset ?? 0,
+        scope: scope === "write" ? "write" : "read",
+      });
+      return textResult({ requests: rows, total });
+    },
   );
 
   if (scope !== "write") return;

@@ -300,6 +300,44 @@ export async function listPendingOpenRequests(now: Date = new Date()): Promise<O
   return rows.map(rowToOpenRequest);
 }
 
+export type OpenRequestListStatus = OpenRequestStatus | "all";
+
+/**
+ * Phase 1C: paginated listing by status behind GET /api/v1/open-requests and
+ * the MCP `list_open_requests` tool. `pending` lazily expires stale rows
+ * first (like the console list) and keeps the console's oldest-first order
+ * (the queue an admin works through); decided/all read newest first.
+ * Limit/offset are clamped by the caller-facing service, and re-clamped
+ * here as a backstop.
+ */
+export async function listOpenRequestsByStatus(
+  status: OpenRequestListStatus,
+  limit: number,
+  offset: number = 0,
+): Promise<OpenRequest[]> {
+  if (status === "pending") await expireStaleOpenRequests();
+  const db = await getDb();
+  const safeLimit = Math.max(1, Math.min(100, Math.floor(limit) || 50));
+  const safeOffset = Math.max(0, Math.floor(offset) || 0);
+  let q = db.select().from(openRequestsTable);
+  if (status !== "all") q = q.where(eq(openRequestsTable.status, status));
+  const rows =
+    status === "pending"
+      ? await q.orderBy(asc(openRequestsTable.id)).limit(safeLimit).offset(safeOffset)
+      : await q.orderBy(desc(openRequestsTable.id)).limit(safeLimit).offset(safeOffset);
+  return rows.map(rowToOpenRequest);
+}
+
+/** Total rows for `listOpenRequestsByStatus` (same lazy expiry for pending). */
+export async function countOpenRequestsByStatus(status: OpenRequestListStatus): Promise<number> {
+  if (status === "pending") await expireStaleOpenRequests();
+  const db = await getDb();
+  let q = db.select({ total: sql<number>`count(*)` }).from(openRequestsTable);
+  if (status !== "all") q = q.where(eq(openRequestsTable.status, status));
+  const rows = await q;
+  return Number(rows[0]?.total ?? 0);
+}
+
 /** Recent decided requests (approved/denied/expired) for the console
  *  solicitudes history, newest first. Bounded: the console only shows the
  *  latest resolved ones, never the full audit trail (that lives in the
