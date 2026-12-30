@@ -38,6 +38,7 @@
   "c.pub.mismatch": "L'URL publique répond avec une autre version ({version} au lieu de {expected}) : il peut y avoir un déploiement ou un proxy obsolète. Les liens peuvent échouer hors de la maison.",
   "c.pub.unreachable": "Impossible d'atteindre l'URL publique depuis ce navigateur : les liens invité ne fonctionneront pas hors de la maison. Vérifie le proxy inverse et le certificat https.",
   "c.pub.notConfigured": "Aucune URL publique : les liens invité ne fonctionneront qu'à la maison. Configure une URL https pour les partager à l'extérieur.",
+  "c.pub.savedNotVerified": "Enregistré, non vérifié : il s'agit d'une adresse http ou locale — les liens invité peuvent ne pas fonctionner hors de la maison.",
   "c.pub.retry": "Réessayer",
   "c.pub.checking": "Vérification de l'accès public…",
   "c.pub.doc": "Comment l'exposer publiquement",

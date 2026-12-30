@@ -111,6 +111,7 @@
   "c.pub.mismatch": "The public URL answers with another version ({version} vs {expected}): there may be a stale deploy or proxy. Links may fail away from home.",
   "c.pub.unreachable": "The public URL cannot be reached from this browser: guest links will not work away from home. Check the reverse proxy and the https certificate.",
   "c.pub.notConfigured": "No public URL: guest links will only work at home. Set an https URL to share them outside.",
+  "c.pub.savedNotVerified": "Saved, not verified: this is an http or local address — guest links may not work away from home.",
   "c.pub.retry": "Retry",
   "c.pub.checking": "Checking public access…",
   "c.pub.doc": "How to expose it publicly",

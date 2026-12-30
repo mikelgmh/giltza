@@ -111,6 +111,7 @@
   "c.pub.mismatch": "La URL pública responde con otra versión ({version} frente a {expected}): puede haber un despliegue o proxy desactualizado. Los enlaces podrían fallar fuera de casa.",
   "c.pub.unreachable": "No se puede alcanzar la URL pública desde este navegador: los enlaces de invitado no funcionarán fuera de casa. Revisa el proxy inverso y el certificado https.",
   "c.pub.notConfigured": "Sin URL pública: los enlaces de invitado solo funcionarán en casa. Configura una URL https para compartirlos fuera.",
+  "c.pub.savedNotVerified": "Guardado, sin verificar: es una dirección http o local — los enlaces de invitado pueden no funcionar fuera de casa.",
   "c.pub.retry": "Reintentar",
   "c.pub.checking": "Comprobando acceso público…",
   "c.pub.doc": "Cómo exponerlo públicamente",

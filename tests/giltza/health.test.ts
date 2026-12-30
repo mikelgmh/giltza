@@ -134,6 +134,48 @@ describe("public-health client logic (pure)", () => {
     expect(interpretHealthPayload("<html>").state).toBe("unreachable");
   });
 
+  it("isPublicWebUrl classifies only genuine public https addresses as public", async () => {
+    const { isPublicWebUrl } = await import("@/web/lib/public-health");
+    // Genuinely public: https DNS name with a dot, and routable public IPs.
+    expect(isPublicWebUrl("https://puertas.example.com")).toBe(true);
+    expect(isPublicWebUrl("https://puertas.example.com:8099/path")).toBe(true);
+    expect(isPublicWebUrl("https://93.184.216.34")).toBe(true);
+    expect(isPublicWebUrl("https://[2606:4700:4700::1111]")).toBe(true);
+    // http is never public-classified, whatever the host.
+    expect(isPublicWebUrl("http://puertas.example.com")).toBe(false);
+    expect(isPublicWebUrl("http://93.184.216.34")).toBe(false);
+    // .local / localhost, incl. trailing-dot forms.
+    expect(isPublicWebUrl("https://giltza.local")).toBe(false);
+    expect(isPublicWebUrl("https://giltza.local.")).toBe(false);
+    expect(isPublicWebUrl("https://localhost")).toBe(false);
+    expect(isPublicWebUrl("https://localhost:8099")).toBe(false);
+    expect(isPublicWebUrl("https://sub.localhost")).toBe(false);
+    // Private / loopback / link-local / shared / documentation IPv4.
+    expect(isPublicWebUrl("https://192.168.1.10:8099")).toBe(false);
+    expect(isPublicWebUrl("https://10.0.0.5")).toBe(false);
+    expect(isPublicWebUrl("https://172.16.0.5")).toBe(false);
+    expect(isPublicWebUrl("https://172.31.255.255")).toBe(false);
+    expect(isPublicWebUrl("https://172.32.0.5")).toBe(true);
+    expect(isPublicWebUrl("https://127.0.0.1")).toBe(false);
+    expect(isPublicWebUrl("https://127.5.0.1")).toBe(false);
+    expect(isPublicWebUrl("https://169.254.1.1")).toBe(false);
+    expect(isPublicWebUrl("https://0.0.0.0")).toBe(false);
+    expect(isPublicWebUrl("https://100.64.1.1")).toBe(false);
+    expect(isPublicWebUrl("https://198.51.100.10")).toBe(false);
+    // Private / loopback / link-local IPv6 (and IPv4-mapped private).
+    expect(isPublicWebUrl("https://[::1]")).toBe(false);
+    expect(isPublicWebUrl("https://[fe80::1]")).toBe(false);
+    expect(isPublicWebUrl("https://[fd00::1]")).toBe(false);
+    expect(isPublicWebUrl("https://[::ffff:192.168.1.1]")).toBe(false);
+    // Bare single-label hosts and garbage are never public.
+    expect(isPublicWebUrl("https://giltza")).toBe(false);
+    expect(isPublicWebUrl("https://giltza:8099")).toBe(false);
+    expect(isPublicWebUrl("not a url")).toBe(false);
+    expect(isPublicWebUrl("")).toBe(false);
+    expect(isPublicWebUrl("   ")).toBe(false);
+    expect(isPublicWebUrl("ftp://example.com")).toBe(false);
+  });
+
   it("checkPublicHealth short-circuits without a URL", async () => {
     const { checkPublicHealth } = await import("@/web/lib/public-health");
     const fetchFn = mock(async () => new Response("{}", { status: 200 }));
