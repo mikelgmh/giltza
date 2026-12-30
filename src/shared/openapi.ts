@@ -29,7 +29,7 @@ export const openapiSpec = {
     title: "Giltza API",
     version: APP_VERSION,
     description:
-      "Programmatic access to Giltza guest passes: list and create passes, activate/revoke them, regenerate links, and inspect devices, activity and status. Authenticate with an API token (`Authorization: Bearer gz_…`) created in the admin console under **API**. Tokens have scope `read` (queries) or `write` (queries + create/toggle/regenerate).",
+      "Programmatic access to Giltza guest passes: list and create passes, update/activate/revoke/delete them, regenerate links, manage doors, and inspect devices, activity and status. Authenticate with an API token (`Authorization: Bearer gz_…`) created in the admin console under **API**. Token scopes are distinct capabilities: `read` (queries), `write` (queries + pass/door mutations — but never request approvals) and `approve` (open-request listing + approve/deny only).",
   },
   servers: [{ url: "/api/v1", description: "This Giltza instance" }],
   tags: [
@@ -540,6 +540,82 @@ export const openapiSpec = {
         },
       },
     },
+    "/open-requests/{id}/approve": {
+      parameters: [
+        { name: "id", in: "path", required: true, schema: { type: "integer" }, description: "Open request id (from GET /open-requests)" },
+      ],
+      post: {
+        tags: ["Open Requests"],
+        summary: "Approve an open request (approve scope)",
+        description:
+          "Executes the stored door opening exactly once (same rules as a console approval; re-approving an approved request replays the stored result without re-actuating). Requires the dedicated `approve` token scope — a generic `write` token deliberately cannot do this — plus `confirm: true` in the body. Audited as `open_request.approve` with decidedBy `api_token`, decidedVia `token:<id>`.",
+        operationId: "approveOpenRequest",
+        requestBody: {
+          required: true,
+          content: {
+            "application/json": {
+              schema: {
+                type: "object",
+                required: ["confirm"],
+                properties: { confirm: { const: true, description: "Must be exactly true to approve" } },
+                example: { confirm: true },
+              },
+            },
+          },
+        },
+        responses: {
+          "200": {
+            description: "Approved (with stored execution result)",
+            content: {
+              "application/json": { schema: { $ref: "#/components/schemas/OpenRequest" } },
+            },
+          },
+          "400": errorResponse("Missing/invalid `confirm` (`confirm_required`) or invalid id (`invalid_body`)"),
+          "401": errorResponse("Missing, invalid or revoked token"),
+          "403": errorResponse("Token scope is not `approve` (`forbidden_scope`)"),
+          "404": errorResponse("Open request not found (`request_not_found`)"),
+          "409": errorResponse("Request expired (`request_expired`) or already decided the other way (`request_not_pending`)"),
+        },
+      },
+    },
+    "/open-requests/{id}/deny": {
+      parameters: [
+        { name: "id", in: "path", required: true, schema: { type: "integer" }, description: "Open request id (from GET /open-requests)" },
+      ],
+      post: {
+        tags: ["Open Requests"],
+        summary: "Deny an open request (approve scope)",
+        description:
+          "Denies a pending request without actuating the door. Requires the dedicated `approve` token scope plus `confirm: true` in the body. Audited as `open_request.deny` with decidedBy `api_token`, decidedVia `token:<id>`.",
+        operationId: "denyOpenRequest",
+        requestBody: {
+          required: true,
+          content: {
+            "application/json": {
+              schema: {
+                type: "object",
+                required: ["confirm"],
+                properties: { confirm: { const: true, description: "Must be exactly true to deny" } },
+                example: { confirm: true },
+              },
+            },
+          },
+        },
+        responses: {
+          "200": {
+            description: "Denied (or already denied — idempotent)",
+            content: {
+              "application/json": { schema: { $ref: "#/components/schemas/OpenRequest" } },
+            },
+          },
+          "400": errorResponse("Missing/invalid `confirm` (`confirm_required`) or invalid id (`invalid_body`)"),
+          "401": errorResponse("Missing, invalid or revoked token"),
+          "403": errorResponse("Token scope is not `approve` (`forbidden_scope`)"),
+          "404": errorResponse("Open request not found (`request_not_found`)"),
+          "409": errorResponse("Request expired (`request_expired`) or already approved (`request_not_pending`)"),
+        },
+      },
+    },
     "/status": {
       get: {
         tags: ["Status"],
@@ -564,7 +640,7 @@ export const openapiSpec = {
         type: "http",
         scheme: "bearer",
         description:
-          "API token created under API in the admin console. Format: `gz_` followed by 43 base64url characters. Tokens expire (90 days by default when minted in the console). `write` scope is required for POST/PATCH; `read` tokens get `403 forbidden_scope` and read-projected guest payloads (no slug, no exact geofence coordinates). Changing the administrator password invalidates previously minted tokens.",
+          "API token created under API in the admin console. Format: `gz_` followed by 43 base64url characters. Tokens expire (90 days by default when minted in the console). Scopes are capabilities, not a hierarchy: `write` is required for POST/PATCH mutations (but deliberately cannot approve open requests); `approve` can only list open requests (write-level view) and approve/deny a single request; `read` gets read-projected guest payloads (no slug, no exact geofence coordinates). Insufficient scope returns `403 forbidden_scope`. Changing the administrator password invalidates previously minted tokens.",
       },
     },
     parameters: {
@@ -796,7 +872,7 @@ export const openapiSpec = {
           expiresAt: { type: "string", description: "Decision deadline (5 minutes after creation)" },
           expiresInSeconds: { type: ["integer", "null"], description: "Seconds until expiry (0 once passed)" },
           decidedAt: { type: ["string", "null"] },
-          decidedBy: { type: ["string", "null"], enum: ["console", "approval_link", null] },
+          decidedBy: { type: ["string", "null"], enum: ["console", "approval_link", "api_token", null], description: "`api_token` = decided via the approve-scope endpoints/tools (see decidedVia `token:<id>`)" },
           decidedVia: { type: ["string", "null"] },
           result: { type: "object", description: "Stored open result (approved requests only; null otherwise)", additionalProperties: true },
           ip: { type: ["string", "null"], description: "Write scope only" },

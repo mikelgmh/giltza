@@ -1,16 +1,17 @@
 import type { APIRoute } from "astro";
-import { authenticateApiToken } from "@/shared/api-auth";
+import { authenticateApiTokenForScopes } from "@/shared/api-auth";
 import { ACTIVITY_TOTAL_HEADER } from "@/shared/activity-api";
 import { json } from "@/shared/giltza";
 import { listOpenRequestsForApi } from "@/shared/open-request-service";
 import type { OpenRequestListStatus } from "@/db";
 
 /**
- * Read-only open-request listing (Phase 1C). Any valid token may read:
- * read scope gets the sanitised public view (no slug/IP/user-agent/geo);
- * write scope additionally gets IP + user-agent and geo ONLY when the
- * access has geofencing enabled. There is deliberately NO approve/deny/
- * open path on this surface. Bare-array JSON + `X-Total-Count`, like
+ * Read-only open-request listing (Phase 1C; Phase 3 adds the `approve`
+ * scope). Every scope may list: `read` gets the sanitised public view (no
+ * slug/IP/user-agent/geo); `write` and `approve` get the write-level view
+ * (IP + user-agent, geo ONLY when the access has geofencing enabled).
+ * Deciding is NOT here — approve/deny live at /{id}/approve|deny under the
+ * dedicated `approve` scope. Bare-array JSON + `X-Total-Count`, like
  * `/api/v1/activity`. Defaults: `status=pending` (the console queue shape).
  */
 const STATUSES: OpenRequestListStatus[] = ["pending", "approved", "denied", "expired", "all"];
@@ -22,7 +23,7 @@ function parseCount(raw: string | null, fallback: number, min: number, max: numb
 }
 
 export const GET: APIRoute = async ({ request, clientAddress }) => {
-  const auth = await authenticateApiToken(request, "read", clientAddress);
+  const auth = await authenticateApiTokenForScopes(request, ["read", "write", "approve"], clientAddress);
   if (!auth.ok) return auth.response;
 
   const url = new URL(request.url);
@@ -37,7 +38,7 @@ export const GET: APIRoute = async ({ request, clientAddress }) => {
     status: statusParam as OpenRequestListStatus,
     limit,
     offset,
-    scope: auth.scope === "write" ? "write" : "read",
+    scope: auth.scope === "read" ? "read" : "write",
   });
   const res = json(rows);
   res.headers.set(ACTIVITY_TOTAL_HEADER, String(total));

@@ -15,6 +15,8 @@ import {
   listOpenRequestsByStatus,
   countOpenRequestsByStatus,
   parseDbUtc,
+  recordAdminAudit,
+  type AuditActor,
   type OpenRequest,
   type OpenRequestDecidedBy,
   type OpenRequestListStatus,
@@ -41,6 +43,11 @@ import { json } from "./giltza";
  *    calls these endpoints anymore (the approval page POSTs the token
  *    directly), and a broad write token must not silently double as a
  *    door-opening credential.
+ * 3. Phase 3 `api_token`: the dedicated `approve` API-token scope ONLY
+ *    (POST /api/v1/open-requests/{id}/approve|deny and MCP
+ *    approve_open_request/deny_open_request) -> `api_token` +
+ *    `token:<id>`. Read/write tokens still cannot decide — the scope
+ *    check lives in api-auth, never here.
  * Wrong/expired/used approval tokens always get the same generic 403
  * (`approval_link_invalid`) with no guest/entity details.
  */
@@ -462,4 +469,48 @@ export async function decideOpenRequest(
       },
     };
   });
+}
+
+/**
+ * Phase 3 audited decision for the `approve` API-token scope: delegates to
+ * `decideOpenRequest` with `decidedBy="api_token"` / `decidedVia="token:<id>"`
+ * (token id only, never the token) and writes exactly one
+ * `open_request.approve` / `open_request.deny` audit row per successful
+ * TRANSITION. Idempotent replays (already decided) and rejections (404,
+ * expired, conflict) write none. Execution stays exactly-once inside
+ * `decideOpenRequest` — this wrapper only observes before/after status.
+ */
+export async function decideOpenRequestAudited(
+  id: number,
+  decision: "approve" | "deny",
+  actor: AuditActor,
+): Promise<DecideResult> {
+  const decidedVia = `token:${actor.id}`;
+  const before = await getOpenRequestById(id).catch(() => null);
+  const result = await decideOpenRequest(id, decision, "api_token", decidedVia);
+  if (result.status === 200 && before?.status === "pending") {
+    const after = await getOpenRequestById(id).catch(() => null);
+    if (after && (after.status === "approved" || after.status === "denied")) {
+      try {
+        await recordAdminAudit({
+          actor,
+          action: decision === "approve" ? "open_request.approve" : "open_request.deny",
+          entityKind: "open_request",
+          entityRef: String(id),
+          details: {
+            requestId: id,
+            status: after.status,
+            guestSlug: after.guestSlug,
+            entityId: after.entityId,
+          },
+        });
+      } catch (e) {
+        console.error(
+          `[audit] failed to record open_request.${decision} for ${id}:`,
+          e instanceof Error ? e.message : String(e),
+        );
+      }
+    }
+  }
+  return result;
 }

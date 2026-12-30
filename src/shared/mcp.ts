@@ -4,7 +4,7 @@ import { z } from "zod";
 import { getGuestBySlug } from "@/db";
 import { APP_VERSION } from "@/env";
 import type { ApiTokenScope } from "@/db/api-tokens";
-import { authenticateApiToken } from "@/shared/api-auth";
+import { authenticateApiTokenForScopes } from "@/shared/api-auth";
 import { ACTIVITY_TOTAL_HEADER, activityResponse } from "@/shared/activity-api";
 import { createDeviceFromBody, discoverDevices, listDevicesWithState, renameDeviceFromBody } from "@/shared/device-api";
 import {
@@ -24,18 +24,22 @@ import {
   type CoreResult,
 } from "@/shared/guest-api";
 import { getClientIp } from "@/shared/giltza";
-import { listOpenRequestsForApi } from "@/shared/open-request-service";
+import { decideOpenRequestAudited, listOpenRequestsForApi } from "@/shared/open-request-service";
 import { buildStatus } from "@/shared/status-api";
 
 /**
  * MCP (Model Context Protocol) server over stateless Streamable HTTP,
- * mounted at `/api/mcp`. Same Bearer API tokens and scopes as `/api/v1`:
- * read tools work for any valid token; write tools are only registered
- * for `write` tokens (a read token's `tools/list` does not even see them).
- * All operations delegate to the shared cores behind the REST surfaces.
+ * mounted at `/api/mcp`. Same Bearer API tokens and scopes as `/api/v1`
+ * (Phase 3 capabilities): read/write tokens see the read tools (write adds
+ * mutations), `approve` tokens see only the open-request tools — tool
+ * visibility follows the token scope in `tools/list`. All operations
+ * delegate to the shared cores behind the REST surfaces.
  */
 
 const WRITE_TOOLS = new Set(["create_guest", "update_guest", "delete_guest", "set_guest_active", "regenerate_guest_link", "set_custom_link", "create_device", "rename_device", "unlink_guest_devices", "revoke_guest_passkey", "reset_guest_uses"]);
+
+/** Phase 3: decision tools exist only for the dedicated `approve` scope. */
+const APPROVE_TOOLS = new Set(["approve_open_request", "deny_open_request"]);
 
 const textResult = (value: unknown) => ({
   content: [{ type: "text" as const, text: typeof value === "string" ? value : JSON.stringify(value) }],
@@ -94,75 +98,83 @@ const guestScheduleSchema = z
   );
 
 function registerTools(server: McpServer, scope: ApiTokenScope, actor: AuditActor): void {
+  // Phase 3 capabilities (not a hierarchy): approve tokens see ONLY the
+  // open-request tools; read/write see the read tools; write sees mutations.
+  const canRead = scope !== "approve";
+  const canWrite = scope === "write";
+  const canApprove = scope === "approve";
   // T16: read-scope tokens receive the read projection (no guest slug, no
   // exact geofence coordinates); write tokens keep the full payload.
   const guestView = scope === "write" ? "full" : "read";
-  server.registerTool("list_guests", { description: "List every guest pass with derived validity, expiry, active flag and granted doors." }, async () =>
-    textResult(await listGuestsWithMeta(guestView)),
-  );
 
-  server.registerTool(
-    "get_guest",
-    { description: "Get one guest pass by slug, with validity and granted doors.", inputSchema: { slug: slugSchema } },
-    async ({ slug }) => {
-      const guest = await guestWithMeta(await getGuestBySlug(slug), guestView);
-      return guest ? textResult(guest) : errorResult("Guest not found", "guest_not_found");
-    },
-  );
+  if (canRead) {
+    server.registerTool("list_guests", { description: "List every guest pass with derived validity, expiry, active flag and granted doors." }, async () =>
+      textResult(await listGuestsWithMeta(guestView)),
+    );
 
-  server.registerTool("list_devices", { description: "List linked doors/devices with their live Home Assistant state and guest count." }, async () =>
-    textResult(await listDevicesWithState()),
-  );
-
-  server.registerTool(
-    "list_discoverable_devices",
-    { description: "List Home Assistant candidates not yet linked as doors (same filtering as the console discover, with total/domainCounts). Link one with create_device." },
-    async () => textResult(await discoverDevices()),
-  );
-
-  server.registerTool(
-    "get_activity",
-    {
-      description: "Query the access log (newest first). Optional filters: guest slug, success, entity_id, from/to dates, limit/offset pagination, lang (es|en) for labels.",
-      inputSchema: {
-        guest: z.string().optional().describe("Exact guest slug"),
-        success: z.boolean().optional(),
-        entity: z.string().optional().describe("Exact Home Assistant entity_id"),
-        from: z.string().optional().describe("Inclusive lower bound: YYYY-MM-DD or datetime"),
-        to: z.string().optional().describe("Inclusive upper bound: date-only means whole day"),
-        limit: z.number().int().min(1).max(100).optional(),
-        offset: z.number().int().min(0).optional(),
-        lang: z.enum(["es", "en"]).optional(),
+    server.registerTool(
+      "get_guest",
+      { description: "Get one guest pass by slug, with validity and granted doors.", inputSchema: { slug: slugSchema } },
+      async ({ slug }) => {
+        const guest = await guestWithMeta(await getGuestBySlug(slug), guestView);
+        return guest ? textResult(guest) : errorResult("Guest not found", "guest_not_found");
       },
-    },
-    async ({ guest, success, entity, from, to, limit, offset, lang }) => {
-      const qs = new URLSearchParams();
-      if (guest) qs.set("guest", guest);
-      if (success !== undefined) qs.set("success", String(success));
-      if (entity) qs.set("entity", entity);
-      if (from) qs.set("from", from);
-      if (to) qs.set("to", to);
-      if (limit !== undefined) qs.set("limit", String(limit));
-      if (offset !== undefined) qs.set("offset", String(offset));
-      if (lang) qs.set("lang", lang);
-      const res = await activityResponse(`http://localhost/api/v1/activity?${qs.toString()}`, { omitGuestSlug: scope !== "write" });
-      if (!res.ok) {
-        const body = (await res.json().catch(() => ({}))) as { error?: string; code?: string };
-        return errorResult(body.error ?? "Invalid activity query", body.code ?? "invalid_body");
-      }
-      const rows = await res.json();
-      return textResult({ rows, total: Number(res.headers.get(ACTIVITY_TOTAL_HEADER) ?? rows.length) });
-    },
-  );
+    );
 
-  server.registerTool("get_status", { description: "Instance status: Home Assistant connectivity/version, app version, public URL and guest/device/activity counters." }, async () =>
-    textResult(await buildStatus()),
-  );
+    server.registerTool("list_devices", { description: "List linked doors/devices with their live Home Assistant state and guest count." }, async () =>
+      textResult(await listDevicesWithState()),
+    );
+
+    server.registerTool(
+      "list_discoverable_devices",
+      { description: "List Home Assistant candidates not yet linked as doors (same filtering as the console discover, with total/domainCounts). Link one with create_device." },
+      async () => textResult(await discoverDevices()),
+    );
+
+    server.registerTool(
+      "get_activity",
+      {
+        description: "Query the access log (newest first). Optional filters: guest slug, success, entity_id, from/to dates, limit/offset pagination, lang (es|en) for labels.",
+        inputSchema: {
+          guest: z.string().optional().describe("Exact guest slug"),
+          success: z.boolean().optional(),
+          entity: z.string().optional().describe("Exact Home Assistant entity_id"),
+          from: z.string().optional().describe("Inclusive lower bound: YYYY-MM-DD or datetime"),
+          to: z.string().optional().describe("Inclusive upper bound: date-only means whole day"),
+          limit: z.number().int().min(1).max(100).optional(),
+          offset: z.number().int().min(0).optional(),
+          lang: z.enum(["es", "en"]).optional(),
+        },
+      },
+      async ({ guest, success, entity, from, to, limit, offset, lang }) => {
+        const qs = new URLSearchParams();
+        if (guest) qs.set("guest", guest);
+        if (success !== undefined) qs.set("success", String(success));
+        if (entity) qs.set("entity", entity);
+        if (from) qs.set("from", from);
+        if (to) qs.set("to", to);
+        if (limit !== undefined) qs.set("limit", String(limit));
+        if (offset !== undefined) qs.set("offset", String(offset));
+        if (lang) qs.set("lang", lang);
+        const res = await activityResponse(`http://localhost/api/v1/activity?${qs.toString()}`, { omitGuestSlug: scope !== "write" });
+        if (!res.ok) {
+          const body = (await res.json().catch(() => ({}))) as { error?: string; code?: string };
+          return errorResult(body.error ?? "Invalid activity query", body.code ?? "invalid_body");
+        }
+        const rows = await res.json();
+        return textResult({ rows, total: Number(res.headers.get(ACTIVITY_TOTAL_HEADER) ?? rows.length) });
+      },
+    );
+
+    server.registerTool("get_status", { description: "Instance status: Home Assistant connectivity/version, app version, public URL and guest/device/activity counters." }, async () =>
+      textResult(await buildStatus()),
+    );
+  }
 
   server.registerTool(
     "list_open_requests",
     {
-      description: "List guest opening requests (read-only; approving/denying stays console-only). Default status=pending. Read tokens get the sanitised view (guest/door names, requested-at, countdown, status — no slug, IP, user-agent or geo); write tokens additionally get IP + user-agent and geo only when the access has geofencing enabled.",
+      description: "List guest opening requests. Default status=pending. Read tokens get the sanitised view (guest/door names, requested-at, countdown, status — no slug, IP, user-agent or geo); write and approve tokens additionally get IP + user-agent and geo only when the access has geofencing enabled. Deciding is separate: approve_open_request/deny_open_request (approve scope only).",
       inputSchema: {
         status: z.enum(["pending", "approved", "denied", "expired", "all"]).optional().describe("Defaults to pending"),
         limit: z.number().int().min(1).max(100).optional(),
@@ -174,13 +186,42 @@ function registerTools(server: McpServer, scope: ApiTokenScope, actor: AuditActo
         status: status ?? "pending",
         limit: limit ?? 50,
         offset: offset ?? 0,
-        scope: scope === "write" ? "write" : "read",
+        scope: scope === "read" ? "read" : "write",
       });
       return textResult({ requests: rows, total });
     },
   );
 
-  if (scope !== "write") return;
+  if (canApprove) {
+    const decideSchema = {
+      id: z.number().int().describe("Open request id (from list_open_requests)"),
+      confirm: z.literal(true).describe("Must be exactly true to decide"),
+    };
+    const decideResult = (r: { status: number; body: Record<string, unknown> }) =>
+      r.status === 200
+        ? textResult(r.body)
+        : errorResult(String(r.body.error ?? "Decision failed"), String(r.body.code ?? "invalid_body"));
+    server.registerTool(
+      "approve_open_request",
+      {
+        description: "Approve a pending guest opening request: executes the stored door opening exactly once (same rules as a console approval). Requires confirm: true. Expired or already-decided requests do not re-actuate.",
+        annotations: { destructiveHint: true },
+        inputSchema: decideSchema,
+      },
+      async ({ id }) => decideResult(await decideOpenRequestAudited(id, "approve", actor)),
+    );
+    server.registerTool(
+      "deny_open_request",
+      {
+        description: "Deny a pending guest opening request without actuating the door. Requires confirm: true.",
+        annotations: { destructiveHint: true },
+        inputSchema: decideSchema,
+      },
+      async ({ id }) => decideResult(await decideOpenRequestAudited(id, "deny", actor)),
+    );
+  }
+
+  if (!canWrite) return;
 
   server.registerTool(
     "create_guest",
@@ -356,20 +397,29 @@ function registerTools(server: McpServer, scope: ApiTokenScope, actor: AuditActo
 /**
  * Handle one MCP HTTP request (stateless: a fresh server+transport per
  * request, JSON responses instead of SSE). Authentication runs first and
- * picks the required scope from the called tool, so a read token gets a
- * clean 403 `forbidden_scope` — and never sees write tools in tools/list.
+ * picks the allowed scopes from the called tool (Phase 3 capabilities):
+ * write tools -> write only; approve/deny tools -> approve only;
+ * list_open_requests -> any scope; other read tools -> read/write;
+ * non-call methods (initialize, tools/list, ping) -> any valid token
+ * (visibility is then filtered per scope in registerTools). A mismatched
+ * scope gets a clean 403 `forbidden_scope`.
  */
 export async function handleMcpRequest(request: Request, clientAddress?: string): Promise<Response> {
-  let required: ApiTokenScope = "read";
+  let allowed: readonly ApiTokenScope[] = ["read", "write", "approve"];
   try {
     const body = await request.clone().json();
     const rpc = Array.isArray(body) ? body[0] : body;
-    if (rpc?.method === "tools/call" && WRITE_TOOLS.has(rpc?.params?.name)) required = "write";
+    if (rpc?.method === "tools/call") {
+      const name = rpc?.params?.name;
+      if (WRITE_TOOLS.has(name)) allowed = ["write"];
+      else if (APPROVE_TOOLS.has(name)) allowed = ["approve"];
+      else if (name !== "list_open_requests") allowed = ["read", "write"];
+    }
   } catch {
     /* malformed body: auth still runs, the transport reports the parse error */
   }
 
-  const auth = await authenticateApiToken(request, required, clientAddress);
+  const auth = await authenticateApiTokenForScopes(request, allowed, clientAddress);
   if (!auth.ok) return auth.response;
 
   const server = new McpServer({ name: "giltza", version: APP_VERSION });

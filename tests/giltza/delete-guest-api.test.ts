@@ -7,9 +7,6 @@ const TEST_DB = "test.sqlite";
 process.env.DATABASE_PROVIDER = "sqlite";
 process.env.DATABASE_URL = TEST_DB;
 
-if (existsSync(TEST_DB)) {
-  try { unlinkSync(TEST_DB); } catch {}
-}
 
 afterAll(async () => {
   const { closeDb } = await import("@/db/connection");
@@ -119,6 +116,14 @@ describe("delete_guest: v1 + MCP + console audit (Phase 2A)", () => {
   }
 
   beforeAll(async () => {
+    // End any inherited handle first, then start from a clean file (see
+    // devices-api.test.ts: a load-time unlink under an open WAL handle from
+    // a sibling file fails later reads with SQLITE_IOERR).
+    const { closeDb } = await import("@/db/connection");
+    await closeDb().catch(() => {});
+    for (const f of [TEST_DB, TEST_DB + "-wal", TEST_DB + "-shm"]) {
+      try { if (existsSync(f)) unlinkSync(f); } catch {}
+    }
     db = await import("@/db");
     cookies = await adminCookies();
     readToken = (await db.createApiToken("Del read", "read")).token;

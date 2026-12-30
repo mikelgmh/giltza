@@ -20,7 +20,9 @@ import { parseStoredApprovalNotifyServices, encodeApprovalNotifyServices } from 
 export const OPEN_REQUEST_TTL_MS = 5 * 60_000;
 
 export type OpenRequestStatus = "pending" | "approved" | "denied" | "expired";
-export type OpenRequestDecidedBy = "console" | "approval_link";
+/** Phase 3: `api_token` decisions come only from the dedicated `approve`
+ *  scope (never from a generic write token); `decidedVia` holds `token:<id>`. */
+export type OpenRequestDecidedBy = "console" | "approval_link" | "api_token";
 
 export interface OpenRequest {
   id: number;
@@ -177,7 +179,7 @@ function rowToOpenRequest(row: any): OpenRequest {
     status,
     notifyService: row.notifyService ?? row.notify_service ?? null,
     notifyServices: parseStoredApprovalNotifyServices(row.notifyService ?? row.notify_service ?? null),
-    decidedBy: decidedByRaw === "console" || decidedByRaw === "approval_link" ? decidedByRaw : null,
+    decidedBy: decidedByRaw === "console" || decidedByRaw === "approval_link" || decidedByRaw === "api_token" ? decidedByRaw : null,
     decidedVia: row.decidedVia ?? row.decided_via ?? null,
     openVerified: (() => { const v = row.openVerified ?? row.open_verified ?? null; return v === null ? null : Boolean(v); })(),
     openVerification: row.openVerification ?? row.open_verification ?? null,

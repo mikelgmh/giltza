@@ -352,11 +352,11 @@ Ajustes). Standalone deployments can still override it with the
 ## Programmatic API (v1)
 
 Tokens are created/revoked in the console's **API** view (shown
-once, SHA-256 hash stored, `read`/`write` scopes). New tokens always
+once, SHA-256 hash stored, `read`/`write`/`approve` scopes). The `approve` scope is narrow (open-request listing plus approving/denying one pending request; a `write` token deliberately cannot approve). New tokens always
 carry an expiry (90 days by default, selectable at creation); changing
 the administrator password invalidates tokens minted before the change,
 while older tokens without an expiry keep working until revoked.
-Minting a `write` token from a standalone session requires password or
+Minting a `write` (or `approve`) token from a standalone session requires password or
 passkey step-up. Read-scope payloads omit guest slugs and exact geofence
 coordinates. See README → **API and MCP tokens** for the full rules. The
 token API mirrors the console operations: list/create guests,

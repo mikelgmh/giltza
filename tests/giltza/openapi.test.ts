@@ -23,6 +23,8 @@ describe("OpenAPI spec (/api/v1/openapi.json, Scalar at /docs)", () => {
       "/guests/{slug}/entities/{entityId}/reset-uses",
       "/guests/{slug}/regenerate",
       "/open-requests",
+      "/open-requests/{id}/approve",
+      "/open-requests/{id}/deny",
       "/status",
     ]);
 
