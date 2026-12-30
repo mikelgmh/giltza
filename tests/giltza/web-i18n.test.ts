@@ -42,6 +42,27 @@ describe("web i18n parity (es/en)", () => {
     }
   });
 
+  it("carries the approval-notification keys in ALL nine locales (server notify builder)", () => {
+    const notifyKeys = [
+      "notify.approval.title",
+      "notify.approval.message",
+      "notify.approval.consoleHint",
+      "notify.approval.approve",
+      "notify.approval.deny",
+    ];
+    for (const lang of ["es", "en", "pt", "it", "fr", "de", "eu", "zh", "ja"]) {
+      const dict = JSON.parse(readFileSync(path.join(dir, `${lang}.json`), "utf-8")) as Record<string, string>;
+      for (const key of notifyKeys) {
+        expect(dict[key], `${lang}: ${key}`).toBeString();
+        expect(dict[key]!.length, `${lang}: ${key}`).toBeGreaterThan(0);
+      }
+      // The placeholders the builder interpolates must survive translation.
+      expect(dict["notify.approval.message"]).toContain("{door}");
+      expect(dict["notify.approval.message"]).toContain("{id}");
+      expect(dict["notify.approval.consoleHint"]).toContain("{url}");
+    }
+  });
+
   it("brands the visible app as giltza (no Casa Granero leftovers)", () => {
     expect(es["c.brand.home"]).toContain("Giltza");
     expect(en["c.brand.home"]).toContain("Giltza");
