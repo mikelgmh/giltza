@@ -20,7 +20,15 @@ import { getConfig, setConfig } from "./config";
  *   tokens minted after it (stamped with the new epoch) work.
  */
 
-export type ApiTokenScope = "read" | "write";
+/**
+ * Token scopes (`scope` column is free TEXT in both dialects — no CHECK
+ * constraint, so `approve` needs no migration and existing rows are
+ * untouched). The scopes are NOT a hierarchy: `write` does not imply
+ * `approve`, and `approve` implies only open-request listing (write-level
+ * view) plus approve/deny on a single request. Capability checks live in
+ * `@/shared/api-auth` (`authenticateApiToken` / `...ForScopes`).
+ */
+export type ApiTokenScope = "read" | "write" | "approve";
 
 export interface ApiTokenRecord {
   id: number;
@@ -107,7 +115,7 @@ function toRecord(row: any): ApiTokenRecord {
     id: row.id,
     name: row.name,
     prefix: row.prefix,
-    scope: row.scope === "write" ? "write" : "read",
+    scope: row.scope === "write" || row.scope === "approve" ? row.scope : "read",
     expiresAt: row.expiresAt ?? row.expires_at ?? null,
     tokenEpoch: Number(row.tokenEpoch ?? row.token_epoch ?? 0) || 0,
     createdAt: row.createdAt,

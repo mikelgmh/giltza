@@ -716,6 +716,8 @@
   "c.api.scopeWrite": "Lectura y escritura",
   "c.api.scopeReadHint": "Consultar personas, dispositivos, actividad y estado.",
   "c.api.scopeWriteHint": "Además: crear accesos, activar/revocar y regenerar enlaces.",
+  "c.api.scopeApprove": "Solo aprobación",
+  "c.api.scopeApproveHint": "Decidir solicitudes de apertura pendientes (aprobar/denegar) y listarlas con todo el contexto. No puede leer personas/dispositivos ni cambiar nada más.",
   "c.api.expiryLabel": "Caducidad",
   "c.api.expiryDays": "{days} días",
   "c.api.expiresAt": "Caduca {date}",

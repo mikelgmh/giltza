@@ -14,8 +14,17 @@ import { apiTokenAuthIpRateLimiter, apiTokenRequestRateLimiter } from "@/shared/
  * Bearer-token authentication for the programmatic `/api/v1/*` surface and
  * the MCP endpoint. Tokens are created/revoked from the admin console
  * (session-authenticated `/api/giltza/tokens`); this guard is the only door
- * for external callers such as the Home Assistant integration. `write`
- * implies `read`.
+ * for external callers such as the Home Assistant integration.
+ *
+ * Phase 3 scope model — capabilities, NOT a hierarchy:
+ * - `read` capability: `read` and `write` tokens (write implies read).
+ * - `write` capability: `write` tokens only (mutations, never approvals).
+ * - `approve` capability: `approve` tokens only (open-request listing with
+ *   the write-level view + approve/deny on a single request). An `approve`
+ *   token therefore gets 403 on every generic read/write endpoint.
+ * `authenticateApiToken(request, required)` maps a required capability to
+ * its allowed scopes; `authenticateApiTokenForScopes` takes the explicit
+ * set (used by surfaces every scope may touch, e.g. listing).
  *
  * T16: expired tokens are rejected (`token_expired`; legacy rows without
  * expiry keep working), tokens minted before the last admin password
@@ -39,9 +48,24 @@ function fail(error: string, code: string, status: number, retryAfter?: number):
   return { ok: false, response: json(body, status) };
 }
 
+/** Allowed token scopes for a required capability (see header comment). */
+export function scopesForCapability(required: ApiTokenScope): readonly ApiTokenScope[] {
+  if (required === "write") return ["write"];
+  if (required === "approve") return ["approve"];
+  return ["read", "write"];
+}
+
 export async function authenticateApiToken(
   request: Request,
   required: ApiTokenScope,
+  clientAddress?: string,
+): Promise<ApiAuthResult> {
+  return authenticateApiTokenForScopes(request, scopesForCapability(required), clientAddress);
+}
+
+export async function authenticateApiTokenForScopes(
+  request: Request,
+  allowedScopes: readonly ApiTokenScope[],
   clientAddress?: string,
 ): Promise<ApiAuthResult> {
   // Per-IP auth-failure brake (same pattern as login: check first, reset on
@@ -73,8 +97,8 @@ export async function authenticateApiToken(
   if (record.tokenEpoch !== (await getApiTokenEpoch())) {
     return fail("API token no longer valid (administrator password changed)", "token_epoch_mismatch", 401);
   }
-  if (required === "write" && record.scope !== "write") {
-    return fail("API token scope is read-only", "forbidden_scope", 403);
+  if (!allowedScopes.includes(record.scope)) {
+    return fail("API token scope does not allow this operation", "forbidden_scope", 403);
   }
 
   // The token authenticated: failures on this IP stop counting, and the

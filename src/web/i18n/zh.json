@@ -643,6 +643,8 @@
   "c.api.scopeWrite": "读写",
   "c.api.scopeReadHint": "查询人员、设备、活动和状态。",
   "c.api.scopeWriteHint": "此外：创建通行权限、启用/撤销并重新生成链接。",
+  "c.api.scopeApprove": "仅审批",
+  "c.api.scopeApproveHint": "决定待处理的开锁请求（批准/拒绝）并以完整上下文列出。不能读取人员/设备或进行其他更改。",
   "c.api.create": "创建密钥",
   "c.api.createdTitle": "密钥已创建：请立即保存",
   "c.api.createdHint": "此令牌只显示一次。如果丢失，请撤销该密钥并新建一个。",

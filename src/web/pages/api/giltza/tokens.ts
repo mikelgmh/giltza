@@ -24,18 +24,20 @@ import { isValidCeremonyId, verifyAdminAuthentication, WebAuthnError } from "@/s
  * - Expiry: minted tokens always carry an expiry. The body may select it
  *   with `expiresInDays` (integer 1..3650) or an explicit future
  *   `expiresAt`; when neither is sent the default is 90 days.
- * - Step-up: minting a WRITE-scope token from a standalone local admin
- *   session requires re-authentication — either `currentPassword`
- *   (verified against the sole local account under the shared login
- *   rate-limit buckets, exactly like passkey registration and OIDC
- *   linking) or a fresh admin passkey assertion (`ceremonyId` +
+ * - Step-up: minting a WRITE- or APPROVE-scope token from a standalone
+ *   local admin session requires re-authentication — either
+ *   `currentPassword` (verified against the sole local account under the
+ *   shared login rate-limit buckets, exactly like passkey registration and
+ *   OIDC linking) or a fresh admin passkey assertion (`ceremonyId` +
  *   `response`, issued by the existing authentication-options endpoint
  *   and verified like passkey sign-in). Read-scope minting needs no
- *   step-up.
+ *   step-up. (Approve is a door-deciding credential, so it steps up like
+ *   write even though it cannot mutate guests/devices.)
  * - Ingress fallback: when the session is ingress-only (add-on mode via
  *   the Home Assistant Supervisor, which already authenticated the HA
  *   user before proxying — or the dev-admin bypass) there is no local
- *   password to re-verify, so write minting is allowed without step-up.
+ *   password to re-verify, so write/approve minting is allowed without
+ *   step-up.
  *   A standalone SESSION without a local account, by contrast, fails
  *   closed (`step_up_unavailable`): a hijacked session cookie must not
  *   mint write tokens when no credential exists to step up with.
@@ -48,14 +50,20 @@ async function requireMode(
   return getAdminUserId(request, cookies, clientAddress);
 }
 
-/** Step-up gate for write minting from a local admin session. Returns a
- *  ready Response on denial, or null when the step-up proved possession
- *  of the password / an enrolled passkey. */
-async function requireWriteStepUp(request: Request, body: any, clientAddress?: string): Promise<Response | null> {
+/** Step-up gate for write/approve minting from a local admin session.
+ *  Returns a ready Response on denial, or null when the step-up proved
+ *  possession of the password / an enrolled passkey. `scopeLabel` keeps
+ *  the historical "write" wording for write tokens. */
+async function requireWriteStepUp(
+  request: Request,
+  body: any,
+  clientAddress?: string,
+  scopeLabel: "write" | "approve" = "write",
+): Promise<Response | null> {
   const row = await getSoleLocalAccountRow().catch(() => null);
   if (!row) {
     return json(
-      { error: "Write tokens require a local administrator account for step-up verification", code: "step_up_unavailable" },
+      { error: `${scopeLabel === "approve" ? "Approve" : "Write"} tokens require a local administrator account for step-up verification`, code: "step_up_unavailable" },
       403,
     );
   }
@@ -124,7 +132,7 @@ async function requireWriteStepUp(request: Request, body: any, clientAddress?: s
   }
 
   return json(
-    { error: "currentPassword is required to create a write token", code: "invalid_body", field: "currentPassword" },
+    { error: `currentPassword is required to create a ${scopeLabel} token`, code: "invalid_body", field: "currentPassword" },
     400,
   );
 }
@@ -155,8 +163,8 @@ export const POST: APIRoute = async ({ request, cookies, clientAddress }) => {
     return json({ error: "name required (max 120 chars)", code: "invalid_body" }, 400);
   }
   const scope: ApiTokenScope = body?.scope === undefined ? "read" : body.scope;
-  if (scope !== "read" && scope !== "write") {
-    return json({ error: "scope must be read or write", code: "invalid_body" }, 400);
+  if (scope !== "read" && scope !== "write" && scope !== "approve") {
+    return json({ error: "scope must be read, write or approve", code: "invalid_body" }, 400);
   }
 
   // Expiry selection (default 90 days). `expiresAt` wins when both are sent.
@@ -184,9 +192,9 @@ export const POST: APIRoute = async ({ request, cookies, clientAddress }) => {
     expiresInDays = DEFAULT_API_TOKEN_TTL_DAYS;
   }
 
-  // Step-up (write scope from a local session only; see header comment).
-  if (scope === "write" && mode === "session") {
-    const denied = await requireWriteStepUp(request, body, clientAddress);
+  // Step-up (write/approve scope from a local session only; see header).
+  if (scope !== "read" && mode === "session") {
+    const denied = await requireWriteStepUp(request, body, clientAddress, scope);
     if (denied) return denied;
   }
 

@@ -643,6 +643,8 @@
   "c.api.scopeWrite": "Lesen & Schreiben",
   "c.api.scopeReadHint": "Personen, Geräte, Aktivität und Status prüfen.",
   "c.api.scopeWriteHint": "Außerdem: Zugänge erstellen, aktivieren/widerrufen und Links neu erzeugen.",
+  "c.api.scopeApprove": "Nur Freigabe",
+  "c.api.scopeApproveHint": "Ausstehende Öffnungsanfragen entscheiden (genehmigen/ablehnen) und mit vollem Kontext auflisten. Kein Zugriff auf Personen/Geräte und keine weiteren Änderungen.",
   "c.api.create": "Schlüssel erstellen",
   "c.api.createdTitle": "Schlüssel erstellt: jetzt sichern",
   "c.api.createdHint": "Dieses Token wird nur einmal angezeigt. Wenn Sie es verlieren, widerrufen Sie den Schlüssel und erstellen einen neuen.",

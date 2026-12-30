@@ -643,6 +643,8 @@
   "c.api.scopeWrite": "読み書き",
   "c.api.scopeReadHint": "人物、デバイス、アクティビティ、ステータスの照会。",
   "c.api.scopeWriteHint": "加えて：アクセスの作成、有効化・取り消し、リンク再生成。",
+  "c.api.scopeApprove": "承認のみ",
+  "c.api.scopeApproveHint": "保留中の開錠リクエストを決定（承認/拒否）し、完全なコンテキストで一覧表示します。人物/デバイスの閲覧やその他の変更はできません。",
   "c.api.create": "キーを作成",
   "c.api.createdTitle": "キーを作成しました：今すぐ保存してください",
   "c.api.createdHint": "このトークンは一度だけ表示されます。紛失したらキーを取り消して、新しいキーを作成してください。",

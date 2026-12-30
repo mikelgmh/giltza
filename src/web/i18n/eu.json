@@ -643,6 +643,8 @@
   "c.api.scopeWrite": "Irakurketa eta idazketa",
   "c.api.scopeReadHint": "Pertsonak, gailuak, jarduera eta egoera kontsultatu.",
   "c.api.scopeWriteHint": "Gainera: sarbidak sortu, aktibatu/baliogabetu eta estekak birsortu.",
+  "c.api.scopeApprove": "Onespen soilik",
+  "c.api.scopeApproveHint": "Zain dauden irekiera-eskaerak erabaki (onartu/ukatu) eta testuinguru osoarekin zerrendatu. Ezin ditu pertsonak/gailuak irakurri ezta ezer aldatu.",
   "c.api.create": "Sortu gakoa",
   "c.api.createdTitle": "Gakoa sortuta: gorde orain",
   "c.api.createdHint": "Token hau behin bakarrik erakusten da. Galeraz gero, baliogabetu gakoa eta sortu berri bat.",

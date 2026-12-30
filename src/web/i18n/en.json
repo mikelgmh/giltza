@@ -716,6 +716,8 @@
   "c.api.scopeWrite": "Read & write",
   "c.api.scopeReadHint": "Inspect people, devices, activity and status.",
   "c.api.scopeWriteHint": "Plus: create passes, activate/revoke and regenerate links.",
+  "c.api.scopeApprove": "Approve only",
+  "c.api.scopeApproveHint": "Decide pending opening requests (approve/deny) and list them with full context. Cannot read people/devices or change anything else.",
   "c.api.expiryLabel": "Expiry",
   "c.api.expiryDays": "{days} days",
   "c.api.expiresAt": "Expires {date}",

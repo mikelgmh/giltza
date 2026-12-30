@@ -643,6 +643,8 @@
   "c.api.scopeWrite": "Leitura e escrita",
   "c.api.scopeReadHint": "Consultar pessoas, dispositivos, atividade e estado.",
   "c.api.scopeWriteHint": "Além disso: criar acessos, ativar/revogar e regenerar ligações.",
+  "c.api.scopeApprove": "Só aprovação",
+  "c.api.scopeApproveHint": "Decidir pedidos de abertura pendentes (aprovar/recusar) e listá-los com contexto completo. Sem leitura de pessoas/dispositivos nem outras alterações.",
   "c.api.create": "Criar chave",
   "c.api.createdTitle": "Chave criada: guarde-a agora",
   "c.api.createdHint": "Este token é mostrado uma única vez. Se o perder, revogue a chave e crie uma nova.",

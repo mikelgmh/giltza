@@ -643,6 +643,8 @@
   "c.api.scopeWrite": "Lecture et écriture",
   "c.api.scopeReadHint": "Consulter les personnes, les appareils, l'activité et l'état.",
   "c.api.scopeWriteHint": "Plus : créer des accès, activer/révoquer et régénérer les liens.",
+  "c.api.scopeApprove": "Approbation seule",
+  "c.api.scopeApproveHint": "Décider les demandes d'ouverture en attente (approuver/refuser) et les lister avec le contexte complet. Aucune lecture des personnes/appareils ni autre modification.",
   "c.api.create": "Créer la clé",
   "c.api.createdTitle": "Clé créée : enregistrez-la maintenant",
   "c.api.createdHint": "Ce jeton n'est affiché qu'une seule fois. Si vous le perdez, révoquez la clé et créez-en une nouvelle.",

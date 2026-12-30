@@ -134,7 +134,7 @@ interface ApiToken {
   id: number;
   name: string;
   prefix: string;
-  scope: "read" | "write";
+  scope: "read" | "write" | "approve";
   expiresAt: string | null;
   tokenEpoch?: number;
   createdAt: string;
@@ -3250,7 +3250,9 @@ const apiTokens = ref<ApiToken[]>([]);
 const apiTokensLoaded = ref(false);
 const apiTokensLoading = ref(false);
 const tokenName = ref("");
-const tokenScope = ref<"read" | "write">("read");
+const tokenScope = ref<"read" | "write" | "approve">("read");
+/** Step-up (password re-auth) is required for every non-read scope. */
+const tokenNeedsStepUp = computed(() => tokenScope.value !== "read");
 /** Token lifetime selection (days); the server default is 90. */
 const tokenTtlDays = ref<"7" | "30" | "90" | "365">("90");
 /** Step-up password for write keys (standalone local sessions only; the
@@ -3283,9 +3285,9 @@ async function createApiKey(): Promise<void> {
         name,
         scope: tokenScope.value,
         expiresInDays: Number(tokenTtlDays.value),
-        // Step-up is only demanded for write keys from a local session;
-        // sending it in ingress mode is unnecessary (and never sent here).
-        ...(tokenScope.value === "write" && showLocalSessionControls.value && tokenStepUpPassword.value
+        // Step-up is only demanded for write/approve keys from a local
+        // session; sending it in ingress mode is unnecessary (never sent).
+        ...(tokenScope.value !== "read" && showLocalSessionControls.value && tokenStepUpPassword.value
           ? { currentPassword: tokenStepUpPassword.value }
           : {}),
       }),
@@ -4826,11 +4828,12 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
                 <Input id="api-token-name" v-model="tokenName" type="text" autocomplete="off" maxlength="120" :placeholder="t('c.api.namePh')" />
               </label>
               <label class="grid gap-1.5 text-sm font-medium">{{ t("c.api.scopeLabel") }}
-                <Select :model-value="tokenScope" @update:model-value="(v: string | number) => { tokenScope = v === 'write' ? 'write' : 'read'; }">
+                <Select :model-value="tokenScope" @update:model-value="(v: string | number) => { tokenScope = v === 'write' || v === 'approve' ? v : 'read'; }">
                   <SelectTrigger :aria-label="t('c.api.scopeLabel')"><SelectValue /></SelectTrigger>
                   <SelectContent>
                     <SelectItem value="read">{{ t("c.api.scopeRead") }}</SelectItem>
                     <SelectItem value="write">{{ t("c.api.scopeWrite") }}</SelectItem>
+                    <SelectItem value="approve">{{ t("c.api.scopeApprove") }}</SelectItem>
                   </SelectContent>
                 </Select>
               </label>
@@ -4845,11 +4848,11 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
                   </SelectContent>
                 </Select>
               </label>
-              <Button type="submit" :disabled="!tokenName.trim() || tokenCreating || (tokenScope === 'write' && showLocalSessionControls && !tokenStepUpPassword)"><Icon name="plus" :size="16" /> {{ t("c.api.create") }}</Button>
-              <label v-if="tokenScope === 'write' && showLocalSessionControls" class="grid gap-1.5 text-sm font-medium sm:col-span-4 sm:max-w-sm">{{ t("c.api.stepUpLabel") }}
+              <Button type="submit" :disabled="!tokenName.trim() || tokenCreating || (tokenNeedsStepUp && showLocalSessionControls && !tokenStepUpPassword)"><Icon name="plus" :size="16" /> {{ t("c.api.create") }}</Button>
+              <label v-if="tokenNeedsStepUp && showLocalSessionControls" class="grid gap-1.5 text-sm font-medium sm:col-span-4 sm:max-w-sm">{{ t("c.api.stepUpLabel") }}
                 <Input id="api-token-stepup" v-model="tokenStepUpPassword" type="password" autocomplete="current-password" />
               </label>
-              <p class="m-0 text-xs text-muted-foreground sm:col-span-4">{{ tokenScope === 'write' ? t("c.api.scopeWriteHint") : t("c.api.scopeReadHint") }}<span v-if="tokenScope === 'write' && showLocalSessionControls"> {{ t("c.api.stepUpHint") }}</span></p>
+              <p class="m-0 text-xs text-muted-foreground sm:col-span-4">{{ tokenScope === 'write' ? t("c.api.scopeWriteHint") : tokenScope === 'approve' ? t("c.api.scopeApproveHint") : t("c.api.scopeReadHint") }}<span v-if="tokenNeedsStepUp && showLocalSessionControls"> {{ t("c.api.stepUpHint") }}</span></p>
             </form>
 
             <div class="border-t">
@@ -4865,7 +4868,7 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
                     <code class="font-mono text-xs text-muted-foreground">{{ token.prefix }}…</code>
                     <div class="text-xs text-muted-foreground">{{ tokenExpiryLabel(token) }}</div>
                   </div>
-                  <div><Badge :variant="token.scope === 'write' ? 'default' : 'secondary'">{{ token.scope === 'write' ? t("c.api.scopeWrite") : t("c.api.scopeRead") }}</Badge></div>
+                  <div><Badge :variant="token.scope === 'read' ? 'secondary' : 'default'">{{ token.scope === 'write' ? t("c.api.scopeWrite") : token.scope === 'approve' ? t("c.api.scopeApprove") : t("c.api.scopeRead") }}</Badge></div>
                   <div class="text-muted-foreground"><span class="mr-1 text-xs sm:hidden">{{ t("c.api.colCreated") }}:</span>{{ tokenDate(token.createdAt) }}</div>
                   <div class="text-muted-foreground"><span class="mr-1 text-xs sm:hidden">{{ t("c.api.colLastUsed") }}:</span>{{ tokenDate(token.lastUsedAt) }}</div>
                   <div><Badge :variant="token.revokedAt ? 'outline' : 'secondary'">{{ token.revokedAt ? t("c.api.revoked") : t("c.api.active") }}</Badge></div>
