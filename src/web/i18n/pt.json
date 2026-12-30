@@ -893,5 +893,13 @@
   "notify.firstBind.message": "Primeiro dispositivo vinculado à ligação {slug}",
   "notify.firstBind.messageNamed": "{name} ({slug}) · primeiro dispositivo vinculado",
   "notify.expiringSoon.title": "Giltza: ligação a expirar em breve",
-  "notify.expiringSoon.message": "{name} ({slug}) expira em {expiresAt}"
+  "notify.expiringSoon.message": "{name} ({slug}) expira em {expiresAt}",
+  "req.colGuest": "Pessoa",
+  "req.colDoor": "Porta",
+  "req.colResolvedAt": "Resolvido",
+  "req.colStatus": "Estado",
+  "req.historyEmpty": "Ainda não há pedidos resolvidos.",
+  "req.showing": "A mostrar {shown} de {total} pedidos resolvidos",
+  "req.filterAll": "Todos",
+  "req.filterStatus": "Estado do pedido"
 }

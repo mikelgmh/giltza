@@ -972,5 +972,13 @@
   "notify.firstBind.message": "First device linked to link {slug}",
   "notify.firstBind.messageNamed": "{name} ({slug}) · first device linked",
   "notify.expiringSoon.title": "Giltza: link expiring soon",
-  "notify.expiringSoon.message": "{name} ({slug}) expires on {expiresAt}"
+  "notify.expiringSoon.message": "{name} ({slug}) expires on {expiresAt}",
+  "req.colGuest": "Guest",
+  "req.colDoor": "Door",
+  "req.colResolvedAt": "Resolved",
+  "req.colStatus": "Status",
+  "req.historyEmpty": "No resolved requests yet.",
+  "req.showing": "Showing {shown} of {total} resolved requests",
+  "req.filterAll": "All",
+  "req.filterStatus": "Request status"
 }

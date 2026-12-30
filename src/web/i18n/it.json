@@ -893,5 +893,13 @@
   "notify.firstBind.message": "Primo dispositivo collegato al collegamento {slug}",
   "notify.firstBind.messageNamed": "{name} ({slug}) · primo dispositivo collegato",
   "notify.expiringSoon.title": "Giltza: collegamento in scadenza",
-  "notify.expiringSoon.message": "{name} ({slug}) scade il {expiresAt}"
+  "notify.expiringSoon.message": "{name} ({slug}) scade il {expiresAt}",
+  "req.colGuest": "Ospite",
+  "req.colDoor": "Porta",
+  "req.colResolvedAt": "Risolta",
+  "req.colStatus": "Stato",
+  "req.historyEmpty": "Nessuna richiesta risolta.",
+  "req.showing": "Mostrati {shown} di {total} richieste risolte",
+  "req.filterAll": "Tutte",
+  "req.filterStatus": "Stato della richiesta"
 }

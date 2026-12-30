@@ -3431,6 +3431,23 @@ interface OpenRequestItem {
 }
 const openRequests = ref<OpenRequestItem[]>([]);
 const openRequestHistory = ref<OpenRequestItem[]>([]);
+/* Resolved table paging (accesses-table pattern: 10/page default, size
+ * selector 10/25/50/100, first/prev/page-of/next/last). Real server-side
+ * paging via the open-requests history params; the demo mock implements
+ * the same contract, so one code path serves both modes. */
+const RESOLVED_PAGE_SIZES = [10, 25, 50, 100];
+type ResolvedStatusFilter = "all" | "approved" | "denied" | "expired";
+const resolvedStatus = ref<ResolvedStatusFilter>("all");
+const resolvedPageSize = ref(10);
+const resolvedPage = ref(1);
+const resolvedTotal = ref<number | null>(null);
+const resolvedLoaded = ref(false);
+/** Monotonic load token: a slow earlier fetch must not overwrite a newer page. */
+let resolvedLoadSeq = 0;
+const resolvedPages = computed(() =>
+  Math.max(1, Math.ceil((resolvedTotal.value ?? openRequestHistory.value.length) / resolvedPageSize.value)),
+);
+const currentResolvedPage = computed(() => Math.min(resolvedPage.value, resolvedPages.value));
 const decidingRequestId = ref<number | null>(null);
 /** Expanded context card (prototype "Detalles" toggle); one at a time. */
 const openDetailsId = ref<number | null>(null);
@@ -3441,13 +3458,51 @@ function setSliderRef(id: number, el: unknown): void {
   sliderRefs.value[id] = (el as { reset?: () => void } | null) ?? null;
 }
 async function loadOpenRequests(silent = false): Promise<void> {
+  const seq = ++resolvedLoadSeq;
   try {
-    const data = await api<{ requests: OpenRequestItem[]; history?: OpenRequestItem[] }>("/api/giltza/open-requests");
+    const offset = (resolvedPage.value - 1) * resolvedPageSize.value;
+    const qs = new URLSearchParams({ limit: String(resolvedPageSize.value), offset: String(offset) });
+    if (resolvedStatus.value !== "all") qs.set("status", resolvedStatus.value);
+    const data = await api<{ requests: OpenRequestItem[]; history?: OpenRequestItem[]; historyTotal?: number }>(
+      `/api/giltza/open-requests?${qs}`,
+    );
+    if (seq !== resolvedLoadSeq) return;
     openRequests.value = Array.isArray(data.requests) ? data.requests : [];
     openRequestHistory.value = Array.isArray(data.history) ? data.history : [];
+    resolvedLoaded.value = true;
+    // Filtered total from the paginated contract (X-Total-Count mirrored
+    // as historyTotal in the body); older bases without it degrade to
+    // offset+rows so the footer stays coherent.
+    resolvedTotal.value =
+      typeof data.historyTotal === "number" ? data.historyTotal : offset + openRequestHistory.value.length;
+    const pages = Math.max(1, Math.ceil(resolvedTotal.value / resolvedPageSize.value));
+    if (resolvedPage.value > pages) {
+      // The resolved set shrank under the current page (decided elsewhere /
+      // filter change): land on the last valid page, never an empty one.
+      resolvedPage.value = pages;
+      await loadOpenRequests(silent);
+    } else if (resolvedTotal.value === 0) {
+      resolvedPage.value = 1;
+    }
   } catch (e) {
-    if (!silent) showNotice(t("c.sec.loadError", { error: errorText(e, t) }), "error");
+    if (seq === resolvedLoadSeq && !silent) showNotice(t("c.sec.loadError", { error: errorText(e, t) }), "error");
   }
+}
+function goResolvedPage(page: number): void {
+  const target = Math.min(resolvedPages.value, Math.max(1, page));
+  if (target === currentResolvedPage.value && resolvedLoaded.value) return;
+  resolvedPage.value = target;
+  void loadOpenRequests(true);
+}
+function setResolvedPageSize(v: string | number): void {
+  resolvedPageSize.value = Number(v);
+  resolvedPage.value = 1;
+  void loadOpenRequests(true);
+}
+function setResolvedStatus(v: string | number): void {
+  resolvedStatus.value = String(v) as ResolvedStatusFilter;
+  resolvedPage.value = 1;
+  void loadOpenRequests(true);
 }
 function openRequestRemainingSecs(r: OpenRequestItem): number | null {
   if (!r.expiresAt) return null;
@@ -3486,6 +3541,21 @@ function openRequestStatusLabel(status: string): string {
   if (status === "expired") return t("req.statusExpired");
   if (status === "cancelled") return t("req.statusCancelled");
   return t("req.statusPending");
+}
+/** Resolved-table status pill (same soft-pill tokens as the accesses /
+ *  activity tables): green approved, red denied, amber expired. */
+function openRequestStatusPill(status: string): string {
+  if (status === "approved")
+    return "inline-flex items-center gap-1.5 rounded-full bg-emerald-500/10 px-2.5 py-0.5 text-xs font-medium text-emerald-700 dark:text-emerald-400";
+  if (status === "denied")
+    return "inline-flex items-center gap-1.5 rounded-full bg-destructive/10 px-2.5 py-0.5 text-xs font-medium text-destructive";
+  if (status === "expired")
+    return "inline-flex items-center gap-1.5 rounded-full bg-amber-500/10 px-2.5 py-0.5 text-xs font-medium text-amber-700 dark:text-amber-400";
+  return "inline-flex items-center gap-1.5 rounded-full bg-muted px-2.5 py-0.5 text-xs font-medium text-muted-foreground";
+}
+/** Resolved timestamp for the table (decision time, creation as legacy fallback). */
+function openRequestResolvedAt(r: OpenRequestItem): string {
+  return formatEventDate(r.decidedAt ?? r.createdAt);
 }
 async function decideOpenRequest(id: number, verb: "approve" | "deny"): Promise<void> {
   if (decidingRequestId.value !== null) return;
@@ -5024,11 +5094,96 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
             <Icon name="bell" :size="20" />
             <p class="m-0 text-sm">{{ t("c.sec.requestsEmpty") }}</p>
           </div>
-          <section v-if="openRequestHistory.length" class="max-w-2xl rounded-xl border bg-card animate-in fade-in slide-in-from-bottom-4">
-            <h2 class="m-0 border-b p-4 text-base font-semibold">{{ t("req.historyTitle") }}</h2>
-            <div v-for="r in openRequestHistory" :key="r.id" class="flex justify-between gap-3 border-b px-4 py-3 text-sm last:border-0">
-              <span class="min-w-0">{{ r.guestName || r.guestSlug }} · {{ r.entityName || r.entityId }}<span v-if="[r.ip, openRequestPlace(r)].filter(Boolean).length" class="block truncate text-xs text-muted-foreground">{{ [r.ip, openRequestPlace(r)].filter(Boolean).join(" · ") }}</span></span>
-              <span class="shrink-0">{{ openRequestStatusLabel(r.status) }}</span>
+          <section class="min-w-0 rounded-2xl border bg-card shadow-xs animate-in fade-in slide-in-from-bottom-4" aria-labelledby="resolved-title">
+            <div class="flex flex-wrap items-center justify-between gap-2 border-b px-4 py-3">
+              <h2 id="resolved-title" class="m-0 text-base font-semibold">{{ t("req.historyTitle") }}</h2>
+              <Select :model-value="resolvedStatus" @update:model-value="(v: string | number) => setResolvedStatus(v)">
+                <SelectTrigger class="h-8 w-[150px] text-xs" :aria-label="t('req.filterStatus')">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">{{ t("req.filterAll") }}</SelectItem>
+                  <SelectItem value="approved">{{ t("req.statusApproved") }}</SelectItem>
+                  <SelectItem value="denied">{{ t("req.statusDenied") }}</SelectItem>
+                  <SelectItem value="expired">{{ t("req.statusExpired") }}</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+            <div class="min-w-0 overflow-x-auto">
+              <table class="resolved-table w-full table-fixed text-left">
+                <colgroup>
+                  <col style="width:19%" />
+                  <col style="width:17%" />
+                  <col style="width:16%" />
+                  <col style="width:18%" />
+                  <col style="width:16%" />
+                  <col style="width:14%" />
+                </colgroup>
+                <thead class="table-head bg-muted/60 text-xs text-muted-foreground max-[700px]:sr-only">
+                  <tr>
+                    <th scope="col" class="px-4 py-3 font-medium">{{ t("req.colGuest") }}</th>
+                    <th scope="col" class="px-4 py-3 font-medium">{{ t("req.colDoor") }}</th>
+                    <th scope="col" class="px-4 py-3 font-medium">{{ t("req.ip") }}</th>
+                    <th scope="col" class="px-4 py-3 font-medium">{{ t("req.location") }}</th>
+                    <th scope="col" class="px-4 py-3 font-medium">{{ t("req.colResolvedAt") }}</th>
+                    <th scope="col" class="px-4 py-3 font-medium">{{ t("req.colStatus") }}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr v-for="r in openRequestHistory" :key="r.id" :data-request-id="r.id" class="resolved-row border-t max-[700px]:block max-[700px]:border-b max-[700px]:py-2">
+                    <td class="px-4 py-3 max-[700px]:block">
+                      <span class="cell-field-label mb-1 block text-[10px] font-medium tracking-wide text-muted-foreground uppercase min-[701px]:hidden">{{ t("req.colGuest") }}</span>
+                      <strong class="block truncate text-sm font-medium" :title="r.guestName || r.guestSlug">{{ r.guestName || r.guestSlug }}</strong>
+                    </td>
+                    <td class="px-4 py-3 text-sm max-[700px]:block">
+                      <span class="cell-field-label mb-1 block text-[10px] font-medium tracking-wide text-muted-foreground uppercase min-[701px]:hidden">{{ t("req.colDoor") }}</span>
+                      <span class="block truncate" :title="r.entityName ?? undefined">{{ r.entityName || "—" }}</span>
+                    </td>
+                    <td class="px-4 py-3 max-[700px]:block">
+                      <span class="cell-field-label mb-1 block text-[10px] font-medium tracking-wide text-muted-foreground uppercase min-[701px]:hidden">{{ t("req.ip") }}</span>
+                      <span class="block truncate font-mono text-xs sm:text-sm" :title="r.ip ?? undefined">{{ r.ip || "—" }}</span>
+                    </td>
+                    <td class="px-4 py-3 text-sm max-[700px]:block">
+                      <span class="cell-field-label mb-1 block text-[10px] font-medium tracking-wide text-muted-foreground uppercase min-[701px]:hidden">{{ t("req.location") }}</span>
+                      <span class="block truncate" :title="openRequestPlace(r) || undefined">{{ openRequestPlace(r) || "—" }}</span>
+                    </td>
+                    <td class="px-4 py-3 text-sm whitespace-nowrap max-[700px]:block">
+                      <span class="cell-field-label mb-1 block text-[10px] font-medium tracking-wide text-muted-foreground uppercase min-[701px]:hidden">{{ t("req.colResolvedAt") }}</span>
+                      <span :title="r.decidedAt ?? r.createdAt">{{ openRequestResolvedAt(r) }}</span>
+                    </td>
+                    <td class="px-4 py-3 max-[700px]:block">
+                      <span class="cell-field-label cell-field-label-sr sr-only">{{ t("req.colStatus") }}</span>
+                      <span :class="openRequestStatusPill(r.status)"><span class="inline-block size-1.5 rounded-full bg-current" />{{ openRequestStatusLabel(r.status) }}</span>
+                    </td>
+                  </tr>
+                  <tr v-if="resolvedLoaded && openRequestHistory.length === 0">
+                    <td colspan="6"><div class="empty-state p-6 text-center text-sm text-muted-foreground" role="status">{{ t("req.historyEmpty") }}</div></td>
+                  </tr>
+                  <tr v-if="!resolvedLoaded">
+                    <td colspan="6"><div class="empty-state p-6 text-center text-sm text-muted-foreground" role="status">{{ t("c.n.loading") }}</div></td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+            <div class="table-foot flex flex-wrap items-center justify-between gap-3 border-t px-4 py-3 text-xs text-muted-foreground">
+              <span role="status">{{ t("req.showing", { shown: openRequestHistory.length, total: resolvedTotal ?? openRequestHistory.length }) }}</span>
+              <div class="ml-auto flex flex-wrap items-center gap-3">
+                <span class="resolved-pagination flex flex-wrap items-center gap-2">
+                  <Button variant="outline" size="icon" type="button" :aria-label="t('c.act.firstPage')" :disabled="currentResolvedPage === 1" @click="goResolvedPage(1)"><Icon name="chevrons-left" :size="16" /></Button>
+                  <Button variant="outline" size="icon" type="button" :aria-label="t('c.act.prevPage')" :disabled="currentResolvedPage === 1" @click="goResolvedPage(currentResolvedPage - 1)"><Icon name="chevron-left" :size="16" /></Button>
+                  <span role="status" class="text-center tabular-nums sm:min-w-24">{{ t("c.act.pageOf", { page: currentResolvedPage, pageCount: resolvedPages }) }}</span>
+                  <Button variant="outline" size="icon" type="button" :aria-label="t('c.act.nextPage')" :disabled="currentResolvedPage === resolvedPages" @click="goResolvedPage(currentResolvedPage + 1)"><Icon name="chevron-right" :size="16" /></Button>
+                  <Button variant="outline" size="icon" type="button" :aria-label="t('c.act.lastPage')" :disabled="currentResolvedPage === resolvedPages" @click="goResolvedPage(resolvedPages)"><Icon name="chevrons-right" :size="16" /></Button>
+                </span>
+                <Select :model-value="resolvedPageSize" @update:model-value="(v: string | number) => setResolvedPageSize(v)">
+                  <SelectTrigger class="h-8 w-[76px] text-xs" :aria-label="t('c.foot.rowsPerPage')">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem v-for="n in RESOLVED_PAGE_SIZES" :key="n" :value="n">{{ n }}</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
             </div>
           </section>
         </section>

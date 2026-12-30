@@ -893,5 +893,13 @@
   "notify.firstBind.message": "リンク {slug} に最初のデバイスを連携",
   "notify.firstBind.messageNamed": "{name}（{slug}）· 最初のデバイスを連携",
   "notify.expiringSoon.title": "Giltza: リンクの有効期限が近づいています",
-  "notify.expiringSoon.message": "{name}（{slug}）は {expiresAt} に期限切れ"
+  "notify.expiringSoon.message": "{name}（{slug}）は {expiresAt} に期限切れ",
+  "req.colGuest": "ゲスト",
+  "req.colDoor": "ドア",
+  "req.colResolvedAt": "解決日時",
+  "req.colStatus": "状態",
+  "req.historyEmpty": "まだ解決済みのリクエストはありません。",
+  "req.showing": "{total}件の解決済みリクエストのうち{shown}件を表示",
+  "req.filterAll": "すべて",
+  "req.filterStatus": "リクエストの状態"
 }

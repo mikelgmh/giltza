@@ -12,6 +12,9 @@ import {
   getPendingOpenRequest,
   listPendingOpenRequests,
   listRecentDecidedOpenRequests,
+  listDecidedOpenRequests,
+  countDecidedOpenRequests,
+  type OpenRequestDecidedStatus,
   getAllEntities,
   generatePollToken,
   hashPollToken,
@@ -274,15 +277,31 @@ export const POST: APIRoute = async ({ request, clientAddress }) => {
   );
 };
 
+/**
+ * Resolved-history pagination bounds (same caps convention as /activity:
+ * default 10, max 100, offset up to 1e6). Only consulted when the caller
+ * sends any of `limit`/`offset`/`status`; a bare request keeps the legacy
+ * shape below byte-for-byte.
+ */
+export const OPEN_REQUESTS_HISTORY_DEFAULT_LIMIT = 10;
+export const OPEN_REQUESTS_HISTORY_MAX_LIMIT = 100;
+const DECIDED_STATUSES = new Set<string>(["approved", "denied", "expired"]);
+
+function parseHistoryCount(raw: string | null, fallback: number, min: number, max: number): number {
+  const n = Number(raw);
+  if (raw === null || raw === "" || !Number.isFinite(n)) return fallback;
+  return Math.min(max, Math.max(min, Math.floor(n)));
+}
+
 export const GET: APIRoute = async ({ request, cookies, clientAddress }) => {
   if (!(await isFromHa(request, clientAddress)) && !(await getAdminUserId(request, cookies, clientAddress))) {
     return json({ error: "Forbidden", code: "forbidden" }, 403);
   }
-  const pending = await listPendingOpenRequests();
-  const history = await listRecentDecidedOpenRequests(20).catch(() => []);
+  const url = new URL(request.url);
+  const paginated = ["limit", "offset", "status"].some((k) => url.searchParams.has(k));
   const entities = await getAllEntities().catch(() => []);
   const entityNameById = new Map(entities.map((e) => [e.entity_id, e.name] as const));
-  const toAdmin = async (r: (typeof pending)[number]) => {
+  const toAdmin = async (r: Awaited<ReturnType<typeof listPendingOpenRequests>>[number]) => {
     const guest = await getGuestBySlug(r.guestSlug).catch(() => null);
     return toOpenRequestAdminView(r, {
       guestName: guest?.name ?? null,
@@ -295,7 +314,42 @@ export const GET: APIRoute = async ({ request, cookies, clientAddress }) => {
       geoLng: guest?.geoLng ?? null,
     });
   };
+
+  if (!paginated) {
+    // Legacy contract (pending cards + any existing caller): pending list
+    // plus the fixed recent decided set (last 20), no totals, no header.
+    const pending = await listPendingOpenRequests();
+    const history = await listRecentDecidedOpenRequests(20).catch(() => []);
+    const requests = await Promise.all(pending.map(toAdmin));
+    const historyViews = await Promise.all(history.map(toAdmin));
+    return json({ requests, history: historyViews });
+  }
+
+  // Paginated resolved set for the console table. `status` accepts only
+  // decided statuses (pending is served by `requests` above, never here);
+  // the filtered total rides the X-Total-Count header (the /activity
+  // convention) and is mirrored in the body as `historyTotal`.
+  const statusRaw = url.searchParams.get("status");
+  let status: OpenRequestDecidedStatus | null = null;
+  if (statusRaw !== null && statusRaw !== "") {
+    if (!DECIDED_STATUSES.has(statusRaw)) {
+      return json({ error: "Invalid status filter", code: "invalid_body" }, 400);
+    }
+    status = statusRaw as OpenRequestDecidedStatus;
+  }
+  const limit = parseHistoryCount(url.searchParams.get("limit"), OPEN_REQUESTS_HISTORY_DEFAULT_LIMIT, 1, OPEN_REQUESTS_HISTORY_MAX_LIMIT);
+  const offset = parseHistoryCount(url.searchParams.get("offset"), 0, 0, 1_000_000);
+
+  // listPendingOpenRequests expires stale pendings first, so just-expired
+  // rows are already decided when the page/total below are read.
+  const pending = await listPendingOpenRequests();
+  const [history, total] = await Promise.all([
+    listDecidedOpenRequests({ status, limit, offset }),
+    countDecidedOpenRequests({ status }),
+  ]);
   const requests = await Promise.all(pending.map(toAdmin));
   const historyViews = await Promise.all(history.map(toAdmin));
-  return json({ requests, history: historyViews });
+  const res = json({ requests, history: historyViews, historyTotal: total, historyLimit: limit, historyOffset: offset });
+  res.headers.set("X-Total-Count", String(total));
+  return res;
 };

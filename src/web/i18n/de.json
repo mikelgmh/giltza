@@ -893,5 +893,13 @@
   "notify.firstBind.message": "Erstes Gerät mit Link {slug} verknüpft",
   "notify.firstBind.messageNamed": "{name} ({slug}) · erstes Gerät verknüpft",
   "notify.expiringSoon.title": "Giltza: Link läuft bald ab",
-  "notify.expiringSoon.message": "{name} ({slug}) läuft am {expiresAt} ab"
+  "notify.expiringSoon.message": "{name} ({slug}) läuft am {expiresAt} ab",
+  "req.colGuest": "Gast",
+  "req.colDoor": "Tür",
+  "req.colResolvedAt": "Gelöst",
+  "req.colStatus": "Status",
+  "req.historyEmpty": "Noch keine gelösten Anfragen.",
+  "req.showing": "{shown} von {total} gelösten Anfragen angezeigt",
+  "req.filterAll": "Alle",
+  "req.filterStatus": "Anfragestatus"
 }

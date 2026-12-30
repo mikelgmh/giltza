@@ -893,5 +893,13 @@
   "notify.firstBind.message": "第一个设备已绑定到链接 {slug}",
   "notify.firstBind.messageNamed": "{name}（{slug}）· 首个设备已绑定",
   "notify.expiringSoon.title": "Giltza: 链接即将过期",
-  "notify.expiringSoon.message": "{name}（{slug}）将于 {expiresAt} 过期"
+  "notify.expiringSoon.message": "{name}（{slug}）将于 {expiresAt} 过期",
+  "req.colGuest": "访客",
+  "req.colDoor": "门",
+  "req.colResolvedAt": "处理时间",
+  "req.colStatus": "状态",
+  "req.historyEmpty": "还没有已处理的请求。",
+  "req.showing": "显示 {total} 个已处理请求中的 {shown} 个",
+  "req.filterAll": "全部",
+  "req.filterStatus": "请求状态"
 }

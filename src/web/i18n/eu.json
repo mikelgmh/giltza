@@ -893,5 +893,13 @@
   "notify.firstBind.message": "Lehen gailua {slug} estekara lotuta",
   "notify.firstBind.messageNamed": "{name} ({slug}) · lehen gailua lotuta",
   "notify.expiringSoon.title": "Giltza: esteka laster iraungiko da",
-  "notify.expiringSoon.message": "{name} ({slug}) {expiresAt} iraungiko da"
+  "notify.expiringSoon.message": "{name} ({slug}) {expiresAt} iraungiko da",
+  "req.colGuest": "Pertsona",
+  "req.colDoor": "Atea",
+  "req.colResolvedAt": "Ebazpen-data",
+  "req.colStatus": "Egoera",
+  "req.historyEmpty": "Ez dago oraindik ebatzitako eskaerarik.",
+  "req.showing": "{total} ebatzitako eskaeretatik {shown} erakusten",
+  "req.filterAll": "Guztiak",
+  "req.filterStatus": "Eskaeraren egoera"
 }

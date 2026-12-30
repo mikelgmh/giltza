@@ -893,5 +893,13 @@
   "notify.firstBind.message": "Premier appareil lié au lien {slug}",
   "notify.firstBind.messageNamed": "{name} ({slug}) · premier appareil lié",
   "notify.expiringSoon.title": "Giltza: lien proche de l'expiration",
-  "notify.expiringSoon.message": "{name} ({slug}) expire le {expiresAt}"
+  "notify.expiringSoon.message": "{name} ({slug}) expire le {expiresAt}",
+  "req.colGuest": "Invité",
+  "req.colDoor": "Porte",
+  "req.colResolvedAt": "Résolue",
+  "req.colStatus": "Statut",
+  "req.historyEmpty": "Aucune demande résolue pour le moment.",
+  "req.showing": "Affichage de {shown} sur {total} demandes résolues",
+  "req.filterAll": "Toutes",
+  "req.filterStatus": "Statut de la demande"
 }

@@ -972,5 +972,13 @@
   "notify.firstBind.message": "Primer dispositivo vinculado al enlace {slug}",
   "notify.firstBind.messageNamed": "{name} ({slug}) · primer dispositivo vinculado",
   "notify.expiringSoon.title": "Giltza: enlace próximo a caducar",
-  "notify.expiringSoon.message": "{name} ({slug}) caduca el {expiresAt}"
+  "notify.expiringSoon.message": "{name} ({slug}) caduca el {expiresAt}",
+  "req.colGuest": "Persona",
+  "req.colDoor": "Puerta",
+  "req.colResolvedAt": "Resuelta",
+  "req.colStatus": "Estado",
+  "req.historyEmpty": "Todavía no hay solicitudes resueltas.",
+  "req.showing": "Mostrando {shown} de {total} solicitudes resueltas",
+  "req.filterAll": "Todas",
+  "req.filterStatus": "Estado de la solicitud"
 }

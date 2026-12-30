@@ -110,6 +110,8 @@ export {
   listOpenRequestsByStatus,
   countOpenRequestsByStatus,
   listRecentDecidedOpenRequests,
+  listDecidedOpenRequests,
+  countDecidedOpenRequests,
   claimOpenRequestApproval,
   cancelOpenRequest,
   denyOpenRequest,
@@ -129,6 +131,8 @@ export {
   type OpenRequest,
   type OpenRequestStatus,
   type OpenRequestListStatus,
+  type OpenRequestDecidedStatus,
+  type DecidedOpenRequestsQuery,
   type OpenRequestDecidedBy,
   type CreateOpenRequestParams,
 } from "./open-requests";

@@ -1038,12 +1038,50 @@ function openRequestsRouter(ctx: Ctx, seg: string[]): Response | null {
     demoExpireStale(store);
     saveStore(store);
     const requests = store.openRequests.filter((r) => r.status === "pending").map((r) => demoRequestAdmin(store, r));
-    const history = store.openRequests
-      .filter((r) => r.status !== "pending")
-      .reverse()
-      .slice(0, 20)
-      .map((r) => demoRequestAdmin(store, r));
-    return jsonRes({ requests, history });
+    // Resolved-history pagination mirrors production: only when the caller
+    // sends limit/offset/status; a bare request keeps the legacy shape
+    // (pending + fixed last-20 history, no totals).
+    const paginated = ["limit", "offset", "status"].some((k) => ctx.query.has(k));
+    if (!paginated) {
+      const history = store.openRequests
+        .filter((r) => r.status !== "pending")
+        .reverse()
+        .slice(0, 20)
+        .map((r) => demoRequestAdmin(store, r));
+      return jsonRes({ requests, history });
+    }
+    const statusRaw = ctx.query.get("status");
+    let statusFilter: string | null = null;
+    if (statusRaw !== null && statusRaw !== "") {
+      if (statusRaw !== "approved" && statusRaw !== "denied" && statusRaw !== "expired") {
+        return errRes("Invalid status filter", "invalid_body", 400);
+      }
+      statusFilter = statusRaw;
+    }
+    const parseCount = (raw: string | null, fallback: number, min: number, max: number) => {
+      const v = Number(raw);
+      if (raw === null || raw === "" || !Number.isFinite(v)) return fallback;
+      return Math.min(max, Math.max(min, Math.floor(v)));
+    };
+    const limit = parseCount(ctx.query.get("limit"), 10, 1, 100);
+    const offset = parseCount(ctx.query.get("offset"), 0, 0, 1_000_000);
+    // Most recently resolved first (decidedAt desc, id tiebreak) — the
+    // same ordering contract as production listDecidedOpenRequests.
+    const decided = store.openRequests
+      .filter((r) => r.status !== "pending" && (statusFilter === null || r.status === statusFilter))
+      .sort((a, b) => {
+        const ka = a.decidedAt ?? a.createdAt;
+        const kb = b.decidedAt ?? b.createdAt;
+        if (ka !== kb) return ka < kb ? 1 : -1;
+        return b.id - a.id;
+      });
+    const total = decided.length;
+    const history = decided.slice(offset, offset + limit).map((r) => demoRequestAdmin(store, r));
+    return jsonRes(
+      { requests, history, historyTotal: total, historyLimit: limit, historyOffset: offset },
+      200,
+      { "X-Total-Count": String(total) },
+    );
   }
   const id = Number(seg[1]);
   if (!Number.isInteger(id)) return errRes("Open request not found", "request_not_found", 404);
