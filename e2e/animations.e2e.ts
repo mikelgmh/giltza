@@ -113,7 +113,7 @@ test("admin (no-preference): view/dialog/toast entrances animate, button press s
   await page.emulateMedia({ colorScheme: "light", reducedMotion: "no-preference" });
   await mockAdminApi(page);
   await page.goto("/", { waitUntil: "networkidle" });
-  await page.locator(".nav-item").nth(1).click();
+  await page.locator(".nav-item", { hasText: "Access" }).first().click();
   await expect(page.locator(".person-row").first()).toBeVisible();
 
   // View entrance (accesos mounts metrics/people-section) + press recipe present.
@@ -156,12 +156,14 @@ test("admin (no-preference): view/dialog/toast entrances animate, button press s
   expect(toastAnim.animationName).toBe("giltza-toast-enter");
 
   // View switch still works and animates; filter still filters.
-  // Nav order is accesos/dispositivos/actividad/ajustes (locale-independent).
-  await page.locator(".nav-item").nth(2).click();
+  // Select nav items by label (locale "en" in playwright config), not by
+  // index: the "Opening requests" entry inserted between Access and
+  // Devices shifted every later index and broke the nth() clicks.
+  await page.locator(".nav-item", { hasText: "Devices" }).first().click();
   await expect(page.locator(".view-panel").first()).toBeVisible();
   const panelAnim = await animOf(page, ".devices-view .view-panel");
   expect(panelAnim.animationName).toBe("giltza-enter");
-  await page.locator(".nav-item").nth(1).click();
+  await page.locator(".nav-item", { hasText: "Access" }).first().click();
   await expect(page.locator(".person-row").first()).toBeVisible();
   await expect(page.locator(".person-row")).toHaveCount(3);
   await page.locator(".filter-tab").nth(1).click();
@@ -175,11 +177,11 @@ test("admin 390: view entrance present, no new horizontal overflow after switchi
   await mockAdminApi(page);
   await page.goto("/", { waitUntil: "networkidle" });
   await page.getByTestId("mobile-drawer-toggle").click();
-  await page.locator(".nav-item").nth(1).click();
+  await page.locator(".nav-item", { hasText: "Access" }).first().click();
   await expect(page.locator(".person-row").first()).toBeVisible();
   expect(await hOverflow(page)).toBeLessThanOrEqual(1);
   await page.getByTestId("mobile-drawer-toggle").click();
-  await page.locator(".nav-item").nth(3).click();
+  await page.locator(".nav-item", { hasText: "Activity" }).first().click();
   await expect(page.locator(".activity-panel .act-filters")).toBeVisible();
   const panelAnim = await animOf(page, ".activity-panel");
   expect(panelAnim.animationName).toBe("giltza-enter");
@@ -192,7 +194,7 @@ test("admin reduced-motion: entrances compute to none and press transform stays 
   await mockAdminApi(page);
   await page.goto("/", { waitUntil: "networkidle" });
   await page.getByTestId("mobile-drawer-toggle").click();
-  await page.locator(".nav-item").nth(1).click();
+  await page.locator(".nav-item", { hasText: "Access" }).first().click();
   await expect(page.locator(".person-row").first()).toBeVisible();
   expect((await animOf(page, ".metrics")).animationName).toBe("none");
   expect((await animOf(page, ".people-section")).animationName).toBe("none");
