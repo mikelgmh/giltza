@@ -317,6 +317,7 @@ test("access modal: multiple notification devices selectable, saved, and still s
   await page.locator(".page-heading .primary-button").first().click();
   await expect(page.locator(".form-dialog")).toBeVisible();
   await page.locator("#guest-name-input").fill("Multi Phone Guest");
+  await page.locator("#guest-email-input").fill("multi.phone@example.com");
 
   // Approval ON: checkbox list with the global default pre-checked.
   await page.getByRole("switch", { name: "Request opening from the administrator" }).click();

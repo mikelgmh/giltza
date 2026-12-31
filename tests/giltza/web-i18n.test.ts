@@ -133,6 +133,51 @@ describe("web i18n parity (es/en)", () => {
     }
   });
 
+  it("carries the access-email + SMTP settings keys in ALL nine locales", () => {
+    const emailKeys = [
+      "c.form.email",
+      "c.form.emailPh",
+      "c.form.emailHint",
+      "c.form.emailRequired",
+      "c.form.emailInvalid",
+      "c.set.tab.email",
+      "c.set.email.title",
+      "c.set.email.sub",
+      "c.set.email.host",
+      "c.set.email.port",
+      "c.set.email.username",
+      "c.set.email.password",
+      "c.set.email.passwordPh",
+      "c.set.email.passwordSet",
+      "c.set.email.passwordHint",
+      "c.set.email.passwordSetHint",
+      "c.set.email.fromAddress",
+      "c.set.email.fromName",
+      "c.set.email.encryption",
+      "c.set.email.saved",
+      "c.set.email.loadError",
+      "c.set.email.testTitle",
+      "c.set.email.testTo",
+      "c.set.email.testSend",
+      "c.set.email.testSent",
+      "c.set.email.testError",
+      "c.set.email.err.port",
+      "c.set.email.err.fromAddress",
+      "c.set.email.err.testToInvalid",
+    ];
+    for (const lang of ["es", "en", "pt", "it", "fr", "de", "eu", "zh", "ja"]) {
+      const dict = JSON.parse(readFileSync(path.join(dir, `${lang}.json`), "utf-8")) as Record<string, string>;
+      for (const key of emailKeys) {
+        expect(dict[key], `${lang}: ${key}`).toBeString();
+        expect(dict[key]!.length, `${lang}: ${key}`).toBeGreaterThan(0);
+      }
+      // Interpolations the UI relies on must survive translation.
+      expect(dict["c.set.email.testSent"]).toContain("{to}");
+      expect(dict["c.set.email.loadError"]).toContain("{error}");
+      expect(dict["c.set.email.testError"]).toContain("{error}");
+    }
+  });
+
   it("brands the visible app as giltza (no Casa Granero leftovers)", () => {
     expect(es["c.brand.home"]).toContain("Giltza");
     expect(en["c.brand.home"]).toContain("Giltza");

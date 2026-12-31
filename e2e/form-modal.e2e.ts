@@ -106,7 +106,7 @@ test("modal 390 con 120 dispositivos: lista acotada con scroll propio, buscador 
   expect(m.scrollH).toBeGreaterThan(m.clientH);
   expect(m.overflowY).toBe("auto");
   const panelScrollH = await page.locator(".form-dialog .create-panel").evaluate((el) => el.scrollHeight);
-  expect(panelScrollH).toBeLessThan(1600); // bound raised for the 44px Material You fields
+  expect(panelScrollH).toBeLessThan(1700); // bound raised for the 44px Material You fields + required email field
 
   // T7: with 120 devices nothing comes pre-selected (0 de 120).
   await expect(page.locator(".devices-count")).toContainText("0 de 120 seleccionados");
@@ -234,8 +234,13 @@ test("outline completo: el anillo de foco no se recorta en Nombre (clic y Tab) n
     expect(Math.abs(g.nameX - g.headerX)).toBeLessThanOrEqual(1);
 
     // Por teclado (Tab y vuelta con Shift+Tab) el anillo es el mismo.
+    // Tras Nombre viene el campo Email (obligatorio) sobre los toggles.
+    await page.keyboard.press("Tab");
+    await expect(page.locator("#guest-email-input")).toBeFocused();
     await page.keyboard.press("Tab");
     await expect(page.locator(".form-dialog [data-slot='toggle-group']").first().locator("button").first()).toBeFocused();
+    await page.keyboard.press("Shift+Tab");
+    await expect(page.locator("#guest-email-input")).toBeFocused();
     await page.keyboard.press("Shift+Tab");
     await expect(page.locator("#guest-name-input")).toBeFocused();
     g = await gaps();
@@ -382,6 +387,7 @@ test("modal: al validar, la sección avanzada colapsada se abre sola y el foco c
   await page.emulateMedia({ colorScheme: "light", reducedMotion: "no-preference" });
   await openModal(page, 1280, 3);
   await page.locator("#guest-name-input").fill("Ana Ejemplo");
+  await page.locator("#guest-email-input").fill("ana.ejemplo@example.com");
   // T7: 3 devices → none pre-selected; the multi error is only reached
   // once a door is chosen (devices validation runs earlier).
   await page.locator(".device-card [role='switch']").first().click();
@@ -427,6 +433,7 @@ test("T1 geo P0: sin fijar punto no se crea en 0,0 (0 POST, error en el campo va
   await page.locator(".page-heading .primary-button").first().click();
   await expect(page.locator(".form-dialog")).toBeVisible();
   await page.locator("#guest-name-input").fill("Ana Geo");
+  await page.locator("#guest-email-input").fill("ana.geo@example.com");
   await page.getByRole("switch", { name: "Limitar por ubicación" }).click();
   await expect(page.locator("#guest-geo-lat")).toBeVisible();
 
@@ -446,7 +453,96 @@ test("T1 geo P0: sin fijar punto no se crea en 0,0 (0 POST, error en el campo va
   await page.locator("#guest-geo-lng").fill("0");
   await page.locator(".form-dialog .form-footer .primary-button").click();
   await expect.poll(() => posts.length).toBe(1);
-  expect(posts[0]).toMatchObject({ geoLat: 0, geoLng: 0, geoRadiusM: 100 });
+  expect(posts[0]).toMatchObject({ geoLat: 0, geoLng: 0, geoRadiusM: 100, email: "ana.geo@example.com" });
+});
+
+test("email: requerido y con foco al enviar vacío; inválido no envía; válido va recortado en el POST", async ({ page }) => {
+  const posts: Array<Record<string, unknown>> = [];
+  await page.setViewportSize({ width: 390, height: 900 });
+  await page.emulateMedia({ colorScheme: "light", reducedMotion: "no-preference" });
+  await page.route("**/api/giltza/**", async (route) => {
+    const url = new URL(route.request().url());
+    const p = url.pathname;
+    const json = (body: unknown, status = 200) =>
+      route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
+    if (route.request().method() === "POST" && p.endsWith("/guests")) {
+      posts.push(route.request().postDataJSON() as Record<string, unknown>);
+      return json({ slug: "ana-email", name: "Ana Email", email: "ana.correo@example.com", relation: "Visita", expiresAt: null, expiresLabel: "", expiryPreset: "24h", schedule: null, active: true, valid: true, entities: [] });
+    }
+    if (p.endsWith("/auth/status")) return json({ admin: true });
+    if (p.endsWith("/setup")) return json({ complete: true, missing: [], values: { haUrl: "", externalUrl: "", trustedProxies: "", suggestedProxy: "", haToken: "", managedByAddon: false, localAccountSet: true } });
+    if (p.endsWith("/devices")) return json(makeDevices(1));
+    if (p.endsWith("/guests")) return json([]);
+    if (p.endsWith("/activity")) return json([]);
+    if (p.endsWith("/status")) return json({ haConnected: true, haVersion: "2026.1", appVersion: "2.23.0", externalUrl: "", counts: { guests: 0, activeGuests: 0, devices: 1, todayAccesses: 0 } });
+    return json({});
+  });
+  await page.goto("/", { waitUntil: "networkidle" });
+  await page.locator(".page-heading .primary-button").first().click();
+  await expect(page.locator(".form-dialog")).toBeVisible();
+  await page.locator("#guest-name-input").fill("Ana Email");
+
+  // Vacío: error por campo con foco y descripción ARIA, cero POSTs.
+  await page.locator(".form-dialog .form-footer .primary-button").click();
+  await expect(page.locator("#guest-email-error")).toBeVisible();
+  await expect(page.locator("#guest-email-input")).toBeFocused();
+  await expect(page.locator("#guest-email-input")).toHaveAttribute("aria-invalid", "true");
+  await expect(page.locator("#guest-email-input")).toHaveAttribute("aria-describedby", /guest-email-error/);
+  expect(posts).toHaveLength(0);
+
+  // Formato inválido: mismo campo, sigue sin enviar.
+  await page.locator("#guest-email-input").fill("no-es-un-correo");
+  await page.locator(".form-dialog .form-footer .primary-button").click();
+  await expect(page.locator("#guest-email-error")).toContainText("correo válido");
+  await expect(page.locator("#guest-email-input")).toBeFocused();
+  expect(posts).toHaveLength(0);
+
+  // Válido (con espacios): se envía recortado en el payload de creación.
+  await page.locator("#guest-email-input").fill("  ana.correo@example.com ");
+  await page.locator(".form-dialog .form-footer .primary-button").click();
+  await expect.poll(() => posts.length).toBe(1);
+  expect(posts[0]).toMatchObject({ name: "Ana Email", email: "ana.correo@example.com" });
+});
+
+test("email en edición: viene precargado del acceso y se puede corregir (PUT)", async ({ page }) => {
+  const puts: Array<Record<string, unknown>> = [];
+  const guest = {
+    slug: "ana-editable", name: "Ana Editable", email: "viejo@example.com", relation: "family",
+    expiresAt: null, expiresLabel: "", expiryPreset: "permanent", schedule: null,
+    active: true, valid: true, accessStatus: "vigente",
+    entities: [{ id: 1, name: "Puerta 001 zona", entityId: "lock.puerta_1", domain: "lock", service: "unlock", maxUses: null, uses: 0, remaining: null, resetPolicy: null }],
+  };
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.emulateMedia({ colorScheme: "light", reducedMotion: "no-preference" });
+  await page.route("**/api/giltza/**", async (route) => {
+    const url = new URL(route.request().url());
+    const p = url.pathname;
+    const json = (body: unknown, status = 200) =>
+      route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
+    if (route.request().method() === "PUT" && p.endsWith(`/guests/${guest.slug}`)) {
+      const body = route.request().postDataJSON() as Record<string, unknown>;
+      puts.push(body);
+      return json({ ...guest, name: body.name, email: body.email });
+    }
+    if (p.endsWith("/auth/status")) return json({ admin: true });
+    if (p.endsWith("/setup")) return json({ complete: true, missing: [], values: { haUrl: "", externalUrl: "", trustedProxies: "", suggestedProxy: "", haToken: "", managedByAddon: false, localAccountSet: true } });
+    if (p.endsWith("/devices")) return json(makeDevices(1));
+    if (p.endsWith("/guests")) return json([guest]);
+    if (p.endsWith("/activity")) return json([]);
+    if (p.endsWith("/status")) return json({ haConnected: true, haVersion: "2026.1", appVersion: "2.23.0", externalUrl: "", counts: { guests: 1, activeGuests: 1, devices: 1, todayAccesses: 0 } });
+    return json({});
+  });
+  await page.goto("/", { waitUntil: "networkidle" });
+  await page.locator(".nav-item", { hasText: "Accesos" }).click();
+  await expect(page.locator(".person-row")).toBeVisible();
+  await page.getByRole("button", { name: /Editar acceso de Ana Editable/ }).click();
+  await expect(page.locator(".form-dialog")).toBeVisible();
+  await expect(page.locator("#guest-email-input")).toHaveValue("viejo@example.com");
+
+  await page.locator("#guest-email-input").fill("nuevo@example.com");
+  await page.locator(".form-dialog .form-footer .primary-button").click();
+  await expect.poll(() => puts.length).toBe(1);
+  expect(puts[0]).toMatchObject({ email: "nuevo@example.com" });
 });
 
 test("T3 duplicar: Escape sin tocar nada cierra sin confirm; tras teclear sí confirma", async ({ page }) => {
@@ -537,6 +633,7 @@ test("T2 foco visible geo @1280x950/3 y @390x900/100: auto-apertura desplaza pan
     await page.emulateMedia({ colorScheme: "light", reducedMotion: "no-preference" });
     await openModal(page, width, count);
     await page.locator("#guest-name-input").fill("Geo Foco");
+    await page.locator("#guest-email-input").fill("geo.foco@example.com");
     await page.locator(".device-card [role='switch']").first().click();
     await page.getByRole("switch", { name: "Limitar por ubicación" }).click();
     await expect(page.locator("#guest-geo-lat")).toBeVisible();
@@ -556,6 +653,7 @@ test("T2 foco visible límite @390 y multi @1280/100: error dentro del panel sin
   await page.emulateMedia({ colorScheme: "light", reducedMotion: "no-preference" });
   await openModal(page, 390, 3);
   await page.locator("#guest-name-input").fill("Limite Foco");
+  await page.locator("#guest-email-input").fill("limite.foco@example.com");
   await page.locator(".device-card [role='switch']").first().click();
   const limitsToggle = page.locator(".adv-limits-summary");
   await limitsToggle.click();
@@ -568,6 +666,7 @@ test("T2 foco visible límite @390 y multi @1280/100: error dentro del panel sin
   // Multi sin contraseña con 100 dispositivos.
   await openModal(page, 1280, 100);
   await page.locator("#guest-name-input").fill("Multi Foco");
+  await page.locator("#guest-email-input").fill("multi.foco@example.com");
   await page.locator(".device-card [role='switch']").first().click();
   await page.getByRole("switch", { name: "Permitir otros dispositivos con contraseña" }).click();
   await page.locator(".form-dialog .form-footer .primary-button").click();
@@ -578,6 +677,7 @@ test("T2 foco visible rango @390: error de fechas dentro del panel tras auto-abr
   await page.emulateMedia({ colorScheme: "light", reducedMotion: "no-preference" });
   await openModal(page, 390, 3);
   await page.locator("#guest-name-input").fill("Rango Foco");
+  await page.locator("#guest-email-input").fill("rango.foco@example.com");
   await page.locator(".device-card [role='switch']").first().click();
   await page.locator(".form-dialog [data-slot='toggle-group']").nth(1).locator("button", { hasText: "Personalizada" }).click();
   const toggle = page.locator(".adv-schedule-summary");
@@ -728,6 +828,7 @@ test("T9 errores acumulados: una validación muestra todos los campos y la cabec
   await page.emulateMedia({ colorScheme: "light", reducedMotion: "no-preference" });
   await openModal(page, 390, 3);
   await page.locator("#guest-name-input").fill("Errores Todos");
+  await page.locator("#guest-email-input").fill("errores.todos@example.com");
   // Sin puerta seleccionada (T7) + geo vacío + multi con contraseña débil y distinta.
   await page.getByRole("switch", { name: "Limitar por ubicación" }).click();
   await page.getByRole("switch", { name: "Permitir otros dispositivos con contraseña" }).click();
@@ -886,6 +987,7 @@ test("D al deseleccionar una puerta se borra su error de límite: no reaparece a
   await page.emulateMedia({ colorScheme: "light", reducedMotion: "no-preference" });
   await openModal(page, 390, 1);
   await page.locator("#guest-name-input").fill("Limite D");
+  await page.locator("#guest-email-input").fill("limite.d@example.com");
   await page.locator("#guest-limit-1").fill("0");
   await page.locator(".form-dialog .form-footer .primary-button").click();
   await expect(page.locator("#guest-limit-1-error")).toBeVisible();
