@@ -42,6 +42,20 @@ describe("web i18n parity (es/en)", () => {
     }
   });
 
+  it("carries the welcome-card keys in ALL nine locales (home hero + dismiss)", () => {
+    const welcomeKeys = ["c.welcome.title", "c.welcome.body", "c.welcome.dismiss", "c.addPerson"];
+    for (const lang of ["es", "en", "pt", "it", "fr", "de", "eu", "zh", "ja"]) {
+      const dict = JSON.parse(readFileSync(path.join(dir, `${lang}.json`), "utf-8")) as Record<string, string>;
+      for (const key of welcomeKeys) {
+        expect(dict[key], `${lang}: ${key}`).toBeString();
+        expect(dict[key]!.length, `${lang}: ${key}`).toBeGreaterThan(0);
+      }
+      // The hero title/body render pre-line: the line break must survive.
+      expect(dict["c.welcome.title"]).toContain("\n");
+      expect(dict["c.welcome.body"]).toContain("\n");
+    }
+  });
+
   it("carries the approval-notification keys in ALL nine locales (server notify builder)", () => {
     const notifyKeys = [
       "notify.approval.title",

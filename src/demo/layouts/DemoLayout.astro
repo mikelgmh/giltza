@@ -72,7 +72,7 @@ const copy = DEMO_BANNER_COPY[isDemoBannerLang(lang) ? lang : "es"];
           var keys = [];
           for (var i = 0; i < localStorage.length; i++) {
             var k = localStorage.key(i);
-            if (k && (k.indexOf("giltza.demo.") === 0 || k.indexOf("giltza.device.") === 0 || k.indexOf("giltza.passkey.") === 0 || k.indexOf("giltza.pwa.") === 0)) {
+            if (k && (k.indexOf("giltza.demo.") === 0 || k.indexOf("giltza.device.") === 0 || k.indexOf("giltza.passkey.") === 0 || k.indexOf("giltza.pwa.") === 0 || k === "giltza.welcome-card-dismissed.v1")) {
               keys.push(k);
             }
           }

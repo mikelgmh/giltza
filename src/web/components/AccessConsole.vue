@@ -674,6 +674,25 @@ const view = ref<View>("inicio");
 const sidebarCollapsed = ref(false);
 /** Mobile-only: the sidebar becomes an off-canvas drawer (see aside classes). */
 const mobileDrawerOpen = ref(false);
+/** Welcome card dismissal (persisted): versioned product key, read at mount
+ * like the sidebar-collapsed preference; deleting the key reshows the card. */
+const WELCOME_DISMISSED_KEY = "giltza.welcome-card-dismissed.v1";
+const welcomeDismissed = ref(false);
+onMounted(() => {
+  try {
+    welcomeDismissed.value = localStorage.getItem(WELCOME_DISMISSED_KEY) === "1";
+  } catch {
+    /* storage unavailable: show the card */
+  }
+});
+function dismissWelcome(): void {
+  welcomeDismissed.value = true;
+  try {
+    localStorage.setItem(WELCOME_DISMISSED_KEY, "1");
+  } catch {
+    /* storage unavailable: dismissal lasts for this view only */
+  }
+}
 const searchOpen = ref(false);
 /** Mobile drawer palette (separate from the desktop topbar one). */
 const mobileSearchOpen = ref(false);
@@ -4387,8 +4406,11 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
         </div>
 
         <template v-if="view === 'inicio'">
-          <div class="welcome-card">
+          <div v-if="!welcomeDismissed" class="welcome-card">
             <div class="welcome-copy">
+              <div class="flex">
+                <Button variant="ghost" size="icon" class="-mt-1 -ml-1 mb-1 size-11 shrink-0 text-muted-foreground hover:text-foreground" type="button" :aria-label="t('c.welcome.dismiss')" @click="dismissWelcome"><Icon name="x" :size="20" /></Button>
+              </div>
               <h2>{{ t("c.welcome.title") }}</h2>
               <p>{{ t("c.welcome.body") }}</p>
               <Button type="button" @click="openCreate"><Icon name="plus" :size="18" />{{ t("c.addPerson") }}<Icon name="arrow-right" :size="17" /></Button>

@@ -4,10 +4,10 @@ import "../styles/giltza.css";
 // SSR language from the `lang` cookie (same rule as index.astro): the
 // client i18n module still corrects documentElement.lang on hydration
 // when no cookie is set (browser-language fallback).
-const { manifestHref = "/manifest.webmanifest" } = Astro.props as { manifestHref?: string };
+const { manifestHref = "/manifest.webmanifest", theme } = Astro.props as { manifestHref?: string; theme?: string };
 const cookieLang = Astro.cookies.get("lang")?.value ?? "";
 const lang = (["es", "en", "pt", "it", "fr", "de", "eu", "zh", "ja"] as const).includes(cookieLang as never) ? cookieLang : "es";
-const copy = {
+const copyByLang: Record<string, { title: string; description: string }> = {
   es: {
     title: "Giltza — accesos para tu casa",
     description: "Gestiona los accesos de tu hogar conectado y tus cerraduras inteligentes.",
@@ -16,11 +16,42 @@ const copy = {
     title: "Giltza — guest access for your home",
     description: "Manage access to your connected home and smart locks.",
   },
-}[lang];
+  pt: {
+    title: "Giltza — acesso de convidados para a sua casa",
+    description: "Gira os acessos da sua casa conectada e as fechaduras inteligentes.",
+  },
+  it: {
+    title: "Giltza — accesso ospiti per la casa",
+    description: "Gestisci gli accessi della casa connessa e le serrature intelligenti.",
+  },
+  fr: {
+    title: "Giltza — accès invités pour votre maison",
+    description: "Gérez les accès de votre maison connectée et vos serrures intelligentes.",
+  },
+  de: {
+    title: "Giltza — Gästezugang für Ihr Zuhause",
+    description: "Verwalten Sie den Zugang zu Ihrem vernetzten Zuhause und Ihre intelligenten Schlösser.",
+  },
+  eu: {
+    title: "Giltza — etxeko gonbidatuentzako sarbidea",
+    description: "Kudeatu zure etxe konektatuko sarbideak eta sarraila adimendunak.",
+  },
+  zh: {
+    title: "Giltza — 家庭访客访问",
+    description: "管理您的智能家居门锁访问。",
+  },
+  ja: {
+    title: "Giltza — ゲストアクセス",
+    description: "接続ホームとスマートロックのアクセスを管理します。",
+  },
+};
+// Fallback guards any future locale addition against an SSR crash (pre-existing
+// bug: indexing es/en-only copy by a pt/fr/de/... cookie lang returned undefined).
+const copy = copyByLang[lang] ?? copyByLang.en;
 ---
 
 <!doctype html>
-<html lang={lang}>
+<html lang={lang} data-theme={theme && theme !== "sage" ? theme : undefined}>
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
