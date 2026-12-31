@@ -1,3 +1,12 @@
+## [2.44.1](https://github.com/mikelgmh/giltza/compare/v2.44.0...v2.44.1) (2026-12-31)
+
+
+### Bug Fixes
+
+* **web:** animate mobile drawer slide with synced scrim, scroll lock and deferred focus return ([3d9dcf3](https://github.com/mikelgmh/giltza/commit/3d9dcf34af383fe700bfb73fa22a6c729cdb3ea4))
+* **web:** in-flow mobile search bar from logo to nav edge, panel anchored to bar ([5c7a335](https://github.com/mikelgmh/giltza/commit/5c7a335ec19ef35a1557e38cca8caa802ecd5a18))
+* **web:** smooth transform close for mobile search and close on focus loss ([f1a1d90](https://github.com/mikelgmh/giltza/commit/f1a1d903a0977a6dbadcbf8ab512307658996855))
+
 # [2.44.0](https://github.com/mikelgmh/giltza/compare/v2.43.0...v2.44.0) (2026-12-31)
 
 
