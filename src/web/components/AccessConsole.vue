@@ -4296,7 +4296,7 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
             </Popover>
           </div>
           <span class="hidden h-[22px] border-l md:block" aria-hidden="true" />
-          <span class="avatar soft relative hidden size-8 shrink-0 place-items-center rounded-full text-[10px] font-semibold md:grid" :class="status && !status.haConnected ? 'avatar-ha-offline' : ''" role="img" :aria-label="`Home Assistant: ${haLine}`" :title="`Home Assistant: ${haLine}`"><Icon :name="status && !status.haConnected ? 'shield-off' : 'shield-check'" :size="15" /><span class="status-dot absolute right-0 bottom-0 ring-2 ring-background" :class="status && !status.haConnected ? 'is-offline' : ''" aria-hidden="true" /></span>
+          <span class="avatar soft relative hidden size-8 shrink-0 place-items-center rounded-full text-[10px] font-semibold md:grid" :class="status && !status.haConnected ? 'avatar-ha-offline' : ''" role="img" :aria-label="`Home Assistant: ${haLine}`" :title="`Home Assistant: ${haLine}`"><Icon :name="status && !status.haConnected ? 'wifi-off' : 'wifi'" :size="15" /><span class="status-dot absolute right-0 bottom-0 ring-2 ring-background" :class="status && !status.haConnected ? 'is-offline' : ''" aria-hidden="true" /></span>
         </div>
       </header>
       <div class="content mx-auto grid w-full max-w-[1550px] grid-cols-[minmax(0,1fr)] content-start gap-6 px-[18px] pt-6 pb-0 md:px-[34px] md:pt-8">

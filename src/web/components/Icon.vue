@@ -62,6 +62,8 @@ import trash2 from "lucide-static/icons/trash-2.svg?raw";
 import users from "lucide-static/icons/users.svg?raw";
 import x from "lucide-static/icons/x.svg?raw";
 import zap from "lucide-static/icons/zap.svg?raw";
+import wifi from "lucide-static/icons/wifi.svg?raw";
+import wifiOff from "lucide-static/icons/wifi-off.svg?raw";
 
 const props = withDefaults(defineProps<{ name: string; size?: number; strokeWidth?: number }>(), {
   size: 24,
@@ -131,6 +133,8 @@ const sources: Record<string, string> = {
   users,
   x,
   zap,
+  wifi,
+  "wifi-off": wifiOff,
 };
 
 // Inner markup of the lucide file (paths/shapes only). Rendered declaratively
