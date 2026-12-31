@@ -1564,6 +1564,36 @@ select[data-slot="native-select"]:disabled {
   .mobile-search-enter-from, .mobile-search-leave-to { transform: none; }
 }
 
+/* Mobile drawer slide (same aside as the desktop sidebar): Tailwind v4
+ * translate-x-* utilities drive the CSS `translate` property, so the
+ * transition must name `translate` (naming only `transform` made the
+ * drawer jump instantly). Mobile only: open 280ms emphasized-decelerate,
+ * close 180ms emphasized-accelerate back to the start edge; the aside
+ * stays mounted so the exit can finish before it hides off-canvas. */
+@media (max-width: 767px) {
+  #mobile-drawer {
+    transition-property: translate, transform, visibility;
+  }
+  #mobile-drawer.drawer-is-open {
+    transition-duration: 280ms;
+    transition-timing-function: var(--ease-emphasized-decelerate);
+  }
+  #mobile-drawer:not(.drawer-is-open) {
+    transition-duration: 180ms;
+    transition-timing-function: var(--ease-emphasized-accelerate);
+  }
+}
+.drawer-scrim-enter-active { transition: opacity 280ms var(--ease-emphasized-decelerate); }
+.drawer-scrim-leave-active { transition: opacity 180ms var(--ease-emphasized-accelerate); }
+.drawer-scrim-enter-from, .drawer-scrim-leave-to { opacity: 0; }
+@media (max-width: 767px) and (prefers-reduced-motion: reduce) {
+  #mobile-drawer { transition: opacity 80ms linear !important; }
+  #mobile-drawer:not(.drawer-is-open) { opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .drawer-scrim-enter-active, .drawer-scrim-leave-active { transition: opacity 80ms linear !important; }
+}
+
 /* M3 search bar (shared desktop/mobile surface) + search view results.
  * Bar: 56px, full-round, tonal surface (--muted ≈ surface-container-high)
  * with a whisper of tonal shadow; focus ring rides box-shadow so layout

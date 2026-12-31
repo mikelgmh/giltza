@@ -599,6 +599,25 @@ let discoveryTrap: ModalTrapHandle | null = null;
 const drawerRef = ref<HTMLElement | null>(null);
 let drawerReturnTo: HTMLElement | null = null;
 let drawerTrap: ModalTrapHandle | null = null;
+let drawerCloseTimer: ReturnType<typeof setTimeout> | undefined;
+let drawerScrollLocked = false;
+let drawerPrevBodyOverflow = "";
+function lockDrawerScroll(): void {
+  if (drawerScrollLocked) return;
+  drawerScrollLocked = true;
+  drawerPrevBodyOverflow = document.body.style.overflow;
+  document.body.style.overflow = "hidden";
+}
+function unlockDrawerScroll(): void {
+  if (!drawerScrollLocked) return;
+  drawerScrollLocked = false;
+  document.body.style.overflow = drawerPrevBodyOverflow;
+}
+function onDrawerViewportResize(): void {
+  // Rotating/resizing to the desktop breakpoint drops the mobile lock
+  // (the aside becomes the persistent sidebar there).
+  if (!window.matchMedia("(max-width: 767px)").matches) unlockDrawerScroll();
+}
 
 /**
  * Element that invoked the dialog about to open, captured BEFORE it
@@ -665,6 +684,8 @@ onBeforeUnmount(() => {
   confirmTrap?.release();
   discoveryTrap?.release();
   drawerTrap?.release();
+  if (drawerCloseTimer) clearTimeout(drawerCloseTimer);
+  unlockDrawerScroll();
   window.clearTimeout(actSearchTimer);
   stopBindWaitTimers();
   bindWaitTrap?.release();
@@ -797,11 +818,13 @@ onMounted(() => {
     navResizeObserver.observe(navScrollRef.value);
   }
   window.addEventListener("resize", updateDrawerScrollFades);
+  window.addEventListener("resize", onDrawerViewportResize);
 });
 onBeforeUnmount(() => {
   navResizeObserver?.disconnect();
   navResizeObserver = null;
   window.removeEventListener("resize", updateDrawerScrollFades);
+  window.removeEventListener("resize", onDrawerViewportResize);
 });
 watch([mobileDrawerOpen, sidebarCollapsed, view, lang], () => {
   void nextTick(updateDrawerScrollFades);
@@ -856,7 +879,9 @@ function closeMobileSearch(returnFocus = true): void {
 }
 
 function toggleMobileDrawer(): void {
-  if (!mobileDrawerOpen.value) {
+  // Keep the original invoker when reopening mid-close: focus is still
+  // inside the drawer then, and recapturing it would strand the return.
+  if (!mobileDrawerOpen.value && !drawerTrap) {
     drawerReturnTo =
       currentInvoker() ??
       (document.querySelector('[data-testid="mobile-drawer-toggle"]') as HTMLElement | null);
@@ -864,14 +889,38 @@ function toggleMobileDrawer(): void {
   mobileDrawerOpen.value = !mobileDrawerOpen.value;
 }
 
+/** Runs only after the drawer leave transition finishes (180ms
+ * emphasized-accelerate, 80ms reduced-motion fade): releases the trap —
+ * focus returns to the hamburger invoker — and restores body scroll.
+ * Reopening before this fires cancels it and keeps trap and lock. */
+function finishMobileDrawerClose(): void {
+  if (drawerCloseTimer) {
+    clearTimeout(drawerCloseTimer);
+    drawerCloseTimer = undefined;
+  }
+  drawerTrap?.release();
+  drawerTrap = null;
+  drawerReturnTo = null;
+  unlockDrawerScroll();
+}
+
 /* Mobile drawer (T24): on the mobile breakpoint the open drawer traps focus
- * like a modal (shared trap; Escape closes, focus returns to the invoker).
- * On desktop the same aside is the permanent sidebar — no trap there. The
- * closed drawer is visibility:hidden (template), hence keyboard-unreachable. */
+ * like a modal (shared trap; Escape closes, focus returns to the invoker)
+ * and locks body scroll. On desktop the same aside is the permanent
+ * sidebar — no trap, no lock, no animation. The closed drawer is off-canvas
+ * and visibility:hidden (template), hence keyboard-unreachable; it stays
+ * mounted so the close transition can slide it out before it hides. */
 watch(mobileDrawerOpen, async (open) => {
   if (open) {
+    if (drawerCloseTimer) {
+      clearTimeout(drawerCloseTimer);
+      drawerCloseTimer = undefined;
+    }
     if (!window.matchMedia("(max-width: 767px)").matches) return;
+    lockDrawerScroll();
+    if (drawerTrap) return;
     await nextTick();
+    if (!mobileDrawerOpen.value || drawerTrap) return;
     const el = drawerRef.value;
     if (el) {
       drawerTrap = activateModalTrap(el, {
@@ -883,11 +932,39 @@ watch(mobileDrawerOpen, async (open) => {
           mobileSearchOpen.value = false;
         },
       });
+      // Activation lands in the same flush that flips the drawer from
+      // visibility:hidden: computed visibility stays hidden until the
+      // enter transition starts progressing, and focus() is a no-op
+      // there. Land focus on the first drawer element when the enter
+      // finishes (transitionend, timer fallback), unless the user has
+      // already moved focus inside the drawer by then.
+      const focusFirstDrawerEl = (): void => {
+        if (!mobileDrawerOpen.value || !drawerTrap) return;
+        const ae = document.activeElement as HTMLElement | null;
+        if (ae && el.contains(ae)) return;
+        el.querySelector<HTMLElement>(".brand")?.focus({ preventScroll: true });
+      };
+      const onDrawerEnterEnd = (e: TransitionEvent): void => {
+        if (e.propertyName === "translate" || e.propertyName === "transform" || e.propertyName === "opacity") {
+          el.removeEventListener("transitionend", onDrawerEnterEnd);
+          focusFirstDrawerEl();
+        }
+      };
+      el.addEventListener("transitionend", onDrawerEnterEnd);
+      setTimeout(() => {
+        el.removeEventListener("transitionend", onDrawerEnterEnd);
+        focusFirstDrawerEl();
+      }, 350);
     }
   } else {
-    drawerTrap?.release();
-    drawerTrap = null;
-    drawerReturnTo = null;
+    if (!window.matchMedia("(max-width: 767px)").matches) {
+      finishMobileDrawerClose();
+      return;
+    }
+    if (!drawerTrap && !drawerScrollLocked) return;
+    if (drawerCloseTimer) clearTimeout(drawerCloseTimer);
+    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    drawerCloseTimer = setTimeout(finishMobileDrawerClose, reduced ? 110 : 210);
   }
 });
 
@@ -4352,8 +4429,10 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
     </template>
     <template v-else>
     <a href="#main-content" class="skip-link">{{ t("c.skipToContent") }}</a>
-    <div v-if="mobileDrawerOpen" class="fixed inset-0 z-40 bg-black/50 md:hidden" @click="mobileDrawerOpen = false; mobileSearchOpen = false; mobileSearchExpanded = false"></div>
-    <aside id="mobile-drawer" ref="drawerRef" tabindex="-1" :class="`sidebar fixed inset-y-0 left-0 z-50 w-72 max-w-[85vw] transition-[transform,visibility] duration-200 md:sticky md:top-0 md:h-dvh md:w-auto md:max-w-none md:shrink-0 md:visible md:translate-x-0 ${mobileDrawerOpen ? 'visible translate-x-0' : 'invisible -translate-x-full'}`">
+    <Transition name="drawer-scrim">
+      <div v-if="mobileDrawerOpen" class="drawer-scrim fixed inset-0 z-40 bg-black/50 md:hidden" @click="mobileDrawerOpen = false; mobileSearchOpen = false; mobileSearchExpanded = false"></div>
+    </Transition>
+    <aside id="mobile-drawer" ref="drawerRef" tabindex="-1" :class="`sidebar fixed inset-y-0 left-0 z-50 w-72 max-w-[85vw] transition-[translate,transform,visibility] duration-200 md:sticky md:top-0 md:h-dvh md:w-auto md:max-w-none md:shrink-0 md:visible md:translate-x-0 ${mobileDrawerOpen ? 'drawer-is-open visible translate-x-0' : 'invisible -translate-x-full'}`">
       <div :class="`flex h-full w-full flex-col gap-1 overflow-hidden border-r bg-background p-4 transition-[width] duration-200 md:border-[var(--border)] md:shadow-none md:pb-0 md:pt-[28px] ${sidebarCollapsed ? 'md:w-[68px] md:px-3' : 'md:w-[244px] md:px-[17px]'}`">
       <Button variant="ghost" class="brand mb-5 gap-2.5 px-2 text-left text-[30px] font-extrabold tracking-[-1.8px] hover:bg-transparent hover:text-foreground" :class="sidebarCollapsed ? 'justify-center md:justify-center' : 'justify-start'" type="button" :aria-label="t('c.brand.home')" @click="setViewAndTop('inicio')">
         <img class="brand-logo size-9 shrink-0 rounded-[12px]" :src="logoUrl" alt="giltza" width="36" height="36" />
