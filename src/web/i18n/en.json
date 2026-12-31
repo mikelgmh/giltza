@@ -988,5 +988,7 @@
   "c.welcome.label": "A more connected home",
   "c.welcome.title": "Open the door.\nShare the trust.",
   "c.welcome.body": "A personal invitation. Only the doors you choose.\nAnd control always in your hands.",
-  "g.kicker": "Your personal key"
+  "g.kicker": "Your personal key",
+  "c.m.pendingRequests": "Pending requests",
+  "c.m.pendingRequestsNote": "Waiting for your approval"
 }

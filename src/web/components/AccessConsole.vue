@@ -4328,7 +4328,7 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
               <div class="floating-lock"><Icon name="lock-keyhole" :size="21" /><span>{{ t("c.ha.connected") }}</span></div>
             </div>
           </div>
-          <div class="metrics grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
+          <div class="metrics grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
             <Card class="@container/card tone-sage">
               <CardHeader>
                 <CardDescription>{{ t("c.m.active") }}</CardDescription>
@@ -4357,6 +4357,16 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
               </CardHeader>
               <CardFooter class="flex-col items-start gap-1.5 text-sm">
                 <div class="text-muted-foreground break-all">{{ lastAccess ? lastAccess.entity : t("c.m.lastNote") }}</div>
+              </CardFooter>
+            </Card>
+            <Card class="@container/card tone-sand">
+              <CardHeader>
+                <CardDescription>{{ t("c.m.pendingRequests") }}</CardDescription>
+                <CardTitle class="text-2xl font-semibold tabular-nums @[250px]/card:text-3xl">{{ openRequests.length }}</CardTitle>
+                <CardAction><Badge variant="outline"><Icon name="clock-3" :size="14" /></Badge></CardAction>
+              </CardHeader>
+              <CardFooter class="flex-col items-start gap-1.5 text-sm">
+                <div class="line-clamp-1 flex gap-2 font-medium">{{ t("c.m.pendingRequestsNote") }}</div>
               </CardFooter>
             </Card>
           </div>

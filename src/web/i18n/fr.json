@@ -909,5 +909,7 @@
   "c.welcome.label": "Un foyer plus connecté",
   "c.welcome.title": "Ouvrez la porte.\nPartagez la confiance.",
   "c.welcome.body": "Une invitation personnelle. Uniquement les portes que vous choisissez.\nEt le contrôle reste entre vos mains.",
-  "g.kicker": "Votre clé personnelle"
+  "g.kicker": "Votre clé personnelle",
+  "c.m.pendingRequests": "Demandes en attente",
+  "c.m.pendingRequestsNote": "En attente de votre approbation"
 }

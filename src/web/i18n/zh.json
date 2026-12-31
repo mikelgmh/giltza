@@ -909,5 +909,7 @@
   "c.welcome.label": "更互联的家",
   "c.welcome.title": "打开大门。\n分享信任。",
   "c.welcome.body": "个人邀请。仅限您选择的门。\n控制权始终在您手中。",
-  "g.kicker": "您的个人钥匙"
+  "g.kicker": "您的个人钥匙",
+  "c.m.pendingRequests": "待处理请求",
+  "c.m.pendingRequestsNote": "等待您的批准"
 }

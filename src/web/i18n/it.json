@@ -909,5 +909,7 @@
   "c.welcome.label": "Una casa più connessa",
   "c.welcome.title": "Apri la porta.\nCondividi la fiducia.",
   "c.welcome.body": "Un invito personale. Solo le porte che scegli.\nE il controllo è sempre nelle tue mani.",
-  "g.kicker": "La tua chiave personale"
+  "g.kicker": "La tua chiave personale",
+  "c.m.pendingRequests": "Richieste in sospeso",
+  "c.m.pendingRequestsNote": "In attesa della tua approvazione"
 }

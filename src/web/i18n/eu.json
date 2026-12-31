@@ -909,5 +909,7 @@
   "c.welcome.label": "Etxe konektatuagoa",
   "c.welcome.title": "Ireki atea.\nPartekatu konfiantza.",
   "c.welcome.body": "Gonbidapen pertsonal bat. Aukeratzen dituzun ateak bakarrik.\nEta kontrola beti zure esku dago.",
-  "g.kicker": "Zure giltza pertsonala"
+  "g.kicker": "Zure giltza pertsonala",
+  "c.m.pendingRequests": "Zainean dauden eskaerak",
+  "c.m.pendingRequestsNote": "Zure onarpenaren zain"
 }

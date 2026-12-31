@@ -909,5 +909,7 @@
   "c.welcome.label": "よりつながる家",
   "c.welcome.title": "ドアを開けて。\n信頼を共有しよう。",
   "c.welcome.body": "個人の招待。選んだドアだけ。\nコントロールは常にあなたの手に。",
-  "g.kicker": "あなたの個人キー"
+  "g.kicker": "あなたの個人キー",
+  "c.m.pendingRequests": "保留中のリクエスト",
+  "c.m.pendingRequestsNote": "あなたの承認待ち"
 }
