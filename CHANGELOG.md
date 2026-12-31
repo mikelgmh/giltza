@@ -1,3 +1,29 @@
+# [2.44.0](https://github.com/mikelgmh/giltza/compare/v2.43.0...v2.44.0) (2026-12-31)
+
+
+### Bug Fixes
+
+* **web:** remove home selector/status badge/welcome label, fix mobile overflow ([3de0a93](https://github.com/mikelgmh/giltza/commit/3de0a9326527c8bf110cf6c8678598db0f39c5a1))
+* **web:** restore measured air below the home chart legend ([e99ef03](https://github.com/mikelgmh/giltza/commit/e99ef0350ca5fe7e8fd78c7184fca39f49f12dd6))
+* **web:** unclip mobile search bar, single focus ring, expanded state replaces topbar row ([783265d](https://github.com/mikelgmh/giltza/commit/783265d5025ef526b626fdd605fdb7b259061874))
+
+
+### Features
+
+* **web:** add Apariencia settings with Material You colour themes ([b7bd43b](https://github.com/mikelgmh/giltza/commit/b7bd43b948e11b137b5922ed32d5ae1f34e633cd))
+* **web:** add pending requests card to the home metrics ([35af790](https://github.com/mikelgmh/giltza/commit/35af790df277b48c68597dfb3f8d1905d996d58e))
+* **web:** add scroll fade gradients to the drawer nav ([d7be9db](https://github.com/mikelgmh/giltza/commit/d7be9dbc4ed6afbeb4d58aa173b2c655700a68c9))
+* **web:** guest slider timeout-only disarm + M3 state-colour fixes ([c2cf726](https://github.com/mikelgmh/giltza/commit/c2cf726dddb999588be08d954dba44894785773c)), closes [#fcfcf5](https://github.com/mikelgmh/giltza/issues/fcfcf5) [#19200d](https://github.com/mikelgmh/giltza/issues/19200d)
+* **web:** Material You audit fixes for guest unlock slider ([edf5843](https://github.com/mikelgmh/giltza/commit/edf58437b13ca8f71ccd68db0d741d34aad5bb38))
+* **web:** migrate request sonner to official shadcn-vue Sonner (vue-sonner) ([74a0319](https://github.com/mikelgmh/giltza/commit/74a0319295b1db3a6e306c2d3152e9b36df9a6dd))
+* **web:** move HA connection status to the topbar avatar ([bce3c03](https://github.com/mikelgmh/giltza/commit/bce3c03b2a57c18ac52766f723708871f861f4cd))
+* **web:** move mobile search to topbar with M3 search bar/view redesign ([300f8ae](https://github.com/mikelgmh/giltza/commit/300f8ae1f08a207788eb10e953df81623fc35987))
+* **web:** open-request sonner toasts from existing 5s polling ([00f123d](https://github.com/mikelgmh/giltza/commit/00f123dd013345fbde25014707a4157a88182b1d))
+* **web:** rebuild home chart to match Lovable (axis, paired bars, legend) ([1c4ae1d](https://github.com/mikelgmh/giltza/commit/1c4ae1dc3663739312fd7850e86a440d887d6c4c))
+* **web:** redesign frontend in Material You per Lovable design ([51dda5b](https://github.com/mikelgmh/giltza/commit/51dda5b20bf7cab1598c4c252f9f4c4e8b3427ec))
+* **web:** use wifi/wifi-off glyphs for topbar HA state ([d603361](https://github.com/mikelgmh/giltza/commit/d603361e8bef4a18431b938991bcaa5150ce34f2))
+* **web:** welcome card i18n audit complete + persisted dismiss button ([75d7808](https://github.com/mikelgmh/giltza/commit/75d78080b82cbd0b79aa48734fa43d3c0ec08482))
+
 # [2.43.0](https://github.com/mikelgmh/giltza/compare/v2.42.2...v2.43.0) (2026-12-31)
 
 
