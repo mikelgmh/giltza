@@ -87,33 +87,33 @@ test("sonner: new arrival toasts once, reject removes it, error keeps it retryab
   await mockApi(page, state);
   await page.goto("/", { waitUntil: "networkidle" });
   await expect(page.locator(".sidebar")).toBeVisible();
-  await expect(page.locator(".request-toast")).toHaveCount(0);
+  await expect(page.locator("[data-sonner-toast]")).toHaveCount(0);
 
   // Live arrival while the admin sits on Inicio (not Solicitudes).
   state.pending = [mkReq(901, "Ana Ejemplo")];
-  await expect(page.locator(".request-toast")).toHaveCount(1, { timeout: 12_000 });
-  await expect(page.locator(".request-toast")).toContainText("Ana Ejemplo");
-  await expect(page.locator(".request-toast")).toContainText("Puerta principal");
+  await expect(page.locator("[data-sonner-toast]")).toHaveCount(1, { timeout: 12_000 });
+  await expect(page.locator("[data-sonner-toast]")).toContainText("Ana Ejemplo");
+  await expect(page.locator("[data-sonner-toast]")).toContainText("Puerta principal");
 
   // No duplicates across further polls (poll is 5s; wait past one cycle).
   await page.waitForTimeout(6_000);
-  await expect(page.locator(".request-toast")).toHaveCount(1);
+  await expect(page.locator("[data-sonner-toast]")).toHaveCount(1);
 
   // Reject from the toast hits the real decision endpoint shape once.
-  await page.locator(".request-toast").getByRole("button", { name: "Deny" }).click();
+  await page.locator("[data-sonner-toast]").getByRole("button", { name: "Deny" }).click();
   await expect.poll(() => state.decisions).toEqual([{ id: 901, verb: "deny" }]);
-  await expect(page.locator(".request-toast")).toHaveCount(0, { timeout: 12_000 });
+  await expect(page.locator("[data-sonner-toast]")).toHaveCount(0, { timeout: 12_000 });
 
   // A failing approve keeps the toast with an inline error to retry.
   state.pending = [mkReq(902, "Luis Ejemplo")];
-  await expect(page.locator(".request-toast")).toHaveCount(1, { timeout: 12_000 });
+  await expect(page.locator("[data-sonner-toast]")).toHaveCount(1, { timeout: 12_000 });
   state.failNextApprove = true;
-  await page.locator(".request-toast").getByRole("button", { name: "Approve" }).click();
-  await expect(page.locator(".request-toast-error")).toBeVisible({ timeout: 12_000 });
-  await expect(page.locator(".request-toast")).toHaveCount(1);
-  await page.locator(".request-toast").getByRole("button", { name: "Approve" }).click();
+  await page.locator("[data-sonner-toast]").getByRole("button", { name: "Approve" }).click();
+  await expect(page.locator("[data-sonner-toast]")).toContainText("could not be completed", { timeout: 12_000 });
+  await expect(page.locator("[data-sonner-toast]")).toHaveCount(1);
+  await page.locator("[data-sonner-toast]").getByRole("button", { name: "Approve" }).click();
   await expect.poll(() => state.decisions.filter((d) => d.verb === "approve")).toEqual([{ id: 902, verb: "approve" }]);
-  await expect(page.locator(".request-toast")).toHaveCount(0, { timeout: 12_000 });
+  await expect(page.locator("[data-sonner-toast]")).toHaveCount(0, { timeout: 12_000 });
 });
 
 test("sonner: load-time backlog seeds the baseline silently (no toast after reload)", async ({ page }) => {
@@ -123,5 +123,5 @@ test("sonner: load-time backlog seeds the baseline silently (no toast after relo
   await expect(page.locator(".sidebar")).toBeVisible();
   // Past one full poll cycle: backlog must NOT toast.
   await page.waitForTimeout(7_000);
-  await expect(page.locator(".request-toast")).toHaveCount(0);
+  await expect(page.locator("[data-sonner-toast]")).toHaveCount(0);
 });

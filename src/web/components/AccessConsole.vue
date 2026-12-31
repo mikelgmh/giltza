@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { computed, defineComponent, h, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import qrcode from "qrcode-generator";
 import DeviceRow, { type Device } from "./DeviceRow.vue";
 import Icon from "./Icon.vue";
@@ -7,6 +7,8 @@ import SetupWizard from "./SetupWizard.vue";
 import type { SetupValues } from "@/shared/setup";
 import { ADMIN_THEME_IDS, normalizeAdminTheme, type AdminThemeId } from "@/shared/admin-theme";
 import { unseenPendingRequests, retireRequestToasts } from "../lib/request-toasts";
+import { Toaster as Sonner } from "@/web/components/ui/sonner";
+import { toast as sonnerToast } from "vue-sonner";
 import { apiUrl, guestUrl } from "../lib/api";
 import { checkPublicHealth, isPublicWebUrl, PUBLIC_HEALTH_DOC_URL, type PublicHealthDisplayState, type PublicHealthState } from "../lib/public-health";
 import { useI18n, LANGUAGE_OPTIONS, type Lang } from "../lib/i18n";
@@ -3639,7 +3641,28 @@ interface RequestToast { id: number; name: string; door: string; deciding: "appr
 const requestToasts = ref<RequestToast[]>([]);
 const knownRequestIds = new Set<number>();
 let requestBaselineReady = false;
-const visibleRequestToasts = computed(() => requestToasts.value.slice(0, 3));
+const SonnerSpinner = defineComponent({
+  setup: () => () => h("span", { class: "sonner-spinner", "aria-hidden": "true" }),
+});
+const SONNER_TOAST_OPTIONS = {
+  classes: {
+    toast: "sonner-toast",
+    description: "sonner-description",
+    actionButton: "sonner-action",
+    cancelButton: "sonner-cancel",
+  },
+};
+function pushRequestSonner(toastItem: RequestToast): void {
+  sonnerToast(t("c.toast.newRequest", { name: toastItem.name, door: toastItem.door }), {
+    id: `req-${toastItem.id}`,
+    duration: Infinity,
+    // vue-sonner dismisses the toast after an action/cancel click unless the
+    // handler preventDefaults — we keep it alive while deciding (spinner) and
+    // dismiss manually only once the decision settles successfully.
+    action: { label: t("c.sec.approve"), onClick: (event: MouseEvent) => { event.preventDefault(); void decideFromToast(toastItem, "approve"); } },
+    cancel: { label: t("c.sec.deny"), onClick: (event: MouseEvent) => { event.preventDefault(); void decideFromToast(toastItem, "deny"); } },
+  });
+}
 watch(openRequests, (list) => {
   if (!requestBaselineReady) {
     for (const r of list) knownRequestIds.add(r.id);
@@ -3647,15 +3670,19 @@ watch(openRequests, (list) => {
   } else {
     for (const r of unseenPendingRequests(knownRequestIds, list)) {
       knownRequestIds.add(r.id);
-      requestToasts.value.push({
+      const toastItem: RequestToast = {
         id: r.id,
         name: r.guestName || r.guestSlug,
         door: r.entityName || r.entityId,
         deciding: null,
         error: null,
-      });
+      };
+      requestToasts.value.push(toastItem);
+      pushRequestSonner(toastItem);
     }
   }
+  const retiring = requestToasts.value.filter((x) => !list.some((r) => r.id === x.id) && x.deciding === null);
+  for (const x of retiring) sonnerToast.dismiss(`req-${x.id}`);
   requestToasts.value = retireRequestToasts(requestToasts.value, new Set(list.map((r) => r.id)));
 });
 let reqPollTimer: number | undefined;
@@ -3672,14 +3699,17 @@ async function decideFromToast(toast: RequestToast, verb: "approve" | "deny"): P
   if (toast.deciding !== null || decidingRequestId.value !== null) return;
   toast.deciding = verb;
   toast.error = null;
+  sonnerToast(t("c.toast.newRequest", { name: toast.name, door: toast.door }), { id: `req-${toast.id}`, icon: SonnerSpinner, duration: Infinity });
   await decideOpenRequest(toast.id, verb);
   if (openRequests.value.some((r) => r.id === toast.id)) {
     // Still pending after the attempt: the action failed — keep the request
     // and surface the error inline so it can be retried from here.
     toast.deciding = null;
     toast.error = t("c.toast.decisionError");
+    sonnerToast(t("c.toast.newRequest", { name: toast.name, door: toast.door }), { id: `req-${toast.id}`, icon: undefined, description: toast.error, duration: Infinity });
   } else {
     requestToasts.value = requestToasts.value.filter((x) => x.id !== toast.id);
+    sonnerToast.dismiss(`req-${toast.id}`);
   }
 }
 /** Expanded context card (prototype "Detalles" toggle); one at a time. */
@@ -6486,24 +6516,17 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
         </div>
       </div>
     </div>
-    <div v-if="visibleRequestToasts.length" class="request-toasts" aria-live="polite">
-      <div v-for="toast in visibleRequestToasts" :key="toast.id" class="request-toast" role="group" :aria-label="t('c.toast.newRequest', { name: toast.name, door: toast.door })" :aria-busy="toast.deciding !== null">
-        <span class="request-toast-icon" aria-hidden="true"><Icon name="bell" :size="18" /></span>
-        <div class="min-w-0 flex-1">
-          <p class="m-0 text-sm">{{ t("c.toast.newRequest", { name: toast.name, door: toast.door }) }}</p>
-          <p v-if="toast.error" class="request-toast-error" role="alert">{{ toast.error }}</p>
-          <div class="request-toast-actions">
-            <template v-if="toast.deciding">
-              <span class="scan-indicator" aria-hidden="true" />
-            </template>
-            <template v-else>
-              <Button variant="secondary" class="min-h-[42px] flex-1 bg-peach text-destructive hover:brightness-95" type="button" :disabled="decidingRequestId !== null" @click="decideFromToast(toast, 'deny')"><Icon name="x" :size="16" />{{ t("c.sec.deny") }}</Button>
-              <Button class="min-h-[42px] flex-1" type="button" :disabled="decidingRequestId !== null" @click="decideFromToast(toast, 'approve')"><Icon name="check" :size="16" />{{ t("c.sec.approve") }}</Button>
-            </template>
-          </div>
-        </div>
-      </div>
-    </div>
+    <Sonner
+      position="bottom-right"
+      :visible-toasts="3"
+      :toast-options="SONNER_TOAST_OPTIONS"
+      :style="{
+        '--normal-bg': 'var(--dark-surface)',
+        '--normal-text': 'var(--primary-foreground)',
+        '--normal-border': 'transparent',
+        '--border-radius': '20px',
+      }"
+    />
     <div v-if="notice" :role="noticeKind === 'error' ? 'alert' : 'status'" class="toast fixed right-4 bottom-4 z-[60] flex max-w-[calc(100vw-2rem)] items-center gap-2 rounded-xl bg-neutral-900 px-4 py-3 text-sm text-white shadow-lg">
       <Icon :name="noticeKind === 'error' ? 'x' : 'check'" :size="16" />{{ notice
       }}<Button variant="ghost" size="icon" class="ml-1 size-7 shrink-0 text-white hover:bg-white/10 hover:text-white" type="button" :aria-label="t('c.toast.close')" @click="dismissNotice"><Icon name="x" :size="15" /></Button>

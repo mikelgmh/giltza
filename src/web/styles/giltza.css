@@ -656,7 +656,6 @@ button {
 
 .flip { transform: rotate(180deg); }
 
-
 /* Select clásico con chevron de fondo invariante (contrato e2e). */
 select[data-slot="native-select"] {
   appearance: none;
@@ -1574,41 +1573,38 @@ select[data-slot="native-select"]:disabled {
 /* Open-request sonner stack: bottom-right, max 3 visible, dark surface like
  * the existing notice toast; entrances reuse giltza-toast-enter and the
  * global reduced-motion block collapses them. */
-.request-toasts {
-  position: fixed;
-  right: 16px;
-  bottom: 16px;
-  z-index: 65;
-  display: flex;
-  width: min(380px, calc(100vw - 32px));
-  flex-direction: column;
-  gap: 8px;
-  pointer-events: none;
-}
-.request-toast {
-  pointer-events: auto;
-  display: flex;
-  gap: 12px;
-  align-items: flex-start;
+/* shadcn-vue Sonner restyled as an M3 inverse snackbar: dark surface from
+ * --dark-surface (theme-rotated), full-round action pills with spec touch
+ * height, peach tonal reject on the inverse surface. In .dark scope the
+ * snackbar inverts like M3 inverseSurface. */
+[data-sonner-toaster] [data-sonner-toast][data-styled="true"].sonner-toast {
   background: var(--dark-surface);
   color: var(--primary-foreground);
+  border: 1px solid transparent;
   border-radius: 20px;
-  padding: 16px;
+  padding: 14px 16px;
   box-shadow: 0 12px 40px var(--shadow);
-  animation: giltza-toast-enter 250ms var(--ease-out) backwards;
 }
-.request-toast-icon {
-  display: grid;
-  place-items: center;
-  width: 40px;
-  height: 40px;
-  flex: none;
+.dark [data-sonner-toast][data-styled="true"].sonner-toast { background: var(--foreground); color: var(--background); }
+[data-sonner-toaster] [data-sonner-toast][data-styled="true"] .sonner-description { color: #fda4af; font-size: 12px; }
+[data-sonner-toaster] [data-sonner-toast][data-styled="true"] .sonner-action,
+[data-sonner-toaster] [data-sonner-toast][data-styled="true"] .sonner-cancel {
+  min-height: 40px;
+  padding: 0 16px;
   border-radius: 999px;
-  background: var(--sage);
-  color: var(--primary);
+  font-weight: 600;
 }
-.request-toast-actions { display: flex; gap: 8px; margin-top: 12px; }
-.request-toast-error { margin: 8px 0 0; font-size: 12px; color: #fda4af; }
+[data-sonner-toaster] [data-sonner-toast][data-styled="true"] .sonner-action { background: var(--primary); color: var(--primary-foreground); }
+[data-sonner-toaster] [data-sonner-toast][data-styled="true"] .sonner-cancel { background: var(--peach); color: var(--destructive); }
+.sonner-spinner {
+  display: block;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  border: 2px solid color-mix(in oklch, var(--primary) 30%, transparent);
+  border-top-color: var(--primary);
+  animation: device-scan .8s linear infinite;
+}
 
 /* Guest unlock thumb state layer (visual only — gesture physics, travel and
  * transitions live in GuestView and are unchanged). White wash on hover/press
@@ -1624,3 +1620,4 @@ select[data-slot="native-select"]:disabled {
   pointer-events: none;
 }
 .slide-knob:hover::after, .slide-knob:active::after { opacity: 1; }
+
