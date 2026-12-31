@@ -22,6 +22,7 @@
   --color-input: var(--input);
   --color-ring: var(--primary);
   --color-positive: var(--positive);
+  --color-positive-foreground: var(--positive-foreground);
   --color-positive-bg: var(--positive-bg);
   --color-warning: var(--warning);
   --color-warning-bg: var(--warning-bg);
@@ -72,6 +73,7 @@
   --blue-soft: #d2ebfb;
   --pink: #ffe1e4;
   --positive: #415f32;
+  --positive-foreground: #fcfcf5;
   --positive-bg: #deeed0;
   --warning: #826235;
   --warning-bg: #fff0d0;
@@ -119,6 +121,7 @@
   --blue-soft: #243540;
   --pink: #432b2f;
   --positive: #a8ca96;
+  --positive-foreground: #19200d;
   --positive-bg: #293820;
   --warning: #e6c58f;
   --warning-bg: #43361f;
@@ -569,6 +572,7 @@ button {
     --blue-soft: #243540;
     --pink: #432b2f;
     --positive: #a8ca96;
+    --positive-foreground: #19200d;
     --positive-bg: #293820;
     --warning: #e6c58f;
     --warning-bg: #43361f;
@@ -978,9 +982,11 @@ select[data-slot="native-select"]:disabled {
   max-width: 530px;
 }
 .guest-page .guest-card {
-  border-radius: 24px;
+  /* 20px = --radius-lg, same corner as the validity card above it on the
+   * same page (was an off-scale 24px); padding on the 4pt grid. */
+  border-radius: 20px;
   box-shadow: none;
-  padding: 25px;
+  padding: 24px;
 }
 .guest-lead {
   font-size: 13px;
@@ -1010,6 +1016,14 @@ select[data-slot="native-select"]:disabled {
 .slide-track {
   background: var(--secondary);
 }
+/* Completed/error track colours MUST live here: this unlayered rule beats
+ * Tailwind's layered utilities, so bg-positive/bg-destructive on the track
+ * never applied (white label sat on the sage idle track at 1.31:1). Idle
+ * stays --secondary (M3 inactive track = secondary-container role); the
+ * translucent primary fill while dragging is a documented deviation —
+ * a solid primary active track would swallow the centred label. */
+.slide-track.is-success { background: var(--positive); }
+.slide-track.is-error { background: var(--destructive); }
 .approval-card h1 {
   font-family: "Manrope", "DM Sans", ui-sans-system, sans-serif;
   font-size: 25px;
@@ -1607,17 +1621,21 @@ select[data-slot="native-select"]:disabled {
 }
 
 /* Guest unlock thumb state layer (visual only — gesture physics, travel and
- * transitions live in GuestView and are unchanged). White wash on hover/press
- * over the primary thumb; success/error thumbs keep their white base. */
+ * transitions live in GuestView and are unchanged). M3 state layer over the
+ * primary thumb uses the on-primary role colour (primary-foreground), not a
+ * hardcoded white — in dark mode primary-foreground is dark, so the wash
+ * darkens the light thumb instead of bleaching it. Opacities approximate
+ * the M3 hover 8% / focus 10% / pressed 12% steps over a 12% wash. */
 .slide-knob::after {
   content: "";
   position: absolute;
   inset: 0;
   border-radius: inherit;
-  background: rgb(255 255 255 / .14);
+  background: color-mix(in srgb, var(--primary-foreground) 12%, transparent);
   opacity: 0;
   transition: opacity .16s var(--ease-out);
   pointer-events: none;
 }
-.slide-knob:hover::after, .slide-knob:active::after { opacity: 1; }
-
+.slide-knob:hover::after { opacity: .7; }
+.slide-knob:focus-visible::after { opacity: .85; }
+.slide-knob:active::after { opacity: 1; }

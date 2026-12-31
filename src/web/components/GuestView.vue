@@ -651,12 +651,15 @@ function startArmTimer(entityId: string): void {
 }
 
 /** Disarm a slider without actuating: back to idle, focus to the arm button.
- *  A timeout disarm (8s idle) also posts a neutral message to the entity's
- *  role=status live region so screen-reader users hear why it closed. */
+ *  Timeout is the ONLY disarm path on the guest page (owner request: no
+ *  visible Cancel button and no Escape shortcut; the 8s idle timer above
+ *  is what returns an armed slider to its initial state). The timeout also
+ *  posts a neutral message to the entity's role=status live region so
+ *  screen-reader users hear why it closed. */
 function cancelSlider(entityId: string, reason?: "timeout"): void {
   if (opening.value[entityId]) return;
-  // A pending approval request pins the knob at the far end: Escape and
-  // the arm timeout must not disarm it back to the idle button.
+  // A pending approval request pins the knob at the far end: the arm
+  // timeout must not disarm it back to the idle button.
   if (pendingRequests.value[entityId]) return;
   if (reason === "timeout") setEntityMessage(entityId, t("g.slideTimeout"), "neutral");
   clearArmTimer(entityId);
@@ -1986,7 +1989,7 @@ async function retryGeoReading(): Promise<void> {
         <template v-if="showEntities">
         <article v-for="(entity, entityIndex) in info!.entities" :key="entity.entity_id" class="guest-card rise relative grid gap-4 overflow-hidden rounded-3xl border bg-card p-5 shadow-sm" :style="{ animationDelay: `${entityIndex * 80}ms` }">
           <div class="guest-card-head flex items-center gap-3">
-            <span class="relative grid size-12 shrink-0 place-items-center rounded-[17px] transition-colors duration-300" :class="isSuccessMode(entity.entity_id) ? 'bg-positive text-white' : isErrorMode(entity.entity_id) ? 'bg-destructive text-white' : entityIndex % 2 ? 'bg-lilac text-primary' : 'soft'">
+            <span class="relative grid size-12 shrink-0 place-items-center rounded-2xl transition-colors duration-300" :class="isSuccessMode(entity.entity_id) ? 'bg-positive text-positive-foreground' : isErrorMode(entity.entity_id) ? 'bg-destructive text-destructive-foreground' : entityIndex % 2 ? 'bg-lilac text-primary' : 'soft'">
               <template v-if="isSuccessMode(entity.entity_id)"><i class="ring-out" /><i class="ring-out [animation-delay:.3s]" /></template>
               <template v-else-if="isErrorMode(entity.entity_id)"><i class="ring-out-error" /><i class="ring-out-error [animation-delay:.3s]" /></template>
               <Icon :name="entityPres(entity).icon" :size="22" :class="isSuccessMode(entity.entity_id) ? 'swing' : isErrorMode(entity.entity_id) ? 'shake' : ''" />
@@ -2008,11 +2011,10 @@ async function retryGeoReading(): Promise<void> {
             <div
               :ref="(el) => { sliderTrack[entity.entity_id] = el as HTMLElement | null }"
               class="slide-track relative h-[68px] overflow-hidden rounded-full select-none"
-              :class="isSuccessMode(entity.entity_id) ? 'bg-positive' : isErrorMode(entity.entity_id) ? 'shake bg-destructive' : 'bg-muted'"
-              @keydown.esc.prevent="cancelSlider(entity.entity_id)"
+              :class="isSuccessMode(entity.entity_id) ? 'is-success' : isErrorMode(entity.entity_id) ? 'shake is-error' : ''"
             >
               <div v-if="sliderMode(entity.entity_id) === 'armed'" class="slide-fill absolute inset-y-0 left-0 rounded-full bg-primary/15" :class="sliding[entity.entity_id] ? '' : 'transition-all duration-500 ease-[cubic-bezier(.3,1.5,.5,1)]'" :style="{ width: `calc(${slideP[entity.entity_id] ?? 0} * (100% - 68px) + 68px)`, opacity: opening[entity.entity_id] ? 0 : 1 }" />
-              <span class="slide-label absolute inset-0 grid place-items-center pl-10 text-sm font-medium" :class="isSuccessMode(entity.entity_id) || isErrorMode(entity.entity_id) ? 'pop text-white' : 'text-primary'" :style="{ opacity: isSuccessMode(entity.entity_id) || isErrorMode(entity.entity_id) ? 1 : Math.max(0, 1 - (slideP[entity.entity_id] ?? 0) * 1.4), transition: 'opacity .3s' }" aria-hidden="true">
+              <span class="slide-label absolute inset-0 grid place-items-center pl-10 text-sm font-medium" :class="isSuccessMode(entity.entity_id) ? 'pop text-positive-foreground' : isErrorMode(entity.entity_id) ? 'pop text-destructive-foreground' : 'text-primary'" :style="{ opacity: isSuccessMode(entity.entity_id) || isErrorMode(entity.entity_id) ? 1 : Math.max(0, 1 - (slideP[entity.entity_id] ?? 0) * 1.4), transition: 'opacity .3s' }" aria-hidden="true">
                 <template v-if="sliderMode(entity.entity_id) === 'opened'">{{ t("g.door.opened") }}</template>
                 <template v-else-if="sliderMode(entity.entity_id) === 'sent'">{{ t("g.door.sent") }}</template>
                 <template v-else-if="opening[entity.entity_id]">{{ info.requireApproval ? t("g.request.sending") : t("g.opening") }}</template>
@@ -2036,7 +2038,7 @@ async function retryGeoReading(): Promise<void> {
                 v-else
                 :ref="(el) => { sliderKnobRefs[entity.entity_id] = el as HTMLElement | null }"
                 class="slide-knob absolute top-1.5 grid size-14 cursor-pointer touch-none place-items-center overflow-hidden rounded-full shadow-md outline-none focus-visible:ring-4 focus-visible:ring-ring/40 active:cursor-grabbing"
-                :class="[isSuccessMode(entity.entity_id) ? 'bg-white text-positive' : isErrorMode(entity.entity_id) ? 'bg-white text-destructive' : 'bg-primary text-primary-foreground', sliding[entity.entity_id] ? 'scale-105' : 'transition-all duration-500 ease-[cubic-bezier(.3,1.5,.5,1)]', pendingRequests[entity.entity_id] && info.requireApproval ? 'slide-knob-pending pointer-events-none' : '']"
+                :class="[isSuccessMode(entity.entity_id) ? 'bg-card text-positive' : isErrorMode(entity.entity_id) ? 'bg-card text-destructive' : 'bg-primary text-primary-foreground', sliding[entity.entity_id] ? 'scale-105' : 'transition-all duration-500 ease-[cubic-bezier(.3,1.5,.5,1)]', pendingRequests[entity.entity_id] && info.requireApproval ? 'slide-knob-pending pointer-events-none' : '']"
                 :style="{ left: `calc(6px + ${slideP[entity.entity_id] ?? 0} * (100% - 68px))` }"
                 :tabindex="opening[entity.entity_id] || pendingRequests[entity.entity_id] ? -1 : 0"
                 role="slider"
@@ -2060,7 +2062,6 @@ async function retryGeoReading(): Promise<void> {
                 <Icon v-else name="arrow-right" :size="20" class="pop" />
               </div>
             </div>
-            <button v-if="sliderMode(entity.entity_id) === 'armed' && !opening[entity.entity_id] && !pendingRequests[entity.entity_id]" type="button" class="h-6 justify-self-start text-xs text-muted-foreground underline-offset-4 transition-all duration-300 hover:underline" :aria-label="`${t('g.slideCancel')}: ${entity.name}`" @click="cancelSlider(entity.entity_id)">{{ t("g.slideCancel") }}</button>
           </div>
           <div
             v-if="entityMessages[entity.entity_id]"
