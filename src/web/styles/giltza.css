@@ -87,6 +87,8 @@
   --chart-other: #c7d2aa;
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
   --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+  --ease-emphasized-decelerate: cubic-bezier(0.05, 0.7, 0.1, 1);
+  --ease-emphasized-accelerate: cubic-bezier(0.3, 0, 0.8, 0.15);
   --success: var(--positive);
   --danger: #9d3629;
   --danger-bg: var(--peach);
@@ -1528,25 +1530,38 @@ select[data-slot="native-select"]:disabled {
 .theme-swatch-lagoon { --sw-primary: #005555; --sw-surface: #f2faf7; --sw-accent: #c3e9e5; }
 .theme-swatch-amber { --sw-primary: #5f4318; --sw-surface: #fdf6f2; --sw-accent: #f3dcc5; }
 
-/* Mobile topbar search: expands from the magnifier (transform-origin at the
- * icon edge), M3 emphasized-style 250ms ease-out of the redesign tokens. The
- * global reduced-motion block collapses the animation; the explicit rule
- * below keeps it instant even where that block is overridden. */
+/* Mobile topbar search: Vue Transition scaleX+opacity anchored to the
+ * right edge where the magnifier sits. Open: 240ms emphasized-decelerate
+ * expanding leftwards; close: 180ms emphasized-accelerate back to the icon,
+ * and the bar only unmounts (logo/toggle return) after the leave finishes.
+ * Reduced motion: short fade, no transform. */
 .mobile-search-wrap {
   transform-origin: right center;
-  animation: mobile-search-expand 250ms var(--ease-out) both;
 }
 .mobile-search-bar {
   height: 56px;
   gap: 2px;
   padding: 0 6px 0 2px;
 }
-@keyframes mobile-search-expand {
-  from { opacity: 0; transform: scaleX(.18); }
-  to { opacity: 1; transform: scaleX(1); }
+.mobile-search-enter-active {
+  transition: transform 240ms var(--ease-emphasized-decelerate), opacity 240ms var(--ease-emphasized-decelerate);
+}
+.mobile-search-leave-active {
+  transition: transform 180ms var(--ease-emphasized-accelerate), opacity 180ms var(--ease-emphasized-accelerate);
+}
+.mobile-search-enter-from, .mobile-search-leave-to {
+  transform: scaleX(.18);
+  opacity: 0;
+}
+.mobile-search-enter-to, .mobile-search-leave-from {
+  transform: scaleX(1);
+  opacity: 1;
 }
 @media (prefers-reduced-motion: reduce) {
-  .mobile-search-wrap { animation: none; }
+  .mobile-search-enter-active, .mobile-search-leave-active {
+    transition: opacity 80ms linear !important;
+  }
+  .mobile-search-enter-from, .mobile-search-leave-to { transform: none; }
 }
 
 /* M3 search bar (shared desktop/mobile surface) + search view results.

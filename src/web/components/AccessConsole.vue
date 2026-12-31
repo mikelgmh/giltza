@@ -702,7 +702,79 @@ const mobileSearchOpen = ref(false);
 /** Mobile search expands from the topbar magnifier (never in the drawer):
  * expanded = bar visible; mobileSearchOpen = results popover open. */
 const mobileSearchExpanded = ref(false);
+/** The bar stays mounted — logo/toggle stay replaced — until the leave
+ * transition finishes (Transition after-leave, with a timer fallback for
+ * interrupted transitions such as a resize to desktop mid-close). */
+const mobileSearchMounted = ref(false);
 const mobileSearchToggleRef = ref<InstanceType<typeof Button> | null>(null);
+let mobileSearchReturnFocus = false;
+let mobileSearchPanelPointerDown = false;
+let mobileSearchCloseTimer: ReturnType<typeof setTimeout> | undefined;
+function finishMobileSearchClose(): void {
+  if (mobileSearchCloseTimer) {
+    clearTimeout(mobileSearchCloseTimer);
+    mobileSearchCloseTimer = undefined;
+  }
+  if (!mobileSearchMounted.value) return;
+  mobileSearchMounted.value = false;
+  mobileSearchPanelPointerDown = false;
+  if (mobileSearchReturnFocus) {
+    mobileSearchReturnFocus = false;
+    void nextTick(() => mobileSearchToggleRef.value?.focus());
+  }
+}
+watch(mobileSearchExpanded, (open) => {
+  if (open) {
+    if (mobileSearchCloseTimer) {
+      clearTimeout(mobileSearchCloseTimer);
+      mobileSearchCloseTimer = undefined;
+    }
+    mobileSearchReturnFocus = false;
+    mobileSearchMounted.value = true;
+    return;
+  }
+  if (mobileSearchMounted.value) {
+    if (mobileSearchCloseTimer) clearTimeout(mobileSearchCloseTimer);
+    mobileSearchCloseTimer = setTimeout(finishMobileSearchClose, 280);
+  }
+});
+function onMobileSearchAfterLeave(): void {
+  finishMobileSearchClose();
+}
+function isInsideMobileSearch(target: EventTarget | null): boolean {
+  const el = target as HTMLElement | null;
+  return Boolean(el?.closest?.(".mobile-search-bar, .search-view"));
+}
+/** Focus leaving the bar (Tab, tap/click elsewhere, programmatic focus)
+ * closes it smoothly without stealing focus back. A pointerdown on the
+ * results panel sets the flag first (pointerdown precedes focus change),
+ * so the click that selects a result is never cancelled by this close:
+ * the select handler runs on click and closes via setViewAndTop. */
+function onMobileSearchFocusOut(e: FocusEvent): void {
+  if (!mobileSearchExpanded.value || mobileSearchPanelPointerDown) return;
+  const from = e.target as HTMLElement | null;
+  if (!from?.closest?.(".mobile-search-bar")) return;
+  if (isInsideMobileSearch(e.relatedTarget)) return;
+  closeMobileSearch(false);
+}
+function onMobileSearchFocusIn(e: FocusEvent): void {
+  if (!mobileSearchExpanded.value || mobileSearchPanelPointerDown) return;
+  if (isInsideMobileSearch(e.target)) return;
+  closeMobileSearch(false);
+}
+function onMobileSearchPointerDown(e: PointerEvent): void {
+  if (!mobileSearchExpanded.value) return;
+  const t = e.target as HTMLElement | null;
+  if (t?.closest?.(".search-view")) {
+    mobileSearchPanelPointerDown = true;
+    return;
+  }
+  if (t?.closest?.(".mobile-search-bar")) return;
+  closeMobileSearch(false);
+}
+function onMobileSearchPointerUp(): void {
+  mobileSearchPanelPointerDown = false;
+}
 /** Drawer scroll fades: data-fade-top/bottom on the nav scroller drive the
  * CSS ::before/::after gradients (see giltza.css), visible only while more
  * content exists in that direction. Updated on scroll, resize (viewport or
@@ -756,6 +828,7 @@ function onSearchShortcut(e: KeyboardEvent): void {
 }
 /** Mobile search icon: open the drawer and focus the search field inside it. */
 function openMobileSearch(): void {
+  mobileSearchPanelPointerDown = false;
   mobileSearchExpanded.value = true;
   void nextTick(() => {
     const el = document.getElementById("mobile-search-input");
@@ -770,11 +843,16 @@ function clearSearch(inputId: string): void {
   highlightValue.value = null;
   void nextTick(() => document.getElementById(inputId)?.focus());
 }
-function closeMobileSearch(): void {
+/** Begin the smooth leave: the bar shrinks back to the magnifier and only
+ * then (after-leave) do logo/toggle return and focus come back to the
+ * toggle. Blur-initiated closes pass false so focus stays where it went.
+ * The query is kept, exactly like the desktop bar: reopening refocuses and
+ * selects the previous text. */
+function closeMobileSearch(returnFocus = true): void {
   if (!mobileSearchExpanded.value) return;
+  mobileSearchReturnFocus = returnFocus;
   mobileSearchExpanded.value = false;
   mobileSearchOpen.value = false;
-  void nextTick(() => mobileSearchToggleRef.value?.focus());
 }
 
 function toggleMobileDrawer(): void {
@@ -823,11 +901,22 @@ function onMobileSearchKeydown(e: KeyboardEvent): void {
 }
 onMounted(() => {
   window.addEventListener("keydown", onSearchShortcut);
+  window.addEventListener("focusout", onMobileSearchFocusOut);
+  window.addEventListener("focusin", onMobileSearchFocusIn);
+  window.addEventListener("pointerdown", onMobileSearchPointerDown, true);
+  window.addEventListener("pointerup", onMobileSearchPointerUp, true);
   nowTicker = window.setInterval(() => {
     nowMs.value = Date.now();
   }, 1000);
 });
-onBeforeUnmount(() => window.removeEventListener("keydown", onSearchShortcut));
+onBeforeUnmount(() => {
+  window.removeEventListener("keydown", onSearchShortcut);
+  window.removeEventListener("focusout", onMobileSearchFocusOut);
+  window.removeEventListener("focusin", onMobileSearchFocusIn);
+  window.removeEventListener("pointerdown", onMobileSearchPointerDown, true);
+  window.removeEventListener("pointerup", onMobileSearchPointerUp, true);
+  if (mobileSearchCloseTimer) clearTimeout(mobileSearchCloseTimer);
+});
 
 const normSearch = (v: string) => v.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
 const palettePeople = computed(() => {
@@ -4362,7 +4451,7 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
         <Button variant="ghost" size="icon" class="shrink-0 md:hidden" type="button" data-testid="mobile-drawer-toggle" aria-controls="mobile-drawer" :aria-label="t('c.nav.toggleSidebar')" :aria-expanded="mobileDrawerOpen" @click="toggleMobileDrawer()">
           <Icon name="menu" :size="20" />
         </Button>
-        <Button v-if="!mobileSearchExpanded" variant="ghost" class="gap-2 px-1 text-lg font-semibold tracking-tight md:hidden" type="button" :aria-label="t('c.brand.home')" @click="setViewAndTop('inicio')">
+        <Button v-if="!mobileSearchMounted" variant="ghost" class="gap-2 px-1 text-lg font-semibold tracking-tight md:hidden" type="button" :aria-label="t('c.brand.home')" @click="setViewAndTop('inicio')">
           <img class="size-7" :src="logoUrl" alt="" aria-hidden="true" />
           <span>giltza<span class="text-primary">.</span></span>
         </Button>
@@ -4381,11 +4470,12 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
             </BreadcrumbItem>
           </BreadcrumbList>
         </Breadcrumb>
+        <Transition name="mobile-search" @after-leave="onMobileSearchAfterLeave">
         <div v-if="mobileSearchExpanded" class="mobile-search-wrap min-w-0 flex-1 md:hidden">
           <Popover v-model:open="mobileSearchOpen">
             <PopoverAnchor as-child>
               <div class="search-bar mobile-search-bar flex items-center">
-                <Button variant="ghost" size="icon" class="size-11 shrink-0 focus-visible:ring-0" type="button" :aria-label="t('c.form.close')" @click="closeMobileSearch">
+                <Button variant="ghost" size="icon" class="size-11 shrink-0 focus-visible:ring-0" type="button" :aria-label="t('c.form.close')" @click="() => closeMobileSearch(true)">
                   <Icon name="arrow-left" :size="20" />
                 </Button>
                 <div class="relative flex min-w-0 flex-1 items-center self-stretch">
@@ -4441,8 +4531,9 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
               </PopoverContent>
           </Popover>
         </div>
-        <div class="top-actions relative ml-auto flex max-md:min-w-0 max-md:flex-1 items-center justify-end gap-2" :class="mobileSearchExpanded ? 'max-md:hidden' : ''">
-          <Button v-if="!mobileSearchExpanded" ref="mobileSearchToggleRef" variant="ghost" size="icon" class="md:hidden" type="button" :aria-label="t('c.search')" :aria-expanded="mobileSearchExpanded" aria-controls="mobile-search-input" @click="openMobileSearch()">
+        </Transition>
+        <div class="top-actions relative ml-auto flex max-md:min-w-0 max-md:flex-1 items-center justify-end gap-2" :class="mobileSearchMounted ? 'max-md:hidden' : ''">
+          <Button v-if="!mobileSearchMounted" ref="mobileSearchToggleRef" variant="ghost" size="icon" class="md:hidden" type="button" :aria-label="t('c.search')" :aria-expanded="mobileSearchExpanded" aria-controls="mobile-search-input" @click="openMobileSearch()">
             <Icon name="search" :size="18" />
           </Button>
           <div class="hidden md:block">
