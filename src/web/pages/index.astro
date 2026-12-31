@@ -33,11 +33,11 @@ const copy = {
   {serveConsole ? (
     <AccessConsole client:load />
   ) : (
-    <main class="guest-page flex min-h-dvh flex-col bg-muted text-foreground">
-      <header class="rise mx-auto flex w-full max-w-md items-center gap-2 px-4 pt-5 pb-2 text-lg font-semibold">
-        <a class="brand flex items-center gap-2 text-foreground no-underline" href="/" aria-label={copy.brandHome}><img class="brand-logo brand-logo-light size-8" src="/giltza.svg" alt="giltza" width="32" height="32" /><img class="brand-logo brand-logo-dark size-8" src="/giltza-dark.svg" alt="" aria-hidden="true" width="32" height="32" /><span>giltza<span class="text-primary">.</span></span></a>
+    <main class="guest-page flex min-h-dvh flex-col text-foreground">
+      <header class="guest-topbar rise flex h-[76px] w-full items-center justify-between gap-3 border-b px-[22px] text-lg font-semibold md:h-[88px] md:px-[8%]">
+        <a class="brand flex items-center gap-2 text-[28px] font-extrabold tracking-[-1.8px] text-foreground no-underline" href="/" aria-label={copy.brandHome}><img class="brand-logo brand-logo-light size-8" src="/giltza.svg" alt="giltza" width="32" height="32" /><img class="brand-logo brand-logo-dark size-8" src="/giltza-dark.svg" alt="" aria-hidden="true" width="32" height="32" /><span>giltza<span class="text-primary">.</span></span></a>
       </header>
-      <section class="guest-content mx-auto grid w-full max-w-md flex-1 content-start gap-4 px-4 pt-6 pb-10">
+      <section class="guest-content mx-auto grid w-full flex-1 content-start gap-4 px-5 pt-6 pb-10 md:pt-[35px]">
         <div class="rise py-2">
           <h1 class="m-0 text-3xl font-semibold tracking-tight">{copy.title}</h1>
           <p class="guest-lead m-0 text-muted-foreground">{copy.lead}</p>

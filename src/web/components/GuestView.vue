@@ -1836,22 +1836,22 @@ async function retryGeoReading(): Promise<void> {
 </script>
 
 <template>
-  <main class="guest-page flex min-h-dvh flex-col bg-muted text-foreground">
-    <header class="rise mx-auto flex w-full max-w-md items-center gap-2 px-4 pt-5 pb-2 text-lg font-semibold">
-      <a class="brand flex items-center gap-2 text-foreground no-underline" :href="apiUrl('/')" :aria-label="t('g.brand.home')"><img class="brand-logo brand-logo-light size-8" :src="logoUrl" alt="giltza" width="32" height="32" /><img class="brand-logo brand-logo-dark size-8" :src="apiUrl('/giltza-dark.svg')" alt="" aria-hidden="true" width="32" height="32" /><span>giltza<span class="text-primary">.</span></span></a>
+  <main class="guest-page flex min-h-dvh flex-col text-foreground">
+    <header class="guest-topbar rise flex h-[76px] w-full items-center justify-between gap-3 border-b px-[22px] text-lg font-semibold md:h-[88px] md:px-[8%]">
+      <a class="brand flex items-center gap-2 text-[28px] font-extrabold tracking-[-1.8px] text-foreground no-underline" :href="apiUrl('/')" :aria-label="t('g.brand.home')"><img class="brand-logo brand-logo-light size-8" :src="logoUrl" alt="giltza" width="32" height="32" /><img class="brand-logo brand-logo-dark size-8" :src="apiUrl('/giltza-dark.svg')" alt="" aria-hidden="true" width="32" height="32" /><span>giltza<span class="text-primary">.</span></span></a>
       <a class="guest-login-link ml-auto grid size-11 shrink-0 place-items-center rounded-md text-foreground transition-colors hover:bg-accent hover:text-accent-foreground dark:hover:bg-accent/50 [&_svg]:pointer-events-none" :href="apiUrl('/login')" :aria-label="t('g.login')" :title="t('g.login')"><Icon name="log-in" :size="20" /></a>
     </header>
-    <section class="guest-content mx-auto grid w-full max-w-md flex-1 content-start gap-4 px-4 pt-6 pb-10">
+    <section class="guest-content mx-auto grid w-full flex-1 content-start gap-4 px-5 pt-6 pb-10 md:pt-[35px]">
       <div v-if="loading || retrying" class="guest-card rounded-2xl border bg-card p-6 shadow-xs">
         <h1 class="m-0 text-2xl font-semibold">{{ t("g.loading") }}</h1>
       </div>
       <div v-else-if="notFound" class="rise guest-card grid justify-items-center gap-3 rounded-3xl border bg-card p-8 text-center shadow-sm">
-        <span class="pop grid size-16 place-items-center rounded-full bg-muted text-muted-foreground"><Icon name="x" :size="22" /></span>
+        <span class="pop guest-big-icon grid place-items-center"><Icon name="x" :size="22" /></span>
         <h1 class="m-0 text-2xl font-semibold">{{ t("g.notfound.title") }}</h1>
         <p class="m-0 text-sm text-muted-foreground">{{ t("g.notfound.body") }}</p>
       </div>
       <div v-else-if="loadError" class="rise guest-card grid justify-items-center gap-3 rounded-3xl border bg-card p-8 text-center shadow-sm">
-        <span class="pop grid size-16 place-items-center rounded-full bg-muted text-muted-foreground"><Icon name="lock-keyhole" :size="22" /></span>
+        <span class="pop guest-big-icon grid place-items-center"><Icon name="lock-keyhole" :size="22" /></span>
         <h1 class="m-0 text-2xl font-semibold">{{ t("g.loadError.title") }}</h1>
         <p class="m-0 text-sm text-muted-foreground" role="alert">{{ loadError }}</p>
         <Button class="unlock-button w-full" type="button" :disabled="retrying || loadRetryLeft > 0" @click="retryLoad">
@@ -1859,32 +1859,32 @@ async function retryGeoReading(): Promise<void> {
         </Button>
       </div>
       <div v-else-if="showRevoked" class="rise guest-card grid justify-items-center gap-3 rounded-3xl border bg-card p-8 text-center shadow-sm">
-        <span class="pop grid size-16 place-items-center rounded-full bg-muted text-muted-foreground"><Icon name="ban" :size="22" /></span>
+        <span class="pop guest-big-icon grid place-items-center"><Icon name="ban" :size="22" /></span>
         <h1 class="m-0 text-2xl font-semibold">{{ t("g.revoked.title") }}</h1>
         <p class="m-0 text-sm text-muted-foreground">{{ t("g.revoked.body") }}</p>
       </div>
       <div v-else-if="showExpired" class="rise guest-card grid justify-items-center gap-3 rounded-3xl border bg-card p-8 text-center shadow-sm">
-        <span class="pop grid size-16 place-items-center rounded-full bg-muted text-muted-foreground"><Icon name="clock-3" :size="22" /></span>
+        <span class="pop guest-big-icon grid place-items-center"><Icon name="clock-3" :size="22" /></span>
         <h1 class="m-0 text-2xl font-semibold">{{ t("g.expired.title") }}</h1>
         <p class="m-0 text-sm text-muted-foreground">{{ t("g.expired.body") }}</p>
       </div>
       <div v-else-if="showScheduled" class="rise guest-card grid justify-items-center gap-3 rounded-3xl border bg-card p-8 text-center shadow-sm">
-        <span class="pop grid size-16 place-items-center rounded-full bg-muted text-muted-foreground"><Icon name="calendar-clock" :size="22" /></span>
+        <span class="pop guest-big-icon grid place-items-center"><Icon name="calendar-clock" :size="22" /></span>
         <h1 class="m-0 text-2xl font-semibold">{{ t("g.scheduled.title") }}</h1>
         <p class="m-0 text-sm text-muted-foreground">{{ t("g.scheduled.body") }}</p>
       </div>
       <div v-else-if="showOutsideSchedule" class="rise guest-card grid justify-items-center gap-3 rounded-3xl border bg-card p-8 text-center shadow-sm">
-        <span class="pop grid size-16 place-items-center rounded-full bg-muted text-muted-foreground"><Icon name="lock-keyhole" :size="22" /></span>
+        <span class="pop guest-big-icon grid place-items-center"><Icon name="lock-keyhole" :size="22" /></span>
         <h1 class="m-0 text-2xl font-semibold">{{ t("g.outsideSchedule.title") }}</h1>
         <p class="m-0 text-sm text-muted-foreground">{{ t("g.outsideSchedule.body") }}</p>
       </div>
       <div v-else-if="showBindExpired" class="rise guest-card grid justify-items-center gap-3 rounded-3xl border bg-card p-8 text-center shadow-sm">
-        <span class="pop grid size-16 place-items-center rounded-full bg-muted text-muted-foreground"><Icon name="calendar-clock" :size="22" /></span>
+        <span class="pop guest-big-icon grid place-items-center"><Icon name="calendar-clock" :size="22" /></span>
         <h1 class="m-0 text-2xl font-semibold">{{ t("g.bindExpiredTitle") }}</h1>
         <p class="m-0 text-sm text-muted-foreground">{{ t("g.bindExpiredBody") }}</p>
       </div>
       <div v-else-if="showTaken" class="rise guest-card grid justify-items-center gap-3 rounded-3xl border bg-card p-8 text-center shadow-sm">
-        <span class="pop grid size-16 place-items-center rounded-full bg-muted text-muted-foreground"><Icon name="smartphone" :size="22" /></span>
+        <span class="pop guest-big-icon grid place-items-center"><Icon name="smartphone" :size="22" /></span>
         <h1 class="m-0 text-2xl font-semibold">{{ t("g.taken.title") }}</h1>
         <p class="m-0 text-sm text-muted-foreground">{{ t("g.taken.body") }}</p>
         <Button class="unlock-button w-full" type="button" @click="copyTakenMessage">
@@ -1902,11 +1902,12 @@ async function retryGeoReading(): Promise<void> {
         />
       </div>
       <template v-else-if="showContent && info">
-        <div class="rise py-2">
-          <h1 class="m-0 text-3xl font-semibold tracking-tight">{{ t("g.hello", { name: info.guestName }) }}</h1>
-          <p class="guest-lead m-0 text-muted-foreground">{{ t("g.lead") }}</p>
+        <div class="guest-greeting rise py-2">
+          <p class="eyebrow m-0">{{ t("g.kicker") }}</p>
+          <h1 class="m-0 text-[36px] leading-[1.2] font-semibold tracking-[-1.7px] md:text-[39px]">{{ t("g.hello", { name: info.guestName }) }}</h1>
+          <p class="guest-lead m-0 mt-3 text-muted-foreground">{{ t("g.lead") }}</p>
         </div>
-        <section :aria-label="t('g.invitation.ends')" class="rise grid gap-3 rounded-3xl border bg-card p-5 shadow-sm" style="animation-delay: 40ms">
+        <section :aria-label="t('g.invitation.ends')" class="guest-validity rise grid gap-3 p-5" style="animation-delay: 40ms">
           <div class="flex items-center gap-3">
             <span class="soft grid size-10 place-items-center rounded-xl"><Icon name="calendar-clock" :size="20" /></span>
             <div><p class="m-0 text-xs text-muted-foreground">{{ t("g.invitation.ends") }}</p><p class="m-0 font-semibold">{{ invitationEndsText }}</p></div>
@@ -1985,7 +1986,7 @@ async function retryGeoReading(): Promise<void> {
         <template v-if="showEntities">
         <article v-for="(entity, entityIndex) in info!.entities" :key="entity.entity_id" class="guest-card rise relative grid gap-4 overflow-hidden rounded-3xl border bg-card p-5 shadow-sm" :style="{ animationDelay: `${entityIndex * 80}ms` }">
           <div class="guest-card-head flex items-center gap-3">
-            <span class="relative grid size-12 shrink-0 place-items-center rounded-2xl transition-colors duration-300" :class="isSuccessMode(entity.entity_id) ? 'bg-green-700 text-white' : isErrorMode(entity.entity_id) ? 'bg-red-700 text-white' : 'soft'">
+            <span class="relative grid size-12 shrink-0 place-items-center rounded-[17px] transition-colors duration-300" :class="isSuccessMode(entity.entity_id) ? 'bg-positive text-white' : isErrorMode(entity.entity_id) ? 'bg-destructive text-white' : entityIndex % 2 ? 'bg-lilac text-primary' : 'soft'">
               <template v-if="isSuccessMode(entity.entity_id)"><i class="ring-out" /><i class="ring-out [animation-delay:.3s]" /></template>
               <template v-else-if="isErrorMode(entity.entity_id)"><i class="ring-out-error" /><i class="ring-out-error [animation-delay:.3s]" /></template>
               <Icon :name="entityPres(entity).icon" :size="22" :class="isSuccessMode(entity.entity_id) ? 'swing' : isErrorMode(entity.entity_id) ? 'shake' : ''" />
@@ -2007,7 +2008,7 @@ async function retryGeoReading(): Promise<void> {
             <div
               :ref="(el) => { sliderTrack[entity.entity_id] = el as HTMLElement | null }"
               class="slide-track relative h-[68px] overflow-hidden rounded-full select-none"
-              :class="isSuccessMode(entity.entity_id) ? 'bg-green-700' : isErrorMode(entity.entity_id) ? 'shake bg-red-700' : 'bg-muted'"
+              :class="isSuccessMode(entity.entity_id) ? 'bg-positive' : isErrorMode(entity.entity_id) ? 'shake bg-destructive' : 'bg-muted'"
               @keydown.esc.prevent="cancelSlider(entity.entity_id)"
             >
               <div v-if="sliderMode(entity.entity_id) === 'armed'" class="slide-fill absolute inset-y-0 left-0 rounded-full bg-primary/15" :class="sliding[entity.entity_id] ? '' : 'transition-all duration-500 ease-[cubic-bezier(.3,1.5,.5,1)]'" :style="{ width: `calc(${slideP[entity.entity_id] ?? 0} * (100% - 68px) + 68px)`, opacity: opening[entity.entity_id] ? 0 : 1 }" />
@@ -2035,7 +2036,7 @@ async function retryGeoReading(): Promise<void> {
                 v-else
                 :ref="(el) => { sliderKnobRefs[entity.entity_id] = el as HTMLElement | null }"
                 class="slide-knob absolute top-1.5 grid size-14 cursor-pointer touch-none place-items-center overflow-hidden rounded-full shadow-md outline-none focus-visible:ring-4 focus-visible:ring-ring/40 active:cursor-grabbing"
-                :class="[isSuccessMode(entity.entity_id) ? 'bg-white text-green-700' : isErrorMode(entity.entity_id) ? 'bg-white text-red-700' : 'bg-primary text-primary-foreground', sliding[entity.entity_id] ? 'scale-105' : 'transition-all duration-500 ease-[cubic-bezier(.3,1.5,.5,1)]', pendingRequests[entity.entity_id] && info.requireApproval ? 'slide-knob-pending pointer-events-none' : '']"
+                :class="[isSuccessMode(entity.entity_id) ? 'bg-white text-positive' : isErrorMode(entity.entity_id) ? 'bg-white text-destructive' : 'bg-primary text-primary-foreground', sliding[entity.entity_id] ? 'scale-105' : 'transition-all duration-500 ease-[cubic-bezier(.3,1.5,.5,1)]', pendingRequests[entity.entity_id] && info.requireApproval ? 'slide-knob-pending pointer-events-none' : '']"
                 :style="{ left: `calc(6px + ${slideP[entity.entity_id] ?? 0} * (100% - 68px))` }"
                 :tabindex="opening[entity.entity_id] || pendingRequests[entity.entity_id] ? -1 : 0"
                 role="slider"
@@ -2070,8 +2071,8 @@ async function retryGeoReading(): Promise<void> {
           >
             <span>{{ entityMessages[entity.entity_id]!.text }}</span>
           </div>
-          <div v-if="isSuccessMode(entity.entity_id)" class="drain absolute bottom-0 left-0 h-1 bg-green-700" />
-          <div v-else-if="isErrorMode(entity.entity_id)" class="drain-error absolute bottom-0 left-0 h-1 bg-red-700" />
+          <div v-if="isSuccessMode(entity.entity_id)" class="drain absolute bottom-0 left-0 h-1 bg-positive" />
+          <div v-else-if="isErrorMode(entity.entity_id)" class="drain-error absolute bottom-0 left-0 h-1 bg-destructive" />
         </article>
         </template>
         <div class="guest-trust flex items-center gap-3 rounded-2xl border bg-card p-4 shadow-xs">

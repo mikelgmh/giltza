@@ -902,5 +902,12 @@
   "req.historyEmpty": "Ainda não há pedidos resolvidos.",
   "req.showing": "A mostrar {shown} de {total} pedidos resolvidos",
   "req.filterAll": "Todos",
-  "req.filterStatus": "Estado do pedido"
+  "req.filterStatus": "Estado do pedido",
+  "c.home.name": "Minha casa",
+  "c.home.sub": "Espaço pessoal",
+  "c.tools": "Gerir",
+  "c.welcome.label": "Um lar mais conectado",
+  "c.welcome.title": "Abre a porta.\nPartilha a confiança.",
+  "c.welcome.body": "Um convite pessoal. Só as portas que escolheres.\nE o controlo está sempre nas tuas mãos.",
+  "g.kicker": "A tua chave pessoal"
 }

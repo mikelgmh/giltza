@@ -902,5 +902,12 @@
   "req.historyEmpty": "还没有已处理的请求。",
   "req.showing": "显示 {total} 个已处理请求中的 {shown} 个",
   "req.filterAll": "全部",
-  "req.filterStatus": "请求状态"
+  "req.filterStatus": "请求状态",
+  "c.home.name": "我的家",
+  "c.home.sub": "个人空间",
+  "c.tools": "管理",
+  "c.welcome.label": "更互联的家",
+  "c.welcome.title": "打开大门。\n分享信任。",
+  "c.welcome.body": "个人邀请。仅限您选择的门。\n控制权始终在您手中。",
+  "g.kicker": "您的个人钥匙"
 }

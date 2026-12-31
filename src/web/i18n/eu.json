@@ -902,5 +902,12 @@
   "req.historyEmpty": "Ez dago oraindik ebatzitako eskaerarik.",
   "req.showing": "{total} ebatzitako eskaeretatik {shown} erakusten",
   "req.filterAll": "Guztiak",
-  "req.filterStatus": "Eskaeraren egoera"
+  "req.filterStatus": "Eskaeraren egoera",
+  "c.home.name": "Nire etxea",
+  "c.home.sub": "Eremu pertsonala",
+  "c.tools": "Kudeatu",
+  "c.welcome.label": "Etxe konektatuagoa",
+  "c.welcome.title": "Ireki atea.\nPartekatu konfiantza.",
+  "c.welcome.body": "Gonbidapen pertsonal bat. Aukeratzen dituzun ateak bakarrik.\nEta kontrola beti zure esku dago.",
+  "g.kicker": "Zure giltza pertsonala"
 }

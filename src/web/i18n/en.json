@@ -981,5 +981,12 @@
   "req.historyEmpty": "No resolved requests yet.",
   "req.showing": "Showing {shown} of {total} resolved requests",
   "req.filterAll": "All",
-  "req.filterStatus": "Request status"
+  "req.filterStatus": "Request status",
+  "c.home.name": "My home",
+  "c.home.sub": "Personal space",
+  "c.tools": "Manage",
+  "c.welcome.label": "A more connected home",
+  "c.welcome.title": "Open the door.\nShare the trust.",
+  "c.welcome.body": "A personal invitation. Only the doors you choose.\nAnd control always in your hands.",
+  "g.kicker": "Your personal key"
 }

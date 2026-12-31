@@ -34,7 +34,10 @@ const copy = DEMO_BANNER_COPY[isDemoBannerLang(lang) ? lang : "es"];
     <meta name="description" content={copy.description} />
     <link rel="icon" type="image/svg+xml" href={`${baseUrl}giltza.svg`} />
     <link rel="manifest" href={manifest} />
-    <meta name="theme-color" content="#171717" />
+    <meta name="theme-color" content="#475c33" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@500;600;700;800&display=swap" />
     <link rel="apple-touch-icon" sizes="180x180" href={`${baseUrl}apple-icon-180.png`} />
     <meta name="apple-mobile-web-app-title" content="Giltza" />
     <meta name="mobile-web-app-capable" content="yes" />
@@ -76,15 +79,15 @@ const copy = DEMO_BANNER_COPY[isDemoBannerLang(lang) ? lang : "es"];
     <a id="giltza-demo-skip" href="#main-content" class="skip-link" lang="es">{copy.skip}</a>
     <div
       id="giltza-demo-banner"
-      class="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-amber-300 bg-amber-100 px-4 py-2 text-xs font-medium text-amber-900 dark:border-amber-700 dark:bg-amber-950 dark:text-amber-200"
+      class="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-[var(--sand)] bg-[var(--sand)] px-4 py-2 text-xs font-medium text-[var(--warning)]"
       role="note"
     >
-      <span class="rounded bg-amber-100 px-1.5 py-0.5 font-bold tracking-wide text-amber-900 ring-1 ring-amber-600">DEMO</span>
+      <span class="rounded bg-[var(--peach)] px-1.5 py-0.5 font-bold tracking-wide text-[var(--warning)] ring-1 ring-[var(--warning)]">DEMO</span>
       <span id="giltza-demo-banner-text" lang="es">{copy.banner}</span>
       {showCredentials && <span id="giltza-demo-creds" class="font-semibold" lang="es">{copy.creds}</span>}
       <span class="ms-auto inline-flex flex-wrap items-center gap-2">
-        <a id="giltza-demo-console" lang="es" href="/giltza/login" class="inline-flex min-h-10 items-center rounded-md bg-amber-600 px-3 py-2 text-xs font-semibold text-white shadow-sm hover:bg-amber-700 dark:bg-amber-500 dark:text-amber-950">{copy.openConsole}</a>
-        <a id="giltza-demo-guest" lang="es" href="/giltza/guest/ana-demo-00112233445566778899aabbccddeeff/" class="inline-flex min-h-10 items-center rounded-md border-2 border-amber-700 px-3 py-2 text-xs font-bold hover:bg-amber-200 dark:border-amber-400 dark:hover:bg-amber-900">{copy.openAsGuest}</a>
+        <a id="giltza-demo-console" lang="es" href="/giltza/login" class="inline-flex min-h-10 items-center rounded-full bg-primary px-4 py-2 text-xs font-semibold text-primary-foreground shadow-sm hover:brightness-110">{copy.openConsole}</a>
+        <a id="giltza-demo-guest" lang="es" href="/giltza/guest/ana-demo-00112233445566778899aabbccddeeff/" class="inline-flex min-h-10 items-center rounded-full border border-[var(--warning)] px-4 py-2 text-xs font-bold text-[var(--warning)] hover:bg-[var(--peach)]">{copy.openAsGuest}</a>
         <a id="giltza-demo-nadia" class="underline" lang="es" href="/giltza/guest/nadia-demo-55556666777788889999aaaabbbbcccc/">{copy.nadia}</a>
         <button id="giltza-demo-reset" type="button" lang="es" class="inline-flex min-h-10 items-center rounded border border-current px-2 py-0.5 font-semibold">{copy.reset}</button>
       </span>

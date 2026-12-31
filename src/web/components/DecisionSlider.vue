@@ -32,7 +32,7 @@ let startX = 0;
 let idle = 0;
 let send = 0;
 
-const color = computed(() => (armed.value === "deny" ? "#b91c1c" : "#15803d"));
+const color = computed(() => (armed.value === "deny" ? "var(--destructive)" : "var(--primary)"));
 
 function focusKnob(kind: Kind): void {
   nextTick(() => {
@@ -164,7 +164,7 @@ function setKnobRef(k: Kind, el: unknown): void {
         class="absolute flex h-14 touch-none items-center justify-center gap-2 overflow-hidden rounded-full text-sm font-medium whitespace-nowrap shadow-sm outline-none focus-visible:ring-4 focus-visible:ring-ring/40"
         :class="[
           !drag && 'transition-all duration-500 ease-[cubic-bezier(.3,1.4,.5,1)]',
-          k === 'approve' ? 'bg-primary text-primary-foreground' : 'border bg-card',
+          k === 'approve' ? 'bg-primary text-primary-foreground' : 'border-transparent bg-peach text-destructive',
           armed === k && 'cursor-grab active:scale-105',
           !armed && suggested === k && (k === 'approve' ? 'ring-2 ring-primary ring-offset-2' : 'ring-2 ring-destructive ring-offset-2'),
         ]"

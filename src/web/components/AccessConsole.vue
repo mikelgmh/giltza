@@ -3837,16 +3837,17 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
 <template>
   <main class="shell flex min-h-dvh flex-col bg-background text-foreground md:flex-row">
     <template v-if="authState === 'checking'">
-      <section class="workspace grid flex-1 place-items-center p-4">
+      <section class="workspace auth-page-shell grid flex-1 place-items-center p-4">
         <div class="content">
           <div class="empty-state text-sm text-muted-foreground" role="status">{{ t("c.n.loading") }}</div>
         </div>
       </section>
     </template>
     <template v-else-if="authState === 'guest-home'">
-      <div class="guest-page flex min-h-dvh flex-1 flex-col bg-muted text-foreground">
-        <header class="rise mx-auto flex w-full max-w-md flex-wrap items-center justify-between gap-3 px-4 pt-5 pb-2 text-lg font-semibold">
-          <a class="brand flex items-center gap-2 text-foreground no-underline" :href="apiUrl('/')" :aria-label="t('g.brand.home')"><img class="brand-logo brand-logo-light size-8" :src="logoUrl" alt="giltza" width="32" height="32" /><img class="brand-logo brand-logo-dark size-8" :src="apiUrl('/giltza-dark.svg')" alt="" aria-hidden="true" width="32" height="32" /><span>giltza<span class="text-primary">.</span></span></a>
+      <div class="guest-page flex min-h-dvh flex-1 flex-col text-foreground">
+        <header class="guest-topbar rise flex h-[76px] w-full items-center justify-between gap-3 border-b px-[22px] text-lg font-semibold md:h-[88px] md:px-[8%]">
+          <a class="brand flex items-center gap-2 text-[28px] font-extrabold tracking-[-1.8px] text-foreground no-underline" :href="apiUrl('/')" :aria-label="t('g.brand.home')"><img class="brand-logo brand-logo-light size-8" :src="logoUrl" alt="giltza" width="32" height="32" /><img class="brand-logo brand-logo-dark size-8" :src="apiUrl('/giltza-dark.svg')" alt="" aria-hidden="true" width="32" height="32" /><span>giltza<span class="text-primary">.</span></span></a>
+          <span class="guest-home hidden items-center gap-2 text-xs text-muted-foreground sm:flex"><Icon name="house" :size="17" />{{ t("c.home.name") }}</span>
           <Button as="a" variant="ghost" size="sm" class="guest-login-link" :href="apiUrl('/login')">{{ t("g.home.login") }}</Button>
         </header>
         <section class="guest-content mx-auto grid w-full max-w-md flex-1 content-start gap-4 px-4 pt-6 pb-10">
@@ -3856,11 +3857,11 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
           </div>
           <div v-if="guestHomeLinks.length > 1" class="guest-card rise grid gap-4 rounded-3xl border bg-card p-5 shadow-sm" style="animation-delay: 40ms">
             <div class="guest-card-head flex items-center gap-3">
-              <span class="soft grid size-12 shrink-0 place-items-center rounded-2xl"><Icon name="key-round" :size="22" /></span>
+              <span class="soft grid size-12 shrink-0 place-items-center rounded-[21px]"><Icon name="key-round" :size="22" /></span>
               <h2 class="m-0 text-lg font-semibold">{{ t("g.home.choose") }}</h2>
             </div>
             <div class="guest-home-list grid gap-2">
-              <a v-for="link in guestHomeLinks" :key="link.slug" class="guest-link-item flex items-center justify-between gap-3 rounded-2xl border px-4 py-3 text-sm font-medium text-foreground no-underline transition-colors hover:bg-accent" :href="apiUrl(`/guest/${encodeURIComponent(link.slug)}`)"><span class="min-w-0">{{ link.name }}</span><Icon name="arrow-up-right" :size="16" class="shrink-0" /></a>
+              <a v-for="link in guestHomeLinks" :key="link.slug" class="guest-link-item flex items-center justify-between gap-3 rounded-[21px] border px-4 py-3 text-sm font-medium text-foreground no-underline transition-colors hover:bg-accent" :href="apiUrl(`/guest/${encodeURIComponent(link.slug)}`)"><span class="min-w-0">{{ link.name }}</span><Icon name="arrow-up-right" :size="16" class="shrink-0" /></a>
             </div>
           </div>
           <div v-else-if="guestHomeLoaded" class="guest-note guest-card rise grid justify-items-center gap-3 rounded-3xl border bg-card p-8 text-center shadow-sm" style="animation-delay: 40ms">
@@ -3871,17 +3872,15 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
       </div>
     </template>
     <template v-else-if="authState === 'login'">
-      <section class="workspace grid flex-1 place-items-center p-4">
-        <div class="content w-full max-w-md">
-          <div class="view-panel login-panel rounded-2xl border bg-card shadow-sm">
-            <div class="view-panel-intro flex items-center gap-3 px-6 pt-6">
-              <span class="lock-icon soft grid size-11 shrink-0 place-items-center rounded-full"><Icon name="key-round" :size="18" /></span>
-              <div>
-                <h1 class="m-0 text-2xl font-semibold tracking-tight">{{ t("c.auth.title") }}</h1>
-                <p class="m-0 text-sm text-muted-foreground">{{ loginMode === "legacy-ha" ? t("c.auth.legacySub") : t("c.auth.sub") }}</p>
-              </div>
+      <section class="workspace auth-page-shell grid flex-1 place-items-center p-5">
+        <div class="content w-full max-w-[430px]">
+          <div class="view-panel login-panel border bg-card p-[35px] text-center">
+            <div class="view-panel-intro flex flex-col items-center gap-3">
+              <span class="lock-icon auth-symbol grid size-[83px] shrink-0 place-items-center"><Icon name="key-round" :size="38" /></span>
+              <h1 class="m-0 text-[25px] leading-[1.5] font-bold tracking-[-0.8px]">{{ t("c.auth.title") }}</h1>
+              <p class="m-0 text-xs leading-[1.7] text-muted-foreground">{{ loginMode === "legacy-ha" ? t("c.auth.legacySub") : t("c.auth.sub") }}</p>
             </div>
-            <div class="login-body grid gap-4 px-6 pt-4 pb-6">
+            <div class="login-body mt-6 grid gap-4 text-left">
               <template v-if="loginMode === 'legacy-ha'">
                 <p v-if="setupStatus?.values.haUrl" class="login-note m-0 flex items-start gap-2 rounded-lg bg-secondary p-3 text-xs text-secondary-foreground">
                   <Icon name="link-2" :size="14" /> {{ t("c.setup.haUrlLabel") }}: {{ setupStatus.values.haUrl }}
@@ -3970,17 +3969,15 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
       </section>
     </template>
     <template v-else-if="authState === 'create-account'">
-      <section class="workspace grid flex-1 place-items-center p-4">
-        <div class="content w-full max-w-md">
-          <div class="view-panel login-panel rounded-2xl border bg-card shadow-sm">
-            <div class="view-panel-intro flex items-center gap-3 px-6 pt-6">
-              <span class="lock-icon soft grid size-11 shrink-0 place-items-center rounded-full"><Icon name="shield-check" :size="18" /></span>
-              <div>
-                <h1 class="m-0 text-2xl font-semibold tracking-tight">{{ t("c.auth.createTitle") }}</h1>
-                <p class="m-0 text-sm text-muted-foreground">{{ t("c.auth.createSub") }}</p>
-              </div>
+      <section class="workspace auth-page-shell grid flex-1 place-items-center p-5">
+        <div class="content w-full max-w-[430px]">
+          <div class="view-panel login-panel border bg-card p-[35px] text-center">
+            <div class="view-panel-intro flex flex-col items-center gap-3">
+              <span class="lock-icon auth-symbol grid size-[83px] shrink-0 place-items-center"><Icon name="shield-check" :size="38" /></span>
+              <h1 class="m-0 text-[25px] leading-[1.5] font-bold tracking-[-0.8px]">{{ t("c.auth.createTitle") }}</h1>
+              <p class="m-0 text-xs leading-[1.7] text-muted-foreground">{{ t("c.auth.createSub") }}</p>
             </div>
-            <div class="login-body grid gap-4 px-6 pt-4 pb-6">
+            <div class="login-body mt-6 grid gap-4 text-left">
               <label class="login-field grid gap-1.5 text-sm font-medium">{{ t("c.auth.username") }}
                 <Input
                   id="create-username"
@@ -4044,9 +4041,9 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
     <a href="#main-content" class="skip-link">{{ t("c.skipToContent") }}</a>
     <div v-if="mobileDrawerOpen" class="fixed inset-0 z-40 bg-black/50 md:hidden" @click="mobileDrawerOpen = false; mobileSearchOpen = false"></div>
     <aside id="mobile-drawer" ref="drawerRef" tabindex="-1" :class="`sidebar fixed inset-y-0 left-0 z-50 w-72 max-w-[85vw] transition-[transform,visibility] duration-200 md:sticky md:top-0 md:h-dvh md:w-auto md:max-w-none md:shrink-0 md:visible md:translate-x-0 ${mobileDrawerOpen ? 'visible translate-x-0' : 'invisible -translate-x-full'}`">
-      <div :class="`flex h-full w-full flex-col gap-2 overflow-y-auto border-r bg-card p-2 shadow-xl transition-[width] duration-200 md:border-0 md:shadow-none ${sidebarCollapsed ? 'md:w-[68px]' : 'md:w-60'}`">
-      <Button variant="ghost" class="brand gap-2 px-2 text-lg font-semibold tracking-tight" :class="sidebarCollapsed ? 'justify-center md:justify-center' : 'justify-start'" type="button" :aria-label="t('c.brand.home')" @click="setViewAndTop('inicio')">
-        <img class="brand-logo size-8 shrink-0" :src="logoUrl" alt="giltza" width="32" height="32" />
+      <div :class="`flex h-full w-full flex-col gap-1 overflow-hidden border-r bg-background p-4 transition-[width] duration-200 md:border-[var(--border)] md:shadow-none md:pb-0 md:pt-[28px] ${sidebarCollapsed ? 'md:w-[68px] md:px-3' : 'md:w-[244px] md:px-[17px]'}`">
+      <Button variant="ghost" class="brand mb-5 gap-2.5 px-2 text-left text-[30px] font-extrabold tracking-[-1.8px] hover:bg-transparent hover:text-foreground" :class="sidebarCollapsed ? 'justify-center md:justify-center' : 'justify-start'" type="button" :aria-label="t('c.brand.home')" @click="setViewAndTop('inicio')">
+        <img class="brand-logo size-9 shrink-0 rounded-[12px]" :src="logoUrl" alt="giltza" width="36" height="36" />
         <span :class="sidebarCollapsed ? 'md:hidden' : ''">giltza<span class="text-primary">.</span></span>
       </Button>
       <div class="relative md:hidden">
@@ -4100,62 +4097,83 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
           </PopoverContent>
         </Popover>
       </div>
-      <div class="side-label flex h-8 items-center px-2 text-xs font-medium text-muted-foreground" :class="sidebarCollapsed ? 'md:hidden' : ''">{{ t("c.space") }}</div>
-      <nav class="nav-list flex flex-col gap-1" :aria-label="t('c.nav.mainLabel')">
+      <button type="button" class="home-selector mb-[19px]" :class="sidebarCollapsed ? 'md:hidden' : ''" :aria-label="t('c.home.name')" @click="setViewAndTop('inicio')">
+        <span class="house-icon"><Icon name="house" :size="21" /></span>
+        <span><strong>{{ t("c.home.name") }}</strong><small>{{ t("c.home.sub") }}</small></span>
+        <Icon name="chevron-down" :size="17" />
+      </button>
+      <Button type="button" class="mb-[21px] w-full justify-start pl-5" :class="sidebarCollapsed ? 'md:hidden' : ''" @click="openCreate">
+        <Icon name="plus" :size="19" />{{ t("c.newAccess") }}
+      </Button>
+      <div class="side-label nav-label flex h-8 items-center px-4 text-[10px] font-medium text-muted-foreground" :class="sidebarCollapsed ? 'md:hidden' : ''">{{ t("c.space") }}</div>
+      <nav class="nav-list flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto" :aria-label="t('c.nav.mainLabel')">
         <Button
-          v-for="item in navItems"
+          v-for="item in navItems.slice(0, 5)"
           :key="item.id"
           variant="ghost"
           type="button"
-          :class="`nav-item h-8 shrink-0 px-2 text-sm ${sidebarCollapsed ? 'md:justify-center' : 'justify-start'} ${view === item.id ? 'bg-primary font-medium text-primary-foreground hover:bg-primary hover:text-primary-foreground' : 'text-muted-foreground hover:text-foreground'}`"
+          :class="`nav-item flex min-h-[44px] shrink-0 items-center gap-[13px] rounded-full px-[15px] text-[13px] ${sidebarCollapsed ? 'md:justify-center' : 'justify-start'} ${view === item.id ? 'bg-secondary font-semibold text-primary hover:bg-secondary hover:text-primary' : 'text-muted-foreground hover:bg-muted hover:text-foreground'}`"
           :aria-label="item.id === 'peticiones' && openRequests.length > 0 ? `${t(item.labelKey)} (${openRequests.length})` : t(item.labelKey)"
           :aria-current="view === item.id ? 'page' : undefined"
           @click="setViewAndTop(item.id)"
         >
-          <Icon :name="item.icon" :size="17" /><span :class="sidebarCollapsed ? 'md:hidden' : ''">{{ t(item.labelKey) }}</span><span v-if="item.id === 'accesos'" class="nav-count ml-auto rounded-full bg-secondary px-1.5 py-0.5 text-[11px] font-medium text-secondary-foreground tabular-nums" :class="[sidebarCollapsed ? 'md:hidden' : '', view === item.id ? 'bg-primary-foreground/20 text-primary-foreground' : '']">{{ activeCount }}</span><span v-else-if="item.id === 'peticiones' && openRequests.length > 0" class="nav-count ml-auto rounded-full bg-secondary px-1.5 py-0.5 text-[11px] font-medium text-secondary-foreground tabular-nums" :class="[sidebarCollapsed ? 'md:hidden' : '', view === item.id ? 'bg-primary-foreground/20 text-primary-foreground' : '']">{{ openRequests.length }}</span>
+          <Icon :name="item.icon" :size="20" /><span class="flex-1 text-left" :class="sidebarCollapsed ? 'md:hidden' : ''">{{ t(item.labelKey) }}</span><span v-if="item.id === 'accesos'" class="nav-count ml-auto min-w-[23px] rounded-[10px] bg-card px-1.5 py-0.5 text-center text-[10px] font-semibold text-muted-foreground tabular-nums" :class="sidebarCollapsed ? 'md:hidden' : ''">{{ activeCount }}</span><span v-else-if="item.id === 'peticiones' && openRequests.length > 0" class="nav-badge-warm nav-count ml-auto min-w-[23px] rounded-[10px] px-1.5 py-0.5 text-center text-[10px] font-semibold tabular-nums" :class="sidebarCollapsed ? 'md:hidden' : ''">{{ openRequests.length }}</span>
+        </Button>
+        <span class="nav-label tools-label mt-[25px] mb-2.5 px-4 text-[10px] font-medium text-muted-foreground" :class="sidebarCollapsed ? 'md:hidden' : ''">{{ t("c.tools") }}</span>
+        <Button
+          v-for="item in navItems.slice(5)"
+          :key="item.id"
+          variant="ghost"
+          type="button"
+          :class="`nav-item flex min-h-[44px] shrink-0 items-center gap-[13px] rounded-full px-[15px] text-[13px] ${sidebarCollapsed ? 'md:justify-center' : 'justify-start'} ${view === item.id ? 'bg-secondary font-semibold text-primary hover:bg-secondary hover:text-primary' : 'text-muted-foreground hover:bg-muted hover:text-foreground'}`"
+          :aria-label="item.id === 'peticiones' && openRequests.length > 0 ? `${t(item.labelKey)} (${openRequests.length})` : t(item.labelKey)"
+          :aria-current="view === item.id ? 'page' : undefined"
+          @click="setViewAndTop(item.id)"
+        >
+          <Icon :name="item.icon" :size="20" /><span class="flex-1 text-left" :class="sidebarCollapsed ? 'md:hidden' : ''">{{ t(item.labelKey) }}</span><span v-if="item.id === 'accesos'" class="nav-count ml-auto min-w-[23px] rounded-[10px] bg-card px-1.5 py-0.5 text-center text-[10px] font-semibold text-muted-foreground tabular-nums" :class="sidebarCollapsed ? 'md:hidden' : ''">{{ activeCount }}</span><span v-else-if="item.id === 'peticiones' && openRequests.length > 0" class="nav-badge-warm nav-count ml-auto min-w-[23px] rounded-[10px] px-1.5 py-0.5 text-center text-[10px] font-semibold tabular-nums" :class="sidebarCollapsed ? 'md:hidden' : ''">{{ openRequests.length }}</span>
         </Button>
       </nav>
       <div class="mt-auto grid gap-2">
-        <div class="connection rounded-lg border bg-secondary/40 px-3 py-2 text-xs text-muted-foreground" :class="sidebarCollapsed ? 'md:hidden' : ''">
-          <strong class="block text-xs font-medium text-foreground">Home Assistant</strong>{{ haLine }}
+        <div class="connection flex items-center gap-2 rounded-[12px] border px-[10px] py-3 text-[10px] text-muted-foreground" :class="sidebarCollapsed ? 'md:hidden' : ''">
+          <span class="status-dot" /><span class="font-medium text-foreground">Home Assistant</span><small class="ml-auto min-w-0 truncate text-right text-[10px]" :title="haLine">{{ haLine }}</small>
         </div>
         <Separator />
         <button
           type="button"
-          class="nav-item flex h-8 items-center gap-2 rounded-md px-2 text-left text-sm outline-none hover:bg-accent hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50"
-          :class="[sidebarCollapsed ? 'md:justify-center' : 'justify-start', view === 'apidocs' ? 'bg-accent font-medium text-foreground' : 'text-muted-foreground']"
+          class="nav-item flex min-h-[44px] items-center gap-[13px] rounded-full px-[15px] text-left text-[13px] outline-none hover:bg-muted hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50"
+          :class="[sidebarCollapsed ? 'md:justify-center' : 'justify-start', view === 'apidocs' ? 'bg-secondary font-semibold text-primary hover:bg-secondary hover:text-primary' : 'text-muted-foreground']"
           :aria-label="t('c.nav.apiDocs')"
           :aria-current="view === 'apidocs' ? 'page' : undefined"
           @click="setViewAndTop('apidocs')"
         >
-          <Icon name="scroll-text" :size="17" /><span :class="sidebarCollapsed ? 'md:hidden' : ''">{{ t("c.nav.apiDocs") }}</span>
+          <Icon name="scroll-text" :size="20" /><span :class="sidebarCollapsed ? 'md:hidden' : ''">{{ t("c.nav.apiDocs") }}</span>
         </button>
         <button
           type="button"
-          class="nav-item flex h-8 w-full items-center gap-2 rounded-md px-2 text-left text-sm outline-none hover:bg-accent hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50"
-          :class="[sidebarCollapsed ? 'md:justify-center' : 'justify-start', view === 'ajustes' ? 'bg-accent font-medium text-foreground' : 'text-muted-foreground']"
+          class="nav-item flex min-h-[44px] w-full items-center gap-[13px] rounded-full px-[15px] text-left text-[13px] outline-none hover:bg-muted hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50"
+          :class="[sidebarCollapsed ? 'md:justify-center' : 'justify-start', view === 'ajustes' ? 'bg-secondary font-semibold text-primary hover:bg-secondary hover:text-primary' : 'text-muted-foreground']"
           :aria-label="t('c.nav.settings')"
           :aria-current="view === 'ajustes' ? 'page' : undefined"
           @click="setViewAndTop('ajustes')"
         >
-          <Icon name="settings" :size="17" /><span :class="sidebarCollapsed ? 'md:hidden' : ''">{{ t("c.nav.settings") }}</span>
+          <Icon name="settings" :size="20" /><span :class="sidebarCollapsed ? 'md:hidden' : ''">{{ t("c.nav.settings") }}</span>
         </button>
       </div>
       <div class="side-bottom grid gap-2">
         <DropdownMenu v-if="showLocalSessionControls">
           <DropdownMenuTrigger as-child>
             <button type="button" class="profile profile-button flex w-full items-center gap-2 rounded-lg p-2 text-left outline-none hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50" :class="sidebarCollapsed ? 'md:justify-center' : ''" :aria-label="t('c.role.admin')">
-              <span class="avatar avatar-owner soft size-8 shrink-0 rounded-lg"><Icon name="shield-check" :size="16" /></span>
-              <span class="grid min-w-0 flex-1 text-left text-sm leading-tight" :class="sidebarCollapsed ? 'md:hidden' : ''"><strong class="truncate font-medium">{{ t("c.role.admin") }}</strong><small class="truncate text-xs font-normal text-muted-foreground">{{ t("c.role.session") }}</small></span>
+              <span class="avatar avatar-owner soft size-9 shrink-0 rounded-full"><Icon name="shield-check" :size="16" /></span>
+              <span class="grid min-w-0 flex-1 text-left text-sm leading-tight" :class="sidebarCollapsed ? 'md:hidden' : ''"><strong class="truncate text-[11px] font-semibold">{{ t("c.role.admin") }}</strong><small class="block truncate text-[10px] font-normal text-muted-foreground">{{ t("c.role.session") }}</small></span>
               <Icon name="chevrons-up-down" :size="16" class="ml-auto shrink-0 text-muted-foreground" :class="sidebarCollapsed ? 'md:hidden' : ''" />
             </button>
           </DropdownMenuTrigger>
           <DropdownMenuContent side="top" align="start" :side-offset="4" class="w-(--reka-dropdown-menu-trigger-width) min-w-56 rounded-lg">
             <DropdownMenuLabel class="p-0 font-normal">
               <div class="flex items-center gap-2 px-1 py-1.5 text-left text-sm">
-                <span class="avatar avatar-owner soft size-8 shrink-0 rounded-lg"><Icon name="shield-check" :size="16" /></span>
+                <span class="avatar avatar-owner soft size-9 shrink-0 rounded-full"><Icon name="shield-check" :size="16" /></span>
                 <div class="grid flex-1 text-left text-sm leading-tight">
-                  <span class="truncate font-medium">{{ t("c.role.admin") }}</span>
+                  <span class="truncate text-[11px] font-semibold">{{ t("c.role.admin") }}</span>
                   <span class="text-muted-foreground truncate text-xs">{{ t("c.role.session") }}</span>
                 </div>
               </div>
@@ -4167,15 +4185,15 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
           </DropdownMenuContent>
         </DropdownMenu>
         <div v-else class="profile flex items-center gap-2 rounded-lg p-2" :class="sidebarCollapsed ? 'md:justify-center' : ''">
-          <div class="avatar avatar-owner soft size-8 shrink-0 rounded-lg"><Icon name="shield-check" :size="16" /></div>
-          <span class="grid min-w-0 flex-1 text-sm leading-tight" :class="sidebarCollapsed ? 'md:hidden' : ''"><strong class="truncate font-medium">{{ t("c.role.admin") }}</strong><small class="truncate text-xs font-normal text-muted-foreground">{{ t("c.role.session") }}</small></span>
+          <div class="avatar avatar-owner soft size-9 shrink-0 rounded-full"><Icon name="shield-check" :size="16" /></div>
+          <span class="grid min-w-0 flex-1 text-sm leading-tight" :class="sidebarCollapsed ? 'md:hidden' : ''"><strong class="truncate text-[11px] font-semibold">{{ t("c.role.admin") }}</strong><small class="block truncate text-[10px] font-normal text-muted-foreground">{{ t("c.role.session") }}</small></span>
         </div>
       </div>
       </div>
     </aside>
 
-    <section id="main-content" tabindex="-1" class="workspace @container/main mx-2 mb-2 mt-2 grid min-w-0 flex-1 grid-cols-[minmax(0,1fr)] content-start gap-4 overflow-clip rounded-xl border bg-background shadow-xs md:ml-0 md:mt-2">
-      <header class="topbar sticky top-0 z-30 flex h-12 min-w-0 items-center gap-2 border-b border-border bg-background px-4 lg:px-6">
+    <section id="main-content" tabindex="-1" class="workspace @container/main grid min-w-0 flex-1 grid-cols-[minmax(0,1fr)] content-start gap-4 overflow-clip bg-background">
+      <header class="topbar sticky top-0 z-30 flex h-[65px] min-w-0 items-center gap-2 border-b border-border bg-background px-[23px] md:h-[78px] md:px-[34px]">
         <Button variant="ghost" size="icon" class="shrink-0 md:hidden" type="button" data-testid="mobile-drawer-toggle" aria-controls="mobile-drawer" :aria-label="t('c.nav.toggleSidebar')" :aria-expanded="mobileDrawerOpen" @click="toggleMobileDrawer()">
           <Icon name="menu" :size="20" />
         </Button>
@@ -4188,13 +4206,13 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
         </Button>
         <Separator orientation="vertical" class="mx-1 hidden data-[orientation=vertical]:h-4 sm:block" />
         <Breadcrumb class="max-md:hidden">
-          <BreadcrumbList>
-            <BreadcrumbItem v-if="view !== 'inicio'" class="hidden md:inline-flex">
-              <BreadcrumbLink href="#" @click.prevent="setViewAndTop('inicio')">{{ t("c.nav.inicio") }}</BreadcrumbLink>
+          <BreadcrumbList class="items-center gap-4 text-[11px]">
+            <BreadcrumbItem class="hidden md:inline-flex">
+              <BreadcrumbLink href="#" @click.prevent="setViewAndTop('inicio')">{{ t("c.home.name") }}</BreadcrumbLink>
             </BreadcrumbItem>
-            <BreadcrumbSeparator v-if="view !== 'inicio'" class="hidden md:flex" />
+            <BreadcrumbSeparator class="hidden md:flex" />
             <BreadcrumbItem>
-              <BreadcrumbPage>{{ titles[view] }}</BreadcrumbPage>
+              <BreadcrumbPage class="font-medium text-foreground">{{ titles[view] }}</BreadcrumbPage>
             </BreadcrumbItem>
           </BreadcrumbList>
         </Breadcrumb>
@@ -4203,6 +4221,7 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
             <Icon name="search" :size="18" />
           </Button>
           <div class="relative hidden w-56 md:block lg:w-64">
+            <kbd class="pointer-events-none absolute top-1/2 right-3 z-10 hidden -translate-y-1/2 rounded-[5px] border px-1.5 py-1 text-[10px] text-muted-foreground opacity-80 lg:block" aria-hidden="true">⌘K</kbd>
             <Popover v-model:open="searchOpen">
               <span class="pointer-events-none absolute top-1/2 left-3 z-10 -translate-y-1/2 text-muted-foreground"><Icon name="search" :size="15" /></span>
               <PopoverAnchor as-child>
@@ -4253,22 +4272,43 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
               </PopoverContent>
             </Popover>
           </div>
+          <span class="hidden h-[22px] border-l md:block" aria-hidden="true" />
+          <span class="avatar soft hidden size-8 shrink-0 place-items-center rounded-full text-[10px] font-semibold md:grid" aria-hidden="true"><Icon name="shield-check" :size="15" /></span>
         </div>
       </header>
-      <div class="content grid grid-cols-[minmax(0,1fr)] content-start gap-4 px-4 py-4 md:gap-6 md:py-6 lg:px-6">
-        <div v-if="view !== 'ajustes'" class="page-heading flex flex-wrap items-start justify-between gap-3">
+      <div class="content mx-auto grid w-full max-w-[1550px] grid-cols-[minmax(0,1fr)] content-start gap-6 px-[18px] pt-6 pb-0 md:px-[34px] md:pt-8">
+        <div v-if="view !== 'ajustes'" class="page-heading mb-2 flex flex-wrap items-center justify-between gap-4">
           <div>
-            <h1 class="m-0 mt-1 text-3xl font-semibold tracking-tight">{{ titles[view] }}</h1>
+            <p class="eyebrow m-0">{{ eyebrows[view] }}</p>
+            <h1 class="m-0 mt-1">{{ titles[view] }}</h1>
             <p class="m-0 mt-1 text-muted-foreground">{{ descriptions[view] }}</p>
           </div>
-          <Button v-if="view === 'accesos' || view === 'inicio'" class="primary-button" type="button" @click="openCreate">
-            <Icon name="plus" :size="17" /> {{ t("c.newAccess") }}
-          </Button>
+          <div class="heading-actions flex items-center gap-2.5">
+            <span v-if="view === 'inicio'" class="badge positive system-status"><span aria-hidden="true" />{{ t("c.ha.connected") }}</span>
+            <Button v-if="view === 'accesos' || view === 'inicio'" class="primary-button" type="button" @click="openCreate">
+              <Icon name="plus" :size="17" /> {{ t("c.newAccess") }}
+            </Button>
+          </div>
         </div>
 
         <template v-if="view === 'inicio'">
-          <div class="metrics grid grid-cols-1 gap-4 @xl/main:grid-cols-2 @5xl/main:grid-cols-3 *:data-[slot=card]:bg-gradient-to-t *:data-[slot=card]:from-primary/5 *:data-[slot=card]:to-card *:data-[slot=card]:shadow-xs">
-            <Card class="@container/card">
+          <div class="welcome-card">
+            <div class="welcome-copy">
+              <span class="welcome-label"><Icon name="shield-check" :size="16" />{{ t("c.welcome.label") }}</span>
+              <h2>{{ t("c.welcome.title") }}</h2>
+              <p>{{ t("c.welcome.body") }}</p>
+              <Button type="button" @click="openCreate"><Icon name="plus" :size="18" />{{ t("c.addPerson") }}<Icon name="arrow-right" :size="17" /></Button>
+            </div>
+            <div class="door-scene" aria-hidden="true">
+              <div class="scene-orbit" /><div class="scene-orbit orbit-two" /><div class="scene-floor" />
+              <div class="illustrated-door"><div class="door-panel" /><div class="door-panel lower" /><span class="door-handle" /><div class="door-knob" /></div>
+              <div class="floating-key"><Icon name="key-round" :size="35" /></div>
+              <div class="floating-check"><Icon name="check" :size="20" /></div>
+              <div class="floating-lock"><Icon name="lock-keyhole" :size="21" /><span>{{ t("c.ha.connected") }}</span></div>
+            </div>
+          </div>
+          <div class="metrics grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
+            <Card class="@container/card tone-sage">
               <CardHeader>
                 <CardDescription>{{ t("c.m.active") }}</CardDescription>
                 <CardTitle class="text-2xl font-semibold tabular-nums @[250px]/card:text-3xl">{{ activeCount }}</CardTitle>
@@ -4278,7 +4318,7 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
                 <div class="line-clamp-1 flex gap-2 font-medium">{{ t("c.m.activeNote") }}</div>
               </CardFooter>
             </Card>
-            <Card class="@container/card">
+            <Card class="@container/card tone-lilac">
               <CardHeader>
                 <CardDescription>{{ t("c.m.expiring") }}</CardDescription>
                 <CardTitle class="text-2xl font-semibold tabular-nums @[250px]/card:text-3xl">{{ expiringToday }}</CardTitle>
@@ -4288,7 +4328,7 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
                 <div class="line-clamp-1 flex gap-2 font-medium">{{ t("c.m.expiringNote") }}</div>
               </CardFooter>
             </Card>
-            <Card class="@container/card">
+            <Card class="@container/card tone-peach">
               <CardHeader>
                 <CardDescription>{{ t("c.m.last") }}</CardDescription>
                 <CardTitle class="text-2xl font-semibold tabular-nums @[250px]/card:text-3xl">{{ lastAccess ? lastAccess.label : t("c.m.lastNever") }}</CardTitle>
@@ -4299,32 +4339,105 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
               </CardFooter>
             </Card>
           </div>
-          <div class="grid gap-4 lg:grid-cols-3">
-            <div class="view-panel flex h-full flex-col overflow-hidden rounded-2xl border bg-card shadow-xs lg:col-span-2">
-              <div class="border-b p-4"><h2 class="m-0 text-sm font-medium">{{ t("c.m.chartTitle") }}</h2></div>
-              <div class="flex min-h-44 flex-1 items-end gap-3 p-4">
-                <div v-for="(bar, i) in weekBars" :key="i" class="flex h-full flex-1 flex-col items-center justify-end gap-1 text-xs text-muted-foreground">
+          <div class="grid gap-5 lg:grid-cols-[1.5fr_1fr]">
+            <div class="view-panel flex h-full flex-col overflow-hidden border bg-card">
+              <div class="flex items-start justify-between gap-2 p-5 pb-3">
+                <div>
+                  <h2 class="m-0 text-sm font-semibold">{{ t("c.nav.activity") }}</h2>
+                  <p class="m-0 mt-1.5 text-[10px] text-muted-foreground">{{ t("c.m.chartTitle") }}</p>
+                </div>
+                <span class="flex items-center gap-1.5 rounded-lg border px-2 py-[7px] text-[9px] whitespace-nowrap text-muted-foreground"><Icon name="calendar-days" :size="15" />{{ t("c.m.chartTitle") }}</span>
+              </div>
+              <div class="chart-summary mx-5 mb-5 flex items-baseline gap-4">
+                <strong class="text-[25px] font-semibold tracking-[-0.9px] tabular-nums">{{ weekBars.reduce((a, b) => a + b.n, 0) }} <span class="text-[10px] font-normal text-muted-foreground">{{ t("c.data.totalEvents") }}</span></strong>
+              </div>
+              <div class="access-chart mx-5 flex h-[168px] gap-3">
+                <div v-for="(bar, i) in weekBars" :key="i" class="flex h-full flex-1 flex-col items-center gap-[11px] text-[9px] text-muted-foreground">
                   <span class="tabular-nums">{{ bar.n }}</span>
-                  <div class="w-full rounded-t-lg" :class="i === weekBars.length - 1 ? 'bg-primary' : 'soft'" :style="{ height: `max(4px, ${(bar.n / weekMax) * 100}%)` }" />
+                  <div class="flex w-full flex-1 items-end justify-center">
+                    <div class="w-full max-w-9 rounded-t-[4px]" :class="i === weekBars.length - 1 ? 'bg-primary' : 'bg-chart-other'" :style="{ height: `max(4px, ${(bar.n / weekMax) * 100}%)` }" />
+                  </div>
                   <span>{{ bar.label }}</span>
                 </div>
               </div>
             </div>
-            <section class="view-panel flex flex-col overflow-hidden rounded-2xl border bg-card shadow-xs" :aria-label="t('c.m.recentTitle')">
-              <div class="border-b p-4"><h2 class="m-0 text-sm font-medium">{{ t("c.m.recentTitle") }}</h2></div>
-              <div v-if="activity.length > 0" class="event-list">
-                <article v-for="event in activity.slice(0, 5)" :key="event.id" class="event-row flex items-center gap-3 border-b px-4 py-3 text-sm last:border-0">
-                  <span class="event-icon soft grid size-9 shrink-0 place-items-center rounded-full"><Icon :name="eventIconName(eventIcon(Boolean(event.success)))" :size="17" /></span>
+            <section class="view-panel flex flex-col overflow-hidden border bg-card" :aria-label="t('c.title.devices')">
+              <div class="flex items-start justify-between gap-2 p-5 pb-3">
+                <div>
+                  <h2 class="m-0 text-sm font-semibold">{{ t("c.title.devices") }}</h2>
+                  <p class="m-0 mt-1.5 text-[10px] text-muted-foreground">{{ t("c.desc.devices") }}</p>
+                </div>
+                <Button variant="ghost" size="icon" type="button" :aria-label="t('c.title.devices')" @click="setViewAndTop('dispositivos')"><Icon name="arrow-up-right" :size="19" /></Button>
+              </div>
+              <div v-if="devices.length > 0">
+                <div v-for="(device, i) in devices.slice(0, 4)" :key="device.id" class="flex items-center gap-2.5 border-b px-[18px] py-[14px]">
+                  <span class="grid size-[39px] shrink-0 place-items-center rounded-[13px] text-primary" :class="i % 2 ? 'bg-lilac' : 'bg-sage'"><Icon :name="presentDevice(device).icon" :size="22" /></span>
+                  <span class="min-w-0 flex-1">
+                    <strong class="block truncate text-[11px] font-medium" :title="device.name">{{ device.name }}</strong>
+                    <small class="block truncate text-[9px] text-muted-foreground" :title="device.entity_id">{{ device.entity_id }}</small>
+                  </span>
+                  <span class="flex items-center gap-1.5 text-[9px] whitespace-nowrap text-muted-foreground"><span class="status-dot" />{{ t(presentDevice(device).labelKey) }}</span>
+                </div>
+                <div v-if="devices.length > 0" class="mx-[17px] mt-[15px] flex items-center gap-[7px] rounded-[10px] bg-sage px-2.5 py-[11px] text-[10px] text-primary">
+                  <Icon name="shield-check" :size="17" /><span class="flex-1">{{ t("c.ha.connected") }}</span><Icon name="check" :size="16" />
+                </div>
+              </div>
+              <p v-else class="m-0 p-5 text-sm text-muted-foreground">{{ t("c.dev.empty") }}</p>
+              <button type="button" class="mt-auto flex items-center justify-between px-5 py-[15px] text-[10px] font-medium text-primary" @click="setViewAndTop('dispositivos')">{{ t("c.title.devices") }}<Icon name="arrow-right" :size="17" /></button>
+            </section>
+          </div>
+          <div class="grid gap-5 lg:grid-cols-[1.5fr_1fr]">
+            <section class="view-panel flex flex-col overflow-hidden border bg-card" :aria-label="t('c.people.title')">
+              <div class="flex items-start justify-between gap-2 p-5 pb-3">
+                <div>
+                  <h2 class="m-0 text-sm font-semibold">{{ t("c.people.title") }}</h2>
+                  <p class="m-0 mt-1.5 text-[10px] text-muted-foreground">{{ t("c.people.sub") }}</p>
+                </div>
+                <button type="button" class="card-link-mod flex items-center gap-[7px] text-[10px] font-medium whitespace-nowrap text-primary" @click="setViewAndTop('accesos')">{{ t("c.m.viewAll") }}<Icon name="arrow-right" :size="16" /></button>
+              </div>
+              <div class="min-w-0 overflow-x-auto">
+                <table v-if="guests.length > 0" class="recent-guests-table w-full text-left whitespace-nowrap">
+                  <thead>
+                    <tr>
+                      <th scope="col">{{ t("c.th.person") }}</th>
+                      <th scope="col">{{ t("c.th.status") }}</th>
+                      <th scope="col">{{ t("c.th.expiry") }}</th>
+                      <th scope="col"><span class="sr-only">{{ t("c.th.actions") }}</span></th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr v-for="person in guests.slice(0, 4)" :key="person.slug">
+                      <td>
+                        <span class="flex items-center gap-2.5">
+                          <span :class="`avatar avatar-${colorOf(person.slug)} grid size-8 shrink-0 place-items-center rounded-full text-[9px]`">{{ initialsOf(person.name) }}</span>
+                          <span class="min-w-0"><strong class="block truncate text-[11px] font-medium" :title="person.name">{{ person.name }}</strong><small class="block text-[9px] text-muted-foreground">{{ relationLabel(person.relation) }}</small></span>
+                        </span>
+                      </td>
+                      <td><span :class="guestStatusMeta(person).pillClass"><span class="inline-block size-1.5 rounded-full bg-current" /> {{ t(guestStatusMeta(person).labelKey) }}</span></td>
+                      <td class="text-[10px] text-muted-foreground">{{ expiryLabel(person) }}</td>
+                      <td><Button variant="ghost" size="icon" type="button" :aria-label="person.name" @click="setViewAndTop('accesos')"><Icon name="chevron-right" :size="18" /></Button></td>
+                    </tr>
+                  </tbody>
+                </table>
+                <p v-else class="m-0 p-5 text-sm text-muted-foreground">{{ t("c.empty.none") }}</p>
+              </div>
+            </section>
+            <section class="view-panel flex flex-col overflow-hidden border bg-card" :aria-label="t('c.m.recentTitle')">
+              <div class="flex items-start justify-between gap-2 p-5 pb-3">
+                <h2 class="m-0 text-sm font-semibold">{{ t("c.m.recentTitle") }}</h2>
+                <Button variant="ghost" size="icon" type="button" :aria-label="t('c.m.viewAll')" @click="setViewAndTop('actividad')"><Icon name="arrow-up-right" :size="19" /></Button>
+              </div>
+              <div v-if="activity.length > 0" class="timeline-list px-5">
+                <article v-for="event in activity.slice(0, 5)" :key="event.id" class="event-row relative flex items-start gap-[11px] py-[13px]">
+                  <span class="event-icon grid size-[29px] shrink-0 place-items-center rounded-full bg-sage text-primary"><Icon :name="eventIconName(eventIcon(Boolean(event.success)))" :size="16" /></span>
                   <span class="event-copy grid min-w-0 flex-1">
-                    <strong class="break-words">{{ recentTitle(event) }}</strong>
-                    <small class="text-xs text-muted-foreground">{{ formatEventDate(event.createdAt) }}</small>
+                    <strong class="text-[10px] font-medium break-words">{{ recentTitle(event) }}</strong>
+                    <small class="text-[8px] text-muted-foreground">{{ formatEventDate(event.createdAt) }}</small>
                   </span>
                 </article>
               </div>
-              <p v-else class="m-0 p-4 text-sm text-muted-foreground">{{ t("c.m.lastNever") }}</p>
-              <div class="mt-auto p-3">
-                <Button variant="ghost" size="sm" class="w-full" type="button" @click="setViewAndTop('actividad')"><Icon name="calendar-days" :size="14" />{{ t("c.m.viewAll") }}</Button>
-              </div>
+              <p v-else class="m-0 p-5 text-sm text-muted-foreground">{{ t("c.m.lastNever") }}</p>
+              <button type="button" class="mt-auto flex items-center justify-between px-5 py-[15px] text-[10px] font-medium text-primary" @click="setViewAndTop('actividad')">{{ t("c.m.viewAll") }}<Icon name="arrow-right" :size="17" /></button>
             </section>
           </div>
         </template>
@@ -4347,37 +4460,11 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
               </Button>
             </span>
           </div>
-          <div class="metrics grid grid-cols-1 gap-4 @xl/main:grid-cols-2 @5xl/main:grid-cols-3 *:data-[slot=card]:bg-gradient-to-t *:data-[slot=card]:from-primary/5 *:data-[slot=card]:to-card *:data-[slot=card]:shadow-xs">
-            <Card class="@container/card">
-              <CardHeader>
-                <CardDescription>{{ t("c.m.active") }}</CardDescription>
-                <CardTitle class="text-2xl font-semibold tabular-nums @[250px]/card:text-3xl">{{ activeCount }}</CardTitle>
-                <CardAction><Badge variant="outline"><Icon name="arrow-up-right" :size="14" /></Badge></CardAction>
-              </CardHeader>
-              <CardFooter class="flex-col items-start gap-1.5 text-sm">
-                <div class="line-clamp-1 flex gap-2 font-medium">{{ t("c.m.activeNote") }}</div>
-              </CardFooter>
-            </Card>
-            <Card class="@container/card">
-              <CardHeader>
-                <CardDescription>{{ t("c.m.expiring") }}</CardDescription>
-                <CardTitle class="text-2xl font-semibold tabular-nums @[250px]/card:text-3xl">{{ expiringToday }}</CardTitle>
-                <CardAction><Badge variant="outline"><Icon name="clock-3" :size="14" /></Badge></CardAction>
-              </CardHeader>
-              <CardFooter class="flex-col items-start gap-1.5 text-sm">
-                <div class="line-clamp-1 flex gap-2 font-medium">{{ t("c.m.expiringNote") }}</div>
-              </CardFooter>
-            </Card>
-            <Card class="@container/card">
-              <CardHeader>
-                <CardDescription>{{ t("c.m.last") }}</CardDescription>
-                <CardTitle class="text-2xl font-semibold tabular-nums @[250px]/card:text-3xl">{{ lastAccess ? lastAccess.label : t("c.m.lastNever") }}</CardTitle>
-                <CardAction><Badge variant="outline"><Icon name="arrow-down-right" :size="14" /></Badge></CardAction>
-              </CardHeader>
-              <CardFooter class="flex-col items-start gap-1.5 text-sm">
-                <div class="text-muted-foreground break-all">{{ lastAccess ? lastAccess.entity : t("c.m.lastNote") }}</div>
-              </CardFooter>
-            </Card>
+          <div class="metrics summary-strip">
+            <div><strong>{{ dataSummary.activeGuests }}</strong><span>{{ t("c.data.activeGuests") }}</span></div>
+            <div><strong>{{ dataSummary.expiredGuests }}</strong><span>{{ t("c.data.expiredGuests") }}</span></div>
+            <div><strong>{{ dataSummary.revokedGuests }}</strong><span>{{ t("c.data.revokedGuests") }}</span></div>
+            <div><strong>{{ guests.length }}</strong><span>{{ t("c.data.guests") }}</span></div>
           </div>
           <section class="people-section grid min-w-0 gap-4" :aria-label="t('c.people.sectionLabel')">
             <div class="section-heading flex flex-wrap items-start justify-between gap-2">
@@ -4400,9 +4487,9 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
                   {{ t(item.labelKey) }}<span v-if="item.value === 'all'" class="ml-1 tabular-nums">{{ guests.length }}</span>
                 </button>
               </div>
-              <label class="search-box relative block w-full max-w-64"><span class="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-muted-foreground"><Icon name="search" :size="15" /></span><Input v-model="query" class="pl-9" :placeholder="t('c.search')" :aria-label="t('c.search')" /></label>
+              <label class="search-box relative block w-full max-w-64"><span class="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-muted-foreground"><Icon name="search" :size="15" /></span><Input v-model="query" class="h-[42px] rounded-full border-transparent bg-muted pl-9 shadow-none" :placeholder="t('c.search')" :aria-label="t('c.search')" /></label>
             </div>
-            <div class="min-w-0 overflow-x-auto rounded-2xl border bg-card shadow-xs">
+            <div class="min-w-0 overflow-x-auto rounded-[21px] border bg-card shadow-xs">
             <table class="people-table w-full table-fixed text-left">
               <colgroup>
                 <col class="col-person" style="width:26%" />
@@ -4564,7 +4651,7 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
               </div>
               <Button class="primary-button discover-button" type="button" @click="startDiscovery"><Icon name="plus" :size="16" /> {{ t("c.dev.add") }}</Button>
             </div>
-            <div class="mt-4 min-w-0 overflow-x-auto rounded-2xl border bg-card shadow-xs">
+            <div class="mt-4 min-w-0 overflow-x-auto rounded-[21px] border bg-card shadow-xs">
               <table class="devices-table w-full table-fixed text-left">
                 <colgroup>
                   <col style="width:34%" />
@@ -4614,7 +4701,7 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
             </div>
           </div>
           <div v-if="showDevicePicker" class="qr-overlay fixed inset-0 z-50 grid place-items-center overflow-y-auto bg-black/40 p-4" @click.self="showDevicePicker = false">
-          <section ref="discoveryDialogRef" tabindex="-1" class="discovery-panel grid max-h-[90dvh] w-full max-w-lg gap-4 overflow-y-auto rounded-2xl border bg-background p-6 shadow-lg outline-none" role="dialog" aria-modal="true" aria-labelledby="discovery-title">
+          <section ref="discoveryDialogRef" tabindex="-1" class="discovery-panel grid max-h-[90dvh] w-full max-w-lg gap-4 overflow-y-auto rounded-[21px] border bg-background p-6 shadow-lg outline-none" role="dialog" aria-modal="true" aria-labelledby="discovery-title">
             <div class="discovery-heading flex items-center gap-3">
               <span class="lock-icon soft grid size-11 shrink-0 place-items-center rounded-full"><Icon name="search" :size="17" /></span>
               <div class="min-w-0 flex-1">
@@ -4678,7 +4765,7 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
           </div>
         </section>
 
-        <section v-if="view === 'actividad'" class="view-panel activity-panel overflow-hidden rounded-2xl border bg-card shadow-xs">
+        <section v-if="view === 'actividad'" class="view-panel activity-panel overflow-hidden rounded-[21px] border bg-card shadow-xs">
           <div class="view-panel-intro flex flex-wrap items-center gap-3 border-b p-4">
             <div class="flex min-w-0 basis-[220px] flex-1 items-center gap-3">
               <span class="lock-icon soft grid size-11 shrink-0 place-items-center rounded-full"><Icon name="activity" :size="18" /></span>
@@ -4824,8 +4911,8 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
         </section>
 
         <section v-if="view === 'datos'" class="view-panel grid gap-4">
-          <div class="grid grid-cols-1 gap-4 *:data-[slot=card]:bg-gradient-to-t *:data-[slot=card]:from-primary/5 *:data-[slot=card]:to-card *:data-[slot=card]:shadow-xs sm:grid-cols-2 xl:grid-cols-4">
-            <Card class="@container/card">
+          <div class="metrics grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+            <Card class="@container/card tone-sage">
               <CardHeader>
                 <CardDescription>{{ t("c.data.guests") }}</CardDescription>
                 <CardTitle class="text-2xl font-semibold tabular-nums @[250px]/card:text-3xl">{{ dataSummary.guests }}</CardTitle>
@@ -4835,7 +4922,7 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
                 <div class="line-clamp-1 flex gap-2 font-medium">{{ t("c.data.activeGuests") }}: {{ dataSummary.activeGuests }}</div>
               </CardFooter>
             </Card>
-            <Card class="@container/card">
+            <Card class="@container/card tone-lilac">
               <CardHeader>
                 <CardDescription>{{ t("c.data.devices") }}</CardDescription>
                 <CardTitle class="text-2xl font-semibold tabular-nums @[250px]/card:text-3xl">{{ dataSummary.devices }}</CardTitle>
@@ -4846,7 +4933,7 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
                 <div class="text-muted-foreground">{{ dataSummary.revokedGuests }} {{ t("c.data.revokedGuests").toLowerCase() }}</div>
               </CardFooter>
             </Card>
-            <Card class="@container/card">
+            <Card class="@container/card tone-peach">
               <CardHeader>
                 <CardDescription>{{ t("c.data.totalEvents") }}</CardDescription>
                 <CardTitle class="text-2xl font-semibold tabular-nums @[250px]/card:text-3xl">{{ dataSummary.totalEvents }}</CardTitle>
@@ -4856,7 +4943,7 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
                 <div class="line-clamp-1 flex gap-2 font-medium">{{ t("c.data.today") }}: {{ dataSummary.today }}</div>
               </CardFooter>
             </Card>
-            <Card class="@container/card">
+            <Card class="@container/card tone-sand">
               <CardHeader>
                 <CardDescription>{{ t("c.data.lastAccess") }}</CardDescription>
                 <CardTitle class="text-2xl font-semibold tabular-nums @[250px]/card:text-3xl">{{ lastAccess ? lastAccess.label : t("c.m.lastNever") }}</CardTitle>
@@ -4868,7 +4955,7 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
             </Card>
           </div>
           <div class="grid gap-4 lg:grid-cols-2">
-            <section class="overflow-hidden rounded-2xl border bg-card shadow-xs" :aria-label="t('c.data.summaryTitle')">
+            <section class="overflow-hidden rounded-[21px] border bg-card shadow-xs" :aria-label="t('c.data.summaryTitle')">
               <div class="border-b p-4"><h2 class="m-0 text-sm font-medium">{{ t("c.data.summaryTitle") }}</h2></div>
               <div class="divide-y text-sm">
                 <div class="flex items-center justify-between gap-4 px-4 py-3"><span class="text-muted-foreground">{{ t("c.data.guests") }}</span><strong class="font-medium tabular-nums">{{ dataSummary.guests }}</strong></div>
@@ -4883,7 +4970,7 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
                 <div class="flex items-center justify-between gap-4 px-4 py-3"><span class="text-muted-foreground">{{ t("c.data.publicUrl") }}</span><strong class="max-w-[60%] truncate font-medium">{{ status?.externalUrl || "—" }}</strong></div>
               </div>
             </section>
-            <section class="overflow-hidden rounded-2xl border bg-card shadow-xs" :aria-label="t('c.data.exportTitle')">
+            <section class="overflow-hidden rounded-[21px] border bg-card shadow-xs" :aria-label="t('c.data.exportTitle')">
               <div class="border-b p-4"><h2 class="m-0 text-sm font-medium">{{ t("c.data.exportTitle") }}</h2></div>
               <div class="grid gap-2 p-4">
                 <Button variant="outline" type="button" class="justify-between" :disabled="actExporting" @click="exportActivity">
@@ -4908,7 +4995,7 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
         </section>
 
         <section v-if="view === 'integracion'" class="view-panel grid gap-4">
-          <section class="overflow-hidden rounded-2xl border bg-card shadow-xs">
+          <section class="overflow-hidden rounded-[21px] border bg-card shadow-xs">
             <div class="flex flex-wrap items-center gap-3 border-b p-4">
               <span class="lock-icon soft grid size-11 shrink-0 place-items-center rounded-full"><Icon name="key-round" :size="18" /></span>
               <div class="min-w-0 flex-1">
@@ -4987,7 +5074,7 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
             </div>
           </section>
 
-          <section class="overflow-hidden rounded-2xl border bg-card shadow-xs">
+          <section class="overflow-hidden rounded-[21px] border bg-card shadow-xs">
             <div class="flex items-center justify-between gap-3 border-b p-4">
               <h2 class="m-0 text-sm font-medium">{{ t("c.api.connTitle") }}</h2>
               <Button variant="outline" size="sm" type="button" @click="setViewAndTop('apidocs')">
@@ -5013,7 +5100,7 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
         </section>
 
         <section v-if="view === 'mcp'" class="view-panel grid gap-4">
-          <section class="overflow-hidden rounded-2xl border bg-card shadow-xs">
+          <section class="overflow-hidden rounded-[21px] border bg-card shadow-xs">
             <div class="flex flex-wrap items-center gap-3 border-b p-4">
               <span class="lock-icon soft grid size-11 shrink-0 place-items-center rounded-full"><Icon name="bot" :size="18" /></span>
               <div class="min-w-0 flex-1">
@@ -5031,7 +5118,7 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
             </div>
           </section>
 
-          <section class="overflow-hidden rounded-2xl border bg-card shadow-xs">
+          <section class="overflow-hidden rounded-[21px] border bg-card shadow-xs">
             <div class="border-b p-4">
               <h2 class="m-0 text-sm font-medium">{{ t("c.mcp.toolsTitle") }}</h2>
               <p class="m-0 mt-0.5 text-xs text-muted-foreground">{{ t("c.mcp.toolsSub") }}</p>
@@ -5045,7 +5132,7 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
             </div>
           </section>
 
-          <section class="overflow-hidden rounded-2xl border bg-card shadow-xs">
+          <section class="overflow-hidden rounded-[21px] border bg-card shadow-xs">
             <div class="border-b p-4"><h2 class="m-0 text-sm font-medium">{{ t("c.mcp.examplesTitle") }}</h2></div>
             <div class="grid gap-4 p-4">
               <div class="grid gap-1.5">
@@ -5082,7 +5169,7 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
             <li
               v-for="(r, i) in openRequests"
               :key="r.id"
-              class="grid gap-3 rounded-2xl border bg-card p-4 shadow-xs animate-in fade-in slide-in-from-bottom-4 fill-mode-both duration-500"
+              class="request-card grid gap-3 rounded-[24px] border bg-card p-[25px] shadow-none animate-in fade-in slide-in-from-bottom-4 fill-mode-both duration-500"
               :style="{ animationDelay: `${i * 90}ms` }"
             >
               <div class="flex items-center gap-3">
@@ -5130,7 +5217,7 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
             <Icon name="bell" :size="20" />
             <p class="m-0 text-sm">{{ t("c.sec.requestsEmpty") }}</p>
           </div>
-          <section class="min-w-0 rounded-2xl border bg-card shadow-xs animate-in fade-in slide-in-from-bottom-4" aria-labelledby="resolved-title">
+          <section class="min-w-0 rounded-[21px] border bg-card shadow-xs animate-in fade-in slide-in-from-bottom-4" aria-labelledby="resolved-title">
             <div class="flex flex-wrap items-center justify-between gap-2 border-b px-4 py-3">
               <h2 id="resolved-title" class="m-0 text-base font-semibold">{{ t("req.historyTitle") }}</h2>
               <Select :model-value="resolvedStatus" @update:model-value="(v: string | number) => setResolvedStatus(v)">
@@ -5229,21 +5316,12 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
             <p class="m-0 max-w-xl text-sm text-muted-foreground">{{ t("c.sec.intro") }}</p>
             <Button variant="outline" size="sm" type="button" :disabled="secLoading" @click="loadSecurity()"><Icon name="refresh-cw" :size="14" :class="secLoading ? 'animate-spin' : ''" /> {{ t("c.sec.refresh") }}</Button>
           </div>
-          <div class="grid grid-cols-3 gap-3">
-            <section class="rounded-xl border bg-card p-3 shadow-xs">
-              <p class="m-0 text-xs font-medium tracking-wide text-muted-foreground uppercase">{{ t("c.sec.activeBuckets") }}</p>
-              <p class="m-0 mt-1 text-2xl font-semibold tabular-nums">{{ secBucketCount }}</p>
-            </section>
-            <section class="rounded-xl border bg-card p-3 shadow-xs">
-              <p class="m-0 text-xs font-medium tracking-wide text-muted-foreground uppercase">{{ t("c.sec.blockedNow") }}</p>
-              <p class="m-0 mt-1 text-2xl font-semibold tabular-nums" :class="secBlockedCount > 0 ? 'text-destructive' : ''">{{ secBlockedCount }}</p>
-            </section>
-            <section class="rounded-xl border bg-card p-3 shadow-xs">
-              <p class="m-0 text-xs font-medium tracking-wide text-muted-foreground uppercase">{{ t("c.sec.uniqueIps") }}</p>
-              <p class="m-0 mt-1 text-2xl font-semibold tabular-nums">{{ secUniqueIps }}</p>
-            </section>
+          <div class="summary-strip">
+            <div><strong>{{ secBucketCount }}</strong><span>{{ t("c.sec.activeBuckets") }}</span></div>
+            <div><strong :class="secBlockedCount > 0 ? 'text-destructive' : ''">{{ secBlockedCount }}</strong><span>{{ t("c.sec.blockedNow") }}</span></div>
+            <div><strong>{{ secUniqueIps }}</strong><span>{{ t("c.sec.uniqueIps") }}</span></div>
           </div>
-          <section class="rounded-2xl border bg-card shadow-xs">
+          <section class="rounded-[21px] border bg-card shadow-xs">
             <div class="border-b p-4"><h2 class="m-0 text-sm font-medium">{{ t("c.sec.bucketsTitle") }}</h2></div>
             <template v-for="(limiter, limiterIndex) in secLimiters" :key="limiter.name">
               <div class="sticky top-12 z-10 border-b bg-muted px-4 py-2.5">
@@ -5292,7 +5370,7 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
           </section>
         </section>
 
-        <section v-if="view === 'apidocs'" class="view-panel overflow-hidden rounded-2xl border bg-card shadow-xs">
+        <section v-if="view === 'apidocs'" class="view-panel overflow-hidden rounded-[21px] border bg-card shadow-xs">
           <iframe
             :src="docsUrl"
             :title="t('c.nav.apiDocs')"
@@ -5301,7 +5379,7 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
           ></iframe>
         </section>
 
-                <section v-if="view === 'ajustes'" class="view-panel overflow-hidden rounded-2xl border bg-card shadow-xs">
+                <section v-if="view === 'ajustes'" class="view-panel overflow-hidden rounded-[21px] border bg-card shadow-xs">
           <div class="view-panel-intro flex flex-wrap items-center gap-3 border-b p-4">
             <span class="lock-icon soft grid size-11 shrink-0 place-items-center rounded-full"><Icon name="settings" :size="18" /></span>
             <div class="min-w-0 flex-1">
@@ -5309,11 +5387,11 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
               <p class="m-0 text-sm text-muted-foreground">{{ t("c.set.sub") }}</p>
             </div>
           </div>
-          <TabsRoot v-model="settingsTab" class="grid gap-4 p-4">
-            <TabsList :aria-label="t('c.set.title')" class="flex w-fit max-w-full gap-1 overflow-x-auto rounded-lg bg-muted p-1">
-              <TabsTrigger value="conexion" class="rounded-md px-3 py-1.5 text-sm font-medium whitespace-nowrap text-muted-foreground data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-xs">{{ t("c.set.tab.connection") }}</TabsTrigger>
-              <TabsTrigger value="seguridad" class="rounded-md px-3 py-1.5 text-sm font-medium whitespace-nowrap text-muted-foreground data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-xs">{{ t("c.set.tab.security") }}</TabsTrigger>
-              <TabsTrigger value="general" class="rounded-md px-3 py-1.5 text-sm font-medium whitespace-nowrap text-muted-foreground data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-xs">{{ t("c.set.tab.general") }}</TabsTrigger>
+          <TabsRoot v-model="settingsTab" class="settings-layout grid gap-6 p-5 md:grid-cols-[190px_minmax(0,1fr)]">
+            <TabsList :aria-label="t('c.set.title')" class="settings-tabs flex w-fit max-w-full gap-1 overflow-x-auto rounded-full bg-muted p-1 md:w-full md:flex-col md:items-stretch md:overflow-visible md:rounded-[25px] md:p-1">
+              <TabsTrigger value="conexion" class="flex items-center gap-3 rounded-full px-[14px] py-2.5 text-left text-xs font-medium whitespace-nowrap text-muted-foreground data-[state=active]:bg-secondary data-[state=active]:font-semibold data-[state=active]:text-primary md:py-3.5"><Icon name="external-link" :size="19" />{{ t("c.set.tab.connection") }}</TabsTrigger>
+              <TabsTrigger value="seguridad" class="flex items-center gap-3 rounded-full px-[14px] py-2.5 text-left text-xs font-medium whitespace-nowrap text-muted-foreground data-[state=active]:bg-secondary data-[state=active]:font-semibold data-[state=active]:text-primary md:py-3.5"><Icon name="lock-keyhole" :size="19" />{{ t("c.set.tab.security") }}</TabsTrigger>
+              <TabsTrigger value="general" class="flex items-center gap-3 rounded-full px-[14px] py-2.5 text-left text-xs font-medium whitespace-nowrap text-muted-foreground data-[state=active]:bg-secondary data-[state=active]:font-semibold data-[state=active]:text-primary md:py-3.5"><Icon name="settings" :size="19" />{{ t("c.set.tab.general") }}</TabsTrigger>
             </TabsList>
 
             <TabsContent value="conexion" class="grid gap-4">
@@ -5660,7 +5738,7 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
             </TabsContent>
           </TabsRoot>
         </section>
-        <footer class="disclaimer flex items-center justify-between gap-2 px-1 py-2 text-xs text-muted-foreground">
+        <footer class="disclaimer page-footer flex items-center justify-between gap-2 px-1 py-2 text-[9px] text-muted-foreground">
           <span>giltza<span v-if="status?.appVersion"> v{{ status.appVersion }}</span></span>
           <Button variant="ghost" size="sm" as="a" href="https://github.com/mikelgmh/giltza" target="_blank" rel="noopener" class="gap-1.5">
             GitHub <Icon name="external-link" :size="14" />
@@ -6072,7 +6150,7 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
               </div>
             </div>
     <div v-if="qrGuest" class="qr-overlay qr-print-area fixed inset-0 z-50 grid place-items-center overflow-auto bg-black/40 p-4" @click.self="closeQr" @keydown.escape="closeQr">
-      <div ref="qrDialogRef" tabindex="-1" class="qr-dialog grid w-full max-w-sm gap-4 rounded-2xl border bg-background p-6 shadow-lg outline-none" role="dialog" aria-modal="true" :aria-label="t('c.qr.title')">
+      <div ref="qrDialogRef" tabindex="-1" class="qr-dialog grid w-full max-w-sm gap-4 rounded-[21px] border bg-background p-6 shadow-lg outline-none" role="dialog" aria-modal="true" :aria-label="t('c.qr.title')">
         <div class="qr-heading flex items-start justify-between gap-4">
           <div>
             <strong class="text-lg font-semibold">{{ t("c.qr.title") }}</strong>
@@ -6094,7 +6172,7 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
       </div>
     </div>
     <div v-if="bindWaitVisible" class="qr-overlay fixed inset-0 z-[70] grid place-items-center overflow-auto bg-black/40 p-4">
-      <div ref="bindWaitDialogRef" tabindex="-1" class="grid w-full max-w-sm gap-4 rounded-2xl border bg-background p-6 shadow-lg outline-none" role="dialog" aria-modal="true" :aria-label="bindWaitIsPasskey ? t('c.bind.passkeyWaitTitle') : t('c.bind.waitTitle')">
+      <div ref="bindWaitDialogRef" tabindex="-1" class="grid w-full max-w-sm gap-4 rounded-[21px] border bg-background p-6 shadow-lg outline-none" role="dialog" aria-modal="true" :aria-label="bindWaitIsPasskey ? t('c.bind.passkeyWaitTitle') : t('c.bind.waitTitle')">
         <div class="flex items-center justify-between gap-4">
           <Button variant="ghost" size="sm" type="button" class="-ml-2" @click="closeBindWaitBack"><Icon name="arrow-left" :size="16" /> {{ t("c.bind.back") }}</Button>
         </div>
@@ -6131,7 +6209,7 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
       </div>
     </div>
     <div v-if="confirmDialog" class="qr-overlay confirm-overlay fixed inset-0 z-50 grid place-items-center overflow-auto bg-black/40 p-4" @click.self="closeConfirm">
-      <div ref="confirmDialogRef" tabindex="-1" class="qr-dialog confirm-dialog grid w-full max-w-sm gap-4 rounded-2xl border bg-background p-6 shadow-lg outline-none" role="alertdialog" aria-modal="true" aria-describedby="confirm-dialog-body" :aria-label="confirmDialog.title">
+      <div ref="confirmDialogRef" tabindex="-1" class="qr-dialog confirm-dialog grid w-full max-w-sm gap-4 rounded-[21px] border bg-background p-6 shadow-lg outline-none" role="alertdialog" aria-modal="true" aria-describedby="confirm-dialog-body" :aria-label="confirmDialog.title">
         <div class="qr-heading flex items-start justify-between gap-4">
           <div>
             <strong class="text-lg font-semibold">{{ confirmDialog.title }}</strong>

@@ -981,5 +981,12 @@
   "req.historyEmpty": "Todavía no hay solicitudes resueltas.",
   "req.showing": "Mostrando {shown} de {total} solicitudes resueltas",
   "req.filterAll": "Todas",
-  "req.filterStatus": "Estado de la solicitud"
+  "req.filterStatus": "Estado de la solicitud",
+  "c.home.name": "Mi casa",
+  "c.home.sub": "Espacio personal",
+  "c.tools": "Gestionar",
+  "c.welcome.label": "Un hogar más conectado",
+  "c.welcome.title": "Abre la puerta.\nComparte la confianza.",
+  "c.welcome.body": "Una invitación personal. Solo las puertas que elijas.\nY el control siempre en tus manos.",
+  "g.kicker": "Tu llave personal"
 }

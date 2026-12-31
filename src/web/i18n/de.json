@@ -902,5 +902,12 @@
   "req.historyEmpty": "Noch keine gelösten Anfragen.",
   "req.showing": "{shown} von {total} gelösten Anfragen angezeigt",
   "req.filterAll": "Alle",
-  "req.filterStatus": "Anfragestatus"
+  "req.filterStatus": "Anfragestatus",
+  "c.home.name": "Mein Zuhause",
+  "c.home.sub": "Persönlicher Bereich",
+  "c.tools": "Verwalten",
+  "c.welcome.label": "Ein vernetzteres Zuhause",
+  "c.welcome.title": "Öffne die Tür.\nTeile das Vertrauen.",
+  "c.welcome.body": "Eine persönliche Einladung. Nur die Türen, die du wählst.\nUnd die Kontrolle bleibt in deinen Händen.",
+  "g.kicker": "Dein persönlicher Schlüssel"
 }

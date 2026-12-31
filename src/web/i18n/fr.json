@@ -902,5 +902,12 @@
   "req.historyEmpty": "Aucune demande résolue pour le moment.",
   "req.showing": "Affichage de {shown} sur {total} demandes résolues",
   "req.filterAll": "Toutes",
-  "req.filterStatus": "Statut de la demande"
+  "req.filterStatus": "Statut de la demande",
+  "c.home.name": "Ma maison",
+  "c.home.sub": "Espace personnel",
+  "c.tools": "Gérer",
+  "c.welcome.label": "Un foyer plus connecté",
+  "c.welcome.title": "Ouvrez la porte.\nPartagez la confiance.",
+  "c.welcome.body": "Une invitation personnelle. Uniquement les portes que vous choisissez.\nEt le contrôle reste entre vos mains.",
+  "g.kicker": "Votre clé personnelle"
 }

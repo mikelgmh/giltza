@@ -902,5 +902,12 @@
   "req.historyEmpty": "Nessuna richiesta risolta.",
   "req.showing": "Mostrati {shown} di {total} richieste risolte",
   "req.filterAll": "Tutte",
-  "req.filterStatus": "Stato della richiesta"
+  "req.filterStatus": "Stato della richiesta",
+  "c.home.name": "Casa mia",
+  "c.home.sub": "Spazio personale",
+  "c.tools": "Gestisci",
+  "c.welcome.label": "Una casa più connessa",
+  "c.welcome.title": "Apri la porta.\nCondividi la fiducia.",
+  "c.welcome.body": "Un invito personale. Solo le porte che scegli.\nE il controllo è sempre nelle tue mani.",
+  "g.kicker": "La tua chiave personale"
 }

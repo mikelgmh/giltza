@@ -78,15 +78,16 @@ for (const width of [320, 390, 1280]) {
     const relationGroup = page.locator(".form-dialog [data-slot='toggle-group']").first();
     const expiryGroup = page.locator(".form-dialog [data-slot='toggle-group']").nth(1);
     expect(nameBox).not.toBeNull();
-    expect((nameBox as { height: number }).height).toBe(36);
+    expect((nameBox as { height: number }).height).toBe(44); // Material You field height (44px)
     await expect(relationGroup.locator("button", { hasText: "Visita" })).toBeVisible();
     await expect(expiryGroup.locator("button", { hasText: "24 horas" })).toBeVisible();
     expect((await relationGroup.boundingBox())?.height).toBeGreaterThan(30);
     expect((await expiryGroup.boundingBox())?.height).toBeGreaterThan(30);
 
-    // The Nombre label is one line (label+field ≈ 62px), not two rows.
+    // The Nombre label is one line (label+field ≈ 71px with the 44px
+    // Material You field), not two rows.
     const labelH = await page.locator("#guest-name-input").evaluate((el) => el.closest("label")!.getBoundingClientRect().height);
-    expect(labelH).toBeLessThan(65);
+    expect(labelH).toBeLessThan(76);
   });
 }
 
@@ -105,7 +106,7 @@ test("modal 390 con 120 dispositivos: lista acotada con scroll propio, buscador 
   expect(m.scrollH).toBeGreaterThan(m.clientH);
   expect(m.overflowY).toBe("auto");
   const panelScrollH = await page.locator(".form-dialog .create-panel").evaluate((el) => el.scrollHeight);
-  expect(panelScrollH).toBeLessThan(1500);
+  expect(panelScrollH).toBeLessThan(1600); // bound raised for the 44px Material You fields
 
   // T7: with 120 devices nothing comes pre-selected (0 de 120).
   await expect(page.locator(".devices-count")).toContainText("0 de 120 seleccionados");
@@ -149,9 +150,9 @@ test("modal: grupos de relación/caducidad y select de reinicio con chevron", as
   await page.locator(".device-card [role='switch']").first().click();
   const resetSel = page.locator(".limit-item select").first();
   await expect(resetSel).toBeVisible();
-  expect((await resetSel.boundingBox())?.height).toBe(36);
+  expect((await resetSel.boundingBox())?.height).toBe(44); // Material You field height (44px)
   await expect(resetSel).toBeDisabled();
-  expect(await resetSel.evaluate((el) => getComputedStyle(el).backgroundColor)).toBe("rgb(241, 244, 243)");
+  expect(await resetSel.evaluate((el) => getComputedStyle(el).backgroundColor)).toBe("rgb(238, 239, 229)"); // --muted (Material You)
   const resetGeom = await resetSel.evaluate((el) => {
     const cs = getComputedStyle(el);
     return { appearance: cs.appearance, bgImage: cs.backgroundImage, bgPos: cs.backgroundPosition, bgSize: cs.backgroundSize, paddingRight: cs.paddingRight };
@@ -168,7 +169,7 @@ test("modal dark 390: la consola admin queda en light forzado también con el SO
   await openModal(page, 390, 3);
   // C04: la consola admin queda en light forzado también con el SO en dark.
   const dialogBg = await page.locator(".form-dialog").evaluate((el) => getComputedStyle(el).backgroundColor);
-  expect(dialogBg).toBe("rgb(255, 255, 255)");
+  expect(dialogBg).toBe("rgb(254, 255, 252)"); // --card (Material You), admin stays light in dark OS
   await expect(page.locator(".form-dialog [data-slot='toggle-group']").first().locator("button", { hasText: "Visita" })).toBeVisible();
 });
 

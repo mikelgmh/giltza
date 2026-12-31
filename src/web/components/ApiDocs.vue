@@ -29,6 +29,7 @@ onMounted(() => {
     url: apiUrl("/api/v1/openapi.json"),
     theme: "default",
     authentication: { preferredSecurityScheme: "bearerAuth" },
+    customCss: `:root{--scalar-font:'DM Sans',sans-serif;--scalar-headings-font:'Manrope',sans-serif;--scalar-color-accent:var(--primary);--scalar-background-1:var(--card);--scalar-background-2:var(--muted);--scalar-background-3:var(--secondary);--scalar-color-1:var(--foreground);--scalar-color-2:var(--muted-foreground);--scalar-color-3:var(--muted-foreground);--scalar-border-color:var(--border);--scalar-radius:12px;}`,
   } as any);
 });
 </script>

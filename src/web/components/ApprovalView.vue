@@ -164,13 +164,13 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <main class="flex min-h-dvh flex-col bg-muted text-foreground">
-    <header class="rise mx-auto flex w-full max-w-md items-center gap-2 px-4 pt-5 pb-2 text-lg font-semibold">
-      <a class="brand flex items-center gap-2 text-foreground no-underline" :href="apiUrl('/')" :aria-label="t('g.brand.home')"><img class="brand-logo brand-logo-light size-8" :src="logoUrl" alt="giltza" width="32" height="32" /><img class="brand-logo brand-logo-dark size-8" :src="apiUrl('/giltza-dark.svg')" alt="" aria-hidden="true" width="32" height="32" /><span>giltza<span class="text-primary">.</span></span></a>
+  <main class="guest-page approval-page flex min-h-dvh flex-col text-foreground">
+    <header class="guest-topbar rise flex h-[76px] w-full items-center justify-between gap-3 border-b px-[22px] text-lg font-semibold md:h-[88px] md:px-[8%]">
+      <a class="brand flex items-center gap-2 text-[28px] font-extrabold tracking-[-1.8px] text-foreground no-underline" :href="apiUrl('/')" :aria-label="t('g.brand.home')"><img class="brand-logo brand-logo-light size-8" :src="logoUrl" alt="giltza" width="32" height="32" /><img class="brand-logo brand-logo-dark size-8" :src="apiUrl('/giltza-dark.svg')" alt="" aria-hidden="true" width="32" height="32" /><span>giltza<span class="text-primary">.</span></span></a>
       <a class="guest-login-link ml-auto grid size-11 shrink-0 place-items-center rounded-md text-foreground transition-colors hover:bg-accent hover:text-accent-foreground dark:hover:bg-accent/50 [&_svg]:pointer-events-none" :href="apiUrl('/login')" :aria-label="t('g.login')" :title="t('g.login')"><Icon name="log-in" :size="20" /></a>
     </header>
-    <section class="mx-auto grid w-full max-w-md flex-1 content-center px-4 py-6">
-      <div class="grid w-full gap-4 rounded-2xl border bg-card p-5 shadow-sm animate-in fade-in slide-in-from-bottom-6 duration-500">
+    <section class="guest-content mx-auto grid w-full flex-1 content-center px-5 py-6">
+      <div class="approval-card grid w-full gap-4 rounded-[24px] border bg-card p-[25px] shadow-none animate-in fade-in slide-in-from-bottom-6 duration-500">
         <div v-if="state === 'loading'">
           <p class="m-0 text-sm text-muted-foreground">{{ t("a.approval.loading") }}</p>
         </div>
@@ -181,7 +181,7 @@ onBeforeUnmount(() => {
         </div>
 
         <div v-else-if="state === 'done'" class="grid justify-items-center gap-3 py-4 text-center" role="status">
-          <span class="grid size-16 place-items-center rounded-full animate-in zoom-in" :class="doneVerb === 'approve' ? 'bg-green-700 text-white' : 'bg-muted'"><Icon v-if="doneVerb === 'approve'" name="check" :size="22" /><Icon v-else name="x" :size="22" /></span>
+          <span class="grid size-16 place-items-center rounded-full animate-in zoom-in" :class="doneVerb === 'approve' ? 'bg-positive text-white' : 'bg-muted'"><Icon v-if="doneVerb === 'approve'" name="check" :size="22" /><Icon v-else name="x" :size="22" /></span>
           <p class="m-0 text-sm">{{ doneVerb === "deny" ? t("a.approval.denied") : t("a.approval.opened") }}</p>
         </div>
 
@@ -190,12 +190,11 @@ onBeforeUnmount(() => {
         </div>
 
         <template v-else-if="info">
-          <div class="flex items-start justify-between gap-3">
-            <div class="min-w-0">
-              <h1 class="m-0 text-2xl font-semibold">{{ titleText }}</h1>
-              <p class="m-0 text-muted-foreground">{{ info.entityName ?? info.entityId }}</p>
-            </div>
-            <span class="flex shrink-0 items-center gap-1 rounded-full bg-muted px-3 py-1 text-sm tabular-nums" :class="remainingMs !== null && remainingMs < 60_000 ? 'animate-pulse text-destructive' : ''">
+          <span class="guest-big-icon mx-auto"><Icon name="bell" :size="32" /></span>
+          <div class="grid justify-items-center gap-2 text-center">
+            <h1 class="m-0">{{ titleText }}</h1>
+            <p class="m-0 text-muted-foreground">{{ info.entityName ?? info.entityId }}</p>
+            <span class="badge warning flex items-center gap-1.5 px-3 py-1 text-[11px] tabular-nums" :class="remainingMs !== null && remainingMs < 60_000 ? 'animate-pulse text-destructive' : ''">
               <Icon name="clock-3" :size="16" /><span class="sr-only">{{ t("a.approval.expiresIn") }}</span><span aria-hidden="true">{{ remainingLabel }}</span>
             </span>
           </div>

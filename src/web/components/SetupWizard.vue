@@ -357,7 +357,7 @@ function stepFields(s: Step): string[] {
 
 <template>
   <div ref="overlayRef" tabindex="-1" class="setup-overlay fixed inset-0 z-50 grid place-items-center overflow-auto bg-muted p-4" role="dialog" aria-modal="true" :aria-label="t('c.setup.title')">
-    <div class="setup-card relative grid w-full max-w-lg gap-5 rounded-2xl border bg-card p-6 shadow-sm">
+    <div class="setup-card relative grid w-full max-w-[480px] gap-5 rounded-[30px] border bg-card p-[35px] shadow-none">
       <Button v-if="dismissible" variant="ghost" size="icon" type="button" class="close-button setup-close absolute top-4 right-4" :aria-label="t('c.setup.close')" @click="emit('close')">
         <Icon name="x" :size="18" />
       </Button>
@@ -367,7 +367,7 @@ function stepFields(s: Step): string[] {
           <h2 class="m-0 mt-1 text-2xl font-semibold tracking-tight">{{ t("c.setup.title") }}</h2>
           <p class="setup-sub mt-1 mb-0 text-sm text-muted-foreground">{{ t("c.setup.sub") }}</p>
         </div>
-        <p v-if="stepIdx === 0" class="setup-note m-0 flex items-start gap-2 rounded-lg bg-secondary p-3 text-xs text-secondary-foreground">
+        <p v-if="stepIdx === 0" class="setup-note m-0 flex items-start gap-2 rounded-[12px] bg-secondary p-3 text-xs text-secondary-foreground">
           <Icon name="shield-check" :size="14" /> {{ t("c.setup.singleInstanceWarning") }}
         </p>
         <ol class="setup-steps m-0 flex list-none flex-wrap gap-2 p-0" aria-hidden="false">
@@ -378,7 +378,7 @@ function stepFields(s: Step): string[] {
             :class="i === stepIdx ? 'current text-foreground' : i < stepIdx ? 'done text-muted-foreground' : 'text-muted-foreground'"
             :aria-current="i === stepIdx ? 'step' : undefined"
           >
-            <span class="setup-step-num grid size-6 place-items-center rounded-full border text-[11px]" :class="i === stepIdx ? 'border-primary bg-primary text-primary-foreground' : i < stepIdx ? 'border-primary bg-primary text-primary-foreground' : 'border-border bg-muted text-muted-foreground'">
+            <span class="setup-step-num grid place-items-center rounded-full text-[11px]" :class="i === stepIdx ? 'border-primary bg-primary text-primary-foreground' : i < stepIdx ? 'border-primary bg-primary text-primary-foreground' : 'border-border bg-muted text-muted-foreground'">
               <Icon v-if="i < stepIdx" name="check" :size="13" :stroke-width="2.5" />
               <template v-else>{{ i + 1 }}</template>
             </span>
@@ -390,13 +390,13 @@ function stepFields(s: Step): string[] {
 
         <section v-if="step === 'account'" class="setup-pane grid gap-4">
           <div class="setup-pane-head flex items-center gap-3">
-            <span class="lock-icon grid size-10 shrink-0 place-items-center rounded-xl bg-primary text-primary-foreground"><Icon name="users" :size="16" /></span>
+            <span class="lock-icon grid size-[47px] shrink-0 place-items-center rounded-[16px]"><Icon name="users" :size="16" /></span>
             <div>
               <strong class="text-base font-semibold">{{ t("c.setup.localSection") }}</strong>
               <p class="m-0 text-xs text-muted-foreground">{{ t("c.setup.localNote") }}</p>
             </div>
           </div>
-          <p class="setup-note m-0 flex items-start gap-2 rounded-lg bg-secondary p-3 text-xs text-secondary-foreground">
+          <p class="setup-note m-0 flex items-start gap-2 rounded-[12px] bg-secondary p-3 text-xs text-secondary-foreground">
             <Icon name="shield-check" :size="14" /> {{ t("c.setup.publishWarning") }}
           </p>
           <label class="setup-field grid gap-1.5 text-sm font-medium">{{ t("c.auth.username") }}
@@ -458,7 +458,7 @@ function stepFields(s: Step): string[] {
 
         <section v-if="step === 'ha'" class="setup-pane grid gap-4">
           <div class="setup-pane-head flex items-center gap-3">
-            <span class="lock-icon grid size-10 shrink-0 place-items-center rounded-xl bg-primary text-primary-foreground"><Icon name="link-2" :size="16" /></span>
+            <span class="lock-icon grid size-[47px] shrink-0 place-items-center rounded-[16px]"><Icon name="link-2" :size="16" /></span>
             <div>
               <strong class="text-base font-semibold">{{ t("c.setup.step.ha") }}</strong>
               <p class="m-0 text-xs text-muted-foreground">{{ t("c.setup.haNote") }}</p>
@@ -511,14 +511,14 @@ function stepFields(s: Step): string[] {
             </span>
             <span v-else-if="haUrlOk && haTokenOk" class="setup-hint text-xs text-muted-foreground">{{ t("c.setup.untestedNote") }}</span>
           </div>
-          <p class="setup-note m-0 flex items-start gap-2 rounded-lg bg-secondary p-3 text-xs text-secondary-foreground">
+          <p class="setup-note m-0 flex items-start gap-2 rounded-[12px] bg-secondary p-3 text-xs text-secondary-foreground">
             <Icon name="key-round" :size="14" /> {{ t("c.setup.haLoginNote") }}
           </p>
         </section>
 
         <section v-if="step === 'web'" class="setup-pane grid gap-4">
           <div class="setup-pane-head flex items-center gap-3">
-            <span class="lock-icon grid size-10 shrink-0 place-items-center rounded-xl bg-primary text-primary-foreground"><Icon name="external-link" :size="16" /></span>
+            <span class="lock-icon grid size-[47px] shrink-0 place-items-center rounded-[16px]"><Icon name="external-link" :size="16" /></span>
             <div>
               <strong class="text-base font-semibold">{{ t("c.setup.step.web") }}</strong>
               <p class="m-0 text-xs text-muted-foreground">{{ t("c.setup.extNote") }}</p>
@@ -595,7 +595,7 @@ function stepFields(s: Step): string[] {
       <template v-else>
         <div class="grid justify-items-center gap-3 text-center">
           <div class="setup-pane-head flex items-center gap-3">
-            <span class="lock-icon lock-icon-ok soft grid size-14 place-items-center rounded-full"><Icon name="shield-check" :size="22" /></span>
+            <span class="lock-icon lock-icon-ok guest-big-icon grid place-items-center"><Icon name="shield-check" :size="32" /></span>
           </div>
           <div>
             <h2 class="m-0 text-2xl font-semibold tracking-tight">{{ t("c.setup.doneTitle") }}</h2>
