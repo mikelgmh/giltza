@@ -1572,3 +1572,42 @@ select[data-slot="native-select"]:disabled {
 .search-view [data-slot="command-item"][aria-selected="true"] { background: var(--secondary); }
 
 /* Open-request sonner stack: bottom-right, max 3 visible, dark surface like
+ * the existing notice toast; entrances reuse giltza-toast-enter and the
+ * global reduced-motion block collapses them. */
+.request-toasts {
+  position: fixed;
+  right: 16px;
+  bottom: 16px;
+  z-index: 65;
+  display: flex;
+  width: min(380px, calc(100vw - 32px));
+  flex-direction: column;
+  gap: 8px;
+  pointer-events: none;
+}
+.request-toast {
+  pointer-events: auto;
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  background: var(--dark-surface);
+  color: var(--primary-foreground);
+  border-radius: 20px;
+  padding: 16px;
+  box-shadow: 0 12px 40px var(--shadow);
+  animation: giltza-toast-enter 250ms var(--ease-out) backwards;
+}
+.request-toast-icon {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  flex: none;
+  border-radius: 999px;
+  background: var(--sage);
+  color: var(--primary);
+}
+.request-toast-actions { display: flex; gap: 8px; margin-top: 12px; }
+.request-toast-error { margin: 8px 0 0; font-size: 12px; color: #fda4af; }
+
+/* Guest unlock thumb state layer (visual only — gesture physics, travel and

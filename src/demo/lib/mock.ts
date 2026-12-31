@@ -1962,7 +1962,7 @@ export function installDemoMock(): void {
   if (w.__giltzaDemoInstalled) return;
   w.__giltzaDemoInstalled = true;
   const original = window.fetch.bind(window);
-  const store = loadStore();
+  let store = loadStore();
   console.info("[giltza-demo] mock interceptor installed; data lives in localStorage (Reset demo data reseeds)");
 
   window.fetch = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
@@ -2010,6 +2010,10 @@ export function installDemoMock(): void {
         bodyOk = false;
       }
     }
+    // Re-read the persisted store per request so changes made by another
+    // demo page (e.g. a guest creating an open request) are visible here,
+    // mirroring the real shared database behind the admin polling.
+    store = loadStore();
     const ctx: Ctx = { store, method, query: url.searchParams, body, bodyOk, headers, slug: "" };
     // Public-health gate: the pathname router would answer the health
     // payload for ANY origin, giving every saved public URL a false ok

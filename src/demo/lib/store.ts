@@ -590,7 +590,11 @@ function seedStore(): DemoStore {
 let cache: DemoStore | null = null;
 
 export function loadStore(): DemoStore {
-  if (cache) return cache;
+  // localStorage is re-read on every call (not just served from the
+  // in-memory cache) so a second demo page — e.g. a guest creating an
+  // open request while the admin panel is open — is visible to the first
+  // page's next poll, like the real shared database. The in-memory cache
+  // remains the fallback when storage is unavailable.
   try {
     const raw = localStorage.getItem(STORE_KEY);
     if (raw) {

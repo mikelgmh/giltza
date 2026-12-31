@@ -6,6 +6,7 @@ import Icon from "./Icon.vue";
 import SetupWizard from "./SetupWizard.vue";
 import type { SetupValues } from "@/shared/setup";
 import { ADMIN_THEME_IDS, normalizeAdminTheme, type AdminThemeId } from "@/shared/admin-theme";
+import { unseenPendingRequests, retireRequestToasts } from "../lib/request-toasts";
 import { apiUrl, guestUrl } from "../lib/api";
 import { checkPublicHealth, isPublicWebUrl, PUBLIC_HEALTH_DOC_URL, type PublicHealthDisplayState, type PublicHealthState } from "../lib/public-health";
 import { useI18n, LANGUAGE_OPTIONS, type Lang } from "../lib/i18n";
@@ -3630,6 +3631,57 @@ const resolvedPages = computed(() =>
 );
 const currentResolvedPage = computed(() => Math.min(resolvedPage.value, resolvedPages.value));
 const decidingRequestId = ref<number | null>(null);
+/* Sonner for newly arrived open requests: detected against an in-memory
+ * baseline over the existing 5s polling (no realtime infra in the repo).
+ * The first poll only seeds the baseline — backlog never toasts — and each
+ * later id notifies exactly once until it is decided or expires. */
+interface RequestToast { id: number; name: string; door: string; deciding: "approve" | "deny" | null; error: string | null }
+const requestToasts = ref<RequestToast[]>([]);
+const knownRequestIds = new Set<number>();
+let requestBaselineReady = false;
+const visibleRequestToasts = computed(() => requestToasts.value.slice(0, 3));
+watch(openRequests, (list) => {
+  if (!requestBaselineReady) {
+    for (const r of list) knownRequestIds.add(r.id);
+    requestBaselineReady = true;
+  } else {
+    for (const r of unseenPendingRequests(knownRequestIds, list)) {
+      knownRequestIds.add(r.id);
+      requestToasts.value.push({
+        id: r.id,
+        name: r.guestName || r.guestSlug,
+        door: r.entityName || r.entityId,
+        deciding: null,
+        error: null,
+      });
+    }
+  }
+  requestToasts.value = retireRequestToasts(requestToasts.value, new Set(list.map((r) => r.id)));
+});
+let reqPollTimer: number | undefined;
+onMounted(() => {
+  reqPollTimer = window.setInterval(() => {
+    if (authState.value === "ok") void loadOpenRequests(true);
+  }, 5000);
+});
+onBeforeUnmount(() => {
+  window.clearInterval(reqPollTimer);
+  reqPollTimer = undefined;
+});
+async function decideFromToast(toast: RequestToast, verb: "approve" | "deny"): Promise<void> {
+  if (toast.deciding !== null || decidingRequestId.value !== null) return;
+  toast.deciding = verb;
+  toast.error = null;
+  await decideOpenRequest(toast.id, verb);
+  if (openRequests.value.some((r) => r.id === toast.id)) {
+    // Still pending after the attempt: the action failed — keep the request
+    // and surface the error inline so it can be retried from here.
+    toast.deciding = null;
+    toast.error = t("c.toast.decisionError");
+  } else {
+    requestToasts.value = requestToasts.value.filter((x) => x.id !== toast.id);
+  }
+}
 /** Expanded context card (prototype "Detalles" toggle); one at a time. */
 const openDetailsId = ref<number | null>(null);
 /** 1 s clock for countdowns/progress bars while the solicitudes view is open. */
@@ -6431,6 +6483,24 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
           >
             {{ confirmBusy ? t("c.setup.saving") : confirmDialog.confirmLabel }}
           </Button>
+        </div>
+      </div>
+    </div>
+    <div v-if="visibleRequestToasts.length" class="request-toasts" aria-live="polite">
+      <div v-for="toast in visibleRequestToasts" :key="toast.id" class="request-toast" role="group" :aria-label="t('c.toast.newRequest', { name: toast.name, door: toast.door })" :aria-busy="toast.deciding !== null">
+        <span class="request-toast-icon" aria-hidden="true"><Icon name="bell" :size="18" /></span>
+        <div class="min-w-0 flex-1">
+          <p class="m-0 text-sm">{{ t("c.toast.newRequest", { name: toast.name, door: toast.door }) }}</p>
+          <p v-if="toast.error" class="request-toast-error" role="alert">{{ toast.error }}</p>
+          <div class="request-toast-actions">
+            <template v-if="toast.deciding">
+              <span class="scan-indicator" aria-hidden="true" />
+            </template>
+            <template v-else>
+              <Button variant="secondary" class="min-h-[42px] flex-1 bg-peach text-destructive hover:brightness-95" type="button" :disabled="decidingRequestId !== null" @click="decideFromToast(toast, 'deny')"><Icon name="x" :size="16" />{{ t("c.sec.deny") }}</Button>
+              <Button class="min-h-[42px] flex-1" type="button" :disabled="decidingRequestId !== null" @click="decideFromToast(toast, 'approve')"><Icon name="check" :size="16" />{{ t("c.sec.approve") }}</Button>
+            </template>
+          </div>
         </div>
       </div>
     </div>
