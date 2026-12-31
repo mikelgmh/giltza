@@ -29,7 +29,7 @@ const copy = DEMO_BANNER_COPY[isDemoBannerLang(lang) ? lang : "es"];
     <meta charset="UTF-8" />
     <meta name="robots" content="noindex,nofollow" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-    <base href="/giltza/" />
+    <base href={baseUrl} />
     <title>{copy.title}</title>
     <meta name="description" content={copy.description} />
     <link rel="icon" type="image/svg+xml" href={`${baseUrl}giltza.svg`} />
@@ -83,9 +83,9 @@ const copy = DEMO_BANNER_COPY[isDemoBannerLang(lang) ? lang : "es"];
       <span id="giltza-demo-banner-text" lang="es">{copy.banner}</span>
       {showCredentials && <span id="giltza-demo-creds" class="font-semibold" lang="es">{copy.creds}</span>}
       <span class="ms-auto inline-flex flex-wrap items-center gap-2">
-        <a id="giltza-demo-console" lang="es" href="/giltza/login" class="inline-flex min-h-10 items-center rounded-md bg-amber-600 px-3 py-2 text-xs font-semibold text-white shadow-sm hover:bg-amber-700 dark:bg-amber-500 dark:text-amber-950">{copy.openConsole}</a>
-        <a id="giltza-demo-guest" lang="es" href="/giltza/guest/ana-demo-00112233445566778899aabbccddeeff/" class="inline-flex min-h-10 items-center rounded-md border-2 border-amber-700 px-3 py-2 text-xs font-bold hover:bg-amber-200 dark:border-amber-400 dark:hover:bg-amber-900">{copy.openAsGuest}</a>
-        <a id="giltza-demo-nadia" class="underline" lang="es" href="/giltza/guest/nadia-demo-55556666777788889999aaaabbbbcccc/">{copy.nadia}</a>
+        <a id="giltza-demo-console" lang="es" href={`${baseUrl}login` } class="inline-flex min-h-10 items-center rounded-md bg-amber-600 px-3 py-2 text-xs font-semibold text-white shadow-sm hover:bg-amber-700 dark:bg-amber-500 dark:text-amber-950">{copy.openConsole}</a>
+        <a id="giltza-demo-guest" lang="es" href={`${baseUrl}guest/ana-demo-00112233445566778899aabbccddeeff/` } class="inline-flex min-h-10 items-center rounded-md border-2 border-amber-700 px-3 py-2 text-xs font-bold hover:bg-amber-200 dark:border-amber-400 dark:hover:bg-amber-900">{copy.openAsGuest}</a>
+        <a id="giltza-demo-nadia" class="underline" lang="es" href={`${baseUrl}guest/nadia-demo-55556666777788889999aaaabbbbcccc/` }>{copy.nadia}</a>
         <button id="giltza-demo-reset" type="button" lang="es" class="inline-flex min-h-10 items-center rounded border border-current px-2 py-0.5 font-semibold">{copy.reset}</button>
       </span>
     </div>

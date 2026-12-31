@@ -11,7 +11,7 @@ export function getStaticPaths() {
 }
 
 export const GET: APIRoute = ({ params }) => {
-  const base = "/giltza/";
+  const base = import.meta.env.BASE_URL || "/";
   return new Response(
     JSON.stringify({
       name: "Giltza acceso invitado (DEMO)",

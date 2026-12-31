@@ -743,3 +743,106 @@ select[data-slot="native-select"]:disabled {
     white-space: nowrap;
   }
 }
+
+/* Giltza Material You refresh: shared tonal surfaces across every admin,
+   invitation, approval and guest route. */
+:root {
+  color-scheme: light;
+  --background: #f5f6fa;
+  --foreground: #1b1b1f;
+  --card: #ffffff;
+  --card-foreground: #1b1b1f;
+  --popover: #ffffff;
+  --popover-foreground: #1b1b1f;
+  --primary: #405f7d;
+  --primary-foreground: #ffffff;
+  --secondary: #e8edf4;
+  --secondary-foreground: #263b50;
+  --muted: #edf0f5;
+  --muted-foreground: #5e6269;
+  --accent: #e4ebf3;
+  --accent-foreground: #23394e;
+  --border: #dfe3e9;
+  --input: #c8ced7;
+  --ring: #607d9b;
+  --radius: 1.25rem;
+  --success: #38685b;
+  --warning: #765b24;
+  --warning-bg: #f5efd9;
+  --danger: #9b3d35;
+  --danger-bg: #f8e9e7;
+  --danger-border: #e8c7c3;
+}
+html, body { background: var(--background); color: var(--foreground); }
+body { font-family: Figtree, ui-sans-system, system-ui, sans-serif; }
+[data-slot="button"], [data-slot="input"], [data-slot="native-select"], [data-slot="select-trigger"] { border-radius: 999px; }
+[data-slot="button"] { min-height: 2.5rem; font-weight: 600; }
+[data-slot="input"], [data-slot="native-select"], [data-slot="select-trigger"] { min-height: 2.75rem; background: var(--card); }
+:focus-visible:not([data-slot]) { outline-color: var(--ring); }
+
+/* Admin shell: soft app canvas, quiet navigation rail, floating workspace. */
+.sidebar { background: #eef1f6; }
+.sidebar > div { background: #eef1f6; padding: 1rem .75rem; }
+.brand { min-height: 3.25rem; padding-inline: .75rem; border-radius: 1rem; }
+.brand-logo { border-radius: 1rem; }
+.side-label { padding-left: .75rem; letter-spacing: .08em; text-transform: uppercase; font-size: .68rem; }
+.nav-list { gap: .3rem; }
+.nav-item { min-height: 2.75rem; border-radius: 999px; padding-inline: .9rem; transition: background-color .18s ease, color .18s ease; }
+.nav-item[aria-current="page"], .nav-item.bg-primary { background: #d8e3ef !important; color: #253e56 !important; }
+.nav-item[aria-current="page"] svg { color: #405f7d; }
+.nav-count { border-radius: 999px; }
+.connection { background: #e6ebf2; border-color: transparent; border-radius: 1rem; padding: .85rem; }
+.profile, .profile-button { border-radius: 1rem; }
+.workspace { margin: .75rem .75rem .75rem 0; gap: 0; overflow: visible; border: 1px solid #e7eaf0; border-radius: 1.75rem; background: #f8f9fc; box-shadow: 0 2px 10px rgb(28 42 58 / 4%); }
+.topbar { height: 4.25rem; padding-inline: 1.5rem; border-color: #e6e9ef; background: rgb(248 249 252 / 94%); border-radius: 1.75rem 1.75rem 0 0; backdrop-filter: blur(14px); }
+.workspace > .content, .workspace > .main-content, .workspace .content { padding: 1.5rem; }
+.view-panel, .metrics, .people-section, .discovery-panel, .login-panel { border-radius: 1.5rem !important; border-color: var(--border) !important; box-shadow: 0 1px 3px rgb(28 42 58 / 5%) !important; }
+.view-panel-intro { padding: 1.5rem 1.5rem 0 !important; }
+.view-panel h1, .view-panel-intro h1 { letter-spacing: -.035em; font-size: clamp(1.65rem, 2.4vw, 2.15rem); }
+.view-panel p, .people-section, .metrics { line-height: 1.55; }
+.people-table thead, .devices-table thead, .activity-table thead, .security-table thead { background: #f4f6f9; }
+.people-table tr, .devices-table tr, .activity-table tr, .security-table tr, .resolved-table tr { border-color: #e8ebf0; }
+.people-table tbody tr:hover, .devices-table tbody tr:hover, .activity-table tbody tr:hover { background: #f8f9fc; }
+.card, [data-slot="card"] { border-radius: 1.5rem; }
+.filter-tabs { padding: .25rem; border-radius: 999px; background: #edf0f5; }
+.filter-tab { border-radius: 999px; }
+.form-dialog, .qr-dialog { border-radius: 1.75rem !important; border-color: #e2e7ed !important; box-shadow: 0 20px 60px rgb(30 43 59 / 18%) !important; }
+
+/* Guest invitation: personal access pass, generous touch targets, clear state. */
+body:has(.guest-page) { background: #eef2f7; }
+.guest-page { --background: #eef2f7; --card: #ffffff; --card-foreground: #1b1b1f; --primary: #405f7d; --primary-foreground: #ffffff; --muted: #e8edf4; --muted-foreground: #5e6269; --border: #dfe3e9; background: #eef2f7; }
+.guest-page > section { gap: 1rem; }
+.guest-page h1 { letter-spacing: -.04em; font-size: clamp(2rem, 6vw, 2.7rem); }
+.guest-page .guest-lead { margin-top: .5rem; font-size: 1rem; }
+.guest-page .guest-card, .guest-page section[aria-label] { border-color: #e1e6ed; border-radius: 1.75rem !important; box-shadow: 0 3px 12px rgb(35 54 75 / 5%) !important; }
+.guest-page .guest-card { padding: 1.25rem; }
+.guest-page .guest-card-head .soft, .guest-page .soft { background: #e5edf5; color: #405f7d; }
+.guest-page .slide-track { height: 4.5rem; background: #e3e8ef; }
+.guest-page .slide-label { font-size: .95rem; font-weight: 600; }
+.guest-page .slide-knob, .guest-page .unlock-button { box-shadow: 0 3px 8px rgb(35 54 75 / 18%); }
+.guest-page .guest-trust { border-radius: 1.25rem; background: #f8f9fc; }
+.guest-page .status-pill { background: #e5edf5; color: #405f7d; }
+#guest-demo-banner, #giltza-demo-banner { background: #e8edf4 !important; border-color: #d7e0e9 !important; color: #263b50 !important; }
+#guest-demo-banner a, #giltza-demo-banner a { border-radius: 999px; }
+
+@media (max-width: 767px) {
+  .workspace { margin: .5rem; border-radius: 1.25rem; }
+  .topbar { height: 3.75rem; padding-inline: .75rem; border-radius: 1.25rem 1.25rem 0 0; }
+  .workspace > .content, .workspace > .main-content, .workspace .content { padding: 1rem; }
+  .sidebar > div { border-radius: 0 1.5rem 1.5rem 0; }
+  .view-panel-intro { padding: 1.15rem 1rem 0 !important; }
+}
+
+/* Demo toolbar follows the same tonal palette as the refreshed app. */
+#giltza-demo-banner .bg-amber-600 { background: var(--primary) !important; color: var(--primary-foreground) !important; }
+#giltza-demo-banner .border-amber-700 { border-color: var(--primary) !important; color: var(--primary) !important; }
+#giltza-demo-banner .bg-amber-100 { background: var(--secondary) !important; color: var(--secondary-foreground) !important; }
+#giltza-demo-banner .ring-amber-600 { --tw-ring-color: var(--primary) !important; }
+
+/* Keep the invitation composer legible above the dense access table. */
+.form-overlay { align-items: center !important; padding: 1rem !important; background: rgb(23 35 49 / 56%) !important; backdrop-filter: blur(3px); }
+.form-dialog { max-height: min(90dvh, 54rem) !important; background: var(--card) !important; }
+.form-dialog .form-header, .form-dialog .form-footer { background: var(--card) !important; }
+.form-dialog .device-card { border-radius: 1.1rem !important; }
+.form-dialog .create-panel { scrollbar-color: #b9c5d1 transparent; }
+.form-dialog #guest-custom-slug { min-height: 2rem !important; border: 0 !important; border-radius: 0 !important; background: transparent !important; padding-inline: 0 !important; box-shadow: none !important; }

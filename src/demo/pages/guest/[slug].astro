@@ -12,6 +12,6 @@ export function getStaticPaths() {
 const { slug } = Astro.params;
 ---
 
-<DemoLayout manifestHref={`/giltza/guest/${slug ?? ""}/manifest.webmanifest`}>
+<DemoLayout manifestHref={`${import.meta.env.BASE_URL}guest/${slug ?? ""}/manifest.webmanifest`}>
   <GuestView client:load slug={slug ?? ""} />
 </DemoLayout>

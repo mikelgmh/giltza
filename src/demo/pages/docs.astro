@@ -15,14 +15,14 @@ import DemoLayout from "../layouts/DemoLayout.astro";
       «Reset demo data» del banner.
     </p>
     <ul class="grid gap-2 text-sm">
-      <li>Panel de administración demo: <a class="underline" href="/giltza/login">/login</a> (demo-admin / DemoAdmin1!)</li>
-      <li>Puerta de invitada (feliz): <a class="underline" href="/giltza/guest/ana-demo-00112233445566778899aabbccddeeff/">Ana DEMO</a></li>
-      <li>Puerta multi-dispositivo: <a class="underline" href="/giltza/guest/nadia-demo-55556666777788889999aaaabbbbcccc/">Nadia DEMO</a> (contraseña de visita: DemoVisita1!)</li>
+      <li>Panel de administración demo: <a class="underline" href={`${import.meta.env.BASE_URL}login` }>/login</a> (demo-admin / DemoAdmin1!)</li>
+      <li>Puerta de invitada (feliz): <a class="underline" href={`${import.meta.env.BASE_URL}guest/ana-demo-00112233445566778899aabbccddeeff/` }>Ana DEMO</a></li>
+      <li>Puerta multi-dispositivo: <a class="underline" href={`${import.meta.env.BASE_URL}guest/nadia-demo-55556666777788889999aaaabbbbcccc/` }>Nadia DEMO</a> (contraseña de visita: DemoVisita1!)</li>
       <li>OpenAPI de la demo: <code>GET /giltza/api/v1/openapi.json</code> (respuesta simulada por el interceptor)</li>
       <li>Token API de lectura sembrado: <code>gz_DEMOtokenDEMOtokenDEMOtokenDEMOtokenDEMO123</code></li>
     </ul>
     <p class="m-0 text-sm">
-      <a class="font-medium underline" href="/giltza/">Volver al inicio de la demo</a>
+      <a class="font-medium underline" href={import.meta.env.BASE_URL}>Volver al inicio de la demo</a>
     </p>
   </main>
 </DemoLayout>
