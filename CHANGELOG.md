@@ -1,3 +1,18 @@
+# [2.43.0](https://github.com/mikelgmh/giltza/compare/v2.42.2...v2.43.0) (2026-12-31)
+
+
+### Bug Fixes
+
+* **db:** make Postgres now stamps and bindDeadlineAt UTC walls ([7c86e9b](https://github.com/mikelgmh/giltza/commit/7c86e9ba382003b314da50cca4e1dfccc611c022))
+* **demo:** stamp DB-convention timestamps as UTC walls ([8587f0a](https://github.com/mikelgmh/giltza/commit/8587f0a179bf091aabc0c2caf7c201b04e164e06))
+* **web:** correct public-health README anchor ([d6e5f8c](https://github.com/mikelgmh/giltza/commit/d6e5f8c3784352beda5d2980e37e5458eab5e030))
+* **web:** honest saved-not-verified state for non-public URLs ([b6e9214](https://github.com/mikelgmh/giltza/commit/b6e9214df99f6b99f571189e8450da72e49678ff))
+
+
+### Features
+
+* **demo:** prominent console and guest buttons on landing banner ([be4a982](https://github.com/mikelgmh/giltza/commit/be4a982fbc2072efd32b59e401642aa6c9462850))
+
 ## [2.42.2](https://github.com/mikelgmh/giltza/compare/v2.42.1...v2.42.2) (2026-12-30)
 
 
