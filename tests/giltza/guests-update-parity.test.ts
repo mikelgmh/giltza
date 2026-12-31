@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeAll, afterAll } from "bun:test";
+import { describe, it, expect, beforeAll, afterAll, afterEach, jest } from "bun:test";
 import { unlinkSync, existsSync } from "fs";
 
 // Same DB file as the rest of the suite (process-wide singleton connection).
@@ -106,7 +106,19 @@ describe("guest update parity: console PUT vs v1 PUT vs MCP update_guest (Phase 
     writeTokenId = w.id;
   });
 
+  // A test may freeze the clock (jest.setSystemTime below); always hand the
+  // real clock back so later tests in this file see wall time again.
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
   it("same valid body updates identically via console PUT and v1 PUT (incl. geo + schedule with custom preset)", async () => {
+    // `valid` is isGuestAccessValid(guest) at the real wall clock, and the
+    // fixture schedule is daily 09:00-18:00 — so outside that window the
+    // flag is legitimately false. Freeze at local noon (inside the window,
+    // before the 2030 expiry) so the `valid === true` expectation below is
+    // hour/timezone independent. Local noon has getHours() === 12 in any TZ.
+    jest.setSystemTime(new Date("2026-06-15T12:00:00"));
     const guest = await db.createGuest({ name: "Parity Valid" });
     const door = await db.createEntity("Parity Door", `lock.parity_door_${Date.now()}_${Math.floor(Math.random() * 1e6)}`, "lock", "open");
     const body = {
@@ -136,7 +148,12 @@ describe("guest update parity: console PUT vs v1 PUT vs MCP update_guest (Phase 
     expect(viaV1.body.entities.map((e: any) => e.id)).toEqual([door.id]);
     expect(viaV1.body.name).toBe("Parity Updated");
     expect(viaV1.body.relation).toBe("Vecina");
+    // Parity: both surfaces report the same `valid`, and at the frozen
+    // local noon it is true (this also matches isGuestAccessValid itself).
+    expect(viaConsole.body.valid).toBe(true);
+    expect(viaV1.body.valid).toBe(viaConsole.body.valid);
     expect(viaV1.body.valid).toBe(true);
+    expect(db.isGuestAccessValid(viaV1.body)).toBe(true);
   });
 
   it("preserves the console schedule quirk on both surfaces (schedule only stored with custom preset)", async () => {
