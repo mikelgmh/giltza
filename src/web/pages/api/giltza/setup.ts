@@ -12,6 +12,7 @@ import {
   type EffectiveConfig,
 } from "@/shared/setup";
 import { invalidateEffectiveHttpsCache } from "@/shared/security-headers";
+import { getPublicSmtpSettings, saveSmtpSettings, EMPTY_SMTP_SETTINGS, toPublicSmtpSettings } from "@/shared/email-settings";
 
 async function localAccountSet(): Promise<boolean> {
   return hasLocalAccount().catch(() => false);
@@ -70,6 +71,7 @@ async function values(redacted = false): Promise<{ complete: boolean; missing: s
       oidcLinked: redacted ? false : !!eff.oidcLinkedSub,
       oidcLinkedEmail: redacted ? "" : eff.oidcLinkedEmail,
       adminTheme: eff.adminTheme,
+      smtp: redacted ? toPublicSmtpSettings(EMPTY_SMTP_SETTINGS) : await getPublicSmtpSettings(),
     },
   };
 }
@@ -215,6 +217,11 @@ export const PUT: APIRoute = async ({ request, cookies, clientAddress }) => {
   }
   if (value.adminTheme !== undefined) {
     await setConfig("admin_theme", value.adminTheme);
+  }
+  if (value.smtp !== undefined) {
+    // SMTP password is write-only: saveSmtpSettings keeps the stored one
+    // when the patch carries an empty/absent password.
+    await saveSmtpSettings(value.smtp);
   }
   // Any successful save (wizard or Ajustes, even with an empty URL) counts
   // as "operator went through setup": the first-run wizard won't nag again.

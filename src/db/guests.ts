@@ -22,6 +22,8 @@ export type GuestExpiryPreset = "24h" | "today22" | "7d" | "permanent" | "custom
 export interface Guest {
   slug: string;
   name: string;
+  /** Optional recipient for automatic access emails; null = never send mail. */
+  email: string | null;
   relation: string;
   expiresAt: string | null;
   expiresLabel: string;
@@ -326,6 +328,7 @@ export interface CreateGuestParams {
   /** Optional caller-chosen slug (personalised link); validated by the shared core. */
   slug?: string;
   name: string;
+  email?: string | null;
   relation?: string;
   expiresAt?: string | null;
   expiresLabel?: string | null;
@@ -391,6 +394,7 @@ function rowToGuest(row: any): Guest {
   return {
     slug: row.slug,
     name: row.name,
+    email: typeof (row.email ?? null) === "string" && (row.email as string).trim() !== "" ? (row.email as string) : null,
     relation: row.relation,
     expiresAt: row.expiresAt ?? null,
     expiresLabel: row.expiresLabel,
@@ -544,6 +548,7 @@ export async function createGuest(params: CreateGuestParams): Promise<Guest> {
   await db.insert(guestsTable).values({
     slug,
     name: params.name,
+    email: params.email ?? null,
     relation,
     expiresAt,
     expiresLabel,
@@ -651,6 +656,7 @@ export async function setGuestActive(slug: string, active: boolean): Promise<voi
 
 export interface UpdateGuestPatch {
   name?: string;
+  email?: string | null;
   relation?: string;
   expiresAt?: string | null;
   expiresLabel?: string | null;
@@ -673,6 +679,7 @@ export async function updateGuest(slug: string, patch: UpdateGuestPatch): Promis
   const db = await getDb();
   const set: Record<string, unknown> = {};
   if (patch.name !== undefined) set.name = patch.name;
+  if (patch.email !== undefined) set.email = patch.email;
   if (patch.relation !== undefined) set.relation = patch.relation;
   if (patch.expiresAt !== undefined) set.expiresAt = patch.expiresAt;
   if (patch.expiresLabel !== undefined) set.expiresLabel = patch.expiresLabel;

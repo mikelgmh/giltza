@@ -69,6 +69,8 @@ import { isValidGeo } from "@/shared/geo";
 import { getEffectiveConfig } from "@/shared/setup";
 import { validateApprovalNotifyServices } from "@/shared/ha-client";
 import { isWebAuthnExternalUrlUsable } from "@/shared/webauthn";
+import { parseGuestEmailField } from "@/shared/email-settings";
+import { computeAccessChanges, sendAccessEditedEmail, sendAccessInvitationEmail } from "@/shared/email";
 
 /**
  * Shared guest operations behind both API surfaces:
@@ -222,6 +224,13 @@ export async function createGuestFromBody(
   const relation = typeof body?.relation === "string" && body.relation.trim()
     ? body.relation.trim()
     : "Visita";
+  // Optional recipient for the automatic invitation email; absent/null/empty
+  // stays valid (no mail) for API compatibility.
+  const emailParsed = parseGuestEmailField(body?.email);
+  if (!emailParsed.ok) {
+    return fail("email must be a valid email address or empty", "invalid_body");
+  }
+  const email = emailParsed.email;
   const preset: ExpiryPreset = PRESETS.includes(body?.expiryPreset) ? body.expiryPreset : "permanent";
 
   let expiry;
@@ -365,6 +374,7 @@ export async function createGuestFromBody(
   const guest = await createGuest({
     ...(customSlug ? { slug: customSlug } : {}),
     name,
+    email,
     relation,
     expiresAt: expiry.expiresAt,
     expiresLabel: expiry.expiresLabel,
@@ -392,19 +402,24 @@ export async function createGuestFromBody(
     ...(guest.hasGeo ? { geoRadiusM: guest.geoRadiusM } : {}),
     allowMultiDevice: Boolean(guest.allowMultiDevice),
     hasPassword: guest.hasPassword,
+    hasEmail: Boolean(guest.email),
     requirePasskey: guest.requirePasskey,
     requirePasskeyToOpen: guest.requirePasskeyToOpen,
     requireApproval: guest.requireApproval,
     approvalNotifyServices: guest.approvalNotifyServices,
     scheduleMode: guest.schedule?.mode ?? null,
   });
+  const createdEntities = await getGuestEntities(guest.slug);
+  // Automatic invitation email: exactly once on this success path (the
+  // mailer dedupes by slug); failures never roll back the creation.
+  await sendAccessInvitationEmail(guest, createdEntities, { requestOrigin: opts?.requestOrigin ?? null });
   return {
     ok: true,
     status: 201,
     body: {
       ...guest,
       valid: isGuestAccessValid(guest),
-      entities: await getGuestEntities(guest.slug),
+      entities: createdEntities,
     },
   };
 }
@@ -445,6 +460,7 @@ function guestUpdateDiff(
     diff.schedule = { beforeMode: before.schedule?.mode ?? null, afterMode: after.schedule?.mode ?? null };
   }
   scalar("hasPassword", before.hasPassword, after.hasPassword);
+  scalar("hasEmail", Boolean(before.email), Boolean(after.email));
   const geoChanged =
     before.hasGeo !== after.hasGeo ||
     before.geoRadiusM !== after.geoRadiusM ||
@@ -485,7 +501,12 @@ function guestUpdateDiff(
  * sent directly via API with a non-custom preset remains the only
  * divergence, and no in-repo client exercises it.
  */
-export async function updateGuestFromBody(slug: string, body: any, actor?: AuditActor): Promise<CoreResult<any>> {
+export async function updateGuestFromBody(
+  slug: string,
+  body: any,
+  actor?: AuditActor,
+  opts?: { requestOrigin?: string | null },
+): Promise<CoreResult<any>> {
   const fail = (error: string, code: string, status = 400): CoreResult<any> => ({ ok: false, status, error, code });
 
   const existing = await getGuestBySlug(slug);
@@ -495,9 +516,11 @@ export async function updateGuestFromBody(slug: string, body: any, actor?: Audit
   if (!body || typeof body !== "object" || Array.isArray(body)) {
     return fail("Invalid JSON body", "invalid_body");
   }
-  const beforeEntityIds = (await getGuestEntities(slug)).map((e) => e.id);
+  const beforeEntities = await getGuestEntities(slug);
+  const beforeEntityIds = beforeEntities.map((e) => e.id);
 
   const hasName = body?.name !== undefined;
+  const hasEmail = body?.email !== undefined;
   const hasRelation = body?.relation !== undefined;
   const hasPreset = body?.expiryPreset !== undefined;
   const hasSchedule = body?.schedule !== undefined;
@@ -512,7 +535,7 @@ export async function updateGuestFromBody(slug: string, body: any, actor?: Audit
   const hasApprovalNotify = body?.approvalNotifyService !== undefined || body?.approvalNotifyServices !== undefined;
   const hasPassword = body?.password !== undefined;
   const hasGeo = body?.geoLat !== undefined || body?.geoLng !== undefined || body?.geoRadiusM !== undefined;
-  if (!hasName && !hasRelation && !hasPreset && !hasSchedule && !hasEntityIds && !hasEntityLimits && !hasEntityResets && !hasActive && !hasMulti && !hasPasskey && !hasPasskeyToOpen && !hasPassword && !hasGeo && !hasApproval && !hasApprovalNotify) {
+  if (!hasName && !hasEmail && !hasRelation && !hasPreset && !hasSchedule && !hasEntityIds && !hasEntityLimits && !hasEntityResets && !hasActive && !hasMulti && !hasPasskey && !hasPasskeyToOpen && !hasPassword && !hasGeo && !hasApproval && !hasApprovalNotify) {
     return fail("Nothing to update", "invalid_body");
   }
 
@@ -524,6 +547,14 @@ export async function updateGuestFromBody(slug: string, body: any, actor?: Audit
       return fail("name must be a non-empty string", "invalid_body");
     }
     (patch as any).name = name;
+  }
+
+  if (hasEmail) {
+    const emailParsed = parseGuestEmailField(body.email);
+    if (!emailParsed.ok) {
+      return fail("email must be a valid email address or empty", "invalid_body");
+    }
+    (patch as any).email = emailParsed.email;
   }
 
   if (hasRelation) {
@@ -810,6 +841,14 @@ export async function updateGuestFromBody(slug: string, body: any, actor?: Audit
     "guest.update",
     slug,
     guestUpdateDiff(existing, updated!, beforeEntityIds, entities.map((e) => e.id)),
+  );
+  // Automatic edited-invitation email (only when the access has an email);
+  // failures never roll back the edit.
+  await sendAccessEditedEmail(
+    updated!,
+    entities,
+    computeAccessChanges(existing, beforeEntities, updated!, entities),
+    { requestOrigin: opts?.requestOrigin ?? null },
   );
   return {
     ok: true,

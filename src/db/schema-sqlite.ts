@@ -39,6 +39,8 @@ export const accessLog = sqliteTable("access_log", {
 export const guests = sqliteTable("guests", {
   slug: text("slug").primaryKey(),
   name: text("name").notNull(),
+  // Optional recipient for automatic access emails (create/edit). NULL = no mail.
+  email: text("email"),
   relation: text("relation").notNull().default("Visita"),
   expiresAt: text("expires_at"),
   expiresLabel: text("expires_label").notNull().default("Permanente"),

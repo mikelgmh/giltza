@@ -715,6 +715,7 @@ export const openapiSpec = {
         properties: {
           slug: { type: "string" },
           name: { type: "string" },
+          email: { type: ["string", "null"], description: "Recipient for automatic access emails (invitation on create, edited-invitation on edit); null = no mail is sent" },
           relation: { type: "string" },
           active: { type: "integer", enum: [0, 1] },
           valid: { type: "boolean", description: "Currently usable (active + not expired + within schedule)" },
@@ -744,6 +745,7 @@ export const openapiSpec = {
         required: ["name"],
         properties: {
           name: { type: "string" },
+          email: { type: ["string", "null"], description: "Optional recipient for the automatic invitation email; absent/null/empty = no mail" },
           customSlug: { type: "string", description: "Optional personalised link slug; the guest URL becomes /guest/<customSlug> (16-50 chars, lowercase/digits/hyphens, at least one letter and one digit — the link itself is the credential, so short or guessable slugs are rejected; 409 slug_taken when occupied)" },
           relation: { type: "string", default: "Visita" },
           expiryPreset: { type: "string", enum: ["24h", "today22", "7d", "permanent", "custom"], default: "permanent" },
@@ -778,6 +780,7 @@ export const openapiSpec = {
           "Partial update: send only the fields to change (at least one). `slug` is not editable here and is ignored if sent. Known quirk kept from the console PUT: `schedule` is only stored when the effective `expiryPreset` is `custom` (otherwise stored as null; moving the preset away from `custom` clears a stored schedule).",
         properties: {
           name: { type: "string", description: "Non-empty when sent" },
+          email: { type: ["string", "null"], description: "Recipient for the automatic edited-invitation email; empty/null clears it (no mail)" },
           relation: { type: "string", description: "Non-empty when sent" },
           expiryPreset: { type: "string", enum: ["24h", "today22", "7d", "permanent", "custom"] },
           expiresAt: { type: "string", description: "Required when expiryPreset is `custom`: `YYYY-MM-DD HH:MM:SS`" },

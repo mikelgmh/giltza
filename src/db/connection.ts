@@ -266,6 +266,7 @@ async function init() {
     _db.run(sql`CREATE TABLE IF NOT EXISTS guests (
       slug TEXT PRIMARY KEY,
       name TEXT NOT NULL,
+      email TEXT NULL,
       relation TEXT NOT NULL DEFAULT 'Visita',
       expires_at TEXT NULL,
       expires_label TEXT NOT NULL DEFAULT 'Permanente',
@@ -433,6 +434,7 @@ async function init() {
     )`);
     _db.run(sql`CREATE INDEX IF NOT EXISTS admin_audit_log_entity_idx ON admin_audit_log (entity_kind, entity_ref)`);
     _db.run(sql`CREATE INDEX IF NOT EXISTS admin_audit_log_created_idx ON admin_audit_log (created_at)`);
+    addColumnStrict("guests.email", () => _db.run(sql`ALTER TABLE guests ADD COLUMN email TEXT NULL`));
     addColumn("guests.password_hash", () => _db.run(sql`ALTER TABLE guests ADD COLUMN password_hash TEXT NULL`));
     addColumn("guests.geo_lat", () => _db.run(sql`ALTER TABLE guests ADD COLUMN geo_lat REAL NULL`));
     addColumn("guests.geo_lng", () => _db.run(sql`ALTER TABLE guests ADD COLUMN geo_lng REAL NULL`));
@@ -481,6 +483,7 @@ async function init() {
     await _db.execute(sql`CREATE TABLE IF NOT EXISTS guests (
       slug TEXT PRIMARY KEY,
       name TEXT NOT NULL,
+      email TEXT NULL,
       relation TEXT NOT NULL DEFAULT 'Visita',
       expires_at TEXT NULL,
       expires_label TEXT NOT NULL DEFAULT 'Permanente',
@@ -642,6 +645,7 @@ async function init() {
     )`);
     await _db.execute(sql`CREATE INDEX IF NOT EXISTS admin_audit_log_entity_idx ON admin_audit_log (entity_kind, entity_ref)`);
     await _db.execute(sql`CREATE INDEX IF NOT EXISTS admin_audit_log_created_idx ON admin_audit_log (created_at)`);
+    await addColumnStrictAsync("guests.email", () => _db.execute(sql`ALTER TABLE guests ADD COLUMN IF NOT EXISTS email TEXT NULL`));
     await addColumnAsync("guests.password_hash", () => _db.execute(sql`ALTER TABLE guests ADD COLUMN IF NOT EXISTS password_hash TEXT NULL`));
     await addColumnAsync("guests.geo_lat", () => _db.execute(sql`ALTER TABLE guests ADD COLUMN IF NOT EXISTS geo_lat REAL NULL`));
     await addColumnAsync("guests.geo_lng", () => _db.execute(sql`ALTER TABLE guests ADD COLUMN IF NOT EXISTS geo_lng REAL NULL`));

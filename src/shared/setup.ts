@@ -4,6 +4,7 @@ import { normalizeTrustedProxies } from "./trusted-proxies";
 import { normalizeAdminTheme, isValidAdminTheme, type AdminThemeId } from "./admin-theme";
 import { normalizeOidcIssuer, type OidcRelyingPartyConfig } from "./oidc";
 import { HA_TIMEOUTS } from "./ha-client";
+import { validateSmtpInput, type PublicSmtpSettings, type SmtpSettings } from "./email-settings";
 
 export type ConfigSource = "env" | "options" | "db" | "none";
 
@@ -210,6 +211,9 @@ export interface SetupValues {
   oidcLinkedEmail: string;
   /** Admin console colour theme id (Ajustes → Apariencia). */
   adminTheme: AdminThemeId;
+  /** SMTP settings for automatic access emails. Password is write-only:
+   *  this is the public view (`hasPassword`, never the password itself). */
+  smtp: PublicSmtpSettings;
 }
 
 /**
@@ -261,6 +265,8 @@ export interface SetupInput {
   localPassword?: string;
   /** Admin console colour theme id; validated against the allowlist. */
   adminTheme?: AdminThemeId;
+  /** SMTP settings patch (Ajustes → correo); password write-only, empty keeps stored. */
+  smtp?: Partial<SmtpSettings>;
 }
 
 export interface SetupFieldError {
@@ -294,7 +300,7 @@ export function validateSetupInput(
   const b = body as Record<string, unknown>;
   const errors: SetupFieldError[] = [];
   const value: SetupInput = {};
-  const provided = ["haUrl", "haToken", "externalUrl", "trustedProxies", "oidcEnabled", "oidcIssuerUrl", "oidcClientId", "oidcClientSecret", "localUsername", "localPassword", "adminTheme"].filter(
+  const provided = ["haUrl", "haToken", "externalUrl", "trustedProxies", "oidcEnabled", "oidcIssuerUrl", "oidcClientId", "oidcClientSecret", "localUsername", "localPassword", "adminTheme", "smtp"].filter(
     (k) => b[k] !== undefined,
   );
   if (provided.length === 0) {
@@ -369,6 +375,14 @@ export function validateSetupInput(
       errors.push({ field: "adminTheme", message: "adminTheme must be one of: sage, ocean, violet, lagoon, amber" });
     } else {
       value.adminTheme = b.adminTheme;
+    }
+  }
+  if (b.smtp !== undefined) {
+    const checked = validateSmtpInput(b.smtp);
+    if (!checked.ok) {
+      errors.push({ field: "smtp", message: checked.error });
+    } else {
+      value.smtp = checked.value;
     }
   }
   if (b.trustedProxies !== undefined) {
