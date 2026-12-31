@@ -843,9 +843,6 @@ select[data-slot="native-select"]:disabled {
   color: var(--warning);
   background: var(--warning-bg);
 }
-.connection {
-  border-radius: 12px;
-}
 .nav-badge-warm {
   background: var(--peach) !important;
   color: var(--warning) !important;
@@ -1304,3 +1301,7 @@ select[data-slot="native-select"]:disabled {
 @media (prefers-reduced-motion: reduce) {
   .nav-list::before, .nav-list::after { transition: none; }
 }
+
+/* Topbar HA state avatar (soft circle): offline = peach/destructive + warning dot. */
+.avatar.avatar-ha-offline { background: var(--peach); color: var(--destructive); }
+.status-dot.is-offline { background: var(--warning); }
