@@ -4436,7 +4436,7 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
                   </div>
                 </div>
               </div>
-              <div class="chart-legend mb-5">
+              <div class="chart-legend">
                 <span><i class="primary-legend" aria-hidden="true" />{{ chartTopDeviceName }}</span>
                 <span><i class="secondary-legend" aria-hidden="true" />{{ t("c.m.chartOthers") }}</span>
               </div>

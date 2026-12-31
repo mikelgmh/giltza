@@ -1160,7 +1160,11 @@ select[data-slot="native-select"]:disabled {
 .tone-lilac { background: var(--lilac); }
 .tone-peach { background: var(--peach); }
 .tone-sand { background: var(--sand); }
-/* Home access chart (Lovelable): Y tick labels, dashed grid, paired bars. */
+/* Home access chart (Lovelable): Y tick labels, dashed grid, paired bars.
+ * Below-legend air replicates Lovable's measured spacing: its demo-note
+ * (margin 8px 0 16px, 12px line) totals 36px under the legend before the
+ * card border (37px incl. border) — our legend carries that margin
+ * directly since real data needs no demo note. */
 .access-chart { height: 168px; display: flex; gap: 12px; margin: 0 22px; }
 .chart-labels { display: flex; flex-direction: column; justify-content: space-between; font-size: 9px; color: var(--muted-foreground); padding-bottom: 28px; }
 .chart-plot { position: relative; flex: 1; min-width: 0; }
@@ -1172,7 +1176,7 @@ select[data-slot="native-select"]:disabled {
 .bar { flex: 1; min-width: 6px; border-radius: 4px 4px 0 0; }
 .primary-bar { background: var(--primary); }
 .secondary-bar { background: var(--chart-other); }
-.chart-legend { display: flex; justify-content: center; gap: 19px; font-size: 9px; margin: 18px 0 0; color: var(--muted-foreground); }
+.chart-legend { display: flex; justify-content: center; gap: 19px; font-size: 9px; margin: 18px 0 36px; color: var(--muted-foreground); }
 .chart-legend span { display: flex; align-items: center; gap: 6px; }
 .chart-legend i { width: 7px; height: 7px; border-radius: 2px; }
 .primary-legend { background: var(--primary); }
