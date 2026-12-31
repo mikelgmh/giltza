@@ -696,6 +696,10 @@ function dismissWelcome(): void {
 const searchOpen = ref(false);
 /** Mobile drawer palette (separate from the desktop topbar one). */
 const mobileSearchOpen = ref(false);
+/** Mobile search expands from the topbar magnifier (never in the drawer):
+ * expanded = bar visible; mobileSearchOpen = results popover open. */
+const mobileSearchExpanded = ref(false);
+const mobileSearchToggleRef = ref<InstanceType<typeof Button> | null>(null);
 /** Drawer scroll fades: data-fade-top/bottom on the nav scroller drive the
  * CSS ::before/::after gradients (see giltza.css), visible only while more
  * content exists in that direction. Updated on scroll, resize (viewport or
@@ -729,8 +733,11 @@ watch([mobileDrawerOpen, sidebarCollapsed, view, lang], () => {
 });
 function onSearchShortcut(e: KeyboardEvent): void {
   if (e.key === "Escape") {
+    // Inside the mobile input, its own handler owns Escape (results first,
+    // then collapse); the global shortcut handles every other focus spot.
+    if ((e.target as HTMLElement | null)?.id !== "mobile-search-input") closeMobileSearch();
     mobileDrawerOpen.value = false;
-    mobileSearchOpen.value = false;
+    if ((e.target as HTMLElement | null)?.id !== "mobile-search-input") mobileSearchOpen.value = false;
   }
   if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
     e.preventDefault();
@@ -746,14 +753,25 @@ function onSearchShortcut(e: KeyboardEvent): void {
 }
 /** Mobile search icon: open the drawer and focus the search field inside it. */
 function openMobileSearch(): void {
-  if (!mobileDrawerOpen.value) {
-    drawerReturnTo =
-      currentInvoker() ??
-      (document.querySelector('[data-testid="mobile-drawer-toggle"]') as HTMLElement | null);
-  }
-  mobileDrawerOpen.value = true;
-  mobileSearchOpen.value = true;
-  void nextTick(() => document.getElementById("mobile-search-input")?.focus());
+  mobileSearchExpanded.value = true;
+  void nextTick(() => {
+    const el = document.getElementById("mobile-search-input");
+    if (el) {
+      el.focus();
+      el.select();
+    }
+  });
+}
+function clearSearch(inputId: string): void {
+  query.value = "";
+  highlightValue.value = null;
+  void nextTick(() => document.getElementById(inputId)?.focus());
+}
+function closeMobileSearch(): void {
+  if (!mobileSearchExpanded.value) return;
+  mobileSearchExpanded.value = false;
+  mobileSearchOpen.value = false;
+  void nextTick(() => mobileSearchToggleRef.value?.focus());
 }
 
 function toggleMobileDrawer(): void {
@@ -779,7 +797,6 @@ watch(mobileDrawerOpen, async (open) => {
         returnTo:
           drawerReturnTo ??
           (document.querySelector('[data-testid="mobile-drawer-toggle"]') as HTMLElement | null),
-        initialFocus: mobileSearchOpen.value ? "#mobile-search-input" : undefined,
         onEscape: () => {
           mobileDrawerOpen.value = false;
           mobileSearchOpen.value = false;
@@ -795,7 +812,8 @@ watch(mobileDrawerOpen, async (open) => {
 
 function onMobileSearchKeydown(e: KeyboardEvent): void {
   if (e.key === "Escape") {
-    mobileSearchOpen.value = false;
+    if (mobileSearchOpen.value) mobileSearchOpen.value = false;
+    else closeMobileSearch();
     return;
   }
   onSearchKeydown(e);
@@ -3192,6 +3210,7 @@ async function applyCustomSlug(): Promise<void> {
 function setViewAndTop(next: View) {
   mobileDrawerOpen.value = false;
   mobileSearchOpen.value = false;
+  mobileSearchExpanded.value = false;
   searchOpen.value = false;
   view.value = next;
   showForm.value = false;
@@ -4162,65 +4181,14 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
     </template>
     <template v-else>
     <a href="#main-content" class="skip-link">{{ t("c.skipToContent") }}</a>
-    <div v-if="mobileDrawerOpen" class="fixed inset-0 z-40 bg-black/50 md:hidden" @click="mobileDrawerOpen = false; mobileSearchOpen = false"></div>
+    <div v-if="mobileDrawerOpen" class="fixed inset-0 z-40 bg-black/50 md:hidden" @click="mobileDrawerOpen = false; mobileSearchOpen = false; mobileSearchExpanded = false"></div>
     <aside id="mobile-drawer" ref="drawerRef" tabindex="-1" :class="`sidebar fixed inset-y-0 left-0 z-50 w-72 max-w-[85vw] transition-[transform,visibility] duration-200 md:sticky md:top-0 md:h-dvh md:w-auto md:max-w-none md:shrink-0 md:visible md:translate-x-0 ${mobileDrawerOpen ? 'visible translate-x-0' : 'invisible -translate-x-full'}`">
       <div :class="`flex h-full w-full flex-col gap-1 overflow-hidden border-r bg-background p-4 transition-[width] duration-200 md:border-[var(--border)] md:shadow-none md:pb-0 md:pt-[28px] ${sidebarCollapsed ? 'md:w-[68px] md:px-3' : 'md:w-[244px] md:px-[17px]'}`">
       <Button variant="ghost" class="brand mb-5 gap-2.5 px-2 text-left text-[30px] font-extrabold tracking-[-1.8px] hover:bg-transparent hover:text-foreground" :class="sidebarCollapsed ? 'justify-center md:justify-center' : 'justify-start'" type="button" :aria-label="t('c.brand.home')" @click="setViewAndTop('inicio')">
         <img class="brand-logo size-9 shrink-0 rounded-[12px]" :src="logoUrl" alt="giltza" width="36" height="36" />
         <span :class="sidebarCollapsed ? 'md:hidden' : ''">giltza<span class="text-primary">.</span></span>
       </Button>
-      <div class="relative md:hidden">
-        <Popover v-model:open="mobileSearchOpen">
-          <span class="pointer-events-none absolute top-1/2 left-3 z-10 -translate-y-1/2 text-muted-foreground"><Icon name="search" :size="15" /></span>
-          <PopoverAnchor as-child>
-            <Input
-              id="mobile-search-input"
-              v-model="query"
-              class="pl-9"
-              :placeholder="t('c.search')"
-              :aria-label="t('c.search')"
-              role="combobox"
-              aria-haspopup="listbox"
-              :aria-expanded="mobileSearchOpen"
-              :aria-controls="mobileSearchOpen ? 'palette-mobile-scroll' : undefined"
-              :aria-activedescendant="mobileSearchOpen && highlightValue ? `palette-mobile-${highlightValue}` : undefined"
-              @focus="mobileSearchOpen = true"
-              @input="mobileSearchOpen = true"
-              @keydown="onMobileSearchKeydown"
-            />
-          </PopoverAnchor>
-          <PopoverContent align="start" :side-offset="6" class="w-[min(92vw,380px)] p-0">
-            <Command :search="query" :model-value="highlightValue" @update:model-value="(v: string) => (highlightValue = v)">
-              <CommandList id="palette-mobile-scroll">
-                <CommandEmpty>{{ t("c.searchEmpty") }}</CommandEmpty>
-                <CommandGroup v-if="palettePeople.length" :heading="t('c.searchPeople')">
-                  <CommandItem v-for="g in palettePeople" :key="g.slug" :item-id="`palette-mobile-persona-${g.slug}`" :value="`persona-${g.slug}`" @select="goToGuest(g)">
-                    <span class="avatar soft size-7 shrink-0 text-xs">{{ initialsOf(g.name) }}</span>
-                    <span class="min-w-0 flex-1 truncate">{{ g.name }}</span>
-                    <small class="shrink-0 text-xs text-muted-foreground">{{ relationLabel(g.relation) }}</small>
-                  </CommandItem>
-                </CommandGroup>
-                <CommandSeparator v-if="palettePeople.length && paletteDevices.length" />
-                <CommandGroup v-if="paletteDevices.length" :heading="t('c.searchDevices')">
-                  <CommandItem v-for="d in paletteDevices" :key="d.id" :item-id="`palette-mobile-dispositivo-${d.id}`" :value="`dispositivo-${d.id}`" @select="goToDevice()">
-                    <Icon name="lock-keyhole" :size="16" />
-                    <span class="min-w-0 flex-1 truncate">{{ d.name }}</span>
-                    <small class="shrink-0 text-xs text-muted-foreground">{{ d.domain }}</small>
-                  </CommandItem>
-                </CommandGroup>
-                <CommandSeparator v-if="palettePeople.length || paletteDevices.length" />
-                <CommandGroup v-if="paletteLinks.length" :heading="t('c.searchGo')">
-                  <CommandItem v-for="l in paletteLinks" :key="l.id" :item-id="`palette-mobile-${l.id}`" :value="l.id" @select="l.run">
-                    <Icon :name="l.icon" :size="16" />
-                    <span>{{ l.label }}</span>
-                  </CommandItem>
-                </CommandGroup>
-              </CommandList>
-            </Command>
-          </PopoverContent>
-        </Popover>
-      </div>
-      <Button type="button" class="mb-[21px] w-full justify-start pl-5" :class="sidebarCollapsed ? 'md:hidden' : ''" @click="openCreate">
+            <Button type="button" class="mb-[21px] w-full justify-start pl-5" :class="sidebarCollapsed ? 'md:hidden' : ''" @click="openCreate">
         <Icon name="plus" :size="19" />{{ t("c.newAccess") }}
       </Button>
       <div class="side-label nav-label flex h-8 items-center px-4 text-[10px] font-medium text-muted-foreground" :class="sidebarCollapsed ? 'md:hidden' : ''">{{ t("c.space") }}</div>
@@ -4331,19 +4299,77 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
             </BreadcrumbItem>
           </BreadcrumbList>
         </Breadcrumb>
-        <div class="top-actions ml-auto flex items-center gap-2">
-          <Button variant="ghost" size="icon" class="md:hidden" type="button" :aria-label="t('c.search')" @click="openMobileSearch()">
+        <div class="top-actions relative ml-auto flex items-center gap-2">
+          <Button v-if="!mobileSearchExpanded" ref="mobileSearchToggleRef" variant="ghost" size="icon" class="md:hidden" type="button" :aria-label="t('c.search')" :aria-expanded="mobileSearchExpanded" aria-controls="mobile-search-input" @click="openMobileSearch()">
             <Icon name="search" :size="18" />
           </Button>
-          <div class="relative hidden w-56 md:block lg:w-64">
-            <kbd class="pointer-events-none absolute top-1/2 right-3 z-10 hidden -translate-y-1/2 rounded-[5px] border px-1.5 py-1 text-[10px] text-muted-foreground opacity-80 lg:block" aria-hidden="true">⌘K</kbd>
+          <div v-if="mobileSearchExpanded" class="search-bar mobile-search-bar md:hidden">
+            <Button variant="ghost" size="icon" class="size-11 shrink-0" type="button" :aria-label="t('c.form.close')" @click="closeMobileSearch">
+              <Icon name="arrow-left" :size="20" />
+            </Button>
+            <div class="relative min-w-0 flex-1">
+<Popover v-model:open="mobileSearchOpen">
+                        <PopoverAnchor as-child>
+                          <Input
+                            id="mobile-search-input"
+                            v-model="query"
+                            class="h-full min-w-0 flex-1 border-0 bg-transparent px-1 shadow-none"
+                            :placeholder="t('c.search')"
+                            :aria-label="t('c.search')"
+                            role="combobox"
+                            aria-haspopup="listbox"
+                            :aria-expanded="mobileSearchOpen"
+                            :aria-controls="mobileSearchOpen ? 'palette-mobile-scroll' : undefined"
+                            :aria-activedescendant="mobileSearchOpen && highlightValue ? `palette-mobile-${highlightValue}` : undefined"
+                            @focus="mobileSearchOpen = true"
+                            @input="mobileSearchOpen = true"
+                            @keydown="onMobileSearchKeydown"
+                          />
+                        </PopoverAnchor>
+                        <PopoverContent align="end" :side-offset="6" class="search-view w-[min(92vw,380px)]">
+                          <Command :search="query" :model-value="highlightValue" @update:model-value="(v: string) => (highlightValue = v)">
+                            <CommandList id="palette-mobile-scroll">
+                              <CommandEmpty>{{ t("c.searchEmpty") }}</CommandEmpty>
+                              <CommandGroup v-if="palettePeople.length" :heading="t('c.searchPeople')">
+                                <CommandItem v-for="g in palettePeople" :key="g.slug" :item-id="`palette-mobile-persona-${g.slug}`" :value="`persona-${g.slug}`" @select="goToGuest(g)">
+                                  <span class="avatar soft size-7 shrink-0 text-xs">{{ initialsOf(g.name) }}</span>
+                                  <span class="min-w-0 flex-1 truncate">{{ g.name }}</span>
+                                  <small class="shrink-0 text-xs text-muted-foreground">{{ relationLabel(g.relation) }}</small>
+                                </CommandItem>
+                              </CommandGroup>
+                              <CommandSeparator v-if="palettePeople.length && paletteDevices.length" />
+                              <CommandGroup v-if="paletteDevices.length" :heading="t('c.searchDevices')">
+                                <CommandItem v-for="d in paletteDevices" :key="d.id" :item-id="`palette-mobile-dispositivo-${d.id}`" :value="`dispositivo-${d.id}`" @select="goToDevice()">
+                                  <Icon name="lock-keyhole" :size="16" />
+                                  <span class="min-w-0 flex-1 truncate">{{ d.name }}</span>
+                                  <small class="shrink-0 text-xs text-muted-foreground">{{ d.domain }}</small>
+                                </CommandItem>
+                              </CommandGroup>
+                              <CommandSeparator v-if="palettePeople.length || paletteDevices.length" />
+                              <CommandGroup v-if="paletteLinks.length" :heading="t('c.searchGo')">
+                                <CommandItem v-for="l in paletteLinks" :key="l.id" :item-id="`palette-mobile-${l.id}`" :value="l.id" @select="l.run">
+                                  <Icon :name="l.icon" :size="16" />
+                                  <span>{{ l.label }}</span>
+                                </CommandItem>
+                              </CommandGroup>
+                            </CommandList>
+                          </Command>
+                        </PopoverContent>
+                      </Popover>
+                    </div>
+            <Button v-if="query" variant="ghost" size="icon" class="size-11 shrink-0" type="button" :aria-label="t('c.searchClear')" @click="clearSearch('mobile-search-input')">
+              <Icon name="x" :size="20" />
+            </Button>
+          </div>
+          <div class="hidden md:block">
             <Popover v-model:open="searchOpen">
-              <span class="pointer-events-none absolute top-1/2 left-3 z-10 -translate-y-1/2 text-muted-foreground"><Icon name="search" :size="15" /></span>
               <PopoverAnchor as-child>
-                <Input
-                  id="global-search-input"
-                  v-model="query"
-                  class="pl-9"
+                <div class="search-bar flex w-60 items-center gap-1 pr-1.5 pl-4 lg:w-72">
+                  <Icon name="search" :size="20" class="shrink-0 text-muted-foreground" aria-hidden="true" />
+                  <Input
+                    id="global-search-input"
+                    v-model="query"
+                    class="h-full min-w-0 flex-1 border-0 bg-transparent px-1 shadow-none"
                   :placeholder="t('c.search')"
                   :aria-label="t('c.search')"
                   role="combobox"
@@ -4354,9 +4380,14 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
                   @focus="searchOpen = true"
                   @input="searchOpen = true"
                   @keydown="onSearchKeydown"
-                />
+                  />
+                  <Button v-if="query" variant="ghost" size="icon" class="size-10 shrink-0" type="button" :aria-label="t('c.searchClear')" @click="clearSearch('global-search-input')">
+                    <Icon name="x" :size="18" />
+                  </Button>
+                  <kbd v-else class="mr-1.5 hidden shrink-0 rounded-[5px] border px-1.5 py-1 text-[10px] text-muted-foreground opacity-80 lg:block" aria-hidden="true">⌘K</kbd>
+                </div>
               </PopoverAnchor>
-              <PopoverContent align="start" :side-offset="6" class="w-[min(92vw,380px)] p-0">
+              <PopoverContent align="start" :side-offset="6" class="search-view w-[min(92vw,380px)]">
                 <Command :search="query" :model-value="highlightValue" @update:model-value="(v: string) => (highlightValue = v)">
                   <CommandList id="palette-desktop-scroll">
                     <CommandEmpty>{{ t("c.searchEmpty") }}</CommandEmpty>
