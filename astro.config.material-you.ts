@@ -14,6 +14,11 @@ export default defineConfig({
   devToolbar: { enabled: false },
   vite: {
     plugins: [tailwindcss()],
+    server: {
+      cors: {
+        origin: [/^https?:\/\/localhost(?::\d+)?$/, /^https:\/\/[a-z0-9-]+\.v0\.build$/],
+      },
+    },
     resolve: {
       alias: [
         {
