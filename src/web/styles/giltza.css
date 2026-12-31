@@ -1535,6 +1535,7 @@ select[data-slot="native-select"]:disabled {
 .mobile-search-bar {
   position: absolute;
   top: 50%;
+  left: 8px;
   right: 8px;
   transform: translateY(-50%);
   transform-origin: right center;
@@ -1542,7 +1543,7 @@ select[data-slot="native-select"]:disabled {
   display: flex;
   align-items: center;
   gap: 2px;
-  width: min(92vw, 400px);
+  width: auto;
   padding: 0 6px 0 2px;
   animation: mobile-search-expand 250ms var(--ease-out) both;
 }

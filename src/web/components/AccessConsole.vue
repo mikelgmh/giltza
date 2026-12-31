@@ -4359,10 +4359,10 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
 
     <section id="main-content" tabindex="-1" class="workspace @container/main grid min-w-0 flex-1 grid-cols-[minmax(0,1fr)] content-start gap-4 overflow-clip bg-background">
       <header class="topbar sticky top-0 z-30 flex h-[65px] min-w-0 items-center gap-2 border-b border-border bg-background px-[23px] md:h-[78px] md:px-[34px]">
-        <Button variant="ghost" size="icon" class="shrink-0 md:hidden" type="button" data-testid="mobile-drawer-toggle" aria-controls="mobile-drawer" :aria-label="t('c.nav.toggleSidebar')" :aria-expanded="mobileDrawerOpen" @click="toggleMobileDrawer()">
+        <Button v-if="!mobileSearchExpanded" variant="ghost" size="icon" class="shrink-0 md:hidden" type="button" data-testid="mobile-drawer-toggle" aria-controls="mobile-drawer" :aria-label="t('c.nav.toggleSidebar')" :aria-expanded="mobileDrawerOpen" @click="toggleMobileDrawer()">
           <Icon name="menu" :size="20" />
         </Button>
-        <Button variant="ghost" class="gap-2 px-1 text-lg font-semibold tracking-tight md:hidden" type="button" :aria-label="t('c.brand.home')" @click="setViewAndTop('inicio')">
+        <Button v-if="!mobileSearchExpanded" variant="ghost" class="gap-2 px-1 text-lg font-semibold tracking-tight md:hidden" type="button" :aria-label="t('c.brand.home')" @click="setViewAndTop('inicio')">
           <img class="size-7" :src="logoUrl" alt="" aria-hidden="true" />
           <span>giltza<span class="text-primary">.</span></span>
         </Button>
@@ -4381,7 +4381,7 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
             </BreadcrumbItem>
           </BreadcrumbList>
         </Breadcrumb>
-        <div class="top-actions relative ml-auto flex items-center gap-2">
+        <div class="top-actions relative ml-auto flex max-md:min-w-0 max-md:flex-1 items-center justify-end gap-2">
           <Button v-if="!mobileSearchExpanded" ref="mobileSearchToggleRef" variant="ghost" size="icon" class="md:hidden" type="button" :aria-label="t('c.search')" :aria-expanded="mobileSearchExpanded" aria-controls="mobile-search-input" @click="openMobileSearch()">
             <Icon name="search" :size="18" />
           </Button>
@@ -4395,7 +4395,7 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
                           <Input
                             id="mobile-search-input"
                             v-model="query"
-                            class="h-full min-w-0 flex-1 border-0 bg-transparent px-1 shadow-none"
+                            class="h-full min-w-0 flex-1 border-0 bg-transparent px-1 shadow-none focus-visible:ring-0"
                             :placeholder="t('c.search')"
                             :aria-label="t('c.search')"
                             role="combobox"
@@ -4451,7 +4451,7 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
                   <Input
                     id="global-search-input"
                     v-model="query"
-                    class="h-full min-w-0 flex-1 border-0 bg-transparent px-1 shadow-none"
+                    class="h-full min-w-0 flex-1 border-0 bg-transparent px-1 shadow-none focus-visible:ring-0"
                   :placeholder="t('c.search')"
                   :aria-label="t('c.search')"
                   role="combobox"
