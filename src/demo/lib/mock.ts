@@ -24,6 +24,7 @@ import {
   guestMeta,
   guestRow,
   grantRemaining,
+  defaultDemoSmtp,
   healthPayload,
   isDemoAdmin,
   isDeviceBound,
@@ -337,6 +338,7 @@ function createGuestCore(store: Store, body: any): Core<any> {
   const guest: Store["guests"][number] = {
     slug: slug ?? generateSlug(name),
     name,
+    email: typeof body?.email === "string" && body.email.trim() !== "" ? body.email.trim() : null,
     relation,
     expiresAt: expiry.expiresAt,
     expiresLabel: expiry.expiresLabel,
@@ -425,7 +427,7 @@ function updateGuestCore(store: Store, slug: string, body: any): Core<any> {
   if (!g) return fail(404, "Guest not found", "guest_not_found");
   if (!body || typeof body !== "object" || Array.isArray(body)) return fail(400, "Invalid JSON body", "invalid_body");
   const has = (k: string) => body[k] !== undefined;
-  if (!["name", "relation", "expiryPreset", "schedule", "entityIds", "entityLimits", "entityResets", "active", "allowMultiDevice", "requirePasskey", "requirePasskeyToOpen", "requireApproval", "approvalNotifyService", "approvalNotifyServices", "password"].some(has) && !(has("geoLat") || has("geoLng") || has("geoRadiusM"))) {
+  if (!["name", "email", "relation", "expiryPreset", "schedule", "entityIds", "entityLimits", "entityResets", "active", "allowMultiDevice", "requirePasskey", "requirePasskeyToOpen", "requireApproval", "approvalNotifyService", "approvalNotifyServices", "password"].some(has) && !(has("geoLat") || has("geoLng") || has("geoRadiusM"))) {
     return fail(400, "Nothing to update", "invalid_body");
   }
   if (has("requirePasskey") && body.requirePasskey === true) {
@@ -439,6 +441,10 @@ function updateGuestCore(store: Store, slug: string, body: any): Core<any> {
   if (has("relation")) {
     if (typeof body.relation !== "string" || !body.relation.trim()) return fail(400, "relation must be a non-empty string", "invalid_body");
     g.relation = body.relation.trim();
+  }
+  if (has("email")) {
+    if (body.email !== null && typeof body.email !== "string") return fail(400, "email must be a string or null", "invalid_body");
+    g.email = typeof body.email === "string" && body.email.trim() !== "" ? body.email.trim() : null;
   }
   let preset = g.expiryPreset;
   if (has("expiryPreset")) {
@@ -845,7 +851,22 @@ function setupValues(store: Store) {
       oidcLinked: store.setup.oidcLinked,
       oidcLinkedEmail: store.setup.oidcLinkedEmail,
       adminTheme: normalizeAdminTheme(store.setup.adminTheme),
+      smtp: smtpPublicValues(store),
     },
+  };
+}
+
+/** Public SMTP shape (backend contract): password never exposed, only whether one is stored. */
+function smtpPublicValues(store: Store) {
+  const smtp = store.setup.smtp ?? defaultDemoSmtp();
+  return {
+    host: smtp.host,
+    port: smtp.port,
+    username: smtp.username,
+    hasPassword: smtp.password !== "",
+    fromAddress: smtp.fromAddress,
+    fromName: smtp.fromName,
+    encryption: smtp.encryption,
   };
 }
 
@@ -1251,6 +1272,25 @@ function giltzaRouter(ctx: Ctx, seg: string[]): Response | null {
       if (body.oidcIssuerUrl !== undefined) store.setup.oidcIssuerUrl = String(body.oidcIssuerUrl ?? "");
       if (body.oidcClientId !== undefined) store.setup.oidcClientId = String(body.oidcClientId ?? "");
       if (body.oidcClientSecret !== undefined && String(body.oidcClientSecret)) store.setup.oidcClientSecretSet = true;
+      if (body.smtp !== undefined) {
+        const smtp = body.smtp;
+        if (!smtp || typeof smtp !== "object" || Array.isArray(smtp)) {
+          return errRes("smtp must be an object", "invalid_body", 400, { field: "smtp" });
+        }
+        if (!store.setup.smtp) store.setup.smtp = defaultDemoSmtp();
+        const cur = store.setup.smtp;
+        if (smtp.encryption !== undefined && !["none", "starttls", "tls"].includes(smtp.encryption)) {
+          return errRes("smtp.encryption must be one of: none, starttls, tls", "invalid_body", 400, { field: "smtp.encryption" });
+        }
+        if (smtp.host !== undefined) cur.host = String(smtp.host ?? "");
+        if (smtp.port !== undefined) cur.port = smtp.port === null ? null : Number(smtp.port);
+        if (smtp.username !== undefined) cur.username = String(smtp.username ?? "");
+        if (smtp.fromAddress !== undefined) cur.fromAddress = String(smtp.fromAddress ?? "");
+        if (smtp.fromName !== undefined) cur.fromName = String(smtp.fromName ?? "");
+        if (smtp.encryption !== undefined) cur.encryption = smtp.encryption;
+        // Write-only: an omitted/empty password keeps the stored one.
+        if (typeof smtp.password === "string" && smtp.password !== "") cur.password = smtp.password;
+      }
       if (body.adminTheme !== undefined) {
         if (!isValidAdminTheme(body.adminTheme)) {
           return errRes("adminTheme must be one of: sage, ocean, violet, lagoon, amber", "invalid_body", 400, { field: "adminTheme" });
@@ -1262,6 +1302,16 @@ function giltzaRouter(ctx: Ctx, seg: string[]): Response | null {
       if (body.dryRun === true) return jsonRes({ complete: true, missing: [], ...withVersion });
       return jsonRes({ ...setupValues(store), ...withVersion });
     }
+  }
+
+  // email/test (demo: always "sent", SMTP is merged over the saved settings in production)
+  if (a === "email" && b === "test" && seg.length === 2 && m === "POST") {
+    const denied = needAdmin(ctx);
+    if (denied) return denied;
+    if (!ctx.bodyOk) return invalidBody();
+    const to = typeof ctx.body?.to === "string" ? ctx.body.to.trim() : "";
+    if (!to) return errRes("to (recipient email) is required", "invalid_body", 400, { field: "to" });
+    return jsonRes({ success: true, sent: true });
   }
 
   // auth/*

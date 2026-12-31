@@ -42,6 +42,8 @@ export interface DemoSchedule {
 export interface DemoGuest {
   slug: string;
   name: string;
+  /** Automatic-access-email recipient (backend contract: `email`, nullable). */
+  email: string | null;
   relation: string;
   expiresAt: string | null;
   expiresLabel: string;
@@ -159,6 +161,28 @@ export interface DemoOpenRequest {
   decidedAt: string | null;
 }
 
+export interface DemoSmtpSettings {
+  host: string;
+  port: number | null;
+  username: string;
+  password: string;
+  fromAddress: string;
+  fromName: string;
+  encryption: "none" | "starttls" | "tls";
+}
+
+export function defaultDemoSmtp(): DemoSmtpSettings {
+  return {
+    host: "smtp.example.com",
+    port: 587,
+    username: "",
+    password: "",
+    fromAddress: "no-reply@example.com",
+    fromName: "Giltza DEMO",
+    encryption: "starttls",
+  };
+}
+
 export interface DemoStore {
   version: 1;
   seededAt: string;
@@ -185,6 +209,10 @@ export interface DemoStore {
     oidcLinked: boolean;
     oidcLinkedEmail: string;
     adminTheme: string;
+    /** SMTP settings (backend contract: `values.smtp`); password stays
+     *  server-side in production — here it only lives in the fake store
+     *  and is never exposed (only `hasPassword` is derived from it). */
+    smtp: DemoSmtpSettings;
   };
   cronLastRunAt: string;
   nextTokenId: number;
@@ -359,6 +387,7 @@ function seedStore(): DemoStore {
   ];
 
   const baseGuest = {
+    email: null as string | null,
     relation: "Visita",
     allowMultiDevice: 0,
     requirePasskey: false,
@@ -378,6 +407,7 @@ function seedStore(): DemoStore {
       ...baseGuest,
       slug: ANA_SLUG,
       name: "Ana DEMO",
+      email: "ana.demo@example.com",
       expiresAt: null,
       expiresLabel: "Permanente",
       expiryPreset: "permanent",
@@ -396,6 +426,7 @@ function seedStore(): DemoStore {
       ...baseGuest,
       slug: "luis-demo-11112222333344445555666677778888",
       name: "Luis DEMO",
+      email: "luis.demo@example.com",
       expiresAt: `${tomorrow} 18:00:00`,
       expiresLabel: "Personalizado",
       expiryPreset: "custom",
@@ -410,6 +441,7 @@ function seedStore(): DemoStore {
       ...baseGuest,
       slug: "marta-demo-22223333444455556666777788889999",
       name: "Marta DEMO",
+      email: "marta.demo@example.com",
       expiresAt: fmtDb(atDays(now, -1, 20, 0)),
       expiresLabel: "En 7 días",
       expiryPreset: "7d",
@@ -424,6 +456,7 @@ function seedStore(): DemoStore {
       ...baseGuest,
       slug: "bruno-demo-3333444455556666777788889999aaaa",
       name: "Bruno DEMO",
+      email: "bruno.demo@example.com",
       expiresAt: null,
       expiresLabel: "Permanente",
       expiryPreset: "permanent",
@@ -438,6 +471,7 @@ function seedStore(): DemoStore {
       ...baseGuest,
       slug: "sofia-demo-444455556666777788889999aaaabbbb",
       name: "Sofía DEMO",
+      email: "sofia.demo@example.com",
       expiresAt: null,
       expiresLabel: "Permanente",
       expiryPreset: "permanent",
@@ -455,6 +489,7 @@ function seedStore(): DemoStore {
       ...baseGuest,
       slug: NADIA_SLUG,
       name: "Nadia DEMO",
+      email: "nadia.demo@example.com",
       expiresAt: null,
       expiresLabel: "Permanente",
       expiryPreset: "permanent",
@@ -575,6 +610,7 @@ function seedStore(): DemoStore {
       oidcLinked: false,
       oidcLinkedEmail: "",
       adminTheme: "sage",
+      smtp: defaultDemoSmtp(),
     },
     cronLastRunAt: seededAt,
     nextTokenId: 2,
@@ -604,7 +640,10 @@ export function loadStore(): DemoStore {
         if (!Array.isArray(parsed.notifications)) parsed.notifications = [];
         if (typeof parsed.nextRequestId !== "number") parsed.nextRequestId = 1;
         if (typeof parsed.nextNotificationId !== "number") parsed.nextNotificationId = 1;
+        if (!parsed.setup || typeof parsed.setup !== "object") parsed.setup = seedStore().setup;
+        if (!parsed.setup.smtp || typeof parsed.setup.smtp !== "object") parsed.setup.smtp = defaultDemoSmtp();
         for (const g of parsed.guests) {
+          if (g.email === undefined) g.email = null;
           g.requireApproval = g.requireApproval === true;
           // Legacy singular string (or an older plural value) becomes the list.
           const rawList = (g as { approvalNotifyServices?: unknown }).approvalNotifyServices;
@@ -748,6 +787,7 @@ export function guestRow(g: DemoGuest) {
   return {
     slug: g.slug,
     name: g.name,
+    email: g.email ?? null,
     relation: g.relation,
     expiresAt: g.expiresAt,
     expiresLabel: g.expiresLabel,

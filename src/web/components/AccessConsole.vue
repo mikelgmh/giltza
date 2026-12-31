@@ -22,6 +22,21 @@ import { shareOrCopy } from "../lib/share";
 import { sectionForFieldId, type AdvSectionId } from "../lib/form-sections";
 import { firstEmptyGeoField, parseGeoValues } from "../lib/geo-values";
 import {
+  EMAIL_TEST_PATH,
+  SETUP_PATH,
+  buildSmtpSavePayload,
+  buildSmtpTestPayload,
+  emptySmtpSettings,
+  isValidEmailAddress,
+  isValidSmtpPort,
+  normalizeSmtpSettings,
+  smtpFormFromSettings,
+  smtpFormIsDirty,
+  type SmtpEncryption,
+  type SmtpSettings,
+  type SmtpSettingsForm,
+} from "../lib/email";
+import {
   buildActivityQuery,
   clampActivityPage,
   computeActivityPagination,
@@ -88,6 +103,8 @@ interface GuestEntity {
 interface Guest {
   slug: string;
   name: string;
+  /** Recipient of the automatic access email (backend contract: `email`). */
+  email?: string | null;
   relation: string;
   expiresAt: string | null;
   expiresLabel: string;
@@ -235,6 +252,7 @@ watch(editingSlug, (slug) => {
 });
 const boundSectionRef = ref<HTMLElement | null>(null);
 const name = ref("");
+const guestEmail = ref("");
 const relation = ref("Visita");
 const expires = ref<ExpiryPreset>("24h");
 const selectedDevices = ref<number[]>([]);
@@ -413,6 +431,7 @@ const formErrorSummary = computed<Array<{ errKey: string; fieldId: string; messa
     if (f[errKey]) out.push({ errKey, fieldId, message: f[errKey] });
   };
   push("devices", "guest-devices");
+  push("email", "guest-email-input");
   for (const id of selectedDevices.value) push(`limit-${id}`, `guest-limit-${id}`);
   if (f.geo) push("geo", firstEmptyGeoField(geoLat.value, geoLng.value) === "lng" ? "guest-geo-lng" : "guest-geo-lat");
   push("password", "guest-multi-password");
@@ -454,6 +473,7 @@ function formStateSnapshot(): string {
     .sort(([a], [b]) => Number(a) - Number(b));
   return JSON.stringify({
     name: name.value,
+    email: guestEmail.value,
     relation: relation.value,
     expires: expires.value,
     schedule: { ...schedule.value, days: [...schedule.value.days].sort((a, b) => a - b) },
@@ -1565,7 +1585,7 @@ const setOidcSecret = ref("");
 const setSaving = ref(false);
 /* Ajustes layout: tabs (Conexión / Acceso y seguridad / General) and the
  * collapsible cards inside them (change-password form, Pocket ID config). */
-const settingsTab = ref<"conexion" | "seguridad" | "general" | "apariencia">("conexion");
+const settingsTab = ref<"conexion" | "seguridad" | "general" | "apariencia" | "email">("conexion");
 const cpOpen = ref(false);
 /* Apariencia: admin colour theme. Applied live by toggling data-theme on
  * <html> (CSS vars in giltza.css); persisted through the setup API
@@ -1783,6 +1803,149 @@ async function saveSettings(): Promise<void> {
     }
   } finally {
     setSaving.value = false;
+  }
+}
+
+/* ── Email (SMTP) — Ajustes tab ──
+ * Contract seam in `../lib/email`: settings ride on GET/PUT /api/giltza/setup
+ * (`values.smtp` / body `{smtp:{...}}`) with a write-only password
+ * (`hasPassword` reports stored state; the field is never pre-filled,
+ * empty = unchanged) and POST EMAIL_TEST_PATH accepting the CURRENT form
+ * values (unsaved allowed, merged over the saved ones server-side). */
+const smtpSaved = ref<SmtpSettings>(emptySmtpSettings());
+const smtpForm = ref<SmtpSettingsForm>(smtpFormFromSettings(emptySmtpSettings()));
+const smtpLoading = ref(false);
+const smtpLoadError = ref("");
+const smtpSaving = ref(false);
+const smtpErr = ref<Record<string, string>>({});
+const smtpTestTo = ref("");
+const smtpTestBusy = ref(false);
+const smtpTestErr = ref("");
+const smtpTestSentTo = ref("");
+const smtpDirty = computed(() => smtpFormIsDirty(smtpForm.value, smtpSaved.value));
+const SMTP_FIELD_ID: Record<string, string> = {
+  host: "settings-email-host",
+  port: "settings-email-port",
+  username: "settings-email-username",
+  password: "settings-email-password",
+  fromAddress: "settings-email-from-address",
+  fromName: "settings-email-from-name",
+  encryption: "settings-email-encryption",
+};
+
+function clearSmtpError(field: string): void {
+  if (smtpErr.value[field]) {
+    const { [field]: _drop, ...rest } = smtpErr.value;
+    smtpErr.value = rest;
+  }
+}
+
+async function loadSmtpSettings(): Promise<boolean> {
+  smtpLoading.value = true;
+  smtpLoadError.value = "";
+  try {
+    const raw = await api<unknown>(SETUP_PATH);
+    smtpSaved.value = normalizeSmtpSettings(raw);
+    smtpForm.value = smtpFormFromSettings(smtpSaved.value);
+    smtpErr.value = {};
+    return true;
+  } catch (e) {
+    smtpLoadError.value = t("c.set.email.loadError", { error: errorText(e, t) });
+    return false;
+  } finally {
+    smtpLoading.value = false;
+  }
+}
+
+function discardSmtpSettings(): void {
+  smtpForm.value = smtpFormFromSettings(smtpSaved.value);
+  smtpErr.value = {};
+  smtpTestErr.value = "";
+  smtpTestSentTo.value = "";
+}
+
+function validateSmtpForm(): boolean {
+  const next: Record<string, string> = {};
+  if (smtpForm.value.fromAddress.trim() !== "" && !isValidEmailAddress(smtpForm.value.fromAddress)) {
+    next.fromAddress = t("c.set.email.err.fromAddress");
+  }
+  if (!isValidSmtpPort(smtpForm.value.port)) {
+    next.port = t("c.set.email.err.port");
+  }
+  smtpErr.value = next;
+  return Object.keys(next).length === 0;
+}
+
+async function focusFirstSmtpError(): Promise<void> {
+  await nextTick();
+  const firstBad = SMTP_FIELD_ID[Object.keys(smtpErr.value)[0] ?? ""] ?? "settings-email-host";
+  document.getElementById(firstBad)?.focus({ preventScroll: true });
+}
+
+async function saveSmtpSettings(): Promise<void> {
+  if (!validateSmtpForm()) {
+    await focusFirstSmtpError();
+    return;
+  }
+  const body = buildSmtpSavePayload(smtpForm.value, smtpSaved.value);
+  smtpSaving.value = true;
+  try {
+    await api(SETUP_PATH, { method: "PUT", body: JSON.stringify(body) });
+    // Re-read the saved state (the PUT response shape is the setup payload);
+    // if that read fails, fall back to the just-saved form values locally.
+    if (!(await loadSmtpSettings())) {
+      const typedPassword = smtpForm.value.password !== "";
+      smtpSaved.value = normalizeSmtpSettings({
+        host: smtpForm.value.host.trim(),
+        port: smtpForm.value.port,
+        username: smtpForm.value.username.trim(),
+        fromAddress: smtpForm.value.fromAddress.trim(),
+        fromName: smtpForm.value.fromName.trim(),
+        encryption: smtpSaved.value.encryption !== undefined ? smtpForm.value.encryption : undefined,
+        hasPassword: smtpSaved.value.hasPassword || typedPassword,
+      });
+      smtpForm.value = smtpFormFromSettings(smtpSaved.value);
+      smtpLoadError.value = "";
+    }
+    showNotice(t("c.set.email.saved"));
+  } catch (e) {
+    const err = e as Error & { field?: string };
+    if (err.field && SMTP_FIELD_ID[err.field]) {
+      smtpErr.value = { ...smtpErr.value, [err.field]: t("c.setup.saveError", { error: errorText(e, t) }) };
+      await focusFirstSmtpError();
+    } else {
+      showErrorNotice(t("c.setup.saveError", { error: errorText(e, t) }));
+    }
+  } finally {
+    smtpSaving.value = false;
+  }
+}
+
+async function sendSmtpTest(): Promise<void> {
+  smtpTestErr.value = "";
+  smtpTestSentTo.value = "";
+  if (!validateSmtpForm()) {
+    await focusFirstSmtpError();
+    return;
+  }
+  const to = smtpTestTo.value.trim();
+  if (!to || !isValidEmailAddress(to)) {
+    smtpTestErr.value = to ? t("c.set.email.err.testToInvalid") : t("c.set.email.err.testTo");
+    await nextTick();
+    document.getElementById("settings-email-test-to")?.focus({ preventScroll: true });
+    return;
+  }
+  smtpTestBusy.value = true;
+  try {
+    await api(EMAIL_TEST_PATH, {
+      method: "POST",
+      body: JSON.stringify(buildSmtpTestPayload(to, smtpForm.value, smtpSaved.value)),
+    });
+    smtpTestSentTo.value = to;
+  } catch (e) {
+    smtpTestErr.value = t("c.set.email.testError", { error: errorText(e, t) });
+  } finally {
+    smtpTestBusy.value = false;
   }
 }
 
@@ -2476,6 +2639,7 @@ function resetForm(): void {
   closeAdvSections();
   formDeviceQuery.value = "";
   name.value = "";
+  guestEmail.value = "";
   relation.value = "Visita";
   expires.value = "24h";
   schedule.value = initialSchedule();
@@ -2514,6 +2678,7 @@ function openEdit(person: Guest): void {
   formReturnTo = currentInvoker();
   closeMenu();
   name.value = person.name;
+  guestEmail.value = person.email ?? "";
   relation.value = person.relation;
   expires.value = (person.expiryPreset ?? "permanent") as ExpiryPreset;
   selectedDevices.value = person.entities.map((e) => e.id);
@@ -2563,7 +2728,7 @@ function openEdit(person: Guest): void {
 
 /** A10: duplicate — preload a CREATE form (editingSlug stays null) with the
  *  source guest's doors, per-entity limits/resets, relation, expiry+schedule
- *  and geo. Name and multi password start empty (password is re-required on
+ *  and geo. Name, email and multi password start empty (password is re-required on
  *  create by multiPasswordNeedsValue); no device binding is inherited and
  *  the source guest is left untouched. */
 function openDuplicate(person: Guest): void {
@@ -2572,6 +2737,9 @@ function openDuplicate(person: Guest): void {
   formReturnTo = currentInvoker();
   closeMenu();
   name.value = "";
+  // Like the name/password, the recipient is not inherited on duplicate:
+  // the new access must name its own email (required field).
+  guestEmail.value = "";
   relation.value = person.relation;
   expires.value = (person.expiryPreset ?? "permanent") as ExpiryPreset;
   selectedDevices.value = person.entities.map((e) => e.id);
@@ -2898,6 +3066,13 @@ function validateForm(): boolean {
     errs.devices = t("c.n.needDevice");
     markFirst("guest-devices");
   }
+  if (!guestEmail.value.trim()) {
+    errs.email = t("c.form.emailRequired");
+    markFirst("guest-email-input");
+  } else if (!isValidEmailAddress(guestEmail.value)) {
+    errs.email = t("c.form.emailInvalid");
+    markFirst("guest-email-input");
+  }
   for (const id of selectedDevices.value) {
     // El v-model del input number puede dejar un number (no solo string):
     // coaccionar antes del trim o revienta fuera del try y el guardado
@@ -2968,6 +3143,7 @@ async function createPerson() {
       method: "POST",
       body: JSON.stringify({
         name: name.value.trim(),
+        email: guestEmail.value.trim(),
         relation: relation.value,
         expiryPreset: expires.value,
         ...(expires.value === "custom" ? { expiresAt: expiryPresetForCustom() } : {}),
@@ -3021,6 +3197,7 @@ async function updatePerson() {
   try {
     const body: Record<string, unknown> = {
       name: name.value.trim(),
+      email: guestEmail.value.trim(),
       relation: relation.value,
       expiryPreset: expires.value,
       ...(expires.value === "custom" ? { expiresAt: expiryPresetForCustom() } : {}),
@@ -3395,6 +3572,7 @@ function setViewAndTop(next: View) {
       await loadSetup();
       prefillSettings();
     })();
+    void loadSmtpSettings();
   }
   window.scrollTo({ top: 0, behavior: smoothBehavior() });
 }
@@ -5816,6 +5994,7 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
               <TabsTrigger value="seguridad" class="flex items-center gap-3 rounded-full px-[14px] py-2.5 text-left text-xs font-medium whitespace-nowrap text-muted-foreground data-[state=active]:bg-secondary data-[state=active]:font-semibold data-[state=active]:text-primary md:py-3.5"><Icon name="lock-keyhole" :size="19" />{{ t("c.set.tab.security") }}</TabsTrigger>
               <TabsTrigger value="general" class="flex items-center gap-3 rounded-full px-[14px] py-2.5 text-left text-xs font-medium whitespace-nowrap text-muted-foreground data-[state=active]:bg-secondary data-[state=active]:font-semibold data-[state=active]:text-primary md:py-3.5"><Icon name="settings" :size="19" />{{ t("c.set.tab.general") }}</TabsTrigger>
               <TabsTrigger value="apariencia" class="flex items-center gap-3 rounded-full px-[14px] py-2.5 text-left text-xs font-medium whitespace-nowrap text-muted-foreground data-[state=active]:bg-secondary data-[state=active]:font-semibold data-[state=active]:text-primary md:py-3.5"><Icon name="sparkles" :size="19" />{{ t("c.set.tab.appearance") }}</TabsTrigger>
+              <TabsTrigger value="email" class="flex items-center gap-3 rounded-full px-[14px] py-2.5 text-left text-xs font-medium whitespace-nowrap text-muted-foreground data-[state=active]:bg-secondary data-[state=active]:font-semibold data-[state=active]:text-primary md:py-3.5"><Icon name="send" :size="19" />{{ t("c.set.tab.email") }}</TabsTrigger>
             </TabsList>
 
             <TabsContent value="conexion" class="grid gap-4">
@@ -6193,6 +6372,156 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
                 </div>
               </div>
             </TabsContent>
+
+            <TabsContent value="email" class="grid gap-4">
+              <div class="rounded-xl border bg-card shadow-xs">
+                <div class="p-4">
+                  <h3 class="m-0 text-base font-semibold">{{ t("c.set.email.title") }}</h3>
+                  <p class="m-0 text-xs text-muted-foreground">{{ t("c.set.email.sub") }}</p>
+                </div>
+                <p v-if="smtpLoading" class="m-0 border-t p-4 text-sm text-muted-foreground" role="status">{{ t("c.n.loading") }}</p>
+                <div v-else-if="smtpLoadError" class="grid gap-3 border-t p-4">
+                  <p class="login-error m-0 flex items-center gap-1.5 text-sm text-destructive" role="alert"><Icon name="x" :size="14" /> {{ smtpLoadError }}</p>
+                  <Button variant="outline" size="sm" class="w-fit" type="button" @click="loadSmtpSettings">{{ t("c.pub.retry") }}</Button>
+                </div>
+                <template v-else>
+                  <div class="grid gap-4 border-t p-4">
+                    <div class="grid gap-4 sm:grid-cols-2">
+                      <label class="login-field grid gap-1.5 text-sm font-medium">{{ t("c.set.email.host") }}
+                        <Input
+                          id="settings-email-host"
+                          v-model="smtpForm.host"
+                          type="text"
+                          autocomplete="off"
+                          spellcheck="false"
+                          :placeholder="t('c.set.email.hostPh')"
+                          :aria-invalid="smtpErr.host ? 'true' : undefined"
+                          :aria-describedby="smtpErr.host ? 'settings-email-host-error' : undefined"
+                          @input="clearSmtpError('host')"
+                        />
+                      </label>
+                      <p v-if="smtpErr.host" id="settings-email-host-error" class="login-error m-0 flex items-center gap-1.5 text-sm text-destructive" role="alert"><Icon name="x" :size="14" /> {{ smtpErr.host }}</p>
+                      <label class="login-field grid gap-1.5 text-sm font-medium">{{ t("c.set.email.port") }}
+                        <Input
+                          id="settings-email-port"
+                          v-model="smtpForm.port"
+                          type="number"
+                          min="1"
+                          max="65535"
+                          step="1"
+                          inputmode="numeric"
+                          autocomplete="off"
+                          placeholder="587"
+                          :aria-invalid="smtpErr.port ? 'true' : undefined"
+                          :aria-describedby="smtpErr.port ? 'settings-email-port-error' : undefined"
+                          @input="clearSmtpError('port')"
+                        />
+                      </label>
+                      <p v-if="smtpErr.port" id="settings-email-port-error" class="login-error m-0 flex items-center gap-1.5 text-sm text-destructive" role="alert"><Icon name="x" :size="14" /> {{ smtpErr.port }}</p>
+                    </div>
+                    <div class="grid gap-4 sm:grid-cols-2">
+                      <label class="login-field grid gap-1.5 text-sm font-medium">{{ t("c.set.email.username") }}
+                        <Input
+                          id="settings-email-username"
+                          v-model="smtpForm.username"
+                          type="text"
+                          autocomplete="username"
+                          spellcheck="false"
+                          :aria-invalid="smtpErr.username ? 'true' : undefined"
+                          :aria-describedby="smtpErr.username ? 'settings-email-username-error' : undefined"
+                          @input="clearSmtpError('username')"
+                        />
+                      </label>
+                      <p v-if="smtpErr.username" id="settings-email-username-error" class="login-error m-0 flex items-center gap-1.5 text-sm text-destructive" role="alert"><Icon name="x" :size="14" /> {{ smtpErr.username }}</p>
+                      <label class="login-field grid gap-1.5 text-sm font-medium">{{ t("c.set.email.password") }}
+                        <Input
+                          id="settings-email-password"
+                          v-model="smtpForm.password"
+                          type="password"
+                          autocomplete="new-password"
+                          :placeholder="smtpSaved.hasPassword ? t('c.set.email.passwordSet') : t('c.set.email.passwordPh')"
+                          :aria-invalid="smtpErr.password ? 'true' : undefined"
+                          :aria-describedby="smtpErr.password ? 'settings-email-password-hint settings-email-password-error' : 'settings-email-password-hint'"
+                          @input="clearSmtpError('password')"
+                        />
+                      </label>
+                      <p v-if="smtpErr.password" id="settings-email-password-error" class="login-error m-0 flex items-center gap-1.5 text-sm text-destructive" role="alert"><Icon name="x" :size="14" /> {{ smtpErr.password }}</p>
+                    </div>
+                    <p id="settings-email-password-hint" class="m-0 text-xs text-muted-foreground">{{ smtpSaved.hasPassword ? t("c.set.email.passwordSetHint") : t("c.set.email.passwordHint") }}</p>
+                    <div class="grid gap-4 sm:grid-cols-2">
+                      <label class="login-field grid gap-1.5 text-sm font-medium">{{ t("c.set.email.fromAddress") }}
+                        <Input
+                          id="settings-email-from-address"
+                          v-model="smtpForm.fromAddress"
+                          type="email"
+                          autocomplete="email"
+                          spellcheck="false"
+                          :placeholder="t('c.set.email.fromAddressPh')"
+                          :aria-invalid="smtpErr.fromAddress ? 'true' : undefined"
+                          :aria-describedby="smtpErr.fromAddress ? 'settings-email-from-address-error' : undefined"
+                          @input="clearSmtpError('fromAddress')"
+                        />
+                      </label>
+                      <p v-if="smtpErr.fromAddress" id="settings-email-from-address-error" class="login-error m-0 flex items-center gap-1.5 text-sm text-destructive" role="alert"><Icon name="x" :size="14" /> {{ smtpErr.fromAddress }}</p>
+                      <label class="login-field grid gap-1.5 text-sm font-medium">{{ t("c.set.email.fromName") }}
+                        <Input
+                          id="settings-email-from-name"
+                          v-model="smtpForm.fromName"
+                          type="text"
+                          autocomplete="off"
+                          :aria-invalid="smtpErr.fromName ? 'true' : undefined"
+                          :aria-describedby="smtpErr.fromName ? 'settings-email-from-name-error' : undefined"
+                          @input="clearSmtpError('fromName')"
+                        />
+                      </label>
+                      <p v-if="smtpErr.fromName" id="settings-email-from-name-error" class="login-error m-0 flex items-center gap-1.5 text-sm text-destructive" role="alert"><Icon name="x" :size="14" /> {{ smtpErr.fromName }}</p>
+                    </div>
+                    <label v-if="smtpSaved.encryption !== undefined" class="login-field grid gap-1.5 text-sm font-medium sm:max-w-xs">{{ t("c.set.email.encryption") }}
+                      <NativeSelect
+                        id="settings-email-encryption"
+                        :model-value="smtpForm.encryption"
+                        :aria-label="t('c.set.email.encryption')"
+                        @update:model-value="(v: string) => (smtpForm.encryption = v as SmtpEncryption)"
+                      >
+                        <option value="none">{{ t("c.set.email.encryptionNone") }}</option>
+                        <option value="starttls">{{ t("c.set.email.encryptionStarttls") }}</option>
+                        <option value="tls">{{ t("c.set.email.encryptionTls") }}</option>
+                      </NativeSelect>
+                    </label>
+                  </div>
+                  <div class="grid gap-3 border-t p-4">
+                    <h4 class="m-0 text-sm font-semibold">{{ t("c.set.email.testTitle") }}</h4>
+                    <div class="flex flex-wrap items-end gap-2">
+                      <label class="login-field grid min-w-52 flex-1 gap-1.5 text-sm font-medium">{{ t("c.set.email.testTo") }}
+                        <Input
+                          id="settings-email-test-to"
+                          v-model="smtpTestTo"
+                          type="email"
+                          autocomplete="email"
+                          spellcheck="false"
+                          :placeholder="t('c.form.emailPh')"
+                          :aria-invalid="smtpTestErr ? 'true' : undefined"
+                          :aria-describedby="smtpTestErr ? 'settings-email-test-to-error' : undefined"
+                          @input="smtpTestErr = ''"
+                        />
+                      </label>
+                      <Button variant="outline" type="button" :disabled="smtpTestBusy" @click="sendSmtpTest">
+                        <Icon name="send" :size="15" /> {{ smtpTestBusy ? t("c.set.email.testSending") : t("c.set.email.testSend") }}
+                      </Button>
+                    </div>
+                    <p v-if="smtpTestErr" id="settings-email-test-to-error" class="login-error m-0 flex items-center gap-1.5 text-sm text-destructive" role="alert"><Icon name="x" :size="14" /> {{ smtpTestErr }}</p>
+                    <p v-else-if="smtpTestSentTo" class="m-0 flex items-center gap-1.5 text-sm text-green-700 dark:text-green-500" role="status"><Icon name="check" :size="14" /> {{ t("c.set.email.testSent", { to: smtpTestSentTo }) }}</p>
+                  </div>
+                  <div class="flex flex-wrap items-center justify-end gap-2 border-t bg-muted/50 px-4 py-3">
+                    <span class="mr-auto text-xs text-muted-foreground">{{ smtpDirty ? t("c.set.conn.dirtyHint") : t("c.set.conn.cleanHint") }}</span>
+                    <Button v-if="smtpDirty" variant="ghost" type="button" @click="discardSmtpSettings">{{ t("c.set.discard") }}</Button>
+                    <Button type="button" :disabled="!smtpDirty || smtpSaving" @click="saveSmtpSettings">
+                      {{ smtpSaving ? t("c.setup.saving") : t("c.setup.save") }}
+                    </Button>
+                  </div>
+                </template>
+              </div>
+            </TabsContent>
           </TabsRoot>
         </section>
         <footer class="disclaimer page-footer flex items-center justify-between gap-2 px-1 py-2 text-[9px] text-muted-foreground">
@@ -6225,6 +6554,9 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
                 <section class="grid gap-4 border-b py-5 last:border-0">
                   <div class="flex flex-wrap items-baseline justify-between gap-2"><h2 class="m-0 text-sm font-medium">{{ t("c.form.sectionData") }}</h2></div>
                   <label class="grid content-start gap-1.5 text-sm font-medium [&>div]:w-full"><span class="field-label">{{ t("c.form.name") }} <span class="field-required font-normal text-muted-foreground">({{ t("c.form.required") }})</span></span><Input id="guest-name-input" v-model="name" autofocus aria-required="true" :placeholder="t('c.form.namePh')" /></label>
+                  <label class="grid content-start gap-1.5 text-sm font-medium [&>div]:w-full"><span class="field-label">{{ t("c.form.email") }} <span class="field-required font-normal text-muted-foreground">({{ t("c.form.required") }})</span></span><Input id="guest-email-input" v-model="guestEmail" type="email" autocomplete="email" spellcheck="false" aria-required="true" :placeholder="t('c.form.emailPh')" :aria-invalid="formErrs.email ? 'true' : undefined" :aria-describedby="formErrs.email ? 'guest-email-hint guest-email-error' : 'guest-email-hint'" @input="clearFormErr('email')" /></label>
+                  <p id="guest-email-hint" class="m-0 text-xs font-normal text-muted-foreground">{{ t("c.form.emailHint") }}</p>
+                  <p v-if="formErrs.email" id="guest-email-error" class="field-error m-0 text-xs text-destructive" role="alert">{{ formErrs.email }}</p>
                   <div class="grid gap-1.5 text-sm font-medium">{{ t("c.form.relation") }}
                     <ToggleGroup type="single" v-model="relation" :aria-label="t('c.form.relation')" class="flex flex-wrap gap-2">
                       <ToggleGroupItem v-for="opt in relationOptions" :key="opt.value" :value="opt.value" class="h-9 min-w-9 rounded-md border border-input px-3 text-sm shadow-xs outline-none hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50 data-[state=on]:border-primary data-[state=on]:bg-primary data-[state=on]:text-primary-foreground">{{ t(opt.labelKey) }}</ToggleGroupItem>
