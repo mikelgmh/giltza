@@ -4097,11 +4097,6 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
           </PopoverContent>
         </Popover>
       </div>
-      <button type="button" class="home-selector mb-[19px]" :class="sidebarCollapsed ? 'md:hidden' : ''" :aria-label="t('c.home.name')" @click="setViewAndTop('inicio')">
-        <span class="house-icon"><Icon name="house" :size="21" /></span>
-        <span><strong>{{ t("c.home.name") }}</strong><small>{{ t("c.home.sub") }}</small></span>
-        <Icon name="chevron-down" :size="17" />
-      </button>
       <Button type="button" class="mb-[21px] w-full justify-start pl-5" :class="sidebarCollapsed ? 'md:hidden' : ''" @click="openCreate">
         <Icon name="plus" :size="19" />{{ t("c.newAccess") }}
       </Button>
@@ -4284,7 +4279,6 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
             <p class="m-0 mt-1 text-muted-foreground">{{ descriptions[view] }}</p>
           </div>
           <div class="heading-actions flex items-center gap-2.5">
-            <span v-if="view === 'inicio'" class="badge positive system-status"><span aria-hidden="true" />{{ t("c.ha.connected") }}</span>
             <Button v-if="view === 'accesos' || view === 'inicio'" class="primary-button" type="button" @click="openCreate">
               <Icon name="plus" :size="17" /> {{ t("c.newAccess") }}
             </Button>
@@ -4294,7 +4288,6 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
         <template v-if="view === 'inicio'">
           <div class="welcome-card">
             <div class="welcome-copy">
-              <span class="welcome-label"><Icon name="shield-check" :size="16" />{{ t("c.welcome.label") }}</span>
               <h2>{{ t("c.welcome.title") }}</h2>
               <p>{{ t("c.welcome.body") }}</p>
               <Button type="button" @click="openCreate"><Icon name="plus" :size="18" />{{ t("c.addPerson") }}<Icon name="arrow-right" :size="17" /></Button>
@@ -4339,8 +4332,8 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
               </CardFooter>
             </Card>
           </div>
-          <div class="grid gap-5 lg:grid-cols-[1.5fr_1fr]">
-            <div class="view-panel flex h-full flex-col overflow-hidden border bg-card">
+          <div class="grid min-w-0 gap-5 lg:grid-cols-[1.5fr_1fr]">
+            <div class="view-panel flex min-w-0 h-full flex-col overflow-hidden border bg-card">
               <div class="flex items-start justify-between gap-2 p-5 pb-3">
                 <div>
                   <h2 class="m-0 text-sm font-semibold">{{ t("c.nav.activity") }}</h2>
@@ -4361,7 +4354,7 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
                 </div>
               </div>
             </div>
-            <section class="view-panel flex flex-col overflow-hidden border bg-card" :aria-label="t('c.title.devices')">
+            <section class="view-panel flex min-w-0 flex-col overflow-hidden border bg-card" :aria-label="t('c.title.devices')">
               <div class="flex items-start justify-between gap-2 p-5 pb-3">
                 <div>
                   <h2 class="m-0 text-sm font-semibold">{{ t("c.title.devices") }}</h2>
@@ -4386,8 +4379,8 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
               <button type="button" class="mt-auto flex items-center justify-between px-5 py-[15px] text-[10px] font-medium text-primary" @click="setViewAndTop('dispositivos')">{{ t("c.title.devices") }}<Icon name="arrow-right" :size="17" /></button>
             </section>
           </div>
-          <div class="grid gap-5 lg:grid-cols-[1.5fr_1fr]">
-            <section class="view-panel flex flex-col overflow-hidden border bg-card" :aria-label="t('c.people.title')">
+          <div class="grid min-w-0 gap-5 lg:grid-cols-[1.5fr_1fr]">
+            <section class="view-panel flex min-w-0 flex-col overflow-hidden border bg-card" :aria-label="t('c.people.title')">
               <div class="flex items-start justify-between gap-2 p-5 pb-3">
                 <div>
                   <h2 class="m-0 text-sm font-semibold">{{ t("c.people.title") }}</h2>
@@ -4395,7 +4388,7 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
                 </div>
                 <button type="button" class="card-link-mod flex items-center gap-[7px] text-[10px] font-medium whitespace-nowrap text-primary" @click="setViewAndTop('accesos')">{{ t("c.m.viewAll") }}<Icon name="arrow-right" :size="16" /></button>
               </div>
-              <div class="min-w-0 overflow-x-auto">
+              <div class="relative min-w-0 overflow-x-auto">
                 <table v-if="guests.length > 0" class="recent-guests-table w-full text-left whitespace-nowrap">
                   <thead>
                     <tr>
@@ -4422,7 +4415,7 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
                 <p v-else class="m-0 p-5 text-sm text-muted-foreground">{{ t("c.empty.none") }}</p>
               </div>
             </section>
-            <section class="view-panel flex flex-col overflow-hidden border bg-card" :aria-label="t('c.m.recentTitle')">
+            <section class="view-panel flex min-w-0 flex-col overflow-hidden border bg-card" :aria-label="t('c.m.recentTitle')">
               <div class="flex items-start justify-between gap-2 p-5 pb-3">
                 <h2 class="m-0 text-sm font-semibold">{{ t("c.m.recentTitle") }}</h2>
                 <Button variant="ghost" size="icon" type="button" :aria-label="t('c.m.viewAll')" @click="setViewAndTop('actividad')"><Icon name="arrow-up-right" :size="19" /></Button>

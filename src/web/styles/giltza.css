@@ -843,37 +843,6 @@ select[data-slot="native-select"]:disabled {
   color: var(--warning);
   background: var(--warning-bg);
 }
-.system-status {
-  padding: 7px 10px;
-  font-size: 9px;
-}
-.home-selector {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  border: 1px solid var(--border);
-  border-radius: 15px;
-  padding: 12px 13px;
-  background: var(--card);
-  text-align: left;
-  width: 100%;
-  font: inherit;
-  color: inherit;
-  cursor: pointer;
-}
-.home-selector > span:nth-child(2) { flex: 1; min-width: 0; }
-.home-selector strong { font-weight: 600; display: block; font-size: 13px; }
-.home-selector small { display: block; font-size: 11px; color: var(--muted-foreground); margin-top: 3px; }
-.house-icon {
-  display: grid;
-  place-items: center;
-  color: var(--primary);
-  background: var(--muted);
-  width: 33px;
-  height: 33px;
-  border-radius: 11px;
-  flex-shrink: 0;
-}
 .connection {
   border-radius: 12px;
 }
@@ -1063,14 +1032,6 @@ select[data-slot="native-select"]:disabled {
   padding: 28px 31px;
   position: relative;
 }
-.welcome-label {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  color: var(--primary);
-  font-size: 10px;
-  margin-bottom: 12px;
-}
 .welcome-copy h2 {
   font-size: 28px;
   line-height: 1.33;
@@ -1247,7 +1208,6 @@ select[data-slot="native-select"]:disabled {
   .welcome-copy { position: relative; z-index: 2; width: 70%; }
   .welcome-copy h2 { font-size: 25px; }
   .welcome-copy p { max-width: 185px; font-size: 10px; }
-  .welcome-label { font-size: 9px; }
   .door-scene { position: absolute; inset: 55px -42px 0 auto; width: 200px; z-index: 1; margin: 0; opacity: .65; }
   .illustrated-door { width: 90px; height: 165px; border-width: 7px; left: 39%; top: 28px; }
   .door-panel { inset: 9px 8px 80px; }
