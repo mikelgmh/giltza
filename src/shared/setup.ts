@@ -1,6 +1,7 @@
 import { IS_ADDON, explicitEntry } from "@/env";
 import { validateLocalAccountFields } from "./local-account";
 import { normalizeTrustedProxies } from "./trusted-proxies";
+import { normalizeAdminTheme, isValidAdminTheme, type AdminThemeId } from "./admin-theme";
 import { normalizeOidcIssuer, type OidcRelyingPartyConfig } from "./oidc";
 import { HA_TIMEOUTS } from "./ha-client";
 
@@ -42,6 +43,8 @@ export interface EffectiveConfig {
   oidcClientSecret: string;
   oidcLinkedSub: string;
   oidcLinkedEmail: string;
+  /** Admin console colour theme (Ajustes → Apariencia); DB-only, normalized. */
+  adminTheme: AdminThemeId;
 }
 
 /** Explicit operator config (environment variables), as resolved today. */
@@ -96,7 +99,7 @@ export async function getEffectiveConfig(
   let db: Record<string, string | null> = {};
   try {
     const { getConfig } = await import("@/db/config");
-    const [haUrl, haToken, externalUrl, trustedProxies, setupSeen, oidcEnabled, oidcIssuerUrl, oidcClientId, oidcClientSecret, oidcLinkedSub, oidcLinkedEmail] = await Promise.all([
+    const [haUrl, haToken, externalUrl, trustedProxies, setupSeen, oidcEnabled, oidcIssuerUrl, oidcClientId, oidcClientSecret, oidcLinkedSub, oidcLinkedEmail, adminTheme] = await Promise.all([
       getConfig("ha_url"),
       getConfig("ha_token"),
       getConfig("external_url"),
@@ -108,8 +111,9 @@ export async function getEffectiveConfig(
       getConfig("oidc_client_secret"),
       getConfig("oidc_linked_sub"),
       getConfig("oidc_linked_email"),
+      getConfig("admin_theme"),
     ]);
-    db = { ha_url: haUrl, ha_token: haToken, external_url: externalUrl, trusted_proxies: trustedProxies, setup_seen: setupSeen, oidc_enabled: oidcEnabled, oidc_issuer_url: oidcIssuerUrl, oidc_client_id: oidcClientId, oidc_client_secret: oidcClientSecret, oidc_linked_sub: oidcLinkedSub, oidc_linked_email: oidcLinkedEmail };
+    db = { ha_url: haUrl, ha_token: haToken, external_url: externalUrl, trusted_proxies: trustedProxies, setup_seen: setupSeen, oidc_enabled: oidcEnabled, oidc_issuer_url: oidcIssuerUrl, oidc_client_id: oidcClientId, oidc_client_secret: oidcClientSecret, oidc_linked_sub: oidcLinkedSub, oidc_linked_email: oidcLinkedEmail, admin_theme: adminTheme };
   } catch {
     db = {};
   }
@@ -163,6 +167,7 @@ export async function getEffectiveConfig(
     oidcClientSecret: oidcSecretRaw.value,
     oidcLinkedSub: (db.oidc_linked_sub ?? "").trim(),
     oidcLinkedEmail: (db.oidc_linked_email ?? "").trim(),
+    adminTheme: normalizeAdminTheme(db.admin_theme ?? null),
   };
 }
 
@@ -203,6 +208,8 @@ export interface SetupValues {
   /** Whether a Pocket ID identity is linked to the local admin. */
   oidcLinked: boolean;
   oidcLinkedEmail: string;
+  /** Admin console colour theme id (Ajustes → Apariencia). */
+  adminTheme: AdminThemeId;
 }
 
 /**
@@ -252,6 +259,8 @@ export interface SetupInput {
    *  (wizard step 1), never via this config save. */
   localUsername?: string;
   localPassword?: string;
+  /** Admin console colour theme id; validated against the allowlist. */
+  adminTheme?: AdminThemeId;
 }
 
 export interface SetupFieldError {
@@ -285,7 +294,7 @@ export function validateSetupInput(
   const b = body as Record<string, unknown>;
   const errors: SetupFieldError[] = [];
   const value: SetupInput = {};
-  const provided = ["haUrl", "haToken", "externalUrl", "trustedProxies", "oidcEnabled", "oidcIssuerUrl", "oidcClientId", "oidcClientSecret", "localUsername", "localPassword"].filter(
+  const provided = ["haUrl", "haToken", "externalUrl", "trustedProxies", "oidcEnabled", "oidcIssuerUrl", "oidcClientId", "oidcClientSecret", "localUsername", "localPassword", "adminTheme"].filter(
     (k) => b[k] !== undefined,
   );
   if (provided.length === 0) {
@@ -353,6 +362,13 @@ export function validateSetupInput(
       errors.push({ field: "oidcClientSecret", message: "oidcClientSecret must be a string up to 1024 characters" });
     } else if (b.oidcClientSecret !== "") {
       value.oidcClientSecret = b.oidcClientSecret;
+    }
+  }
+  if (b.adminTheme !== undefined) {
+    if (!isValidAdminTheme(b.adminTheme)) {
+      errors.push({ field: "adminTheme", message: "adminTheme must be one of: sage, ocean, violet, lagoon, amber" });
+    } else {
+      value.adminTheme = b.adminTheme;
     }
   }
   if (b.trustedProxies !== undefined) {

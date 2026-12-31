@@ -3,6 +3,8 @@ import GiltzaLayout from "../layouts/GiltzaLayout.astro";
 import AccessConsole from "../components/AccessConsole.vue";
 import { IS_ADDON } from "@/env";
 import { hasAdminSession } from "@/shared/admin-auth";
+import { getConfig } from "@/db/config";
+import { normalizeAdminTheme } from "@/shared/admin-theme";
 
 // Administrator sign-in lives at `/login` (standalone). The public home at
 // `/` is the guest landing; a valid session there opens the console, which
@@ -20,8 +22,15 @@ if (IS_ADDON) {
 if (await hasAdminSession(Astro.cookies, Astro.request, Astro.clientAddress)) {
   return Astro.redirect("/");
 }
+// Admin colour theme for the no-flash shell attribute (see index.astro).
+let adminTheme: string | undefined;
+try {
+  adminTheme = normalizeAdminTheme(await getConfig("admin_theme"));
+} catch {
+  adminTheme = undefined;
+}
 ---
 
-<GiltzaLayout>
+<GiltzaLayout theme={adminTheme}>
   <AccessConsole client:load entry="login" />
 </GiltzaLayout>

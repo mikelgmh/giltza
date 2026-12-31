@@ -912,5 +912,17 @@
   "g.kicker": "Votre clé personnelle",
   "c.m.pendingRequests": "Demandes en attente",
   "c.m.pendingRequestsNote": "En attente de votre approbation",
-  "c.m.chartOthers": "Autres appareils"
+  "c.m.chartOthers": "Autres appareils",
+  "c.set.tab.appearance": "Apparence",
+  "c.set.appearance.title": "Apparence",
+  "c.set.appearance.hint": "Choisissez la palette de la console. Appliquée instantanément et enregistrée.",
+  "c.set.theme.sage": "Sauge",
+  "c.set.theme.ocean": "Océan",
+  "c.set.theme.violet": "Violet",
+  "c.set.theme.lagoon": "Lagon",
+  "c.set.theme.amber": "Ambre",
+  "c.welcome.dismiss": "Fermer",
+  "c.searchClear": "Effacer la recherche",
+  "c.toast.newRequest": "{name} demande l'ouverture de {door}",
+  "c.toast.decisionError": "L'action n'a pas pu être terminée. La demande est toujours en attente."
 }

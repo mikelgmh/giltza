@@ -5,6 +5,7 @@ import DeviceRow, { type Device } from "./DeviceRow.vue";
 import Icon from "./Icon.vue";
 import SetupWizard from "./SetupWizard.vue";
 import type { SetupValues } from "@/shared/setup";
+import { ADMIN_THEME_IDS, normalizeAdminTheme, type AdminThemeId } from "@/shared/admin-theme";
 import { apiUrl, guestUrl } from "../lib/api";
 import { checkPublicHealth, isPublicWebUrl, PUBLIC_HEALTH_DOC_URL, type PublicHealthDisplayState, type PublicHealthState } from "../lib/public-health";
 import { useI18n, LANGUAGE_OPTIONS, type Lang } from "../lib/i18n";
@@ -1358,8 +1359,46 @@ const setOidcSecret = ref("");
 const setSaving = ref(false);
 /* Ajustes layout: tabs (Conexión / Acceso y seguridad / General) and the
  * collapsible cards inside them (change-password form, Pocket ID config). */
-const settingsTab = ref<"conexion" | "seguridad" | "general">("conexion");
+const settingsTab = ref<"conexion" | "seguridad" | "general" | "apariencia">("conexion");
 const cpOpen = ref(false);
+/* Apariencia: admin colour theme. Applied live by toggling data-theme on
+ * <html> (CSS vars in giltza.css); persisted through the setup API
+ * (admin_theme config key). SSR renders the same attribute for the console
+ * shell, so reloads paint in the saved palette with no flash; unknown ids
+ * fall back to sage. Guest/public pages never carry the attribute. */
+const adminTheme = ref<AdminThemeId>("sage");
+const THEME_OPTIONS: Array<{ id: AdminThemeId; labelKey: string; swatchClass: string }> = ADMIN_THEME_IDS.map((id) => ({
+  id,
+  labelKey: `c.set.theme.${id}`,
+  swatchClass: `theme-swatch-${id}`,
+}));
+function applyAdminTheme(id: AdminThemeId): void {
+  adminTheme.value = id;
+  if (id === "sage") document.documentElement.removeAttribute("data-theme");
+  else document.documentElement.dataset.theme = id;
+}
+onMounted(() => {
+  const current = document.documentElement.getAttribute("data-theme");
+  if (current) adminTheme.value = normalizeAdminTheme(current);
+});
+watch(
+  () => setupStatus.value?.values.adminTheme,
+  (v) => {
+    if (v) applyAdminTheme(normalizeAdminTheme(v));
+  },
+  { immediate: true },
+);
+async function selectAdminTheme(id: AdminThemeId): Promise<void> {
+  if (id === adminTheme.value) return;
+  const previous = adminTheme.value;
+  applyAdminTheme(id);
+  try {
+    setupStatus.value = await api<SetupState>("/api/giltza/setup", { method: "PUT", body: JSON.stringify({ adminTheme: id }) });
+  } catch (e) {
+    applyAdminTheme(previous);
+    showErrorNotice(t("c.setup.saveError", { error: errorText(e, t) }));
+  }
+}
 const cpShow = ref(false);
 const oidcConfigOpen = ref(false);
 
@@ -3711,9 +3750,6 @@ watch(view, (v) => {
   reqTickTimer = undefined;
   if (v === "peticiones") {
     void loadOpenRequests(true);
-    secTimer = window.setInterval(() => {
-      void loadOpenRequests(true);
-    }, 5000);
     reqNowMs.value = Date.now();
     reqTickTimer = window.setInterval(() => {
       reqNowMs.value = Date.now();
@@ -5472,6 +5508,7 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
               <TabsTrigger value="conexion" class="flex items-center gap-3 rounded-full px-[14px] py-2.5 text-left text-xs font-medium whitespace-nowrap text-muted-foreground data-[state=active]:bg-secondary data-[state=active]:font-semibold data-[state=active]:text-primary md:py-3.5"><Icon name="external-link" :size="19" />{{ t("c.set.tab.connection") }}</TabsTrigger>
               <TabsTrigger value="seguridad" class="flex items-center gap-3 rounded-full px-[14px] py-2.5 text-left text-xs font-medium whitespace-nowrap text-muted-foreground data-[state=active]:bg-secondary data-[state=active]:font-semibold data-[state=active]:text-primary md:py-3.5"><Icon name="lock-keyhole" :size="19" />{{ t("c.set.tab.security") }}</TabsTrigger>
               <TabsTrigger value="general" class="flex items-center gap-3 rounded-full px-[14px] py-2.5 text-left text-xs font-medium whitespace-nowrap text-muted-foreground data-[state=active]:bg-secondary data-[state=active]:font-semibold data-[state=active]:text-primary md:py-3.5"><Icon name="settings" :size="19" />{{ t("c.set.tab.general") }}</TabsTrigger>
+              <TabsTrigger value="apariencia" class="flex items-center gap-3 rounded-full px-[14px] py-2.5 text-left text-xs font-medium whitespace-nowrap text-muted-foreground data-[state=active]:bg-secondary data-[state=active]:font-semibold data-[state=active]:text-primary md:py-3.5"><Icon name="sparkles" :size="19" />{{ t("c.set.tab.appearance") }}</TabsTrigger>
             </TabsList>
 
             <TabsContent value="conexion" class="grid gap-4">
@@ -5813,6 +5850,39 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
                       <SelectItem v-for="l in LANGUAGE_OPTIONS" :key="l.code" :value="l.code">{{ l.label }}</SelectItem>
                     </SelectContent>
                   </Select>
+                </div>
+              </div>
+            </TabsContent>
+            <TabsContent value="apariencia" class="grid gap-4">
+              <div class="rounded-xl border bg-card shadow-xs">
+                <div class="flex flex-wrap items-center justify-between gap-3 p-4">
+                  <div>
+                    <h3 class="m-0 text-base font-semibold">{{ t("c.set.appearance.title") }}</h3>
+                    <p class="m-0 text-xs text-muted-foreground">{{ t("c.set.appearance.hint") }}</p>
+                  </div>
+                  <Icon name="sparkles" :size="20" class="text-muted-foreground" />
+                </div>
+                <div class="grid grid-cols-2 gap-3 border-t p-4 sm:grid-cols-3" role="radiogroup" :aria-label="t('c.set.appearance.title')">
+                  <button
+                    v-for="opt in THEME_OPTIONS"
+                    :key="opt.id"
+                    type="button"
+                    role="radio"
+                    :aria-checked="adminTheme === opt.id"
+                    :class="[opt.swatchClass, adminTheme === opt.id ? 'border-primary ring-2 ring-primary/40' : 'border-border hover:border-foreground/30']"
+                    class="grid gap-3 rounded-[16px] border bg-card p-3 text-left text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+                    @click="selectAdminTheme(opt.id)"
+                  >
+                    <span class="flex items-center gap-1.5" aria-hidden="true">
+                      <span class="size-7 shrink-0 rounded-full border border-border" :style="{ background: 'var(--sw-primary)' }" />
+                      <span class="size-7 shrink-0 rounded-lg border border-border" :style="{ background: 'var(--sw-surface)' }" />
+                      <span class="size-7 shrink-0 rounded-lg" :style="{ background: 'var(--sw-accent)' }" />
+                    </span>
+                    <span class="flex items-center justify-between gap-2">
+                      <span>{{ t(opt.labelKey) }}</span>
+                      <span v-if="adminTheme === opt.id" class="grid size-5 shrink-0 place-items-center rounded-full bg-primary text-primary-foreground" aria-hidden="true"><Icon name="check" :size="12" /></span>
+                    </span>
+                  </button>
                 </div>
               </div>
             </TabsContent>

@@ -991,5 +991,17 @@
   "g.kicker": "Your personal key",
   "c.m.pendingRequests": "Pending requests",
   "c.m.pendingRequestsNote": "Waiting for your approval",
-  "c.m.chartOthers": "Other devices"
+  "c.m.chartOthers": "Other devices",
+  "c.set.tab.appearance": "Appearance",
+  "c.set.appearance.title": "Appearance",
+  "c.set.appearance.hint": "Choose the console palette. Applied instantly and saved.",
+  "c.set.theme.sage": "Sage",
+  "c.set.theme.ocean": "Ocean",
+  "c.set.theme.violet": "Violet",
+  "c.set.theme.lagoon": "Lagoon",
+  "c.set.theme.amber": "Amber",
+  "c.welcome.dismiss": "Close",
+  "c.searchClear": "Clear search",
+  "c.toast.newRequest": "{name} requests to open {door}",
+  "c.toast.decisionError": "The action could not be completed. The request is still pending."
 }

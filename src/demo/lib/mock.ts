@@ -7,6 +7,7 @@
 // off-origin is blocked with a JSON error instead of escaping the demo.
 
 import type { DemoStore } from "./store";
+import { isValidAdminTheme, normalizeAdminTheme } from "@/shared/admin-theme";
 import {
   APP_VERSION,
   appendActivity,
@@ -843,6 +844,7 @@ function setupValues(store: Store) {
       oidcClientSecretSet: store.setup.oidcClientSecretSet,
       oidcLinked: store.setup.oidcLinked,
       oidcLinkedEmail: store.setup.oidcLinkedEmail,
+      adminTheme: normalizeAdminTheme(store.setup.adminTheme),
     },
   };
 }
@@ -1249,6 +1251,12 @@ function giltzaRouter(ctx: Ctx, seg: string[]): Response | null {
       if (body.oidcIssuerUrl !== undefined) store.setup.oidcIssuerUrl = String(body.oidcIssuerUrl ?? "");
       if (body.oidcClientId !== undefined) store.setup.oidcClientId = String(body.oidcClientId ?? "");
       if (body.oidcClientSecret !== undefined && String(body.oidcClientSecret)) store.setup.oidcClientSecretSet = true;
+      if (body.adminTheme !== undefined) {
+        if (!isValidAdminTheme(body.adminTheme)) {
+          return errRes("adminTheme must be one of: sage, ocean, violet, lagoon, amber", "invalid_body", 400, { field: "adminTheme" });
+        }
+        store.setup.adminTheme = body.adminTheme;
+      }
       saveStore(store);
       const withVersion = body.haUrl !== undefined || body.haToken !== undefined ? { haVersion: "2026.12.0-DEMO" } : {};
       if (body.dryRun === true) return jsonRes({ complete: true, missing: [], ...withVersion });

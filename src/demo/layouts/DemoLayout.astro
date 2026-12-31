@@ -58,6 +58,13 @@ const copy = DEMO_BANNER_COPY[isDemoBannerLang(lang) ? lang : "es"];
       </script>
     )}
     <script is:inline>
+      try {
+        var rawTheme = localStorage.getItem("giltza.demo.store.v1");
+        var th = rawTheme ? JSON.parse(rawTheme)?.setup?.adminTheme : null;
+        if (th && th !== "sage" && ["ocean", "violet", "lagoon", "amber"].indexOf(th) >= 0) document.documentElement.dataset.theme = th;
+      } catch (e) {}
+    </script>
+    <script is:inline>
       document.addEventListener("click", function (event) {
         var target = event.target;
         if (!target || target.id !== "giltza-demo-reset") return;

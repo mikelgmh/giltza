@@ -991,5 +991,17 @@
   "g.kicker": "Tu llave personal",
   "c.m.pendingRequests": "Solicitudes pendientes",
   "c.m.pendingRequestsNote": "Esperando tu aprobación",
-  "c.m.chartOthers": "Otros dispositivos"
+  "c.m.chartOthers": "Otros dispositivos",
+  "c.set.tab.appearance": "Apariencia",
+  "c.set.appearance.title": "Apariencia",
+  "c.set.appearance.hint": "Elige la paleta de la consola. Se aplica al instante y se guarda.",
+  "c.set.theme.sage": "Salvia",
+  "c.set.theme.ocean": "Océano",
+  "c.set.theme.violet": "Violeta",
+  "c.set.theme.lagoon": "Laguna",
+  "c.set.theme.amber": "Ámbar",
+  "c.welcome.dismiss": "Cerrar",
+  "c.searchClear": "Limpiar búsqueda",
+  "c.toast.newRequest": "{name} solicita abrir {door}",
+  "c.toast.decisionError": "No se pudo completar la acción. La solicitud sigue pendiente."
 }

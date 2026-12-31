@@ -912,5 +912,17 @@
   "g.kicker": "あなたの個人キー",
   "c.m.pendingRequests": "保留中のリクエスト",
   "c.m.pendingRequestsNote": "あなたの承認待ち",
-  "c.m.chartOthers": "その他のデバイス"
+  "c.m.chartOthers": "その他のデバイス",
+  "c.set.tab.appearance": "外観",
+  "c.set.appearance.title": "外観",
+  "c.set.appearance.hint": "コンソールの配色を選択します。すぐに適用され保存されます。",
+  "c.set.theme.sage": "セージ",
+  "c.set.theme.ocean": "オーシャン",
+  "c.set.theme.violet": "バイオレット",
+  "c.set.theme.lagoon": "ラグーン",
+  "c.set.theme.amber": "アンバー",
+  "c.welcome.dismiss": "閉じる",
+  "c.searchClear": "検索をクリア",
+  "c.toast.newRequest": "{name} が {door} の開放をリクエストしています",
+  "c.toast.decisionError": "操作を完了できませんでした。リクエストは保留中のままです。"
 }

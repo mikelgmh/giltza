@@ -912,5 +912,17 @@
   "g.kicker": "Dein persönlicher Schlüssel",
   "c.m.pendingRequests": "Ausstehende Anfragen",
   "c.m.pendingRequestsNote": "Warten auf deine Genehmigung",
-  "c.m.chartOthers": "Andere Geräte"
+  "c.m.chartOthers": "Andere Geräte",
+  "c.set.tab.appearance": "Darstellung",
+  "c.set.appearance.title": "Darstellung",
+  "c.set.appearance.hint": "Wähle die Farbpalette der Konsole. Wird sofort angewendet und gespeichert.",
+  "c.set.theme.sage": "Salbei",
+  "c.set.theme.ocean": "Ozean",
+  "c.set.theme.violet": "Violett",
+  "c.set.theme.lagoon": "Lagune",
+  "c.set.theme.amber": "Bernstein",
+  "c.welcome.dismiss": "Schließen",
+  "c.searchClear": "Suche löschen",
+  "c.toast.newRequest": "{name} bittet um Öffnen von {door}",
+  "c.toast.decisionError": "Die Aktion konnte nicht abgeschlossen werden. Die Anfrage ist weiterhin ausstehend."
 }

@@ -912,5 +912,17 @@
   "g.kicker": "您的个人钥匙",
   "c.m.pendingRequests": "待处理请求",
   "c.m.pendingRequestsNote": "等待您的批准",
-  "c.m.chartOthers": "其他设备"
+  "c.m.chartOthers": "其他设备",
+  "c.set.tab.appearance": "外观",
+  "c.set.appearance.title": "外观",
+  "c.set.appearance.hint": "选择控制台配色。立即应用并保存。",
+  "c.set.theme.sage": "鼠尾草绿",
+  "c.set.theme.ocean": "海洋蓝",
+  "c.set.theme.violet": "紫罗兰",
+  "c.set.theme.lagoon": "湖蓝",
+  "c.set.theme.amber": "琥珀",
+  "c.welcome.dismiss": "关闭",
+  "c.searchClear": "清除搜索",
+  "c.toast.newRequest": "{name} 请求打开 {door}",
+  "c.toast.decisionError": "无法完成操作。该请求仍在等待中。"
 }

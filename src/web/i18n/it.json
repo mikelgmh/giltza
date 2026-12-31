@@ -912,5 +912,17 @@
   "g.kicker": "La tua chiave personale",
   "c.m.pendingRequests": "Richieste in sospeso",
   "c.m.pendingRequestsNote": "In attesa della tua approvazione",
-  "c.m.chartOthers": "Altri dispositivi"
+  "c.m.chartOthers": "Altri dispositivi",
+  "c.set.tab.appearance": "Aspetto",
+  "c.set.appearance.title": "Aspetto",
+  "c.set.appearance.hint": "Scegli la tavolozza della console. Viene applicata subito e salvata.",
+  "c.set.theme.sage": "Salvia",
+  "c.set.theme.ocean": "Oceano",
+  "c.set.theme.violet": "Viola",
+  "c.set.theme.lagoon": "Laguna",
+  "c.set.theme.amber": "Ambra",
+  "c.welcome.dismiss": "Chiudi",
+  "c.searchClear": "Cancella ricerca",
+  "c.toast.newRequest": "{name} chiede di aprire {door}",
+  "c.toast.decisionError": "Azione non completata. La richiesta è ancora in sospeso."
 }

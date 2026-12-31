@@ -184,6 +184,7 @@ export interface DemoStore {
     oidcClientSecretSet: boolean;
     oidcLinked: boolean;
     oidcLinkedEmail: string;
+    adminTheme: string;
   };
   cronLastRunAt: string;
   nextTokenId: number;
@@ -573,6 +574,7 @@ function seedStore(): DemoStore {
       oidcClientSecretSet: false,
       oidcLinked: false,
       oidcLinkedEmail: "",
+      adminTheme: "sage",
     },
     cronLastRunAt: seededAt,
     nextTokenId: 2,
@@ -621,6 +623,7 @@ export function loadStore(): DemoStore {
   } catch {
     /* fall through to seed */
   }
+  if (cache) return cache;
   cache = seedStore();
   saveStore(cache);
   return cache;

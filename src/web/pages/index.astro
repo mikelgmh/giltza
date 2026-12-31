@@ -3,12 +3,25 @@ import GiltzaLayout from "../layouts/GiltzaLayout.astro";
 import AccessConsole from "../components/AccessConsole.vue";
 import { IS_ADDON } from "@/env";
 import { shouldServeConsole } from "../lib/landing";
+import { getConfig } from "@/db/config";
+import { normalizeAdminTheme } from "@/shared/admin-theme";
 import arrowUpRight from "lucide-static/icons/arrow-up-right.svg?raw";
 import keyRound from "lucide-static/icons/key-round.svg?raw";
 import smartphone from "lucide-static/icons/smartphone.svg?raw";
 
 const ingressPath = Astro.request.headers.get("X-Ingress-Path") || "";
 const serveConsole = shouldServeConsole({ isAddon: IS_ADDON, ingressPath });
+// Admin colour theme, server-rendered onto <html data-theme> so the console
+// paints in the saved palette with no flash. Console branch only: the guest
+// landing below never receives it. Unknown stored ids fall back to sage.
+let adminTheme: string | undefined;
+if (serveConsole) {
+  try {
+    adminTheme = normalizeAdminTheme(await getConfig("admin_theme"));
+  } catch {
+    adminTheme = undefined;
+  }
+}
 const cookieLang = Astro.cookies.get("lang")?.value ?? "";
 const lang = (["es", "en", "pt", "it", "fr", "de", "eu", "zh", "ja"] as const).includes(cookieLang as never) ? cookieLang : "es";
 const copy = {
@@ -29,7 +42,7 @@ const copy = {
 }[lang];
 ---
 
-<GiltzaLayout>
+<GiltzaLayout theme={adminTheme}>
   {serveConsole ? (
     <AccessConsole client:load />
   ) : (

@@ -912,5 +912,17 @@
   "g.kicker": "Zure giltza pertsonala",
   "c.m.pendingRequests": "Zainean dauden eskaerak",
   "c.m.pendingRequestsNote": "Zure onarpenaren zain",
-  "c.m.chartOthers": "Beste gailuak"
+  "c.m.chartOthers": "Beste gailuak",
+  "c.set.tab.appearance": "Itxura",
+  "c.set.appearance.title": "Itxura",
+  "c.set.appearance.hint": "Aukeratu kontsolaren paleta. Berehala aplikatzen da eta gordetzen da.",
+  "c.set.theme.sage": "Salbia",
+  "c.set.theme.ocean": "Ozeano",
+  "c.set.theme.violet": "Bioleta",
+  "c.set.theme.lagoon": "Aintzira",
+  "c.set.theme.amber": "Anbar",
+  "c.welcome.dismiss": "Itxi",
+  "c.searchClear": "Garbitu bilaketa",
+  "c.toast.newRequest": "{name} {door} irekitzeko eskatzen du",
+  "c.toast.decisionError": "Ekintza ezin izan da osatu. Eskaera zain jarraitzen du."
 }

@@ -102,6 +102,18 @@ describe("validateSetupInput", () => {
     }
   });
 
+  it("accepts a valid adminTheme and rejects unknown ids", async () => {
+    const { validateSetupInput } = await import("@/shared/setup");
+    const ok = validateSetupInput({ adminTheme: "ocean" });
+    expect(ok.ok).toBe(true);
+    if (ok.ok) expect(ok.value.adminTheme).toBe("ocean");
+    const bogus = validateSetupInput({ adminTheme: "bogus-xyz" });
+    expect(bogus.ok).toBe(false);
+    if (!bogus.ok) expect(bogus.errors.some((e) => e.field === "adminTheme")).toBe(true);
+    expect(validateSetupInput({ adminTheme: 42 }).ok).toBe(false);
+    expect(validateSetupInput({ adminTheme: "Ocean" }).ok).toBe(false);
+  });
+
   it("rejects unknown fields and empty updates", async () => {
     const { validateSetupInput } = await import("@/shared/setup");
     // Unknown fields (bot-era or otherwise) → "Nothing to update".

@@ -912,5 +912,17 @@
   "g.kicker": "A tua chave pessoal",
   "c.m.pendingRequests": "Pedidos pendentes",
   "c.m.pendingRequestsNote": "À espera da tua aprovação",
-  "c.m.chartOthers": "Outros dispositivos"
+  "c.m.chartOthers": "Outros dispositivos",
+  "c.set.tab.appearance": "Aparência",
+  "c.set.appearance.title": "Aparência",
+  "c.set.appearance.hint": "Escolhe a paleta da consola. É aplicada na hora e guardada.",
+  "c.set.theme.sage": "Sálvia",
+  "c.set.theme.ocean": "Oceano",
+  "c.set.theme.violet": "Violeta",
+  "c.set.theme.lagoon": "Lagoa",
+  "c.set.theme.amber": "Âmbar",
+  "c.welcome.dismiss": "Fechar",
+  "c.searchClear": "Limpar pesquisa",
+  "c.toast.newRequest": "{name} pede para abrir {door}",
+  "c.toast.decisionError": "Não foi possível concluir a ação. O pedido continua pendente."
 }

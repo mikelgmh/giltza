@@ -1324,3 +1324,196 @@ select[data-slot="native-select"]:disabled {
 /* Topbar HA state avatar (soft circle): offline = peach/destructive + warning dot. */
 .avatar.avatar-ha-offline { background: var(--peach); color: var(--destructive); }
 .status-dot.is-offline { background: var(--warning); }
+
+/* Admin colour themes (Ajustes → Apariencia): hue-rotated tonal ramps from
+ * the default sage seed; destructive/positive/warning stay fixed. Light
+ * blocks key off :root[data-theme], dark blocks also match an html.dark
+ * shell or a .dark ancestor. `sage` needs no block (it is the :root base). */
+:root[data-theme="ocean"] {
+  --background: #f2f9fc;
+  --foreground: #212b36;
+  --card: #fcffff;
+  --primary: #2a4b6d;
+  --primary-foreground: #f5fdff;
+  --secondary: #cae4f9;
+  --muted: #e6f0f5;
+  --muted-foreground: #5a656c;
+  --border: #d4e2e9;
+  --input: #acbac1;
+  --sage: #d4ebfe;
+  --sage-deep: #afd2f4;
+  --lilac: #fae7db;
+  --lilac-deep: #eabca1;
+  --peach: #ddf5ec;
+  --sand: #d5fbff;
+  --blue-soft: #fbdee7;
+  --pink: #e2efd7;
+  --hero: #d3e7fa;
+  --illustration-door: #5e7a98;
+  --illustration-trim: #44607e;
+  --illustration-panel: #546e8b;
+  --chart-other: #acd2ed;
+  --dark-surface: #242f3b;
+}
+:root[data-theme="ocean"].dark, :root[data-theme="ocean"] .dark {
+  --background: #12191f;
+  --foreground: #e5ecf1;
+  --card: #1b242c;
+  --primary: #9bcaf2;
+  --primary-foreground: #0e1f2c;
+  --secondary: #283a49;
+  --muted: #222b33;
+  --muted-foreground: #a3b0ba;
+  --border: #37414a;
+  --input: #555f68;
+  --sage: #213241;
+  --lilac: #3f2b20;
+  --peach: #233830;
+  --sand: #253d3f;
+  --blue-soft: #3f2d34;
+  --pink: #2d3723;
+  --hero: #233447;
+}
+:root[data-theme="violet"] {
+  --background: #f4f7fe;
+  --foreground: #292836;
+  --card: #fdfeff;
+  --primary: #45436d;
+  --primary-foreground: #f8fcff;
+  --secondary: #d9defb;
+  --muted: #eaeef7;
+  --muted-foreground: #5f636e;
+  --border: #dae0ec;
+  --input: #b2b7c3;
+  --sage: #e1e6ff;
+  --sage-deep: #c7caf5;
+  --lilac: #f2ead8;
+  --lilac-deep: #dac597;
+  --peach: #daf4f8;
+  --sand: #ddf6ff;
+  --blue-soft: #fddfd9;
+  --pink: #d5f2e4;
+  --hero: #e0e2fb;
+  --illustration-door: #747398;
+  --illustration-trim: #5a597e;
+  --illustration-panel: #69678b;
+  --chart-other: #c1caf1;
+  --dark-surface: #2d2c3a;
+}
+:root[data-theme="violet"].dark, :root[data-theme="violet"] .dark {
+  --background: #171820;
+  --foreground: #e8ebf2;
+  --card: #21222c;
+  --primary: #babff5;
+  --primary-foreground: #1a1b2d;
+  --secondary: #34364a;
+  --muted: #282934;
+  --muted-foreground: #aaadbb;
+  --border: #3d3f4a;
+  --input: #5b5d69;
+  --sage: #2d2e42;
+  --lilac: #382f1b;
+  --peach: #20373a;
+  --sand: #2a3a46;
+  --blue-soft: #412d2a;
+  --pink: #21392e;
+  --hero: #313047;
+}
+:root[data-theme="lagoon"] {
+  --background: #f2faf7;
+  --foreground: #1b2e2e;
+  --card: #fcfffe;
+  --primary: #005555;
+  --primary-foreground: #f5fefb;
+  --secondary: #c3e9e5;
+  --muted: #e6f1ee;
+  --muted-foreground: #596764;
+  --border: #d4e4df;
+  --input: #acbbb7;
+  --sage: #cff0ec;
+  --sage-deep: #a0dbd8;
+  --lilac: #fae4eb;
+  --lilac-deep: #ebb6c8;
+  --peach: #edf1dc;
+  --sand: #defbe7;
+  --blue-soft: #eae2fa;
+  --pink: #f8e7d1;
+  --hero: #cbecea;
+  --illustration-door: #4d8282;
+  --illustration-trim: #306868;
+  --illustration-panel: #437676;
+  --chart-other: #a4d8d1;
+  --dark-surface: #1e3232;
+}
+:root[data-theme="lagoon"].dark, :root[data-theme="lagoon"] .dark {
+  --background: #101b1a;
+  --foreground: #e4edeb;
+  --card: #172625;
+  --primary: #89d4cf;
+  --primary-foreground: #042221;
+  --secondary: #213e3c;
+  --muted: #1f2d2c;
+  --muted-foreground: #a1b2af;
+  --border: #344342;
+  --input: #516160;
+  --sage: #193634;
+  --lilac: #3f2931;
+  --peach: #323523;
+  --sand: #2d3c30;
+  --blue-soft: #352f40;
+  --pink: #3d301e;
+  --hero: #173939;
+}
+:root[data-theme="amber"] {
+  --background: #fdf6f2;
+  --foreground: #31281c;
+  --card: #fffefd;
+  --primary: #5f4318;
+  --primary-foreground: #fffaf6;
+  --secondary: #f3dcc5;
+  --muted: #f5ece6;
+  --muted-foreground: #6b6159;
+  --border: #eaddd5;
+  --input: #c1b5ad;
+  --sage: #f8e4d0;
+  --sage-deep: #e7c8a3;
+  --lilac: #dbeefa;
+  --lilac-deep: #a0ceed;
+  --peach: #ffe7ef;
+  --sand: #ffeae1;
+  --blue-soft: #cfeee8;
+  --pink: #f3e3fa;
+  --hero: #f3e1cc;
+  --illustration-door: #8b7351;
+  --illustration-trim: #715936;
+  --illustration-panel: #7e6847;
+  --chart-other: #e6c5a7;
+  --dark-surface: #352c1f;
+}
+:root[data-theme="amber"].dark, :root[data-theme="amber"] .dark {
+  --background: #1d1710;
+  --foreground: #f0eae5;
+  --card: #292118;
+  --primary: #e4bc8f;
+  --primary-foreground: #271a09;
+  --secondary: #443524;
+  --muted: #302920;
+  --muted-foreground: #b7aca1;
+  --border: #473e34;
+  --input: #655c52;
+  --sage: #3c2d1c;
+  --lilac: #1e3340;
+  --peach: #3f2d34;
+  --sand: #46322f;
+  --blue-soft: #213833;
+  --pink: #3a2d3f;
+  --hero: #3f301b;
+}
+.theme-swatch-sage { --sw-primary: #3c5126; --sw-surface: #f8f8f1; --sw-accent: #dbe5c8; }
+.theme-swatch-ocean { --sw-primary: #2a4b6d; --sw-surface: #f2f9fc; --sw-accent: #cae4f9; }
+.theme-swatch-violet { --sw-primary: #45436d; --sw-surface: #f4f7fe; --sw-accent: #d9defb; }
+.theme-swatch-lagoon { --sw-primary: #005555; --sw-surface: #f2faf7; --sw-accent: #c3e9e5; }
+.theme-swatch-amber { --sw-primary: #5f4318; --sw-surface: #fdf6f2; --sw-accent: #f3dcc5; }
+
+/* Mobile topbar search: expands from the magnifier (transform-origin at the
+ * icon edge), M3 emphasized-style 250ms ease-out of the redesign tokens. The

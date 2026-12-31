@@ -69,6 +69,7 @@ async function values(redacted = false): Promise<{ complete: boolean; missing: s
       oidcClientSecretSet: redacted ? false : !!eff.oidcClientSecret,
       oidcLinked: redacted ? false : !!eff.oidcLinkedSub,
       oidcLinkedEmail: redacted ? "" : eff.oidcLinkedEmail,
+      adminTheme: eff.adminTheme,
     },
   };
 }
@@ -211,6 +212,9 @@ export const PUT: APIRoute = async ({ request, cookies, clientAddress }) => {
   }
   if (value.oidcClientSecret !== undefined) {
     await setConfig("oidc_client_secret", value.oidcClientSecret);
+  }
+  if (value.adminTheme !== undefined) {
+    await setConfig("admin_theme", value.adminTheme);
   }
   // Any successful save (wizard or Ajustes, even with an empty URL) counts
   // as "operator went through setup": the first-run wizard won't nag again.
