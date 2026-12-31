@@ -669,6 +669,27 @@ export async function updateGuestFromBody(
     (patch as any).active = body.active;
   }
 
+  // Item 69: extending the duration of an access that expired by time must
+  // reactivate it. The expiry cron deactivates with active=0 — the same flag
+  // a manual revoke sets — but deriveGuestAccessStatus already classifies
+  // that pre-edit state as "caducado" (not "revocado") when expiresAt is
+  // past. So when this edit moves expiresAt back into the future (or clears
+  // it) and the caller sent no explicit `active`, reactivate. A manually
+  // revoked, unexpired access derives "revocado" here and stays off; an
+  // explicit active:false above still wins. (An access both manually revoked
+  // and past expiresAt is indistinguishable from cron-expired in the stored
+  // model — there is no revoked-by/reason column — and already reads
+  // "caducado", so it follows the expired path.)
+  if (!hasActive && hasPreset && deriveGuestAccessStatus(existing, new Date()) === "caducado") {
+    const now = new Date();
+    const nextExpiresAt = (patch as any).expiresAt as string | null;
+    const nextExpiry =
+      nextExpiresAt === null ? null : new Date(nextExpiresAt.includes("T") ? nextExpiresAt : nextExpiresAt.replace(" ", "T"));
+    if (nextExpiresAt === null || (nextExpiry && !Number.isNaN(nextExpiry.getTime()) && nextExpiry.getTime() > now.getTime())) {
+      (patch as any).active = true;
+    }
+  }
+
   // Passkey mode replaces device binding AND the multi-device password:
   // whenever the resulting access requires a passkey, multi-password is
   // forced off (hash cleared) regardless of what the body asks for.

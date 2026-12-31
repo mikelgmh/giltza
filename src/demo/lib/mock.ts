@@ -14,6 +14,7 @@ import {
   accessPayload,
   buildActivityRows,
   devicesWithState,
+  deriveGuestAccessStatus,
   effectiveUses,
   fmtDb,
   fmtDbUtc,
@@ -426,6 +427,10 @@ function updateGuestCore(store: Store, slug: string, body: any): Core<any> {
   const g = findGuest(store, slug);
   if (!g) return fail(404, "Guest not found", "guest_not_found");
   if (!body || typeof body !== "object" || Array.isArray(body)) return fail(400, "Invalid JSON body", "invalid_body");
+  // Item 69 (mirror of the shared core): remember the pre-edit derived
+  // status before any field mutates, so extending an expired access below
+  // can reactivate it while a manual revoke ("revocado") stays off.
+  const wasCaducado = deriveGuestAccessStatus(g) === "caducado";
   const has = (k: string) => body[k] !== undefined;
   if (!["name", "email", "relation", "expiryPreset", "schedule", "entityIds", "entityLimits", "entityResets", "active", "allowMultiDevice", "requirePasskey", "requirePasskeyToOpen", "requireApproval", "approvalNotifyService", "approvalNotifyServices", "password"].some(has) && !(has("geoLat") || has("geoLng") || has("geoRadiusM"))) {
     return fail(400, "Nothing to update", "invalid_body");
@@ -535,6 +540,11 @@ function updateGuestCore(store: Store, slug: string, body: any): Core<any> {
   if (has("active")) {
     if (typeof body.active !== "boolean") return fail(400, "active (boolean) required", "invalid_body");
     g.active = body.active ? 1 : 0;
+  } else if (wasCaducado && has("expiryPreset")) {
+    // Item 69: the edit moved expiry back into the future (or cleared it)
+    // and sent no explicit active — reactivate, as the shared core does.
+    const nextExp = g.expiresAt ? parseDbLocal(g.expiresAt) : null;
+    if (g.expiresAt === null || (nextExp && nextExp.getTime() > Date.now())) g.active = 1;
   }
   if (has("allowMultiDevice")) {
     if (typeof body.allowMultiDevice !== "boolean") return fail(400, "allowMultiDevice must be boolean", "invalid_body");
