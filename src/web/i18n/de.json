@@ -911,5 +911,6 @@
   "c.welcome.body": "Eine persönliche Einladung. Nur die Türen, die du wählst.\nUnd die Kontrolle bleibt in deinen Händen.",
   "g.kicker": "Dein persönlicher Schlüssel",
   "c.m.pendingRequests": "Ausstehende Anfragen",
-  "c.m.pendingRequestsNote": "Warten auf deine Genehmigung"
+  "c.m.pendingRequestsNote": "Warten auf deine Genehmigung",
+  "c.m.chartOthers": "Andere Geräte"
 }

@@ -2126,19 +2126,56 @@ watch(bindInfo, () => {
 });
 
 /* Inicio: aperturas (solo éxitos) de los últimos 7 días desde la actividad cargada. */
-const weekBars = computed(() => {
+// Home chart (Lovelable): last-7-days successful openings split by device —
+// `top` is the most-used device in the period, `other` every remaining device.
+function chartDayKeys(): Array<{ key: string; label: string }> {
   const now = new Date();
-  const days: Array<{ label: string; n: number }> = [];
+  const days: Array<{ key: string; label: string }> = [];
   for (let i = 6; i >= 0; i--) {
     const d = new Date(now);
     d.setDate(now.getDate() - i);
-    const key = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-    const n = activity.value.filter((a) => Boolean(a.success) && a.createdAt?.startsWith(key)).length;
-    days.push({ label: weekdayLabels.value[(d.getDay() + 6) % 7] ?? "", n });
+    days.push({
+      key: `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`,
+      label: weekdayLabels.value[(d.getDay() + 6) % 7] ?? "",
+    });
   }
   return days;
+}
+function topEntityInPeriod(): string | null {
+  const keys = chartDayKeys().map((d) => d.key);
+  const counts = new Map<string, number>();
+  for (const a of activity.value) {
+    if (!Boolean(a.success) || !a.createdAt || !keys.some((k) => a.createdAt.startsWith(k))) continue;
+    counts.set(a.entityId, (counts.get(a.entityId) ?? 0) + 1);
+  }
+  let topId: string | null = null;
+  let topN = 0;
+  for (const [id, n] of counts) {
+    if (n > topN) {
+      topN = n;
+      topId = id;
+    }
+  }
+  return topId;
+}
+const chartTopDeviceName = computed(() => {
+  const id = topEntityInPeriod();
+  if (id) {
+    return activity.value.find((a) => a.entityId === id && a.doorName)?.doorName ?? devices.value.find((d) => d.entity_id === id)?.name ?? id;
+  }
+  return devices.value[0]?.name ?? t("c.title.devices");
 });
-const weekMax = computed(() => Math.max(1, ...weekBars.value.map((b) => b.n)));
+const weekBars = computed(() => {
+  const topId = topEntityInPeriod();
+  return chartDayKeys().map(({ key, label }) => {
+    const dayEvents = activity.value.filter((a) => Boolean(a.success) && a.createdAt?.startsWith(key));
+    const top = topId ? dayEvents.filter((a) => a.entityId === topId).length : 0;
+    return { label, top, other: dayEvents.length - top, n: dayEvents.length };
+  });
+});
+/** Y axis with the Lovable 5-tick layout, scaled honestly from the real data. */
+const chartAxisMax = computed(() => Math.max(10, Math.ceil(Math.max(0, ...weekBars.value.flatMap((b) => [b.top, b.other])) / 10) * 10));
+const chartTicks = computed(() => [1, 0.75, 0.5, 0.25, 0].map((f) => Math.round(chartAxisMax.value * f)));
 
 /** Título corto para «Actividad reciente» del Inicio: quién abrió qué,
  * con el nombre visible de la puerta (nunca el entity_id crudo si hay nombre). */
@@ -4382,14 +4419,26 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
               <div class="chart-summary mx-5 mb-5 flex items-baseline gap-4">
                 <strong class="text-[25px] font-semibold tracking-[-0.9px] tabular-nums">{{ weekBars.reduce((a, b) => a + b.n, 0) }} <span class="text-[10px] font-normal text-muted-foreground">{{ t("c.data.totalEvents") }}</span></strong>
               </div>
-              <div class="access-chart mx-5 flex h-[168px] gap-3">
-                <div v-for="(bar, i) in weekBars" :key="i" class="flex h-full flex-1 flex-col items-center gap-[11px] text-[9px] text-muted-foreground">
-                  <span class="tabular-nums">{{ bar.n }}</span>
-                  <div class="flex w-full flex-1 items-end justify-center">
-                    <div class="w-full max-w-9 rounded-t-[4px]" :class="i === weekBars.length - 1 ? 'bg-primary' : 'bg-chart-other'" :style="{ height: `max(4px, ${(bar.n / weekMax) * 100}%)` }" />
-                  </div>
-                  <span>{{ bar.label }}</span>
+              <div class="access-chart" role="img" :aria-label="`${t('c.m.chartTitle')}: ${weekBars.reduce((a, b) => a + b.n, 0)} ${t('c.data.totalEvents')}`">
+                <div class="chart-labels" aria-hidden="true">
+                  <span v-for="tick in chartTicks" :key="tick">{{ tick }}</span>
                 </div>
+                <div class="chart-plot">
+                  <div class="chart-grid" aria-hidden="true"><i v-for="n in 5" :key="n" /></div>
+                  <div class="bars">
+                    <div v-for="(bar, i) in weekBars" :key="i" class="bar-group">
+                      <div class="bar-pair">
+                        <div class="bar primary-bar" :style="{ height: `${(bar.top / chartAxisMax) * 100}%` }" />
+                        <div class="bar secondary-bar" :style="{ height: `${(bar.other / chartAxisMax) * 100}%` }" />
+                      </div>
+                      <span>{{ bar.label }}</span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+              <div class="chart-legend mb-5">
+                <span><i class="primary-legend" aria-hidden="true" />{{ chartTopDeviceName }}</span>
+                <span><i class="secondary-legend" aria-hidden="true" />{{ t("c.m.chartOthers") }}</span>
               </div>
             </div>
             <section class="view-panel flex min-w-0 flex-col overflow-hidden border bg-card" :aria-label="t('c.title.devices')">

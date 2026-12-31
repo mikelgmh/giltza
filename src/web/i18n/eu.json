@@ -911,5 +911,6 @@
   "c.welcome.body": "Gonbidapen pertsonal bat. Aukeratzen dituzun ateak bakarrik.\nEta kontrola beti zure esku dago.",
   "g.kicker": "Zure giltza pertsonala",
   "c.m.pendingRequests": "Zainean dauden eskaerak",
-  "c.m.pendingRequestsNote": "Zure onarpenaren zain"
+  "c.m.pendingRequestsNote": "Zure onarpenaren zain",
+  "c.m.chartOthers": "Beste gailuak"
 }

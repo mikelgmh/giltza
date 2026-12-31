@@ -990,5 +990,6 @@
   "c.welcome.body": "A personal invitation. Only the doors you choose.\nAnd control always in your hands.",
   "g.kicker": "Your personal key",
   "c.m.pendingRequests": "Pending requests",
-  "c.m.pendingRequestsNote": "Waiting for your approval"
+  "c.m.pendingRequestsNote": "Waiting for your approval",
+  "c.m.chartOthers": "Other devices"
 }

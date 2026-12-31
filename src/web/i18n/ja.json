@@ -911,5 +911,6 @@
   "c.welcome.body": "個人の招待。選んだドアだけ。\nコントロールは常にあなたの手に。",
   "g.kicker": "あなたの個人キー",
   "c.m.pendingRequests": "保留中のリクエスト",
-  "c.m.pendingRequestsNote": "あなたの承認待ち"
+  "c.m.pendingRequestsNote": "あなたの承認待ち",
+  "c.m.chartOthers": "その他のデバイス"
 }
