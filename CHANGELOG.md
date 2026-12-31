@@ -1,3 +1,10 @@
+## [2.45.1](https://github.com/mikelgmh/giltza/compare/v2.45.0...v2.45.1) (2026-12-31)
+
+
+### Bug Fixes
+
+* **guests:** reactivate cron-expired access when an edit extends its duration ([d5d336b](https://github.com/mikelgmh/giltza/commit/d5d336b3b27689825b31286415182d1256f6c108))
+
 # [2.45.0](https://github.com/mikelgmh/giltza/compare/v2.44.1...v2.45.0) (2026-12-31)
 
 
