@@ -2012,7 +2012,7 @@ async function retryGeoReading(): Promise<void> {
               @keydown.esc.prevent="cancelSlider(entity.entity_id)"
             >
               <div v-if="sliderMode(entity.entity_id) === 'armed'" class="slide-fill absolute inset-y-0 left-0 rounded-full bg-primary/15" :class="sliding[entity.entity_id] ? '' : 'transition-all duration-500 ease-[cubic-bezier(.3,1.5,.5,1)]'" :style="{ width: `calc(${slideP[entity.entity_id] ?? 0} * (100% - 68px) + 68px)`, opacity: opening[entity.entity_id] ? 0 : 1 }" />
-              <span class="slide-label absolute inset-0 grid place-items-center pl-10 text-sm font-medium" :class="isSuccessMode(entity.entity_id) || isErrorMode(entity.entity_id) ? 'pop text-white' : 'text-muted-foreground'" :style="{ opacity: isSuccessMode(entity.entity_id) || isErrorMode(entity.entity_id) ? 1 : Math.max(0, 1 - (slideP[entity.entity_id] ?? 0) * 1.4), transition: 'opacity .3s' }" aria-hidden="true">
+              <span class="slide-label absolute inset-0 grid place-items-center pl-10 text-sm font-medium" :class="isSuccessMode(entity.entity_id) || isErrorMode(entity.entity_id) ? 'pop text-white' : 'text-primary'" :style="{ opacity: isSuccessMode(entity.entity_id) || isErrorMode(entity.entity_id) ? 1 : Math.max(0, 1 - (slideP[entity.entity_id] ?? 0) * 1.4), transition: 'opacity .3s' }" aria-hidden="true">
                 <template v-if="sliderMode(entity.entity_id) === 'opened'">{{ t("g.door.opened") }}</template>
                 <template v-else-if="sliderMode(entity.entity_id) === 'sent'">{{ t("g.door.sent") }}</template>
                 <template v-else-if="opening[entity.entity_id]">{{ info.requireApproval ? t("g.request.sending") : t("g.opening") }}</template>

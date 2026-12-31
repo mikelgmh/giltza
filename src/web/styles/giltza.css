@@ -1611,3 +1611,16 @@ select[data-slot="native-select"]:disabled {
 .request-toast-error { margin: 8px 0 0; font-size: 12px; color: #fda4af; }
 
 /* Guest unlock thumb state layer (visual only — gesture physics, travel and
+ * transitions live in GuestView and are unchanged). White wash on hover/press
+ * over the primary thumb; success/error thumbs keep their white base. */
+.slide-knob::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: rgb(255 255 255 / .14);
+  opacity: 0;
+  transition: opacity .16s var(--ease-out);
+  pointer-events: none;
+}
+.slide-knob:hover::after, .slide-knob:active::after { opacity: 1; }
