@@ -1,3 +1,10 @@
+# [2.46.0](https://github.com/mikelgmh/giltza/compare/v2.45.1...v2.46.0) (2026-12-31)
+
+
+### Features
+
+* **email:** localize access emails to the sender's active UI locale ([a6918e2](https://github.com/mikelgmh/giltza/commit/a6918e22410345284465ced27f3d4f9971ed16f0))
+
 ## [2.45.1](https://github.com/mikelgmh/giltza/compare/v2.45.0...v2.45.1) (2026-12-31)
 
 
