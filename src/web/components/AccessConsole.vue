@@ -676,6 +676,37 @@ const mobileDrawerOpen = ref(false);
 const searchOpen = ref(false);
 /** Mobile drawer palette (separate from the desktop topbar one). */
 const mobileSearchOpen = ref(false);
+/** Drawer scroll fades: data-fade-top/bottom on the nav scroller drive the
+ * CSS ::before/::after gradients (see giltza.css), visible only while more
+ * content exists in that direction. Updated on scroll, resize (viewport or
+ * scroller size via ResizeObserver) and when the drawer opens or its
+ * content/view changes. */
+const navScrollRef = ref<HTMLElement | null>(null);
+let navResizeObserver: ResizeObserver | null = null;
+function updateDrawerScrollFades(): void {
+  const el = navScrollRef.value;
+  if (!el) return;
+  const fadeTop = el.scrollTop > 1;
+  const fadeBottom = el.scrollTop + el.clientHeight < el.scrollHeight - 1;
+  if (el.dataset.fadeTop !== String(fadeTop)) el.dataset.fadeTop = String(fadeTop);
+  if (el.dataset.fadeBottom !== String(fadeBottom)) el.dataset.fadeBottom = String(fadeBottom);
+}
+onMounted(() => {
+  updateDrawerScrollFades();
+  if (navScrollRef.value && typeof ResizeObserver !== "undefined") {
+    navResizeObserver = new ResizeObserver(() => updateDrawerScrollFades());
+    navResizeObserver.observe(navScrollRef.value);
+  }
+  window.addEventListener("resize", updateDrawerScrollFades);
+});
+onBeforeUnmount(() => {
+  navResizeObserver?.disconnect();
+  navResizeObserver = null;
+  window.removeEventListener("resize", updateDrawerScrollFades);
+});
+watch([mobileDrawerOpen, sidebarCollapsed, view, lang], () => {
+  void nextTick(updateDrawerScrollFades);
+});
 function onSearchShortcut(e: KeyboardEvent): void {
   if (e.key === "Escape") {
     mobileDrawerOpen.value = false;
@@ -4101,7 +4132,7 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
         <Icon name="plus" :size="19" />{{ t("c.newAccess") }}
       </Button>
       <div class="side-label nav-label flex h-8 items-center px-4 text-[10px] font-medium text-muted-foreground" :class="sidebarCollapsed ? 'md:hidden' : ''">{{ t("c.space") }}</div>
-      <nav class="nav-list flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto" :aria-label="t('c.nav.mainLabel')">
+      <nav ref="navScrollRef" class="nav-list flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto" data-fade-top="false" data-fade-bottom="false" :aria-label="t('c.nav.mainLabel')" @scroll.passive="updateDrawerScrollFades">
         <Button
           v-for="item in navItems.slice(0, 5)"
           :key="item.id"
