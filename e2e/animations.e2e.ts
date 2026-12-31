@@ -196,6 +196,9 @@ test("admin reduced-motion: entrances compute to none and press transform stays 
   await page.getByTestId("mobile-drawer-toggle").click();
   await page.locator(".nav-item", { hasText: "Access" }).first().click();
   await expect(page.locator(".person-row").first()).toBeVisible();
+  // The drawer exit keeps the scrim mounted until its fade finishes;
+  // wait for it to leave before the manual mouse press below.
+  await expect(page.locator(".drawer-scrim")).toBeHidden();
   expect((await animOf(page, ".metrics")).animationName).toBe("none");
   expect((await animOf(page, ".people-section")).animationName).toBe("none");
 
