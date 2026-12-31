@@ -1,3 +1,17 @@
+# [2.45.0](https://github.com/mikelgmh/giltza/compare/v2.44.1...v2.45.0) (2026-12-31)
+
+
+### Bug Fixes
+
+* **audit:** bump js-yaml to 4.3.3 via bun audit fix ([507b70d](https://github.com/mikelgmh/giltza/commit/507b70dd4c7e4656c5e2f79dfa00954bc287d0d0))
+* **test:** freeze clock in guests-update-parity valid assertion ([accb487](https://github.com/mikelgmh/giltza/commit/accb487da593a5b2ac05453ae533fbdea247fc6d))
+
+
+### Features
+
+* **email:** automatic access emails via SMTP with themed templates ([4972aae](https://github.com/mikelgmh/giltza/commit/4972aae25d1ecae28f9230336da616504c31d4e1))
+* **web:** automatic access email field + SMTP settings tab with test send ([385e306](https://github.com/mikelgmh/giltza/commit/385e30609ddea78a0e1225328bfbd3b49e06e0ad))
+
 ## [2.44.1](https://github.com/mikelgmh/giltza/compare/v2.44.0...v2.44.1) (2026-12-31)
 
 
