@@ -13,7 +13,8 @@ import { sendTestEmail } from "@/shared/email";
 
 /**
  * SMTP verification: POST /api/giltza/email/test
- * Body: { to: string, smtp?: { host?, port?, username?, password?, fromAddress?, fromName?, encryption? } }
+ * Body: { to: string, emailLocale?: string, smtp?: { host?, port?, username?, password?, fromAddress?, fromName?, encryption? } }
+ * `emailLocale` is the settings user's active UI locale; absent/unsupported -> Spanish mail.
  * `smtp` is merged over the saved settings (empty/absent password keeps the
  * stored one), so the Settings UI can verify before saving. The response
  * never echoes credentials; failures return a sanitized error only.
@@ -55,7 +56,7 @@ export const POST: APIRoute = async ({ request, cookies, clientAddress }) => {
   }
 
   try {
-    const result = await sendTestEmail(to, settings);
+    const result = await sendTestEmail(to, settings, typeof body?.emailLocale === "string" ? body.emailLocale : null);
     if (!result.sent) {
       return json(
         { error: result.error ?? "Could not send the test email", code: "smtp_send_failed" },

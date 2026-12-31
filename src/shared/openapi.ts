@@ -746,6 +746,7 @@ export const openapiSpec = {
         properties: {
           name: { type: "string" },
           email: { type: ["string", "null"], description: "Optional recipient for the automatic invitation email; absent/null/empty = no mail" },
+          emailLocale: { type: "string", description: "Locale for the automatic invitation email (the caller's active UI locale, e.g. en, pt-BR, zh-CN, ja); primary subtag maps to a supported locale, absent/unsupported falls back to Spanish. Evaluated at send time, never persisted" },
           customSlug: { type: "string", description: "Optional personalised link slug; the guest URL becomes /guest/<customSlug> (16-50 chars, lowercase/digits/hyphens, at least one letter and one digit — the link itself is the credential, so short or guessable slugs are rejected; 409 slug_taken when occupied)" },
           relation: { type: "string", default: "Visita" },
           expiryPreset: { type: "string", enum: ["24h", "today22", "7d", "permanent", "custom"], default: "permanent" },
@@ -781,6 +782,7 @@ export const openapiSpec = {
         properties: {
           name: { type: "string", description: "Non-empty when sent" },
           email: { type: ["string", "null"], description: "Recipient for the automatic edited-invitation email; empty/null clears it (no mail)" },
+          emailLocale: { type: "string", description: "Locale for the automatic edited-invitation email (the caller's active UI locale); absent/unsupported falls back to Spanish. Evaluated at send time, never persisted; alone it does not count as an update" },
           relation: { type: "string", description: "Non-empty when sent" },
           expiryPreset: { type: "string", enum: ["24h", "today22", "7d", "permanent", "custom"] },
           expiresAt: { type: "string", description: "Required when expiryPreset is `custom`: `YYYY-MM-DD HH:MM:SS`" },

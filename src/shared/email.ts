@@ -19,6 +19,10 @@ import {
   type EmailDeviceInfo,
 } from "./email-templates";
 import { getEffectiveConfig } from "./setup";
+import { fillEmailTemplate, getEmailStrings, resolveEmailLocale } from "./email-i18n";
+
+export { resolveEmailLocale } from "./email-i18n";
+export type { EmailLocale } from "./email-i18n";
 
 /**
  * Automatic access emails (create → invitation, edit → edited invitation)
@@ -146,16 +150,19 @@ export async function sendSmtpMail(
   }
 }
 
-/** Send the SMTP verification email (Settings → test). Errors are sanitized. */
+/** Send the SMTP verification email (Settings → test). Errors are sanitized. `emailLocale` = settings user's active UI locale; absent -> Spanish. */
 export async function sendTestEmail(
   to: string,
   settings: SmtpSettings,
+  emailLocale?: string | null,
 ): Promise<SendMailResult> {
+  const locale = resolveEmailLocale(emailLocale ?? null);
+  const s = getEmailStrings(locale);
   const palette = getEmailPalette(await getConfig("admin_theme").catch(() => null));
   const year = new Date().getFullYear();
-  const html = `<!DOCTYPE html><html lang="es"><head><meta charset="UTF-8"><title>Giltza — correo de prueba</title></head><body style="margin:0;padding:36px 16px;background:${palette.background};color:${palette.foreground};font-family:Arial,Helvetica,sans-serif;"><div style="max-width:600px;margin:0 auto;background:${palette.card};border:1px solid ${palette.border};border-radius:28px;padding:36px;"><p style="color:${palette.primary};font-size:23px;font-weight:750;margin:0 0 18px;">giltza<span style="color:${palette.mutedForeground}">.</span></p><h1 style="font-size:28px;margin:0 0 12px;">Esto es un correo de prueba.</h1><p style="color:${palette.mutedForeground};line-height:1.7;margin:0;">Si estás leyendo este mensaje, la configuración SMTP de Giltza funciona correctamente.</p><p style="color:${palette.mutedForeground};font-size:11px;margin-top:28px;">© ${year} Giltza</p></div></body></html>`;
-  const text = `Esto es un correo de prueba.\n\nSi estás leyendo este mensaje, la configuración SMTP de Giltza funciona correctamente.\n\n© ${year} Giltza`;
-  return sendSmtpMail(settings, { to, subject: "Giltza — correo de prueba", html, text });
+  const html = `<!DOCTYPE html><html lang="${locale}"><head><meta charset="UTF-8"><title>${s.testSubject}</title></head><body style="margin:0;padding:36px 16px;background:${palette.background};color:${palette.foreground};font-family:Arial,Helvetica,sans-serif;"><div style="max-width:600px;margin:0 auto;background:${palette.card};border:1px solid ${palette.border};border-radius:28px;padding:36px;"><p style="color:${palette.primary};font-size:23px;font-weight:750;margin:0 0 18px;">giltza<span style="color:${palette.mutedForeground}">.</span></p><h1 style="font-size:28px;margin:0 0 12px;">${s.testTitle}</h1><p style="color:${palette.mutedForeground};line-height:1.7;margin:0;">${s.testBody}</p><p style="color:${palette.mutedForeground};font-size:11px;margin-top:28px;">© ${year} Giltza</p></div></body></html>`;
+  const text = `${s.testTitle}\n\n${s.testBody}\n\n© ${year} Giltza`;
+  return sendSmtpMail(settings, { to, subject: s.testSubject, html, text });
 }
 
 function toEmailDevices(devices: GuestEntityInfo[]): EmailDeviceInfo[] {
@@ -178,7 +185,7 @@ async function resolveBaseUrl(opts?: { baseUrl?: string | null; requestOrigin?: 
 async function buildEmailData(
   guest: Guest,
   devices: GuestEntityInfo[],
-  opts?: { baseUrl?: string | null; requestOrigin?: string | null },
+  opts?: { baseUrl?: string | null; requestOrigin?: string | null; emailLocale?: string | null },
 ): Promise<AccessEmailData | null> {
   const base = await resolveBaseUrl(opts);
   if (!base) return null;
@@ -194,6 +201,7 @@ async function buildEmailData(
     logoCid: logo ? LOGO_CID : null,
     palette: getEmailPalette(await getConfig("admin_theme").catch(() => null)),
     year: new Date().getFullYear(),
+    locale: resolveEmailLocale(opts?.emailLocale ?? null),
   };
 }
 
@@ -211,7 +219,7 @@ function logoAttachments(): Array<Record<string, unknown>> | undefined {
 export async function sendAccessInvitationEmail(
   guest: Guest,
   devices: GuestEntityInfo[],
-  opts?: { baseUrl?: string | null; requestOrigin?: string | null },
+  opts?: { baseUrl?: string | null; requestOrigin?: string | null; emailLocale?: string | null },
 ): Promise<SendMailResult> {
   try {
     if (!guest.email) return { sent: false, reason: "no_email" };
@@ -246,13 +254,16 @@ export async function sendAccessInvitationEmail(
   }
 }
 
-/** Diff summary ("Qué ha cambiado") for the edited-invitation email. */
+/** Diff summary ("Qué ha cambiado") for the edited-invitation email. `emailLocale` = editor's active UI locale; absent -> Spanish. */
 export function computeAccessChanges(
   beforeGuest: Guest,
   beforeDevices: GuestEntityInfo[],
   afterGuest: Guest,
   afterDevices: GuestEntityInfo[],
+  emailLocale?: string | null,
 ): AccessEmailChange[] {
+  const locale = resolveEmailLocale(emailLocale ?? null);
+  const s = getEmailStrings(locale);
   const changes: AccessEmailChange[] = [];
   const beforeById = new Map(beforeDevices.map((d) => [d.id, d]));
   const afterIds = new Set(afterDevices.map((d) => d.id));
@@ -261,8 +272,8 @@ export function computeAccessChanges(
     if (!beforeById.has(d.id)) {
       changes.push({
         mark: "+",
-        title: "Se ha añadido un dispositivo",
-        detail: `${d.name} · Ahora también puedes solicitar su apertura.`,
+        title: s.deviceAddedTitle,
+        detail: fillEmailTemplate(s.deviceAddedDetail, { name: d.name }),
       });
     }
   }
@@ -270,48 +281,58 @@ export function computeAccessChanges(
     if (!afterIds.has(d.id)) {
       changes.push({
         mark: "−",
-        title: "Se ha eliminado un dispositivo",
-        detail: `${d.name} · Ya no puedes solicitar su apertura.`,
+        title: s.deviceRemovedTitle,
+        detail: fillEmailTemplate(s.deviceRemovedDetail, { name: d.name }),
       });
     }
   }
-  const limitLabel = (d: GuestEntityInfo) =>
-    d.maxUses === null ? "aperturas ilimitadas" : `${d.maxUses} aperturas`;
+  const limitLabel = (d: GuestEntityInfo): string =>
+    d.maxUses === null
+      ? s.limitUnlimitedFragment
+      : fillEmailTemplate(d.maxUses === 1 ? s.limitCountOne : s.limitCountMany, { n: d.maxUses });
   for (const d of afterDevices) {
     const before = beforeById.get(d.id);
     if (before && (before.maxUses !== d.maxUses || before.resetPolicy !== d.resetPolicy)) {
       changes.push({
         mark: "↗",
-        title: "Se ha actualizado el límite de aperturas",
-        detail: `${d.name} · De ${limitLabel(before)} a ${limitLabel(d)}.`,
+        title: s.limitUpdatedTitle,
+        detail: fillEmailTemplate(s.limitUpdatedDetail, {
+          name: d.name,
+          before: limitLabel(before),
+          after: limitLabel(d),
+        }),
       });
     }
   }
   if (!beforeGuest.requireApproval && afterGuest.requireApproval) {
     changes.push({
       mark: "!",
-      title: "Ahora se requiere aprobación",
-      detail: "Las solicitudes de apertura deberán ser aprobadas por el administrador antes de ejecutarse.",
+      title: s.approvalNowRequiredTitle,
+      detail: s.approvalNowRequiredDetail,
     });
   } else if (beforeGuest.requireApproval && !afterGuest.requireApproval) {
     changes.push({
       mark: "!",
-      title: "Ya no se requiere aprobación",
-      detail: "Las solicitudes de apertura ya no necesitan la aprobación del administrador.",
+      title: s.approvalNoLongerTitle,
+      detail: s.approvalNoLongerDetail,
     });
   }
   if (beforeGuest.expiresAt !== afterGuest.expiresAt || beforeGuest.expiresLabel !== afterGuest.expiresLabel) {
     changes.push({
       mark: "◷",
-      title: "Se ha actualizado la caducidad",
-      detail: `Ahora caduca el ${formatEmailExpiry(afterGuest.expiresAt, afterGuest.expiresLabel)}.`,
+      title: s.expiryUpdatedTitle,
+      detail: fillEmailTemplate(s.expiryUpdatedDetail, {
+        value: formatEmailExpiry(afterGuest.expiresAt, afterGuest.expiresLabel, locale),
+      }),
     });
   }
   if (JSON.stringify(beforeGuest.schedule ?? null) !== JSON.stringify(afterGuest.schedule ?? null)) {
     changes.push({
       mark: "◷",
-      title: "Se ha actualizado el horario",
-      detail: `Horario disponible: ${formatScheduleLabel(afterGuest.schedule)}.`,
+      title: s.scheduleUpdatedTitle,
+      detail: fillEmailTemplate(s.scheduleUpdatedDetail, {
+        value: formatScheduleLabel(afterGuest.schedule, locale),
+      }),
     });
   }
   return changes;
@@ -325,7 +346,7 @@ export async function sendAccessEditedEmail(
   guest: Guest,
   devices: GuestEntityInfo[],
   changes: AccessEmailChange[],
-  opts?: { baseUrl?: string | null; requestOrigin?: string | null },
+  opts?: { baseUrl?: string | null; requestOrigin?: string | null; emailLocale?: string | null },
 ): Promise<SendMailResult> {
   try {
     if (!guest.email) return { sent: false, reason: "no_email" };

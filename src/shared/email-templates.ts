@@ -1,5 +1,11 @@
 import type { EmailPalette } from "./email-theme";
 import type { GuestSchedule } from "@/db/guests";
+import {
+  fillEmailTemplate,
+  getEmailStrings,
+  resolveEmailLocale,
+  type EmailLocale,
+} from "./email-i18n";
 
 /**
  * Automatic access emails (create = invitation, edit = edited invitation).
@@ -14,6 +20,12 @@ import type { GuestSchedule } from "@/db/guests";
  * (`cid:giltza-logo`, see email.ts) instead of the templates' ⌑ glyph.
  * The footer year is dynamic and the footer link is the very same
  * `accessUrl` as the CTA button.
+ *
+ * Localization: every user-visible string comes from the typed
+ * per-locale table in email-i18n.ts (9 locales, Spanish fallback),
+ * selected by `data.locale` — the sender's active UI locale — and
+ * month/weekday names come from `Intl.DateTimeFormat`. Raw user data
+ * (recipient/device names) is escaped and never translated.
  */
 
 export interface EmailDeviceInfo {
@@ -36,6 +48,11 @@ export interface AccessEmailData {
   palette: EmailPalette;
   /** Current year at send time (footer). */
   year: number;
+  /**
+   * Locale of whoever sends this email now (the creator/editor's active
+   * UI locale, threaded in as `emailLocale`). Absent/unsupported -> Spanish.
+   */
+  locale?: string | null;
 }
 
 export interface AccessEmailChange {
@@ -59,74 +76,114 @@ export function escapeHtml(value: string): string {
     .replace(/'/g, "&#39;");
 }
 
-const MONTHS_ES = [
-  "enero", "febrero", "marzo", "abril", "mayo", "junio",
-  "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre",
-];
+function monthName(locale: EmailLocale, year: number, month: number, day: number): string {
+  return new Intl.DateTimeFormat(locale, { month: "long", timeZone: "UTC" }).format(
+    new Date(Date.UTC(year, month - 1, day)),
+  );
+}
 
-function pad2(n: number): string {
-  return String(n).padStart(2, "0");
+/** Weekday name for schedule day index 0 = Monday … 6 = Sunday (Intl, locale-aware). */
+function weekdayName(locale: EmailLocale, dayIndex: number): string {
+  // 2024-01-01 was a Monday; adding the index lands on the wanted weekday.
+  return new Intl.DateTimeFormat(locale, { weekday: "long", timeZone: "UTC" }).format(
+    new Date(Date.UTC(2024, 0, 1 + dayIndex)),
+  );
+}
+
+/** `YYYY-MM-DD` as a localized date; Spanish keeps the historical "15 de enero de 2027" shape. */
+function formatEmailDateOnly(y: string, mo: string, d: string, locale: EmailLocale): string {
+  const date = new Date(Date.UTC(Number(y), Number(mo) - 1, Number(d)));
+  if (locale === "es") return `${Number(d)} de ${monthName(locale, Number(y), Number(mo), Number(d))} de ${y}`;
+  return new Intl.DateTimeFormat(locale, {
+    day: "numeric",
+    month: "long",
+    year: "numeric",
+    timeZone: "UTC",
+  }).format(date);
 }
 
 /** DB datetimes are UTC walls ("YYYY-MM-DD HH:MM:SS"): format as-is, no TZ shift. */
-export function formatEmailExpiry(expiresAt: string | null, expiresLabel: string): string {
-  if (!expiresAt) return expiresLabel || "Permanente";
+export function formatEmailExpiry(
+  expiresAt: string | null,
+  expiresLabel: string,
+  locale?: string | null,
+): string {
+  const resolved = resolveEmailLocale(locale);
+  const s = getEmailStrings(resolved);
+  if (!expiresAt) {
+    // Null expiry = the permanent preset; its stored label is Spanish, so
+    // only Spanish keeps it verbatim — other locales get the localized word.
+    return resolved === "es" ? expiresLabel || s.permanent : s.permanent;
+  }
   const m = /^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})/.exec(expiresAt.trim());
   if (!m) return expiresLabel || expiresAt;
   const [, y, mo, d, h, mi] = m;
-  const month = MONTHS_ES[Number(mo) - 1];
-  if (!month) return expiresLabel || expiresAt;
-  return `${Number(d)} de ${month} de ${y} · ${h}:${mi}`;
+  const monthNum = Number(mo);
+  if (!monthNum || monthNum < 1 || monthNum > 12) return expiresLabel || expiresAt;
+  if (resolved === "es") {
+    return `${Number(d)} de ${monthName(resolved, Number(y), monthNum, Number(d))} de ${y} · ${h}:${mi}`;
+  }
+  return new Intl.DateTimeFormat(resolved, {
+    day: "numeric",
+    month: "long",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+    timeZone: "UTC",
+  }).format(new Date(Date.UTC(Number(y), monthNum - 1, Number(d), Number(h), Number(mi))));
 }
-
-const WEEKDAY_NAMES_ES = ["lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo"]; // 0 = Monday
 
 function timeLabel(t: string | null | undefined): string {
   return typeof t === "string" && t.trim() !== "" ? t.trim().slice(0, 5) : "";
 }
 
-/** Human schedule line for the invitation ("Todos los días, de 08:00 a 22:00", …). */
-export function formatScheduleLabel(schedule: GuestSchedule | null): string {
-  if (!schedule || typeof schedule !== "object") return "Sin restricción horaria";
+/** Human schedule line for the invitation ("Todos los días, de 08:00 a 22:00", …), localized. */
+export function formatScheduleLabel(schedule: GuestSchedule | null, locale?: string | null): string {
+  const resolved = resolveEmailLocale(locale);
+  const s = getEmailStrings(resolved);
+  if (!schedule || typeof schedule !== "object") return s.noScheduleRestriction;
   const from = timeLabel(schedule.startTime);
   const to = timeLabel(schedule.endTime);
-  const window = from && to ? `de ${from} a ${to}` : "";
+  const window = from && to ? fillEmailTemplate(s.timeWindow, { from, to }) : "";
+  const withWindow = (label: string): string =>
+    window ? fillEmailTemplate(s.scheduleWithWindow, { label, window }) : label;
   switch (schedule.mode) {
     case "daily":
-      return window ? `Todos los días, ${window}` : "Todos los días";
+      return withWindow(s.everyDay);
     case "weekdays":
-      return window ? `Lunes a viernes, ${window}` : "Lunes a viernes";
+      return withWindow(s.mondayToFriday);
     case "custom": {
       const days = Array.isArray(schedule.days) ? schedule.days : [];
       const names = days
         .filter((d) => Number.isInteger(d) && d >= 0 && d <= 6)
-        .map((d) => WEEKDAY_NAMES_ES[d]);
-      const label = names.length > 0 ? names.join(", ") : "Días seleccionados";
-      return window ? `${label}, ${window}` : label;
+        .map((d) => weekdayName(resolved, d));
+      const label = names.length > 0 ? names.join(", ") : s.selectedDays;
+      return withWindow(label);
     }
     case "once": {
       const date = typeof schedule.startDate === "string" ? schedule.startDate.trim() : "";
       const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date);
-      const dateLabel = m && MONTHS_ES[Number(m[2]) - 1]
-        ? `${Number(m[3])} de ${MONTHS_ES[Number(m[2]) - 1]} de ${m[1]}`
-        : date;
-      return window && dateLabel ? `${dateLabel}, ${window}` : dateLabel || "Sin restricción horaria";
+      const dateLabel = m ? formatEmailDateOnly(m[1], m[2], m[3], resolved) : date;
+      return window && dateLabel ? withWindow(dateLabel) : dateLabel || s.noScheduleRestriction;
     }
     default:
-      return "Sin restricción horaria";
+      return s.noScheduleRestriction;
   }
 }
 
-/** Per-device opens line ("5 aperturas en total", "Aperturas ilimitadas · Se reinicia cada día"). */
-export function formatUsesLabel(device: EmailDeviceInfo): string {
+/** Per-device opens line ("5 aperturas en total", "Aperturas ilimitadas · Se reinicia cada día"), localized. */
+export function formatUsesLabel(device: EmailDeviceInfo, locale?: string | null): string {
+  const s = getEmailStrings(resolveEmailLocale(locale));
   const reset =
     device.resetPolicy === "daily"
-      ? " · Se reinicia cada día"
+      ? `${s.usesSeparator}${s.resetDaily}`
       : device.resetPolicy === "weekly"
-        ? " · Se reinicia cada semana"
+        ? `${s.usesSeparator}${s.resetWeekly}`
         : "";
-  if (device.maxUses === null || device.maxUses === undefined) return `Aperturas ilimitadas${reset}`;
-  return `${device.maxUses} apertura${device.maxUses === 1 ? "" : "s"} en total${reset}`;
+  if (device.maxUses === null || device.maxUses === undefined) return `${s.unlimitedOpens}${reset}`;
+  const template = device.maxUses === 1 ? s.opensTotalOne : s.opensTotalMany;
+  return `${fillEmailTemplate(template, { n: device.maxUses })}${reset}`;
 }
 
 function brandHtml(data: AccessEmailData): string {
@@ -189,13 +246,14 @@ function styleBlock(p: EmailPalette): string {
 }
 
 function footerHtml(data: AccessEmailData, reason: string): string {
+  const s = getEmailStrings(resolveEmailLocale(data.locale));
   const url = escapeHtml(data.accessUrl);
   return `<footer class="footer">
       <strong>giltza.</strong>
-      Acceso compartido. Sin compartir tus credenciales.<br><br>
+      ${s.footerTagline}<br><br>
       ${reason}
       <br><br>
-      Si el botón no funciona, copia este enlace en tu navegador:<br>
+      ${s.footerFallback}<br>
       <span class="url">${url}</span>
       <br><br>
       © ${data.year} Giltza
@@ -204,33 +262,35 @@ function footerHtml(data: AccessEmailData, reason: string): string {
 
 export function renderInvitationEmail(data: AccessEmailData): RenderedEmail {
   const p = data.palette;
+  const locale = resolveEmailLocale(data.locale);
+  const s = getEmailStrings(locale);
   const url = escapeHtml(data.accessUrl);
-  const expiry = formatEmailExpiry(data.expiresAt, data.expiresLabel);
-  const schedule = formatScheduleLabel(data.schedule);
+  const expiry = formatEmailExpiry(data.expiresAt, data.expiresLabel, locale);
+  const schedule = formatScheduleLabel(data.schedule, locale);
   const devicesHtml = data.devices
     .map(
       (d) => `<div class="device">
           <div class="device-icon">⌂</div>
           <div>
             <p class="device-name">${escapeHtml(d.name)}</p>
-            <p class="device-meta"><span class="dot">●</span> ${escapeHtml(formatUsesLabel(d))}</p>
+            <p class="device-meta"><span class="dot">●</span> ${escapeHtml(formatUsesLabel(d, locale))}</p>
           </div>
         </div>`,
     )
     .join("\n");
   const approvalHtml = data.requireApproval
-    ? `<p class="value">Se requiere aprobación del administrador</p>
-            <p class="detail">Cuando solicites abrir un dispositivo, el administrador tendrá que aprobar la solicitud antes de que se active la apertura.</p>
-            <span class="approval">Aprobación necesaria</span>`
-    : `<p class="value">No se requiere aprobación del administrador</p>
-            <p class="detail">Puedes abrir los dispositivos directamente durante el horario disponible.</p>`;
+    ? `<p class="value">${s.approvalRequiredValue}</p>
+            <p class="detail">${s.approvalRequiredDetail}</p>
+            <span class="approval">${s.approvalBadge}</span>`
+    : `<p class="value">${s.approvalNotRequiredValue}</p>
+            <p class="detail">${s.approvalNotRequiredDetail}</p>`;
   const html = `<!DOCTYPE html>
-<html lang="es">
+<html lang="${locale}">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light">
-<title>Invitación a Giltza</title>
+<title>${s.titleInvitation}</title>
 ${styleBlock(p)}
 </head>
 <body>
@@ -241,72 +301,72 @@ ${styleBlock(p)}
         <span>giltza<span style="color:${p.mutedForeground}">.</span></span>
       </div>
       <header class="hero">
-        <h1>Te han dado acceso.</h1>
-        <p class="intro"><strong style="color:${p.foreground}">${escapeHtml(data.recipientName)}</strong>, han compartido contigo el acceso a varios dispositivos mediante Giltza. Aquí tienes los detalles de tu invitación.</p>
+        <h1>${s.headingInvitation}</h1>
+        <p class="intro"><strong style="color:${p.foreground}">${escapeHtml(data.recipientName)}</strong>${s.introInvitationAfterName}</p>
       </header>
 
       <section class="section">
-        <h2>Dispositivos compartidos</h2>
+        <h2>${s.devicesHeading}</h2>
         ${devicesHtml}
       </section>
 
       <section class="section">
-        <h2>Condiciones de acceso</h2>
+        <h2>${s.conditionsHeading}</h2>
         <div class="conditions">
           <div class="condition">
-            <p class="eyebrow">LA INVITACIÓN CADUCA</p>
+            <p class="eyebrow">${s.eyebrowExpiry}</p>
             <p class="value">${escapeHtml(expiry)}</p>
           </div>
           <div class="condition">
-            <p class="eyebrow">HORARIO DISPONIBLE</p>
+            <p class="eyebrow">${s.eyebrowSchedule}</p>
             <p class="value">${escapeHtml(schedule)}</p>
           </div>
           <div class="condition">
-            <p class="eyebrow">APROBACIÓN DE APERTURA</p>
+            <p class="eyebrow">${s.eyebrowApproval}</p>
             ${approvalHtml}
           </div>
         </div>
       </section>
 
       <div class="cta-wrap">
-        <a class="cta" href="${url}">Ver mi acceso&nbsp; →</a>
-        <p class="hint">Abre este enlace desde el dispositivo que quieras utilizar.</p>
+        <a class="cta" href="${url}">${s.ctaInvitation}&nbsp; →</a>
+        <p class="hint">${s.hintInvitation}</p>
       </div>
     </article>
 
-    ${footerHtml(data, "Has recibido este correo porque alguien ha compartido un acceso contigo. Si no esperabas esta invitación, puedes ignorar este mensaje.")}
+    ${footerHtml(data, s.footerReasonInvitation)}
   </main>
 </body>
 </html>`;
   const text = [
-    "Te han dado acceso.",
+    s.headingInvitation,
     "",
-    `${data.recipientName}, han compartido contigo el acceso a varios dispositivos mediante Giltza.`,
+    `${data.recipientName}${s.introInvitationAfterName}`,
     "",
-    "Dispositivos compartidos:",
-    ...data.devices.map((d) => `- ${d.name}: ${formatUsesLabel(d)}`),
+    `${s.devicesHeading}${s.colon}`,
+    ...data.devices.map((d) => `- ${d.name}${s.colon} ${formatUsesLabel(d, locale)}`),
     "",
-    `La invitación caduca: ${expiry}`,
-    `Horario disponible: ${schedule}`,
-    data.requireApproval
-      ? "Aprobación de apertura: se requiere aprobación del administrador."
-      : "Aprobación de apertura: no se requiere aprobación del administrador.",
+    fillEmailTemplate(s.textInvitationExpires, { value: expiry }),
+    fillEmailTemplate(s.textScheduleLine, { value: schedule }),
+    data.requireApproval ? s.textApprovalRequired : s.textApprovalNotRequired,
     "",
-    `Ver mi acceso: ${data.accessUrl}`,
+    fillEmailTemplate(s.textCtaInvitation, { url: data.accessUrl }),
     "",
     `© ${data.year} Giltza`,
   ].join("\n");
-  return { subject: "Invitación a Giltza · Tu acceso", html, text };
+  return { subject: s.subjectInvitation, html, text };
 }
 
 export function renderEditedEmail(data: AccessEmailData, changes: AccessEmailChange[]): RenderedEmail {
   const p = data.palette;
+  const locale = resolveEmailLocale(data.locale);
+  const s = getEmailStrings(locale);
   const url = escapeHtml(data.accessUrl);
-  const expiry = formatEmailExpiry(data.expiresAt, data.expiresLabel);
+  const expiry = formatEmailExpiry(data.expiresAt, data.expiresLabel, locale);
   const effectiveChanges: AccessEmailChange[] =
     changes.length > 0
       ? changes
-      : [{ mark: "↗", title: "Tu acceso se ha actualizado", detail: "Consulta las condiciones actuales en tu página de acceso." }];
+      : [{ mark: "↗", title: s.fallbackChangeTitle, detail: s.fallbackChangeDetail }];
   const changesHtml = effectiveChanges
     .map(
       (c) => `<div class="change">
@@ -319,15 +379,15 @@ export function renderEditedEmail(data: AccessEmailData, changes: AccessEmailCha
     )
     .join("\n");
   const deviceNames =
-    data.devices.length > 0 ? data.devices.map((d) => d.name).join(" y ") : "Sin dispositivos";
-  const approvalValue = data.requireApproval ? "Necesaria para cada apertura" : "No es necesaria";
+    data.devices.length > 0 ? data.devices.map((d) => d.name).join(s.devicesJoin) : s.noDevices;
+  const approvalValue = data.requireApproval ? s.approvalNeededValue : s.approvalNotNeededValue;
   const html = `<!DOCTYPE html>
-<html lang="es">
+<html lang="${locale}">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light">
-<title>Tu acceso se ha actualizado · Giltza</title>
+<title>${s.subjectEdited}</title>
 ${styleBlock(p)}
 </head>
 <body>
@@ -338,61 +398,61 @@ ${styleBlock(p)}
         <span>giltza<span style="color:${p.mutedForeground}">.</span></span>
       </div>
       <header class="hero">
-        <h1>Tu acceso se ha actualizado.</h1>
-        <p class="intro"><strong style="color:${p.foreground}">${escapeHtml(data.recipientName)}</strong>, han realizado cambios en el acceso que compartían contigo. Te dejamos un resumen para que sepas qué ha cambiado.</p>
+        <h1>${s.headingEdited}</h1>
+        <p class="intro"><strong style="color:${p.foreground}">${escapeHtml(data.recipientName)}</strong>${s.introEditedAfterName}</p>
       </header>
 
       <section class="section">
-        <h2>Qué ha cambiado</h2>
+        <h2>${s.changesHeading}</h2>
         <div class="change-list">
         ${changesHtml}
         </div>
       </section>
 
       <section class="section">
-        <h2>Tu acceso actual</h2>
+        <h2>${s.currentHeading}</h2>
         <div class="current">
           <div class="current-row">
-            <p class="eyebrow">DISPOSITIVOS DISPONIBLES</p>
+            <p class="eyebrow">${s.eyebrowDevices}</p>
             <p class="value">${escapeHtml(deviceNames)}</p>
           </div>
           <div class="current-row">
-            <p class="eyebrow">CADUCIDAD</p>
+            <p class="eyebrow">${s.eyebrowExpiryEdited}</p>
             <p class="value">${escapeHtml(expiry)}</p>
           </div>
           <div class="current-row">
-            <p class="eyebrow">APROBACIÓN</p>
+            <p class="eyebrow">${s.eyebrowApprovalEdited}</p>
             <p class="value">${escapeHtml(approvalValue)}</p>
           </div>
         </div>
       </section>
 
       <div class="cta-wrap">
-        <a class="cta" href="${url}">Consultar mi acceso&nbsp; →</a>
-        <p class="hint">Puedes consultar las condiciones actualizadas desde tu página de acceso.</p>
+        <a class="cta" href="${url}">${s.ctaEdited}&nbsp; →</a>
+        <p class="hint">${s.hintEdited}</p>
       </div>
     </article>
 
-    ${footerHtml(data, "Has recibido este correo porque tu acceso de Giltza ha sido modificado. Si no esperabas estos cambios, ponte en contacto con la persona que te compartió el acceso.")}
+    ${footerHtml(data, s.footerReasonEdited)}
   </main>
 </body>
 </html>`;
   const text = [
-    "Tu acceso se ha actualizado.",
+    s.headingEdited,
     "",
-    `${data.recipientName}, han realizado cambios en el acceso que compartían contigo.`,
+    `${data.recipientName}${s.introEditedAfterName}`,
     "",
-    "Qué ha cambiado:",
-    ...effectiveChanges.map((c) => `- ${c.title}: ${c.detail}`),
+    `${s.changesHeading}${s.colon}`,
+    ...effectiveChanges.map((c) => `- ${c.title}${s.colon} ${c.detail}`),
     "",
-    "Tu acceso actual:",
-    `- Dispositivos disponibles: ${deviceNames}`,
-    `- Caducidad: ${expiry}`,
-    `- Aprobación: ${approvalValue}`,
+    `${s.currentHeading}${s.colon}`,
+    `- ${s.textDevicesAvailableLabel}: ${deviceNames}`,
+    `- ${s.textExpiryLabelEdited}: ${expiry}`,
+    `- ${s.textApprovalLabelEdited}: ${approvalValue}`,
     "",
-    `Consultar mi acceso: ${data.accessUrl}`,
+    fillEmailTemplate(s.textCtaEdited, { url: data.accessUrl }),
     "",
     `© ${data.year} Giltza`,
   ].join("\n");
-  return { subject: "Tu acceso se ha actualizado · Giltza", html, text };
+  return { subject: s.subjectEdited, html, text };
 }

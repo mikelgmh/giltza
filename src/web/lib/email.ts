@@ -206,11 +206,23 @@ export function smtpFormIsDirty(form: SmtpSettingsForm, saved: SmtpSettings): bo
  * Test-email payload: the CURRENT form values (unsaved allowed), merged
  * over the saved settings server-side. The password rides along only
  * when typed — empty means "use the stored one".
+ *
+ * `emailLocale` carries the settings user's ACTIVE UI locale (the
+ * `lang` ref from `src/web/lib/i18n.ts`: the in-app override when set,
+ * otherwise the browser language mapped to a supported locale). It is
+ * always a supported `Lang`, never a raw browser tag; omitted -> the
+ * server renders the Spanish fallback.
  */
 export function buildSmtpTestPayload(
   to: string,
   form: SmtpSettingsForm,
   saved?: SmtpSettings,
-): { to: string; smtp: Record<string, unknown> } {
-  return { to: to.trim(), smtp: currentSmtpObject(form, saved) };
+  emailLocale?: string,
+): { to: string; smtp: Record<string, unknown>; emailLocale?: string } {
+  const payload: { to: string; smtp: Record<string, unknown>; emailLocale?: string } = {
+    to: to.trim(),
+    smtp: currentSmtpObject(form, saved),
+  };
+  if (emailLocale) payload.emailLocale = emailLocale;
+  return payload;
 }

@@ -148,6 +148,11 @@ describe("SMTP test-email payload (current, unsaved form values)", () => {
     expect(payload.smtp.password).toBe("typed");
     expect(payload.smtp.encryption).toBe("none");
   });
+
+  test("carries the sender's active UI locale as emailLocale when provided, omits it otherwise", () => {
+    expect(buildSmtpTestPayload("ops@example.com", form(), saved, "ja").emailLocale).toBe("ja");
+    expect(buildSmtpTestPayload("ops@example.com", form(), saved).emailLocale).toBeUndefined();
+  });
 });
 
 describe("email seam endpoints (coordinator reconciliation point)", () => {
@@ -176,12 +181,18 @@ describe("AccessConsole email wiring", () => {
     expect(src).toContain('guestEmail.value = person.email ?? ""');
   });
 
+  test("create/edit/test payloads send the active UI locale (lang ref) as emailLocale", () => {
+    // `lang` is the active locale from useI18n(): in-app override (cookie)
+    // wins, otherwise the browser language mapped to a supported locale.
+    expect(src.match(/emailLocale: lang\.value/g)?.length).toBe(2);
+  });
+
   test("settings Email section: masked password, own save + test actions", () => {
     expect(src).toContain('TabsTrigger value="email"');
     expect(src).toContain('id="settings-email-password"');
     expect(src).toContain("smtpSaved.hasPassword ? t('c.set.email.passwordSet')");
     expect(src).toContain("buildSmtpSavePayload(smtpForm.value, smtpSaved.value)");
-    expect(src).toContain("buildSmtpTestPayload(to, smtpForm.value, smtpSaved.value)");
+    expect(src).toContain("buildSmtpTestPayload(to, smtpForm.value, smtpSaved.value, lang.value)");
     expect(src).toContain('id="settings-email-test-to"');
     expect(src).toContain("c.set.email.testSent");
     expect(src).toContain("c.set.email.testError");

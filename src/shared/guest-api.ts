@@ -412,7 +412,12 @@ export async function createGuestFromBody(
   const createdEntities = await getGuestEntities(guest.slug);
   // Automatic invitation email: exactly once on this success path (the
   // mailer dedupes by slug); failures never roll back the creation.
-  await sendAccessInvitationEmail(guest, createdEntities, { requestOrigin: opts?.requestOrigin ?? null });
+  // `emailLocale` (sender's active UI locale) is evaluated at send time and
+  // never persisted; absent/unsupported falls back to Spanish in the mailer.
+  await sendAccessInvitationEmail(guest, createdEntities, {
+    requestOrigin: opts?.requestOrigin ?? null,
+    emailLocale: typeof body?.emailLocale === "string" ? body.emailLocale : null,
+  });
   return {
     ok: true,
     status: 201,
@@ -868,8 +873,17 @@ export async function updateGuestFromBody(
   await sendAccessEditedEmail(
     updated!,
     entities,
-    computeAccessChanges(existing, beforeEntities, updated!, entities),
-    { requestOrigin: opts?.requestOrigin ?? null },
+    computeAccessChanges(
+      existing,
+      beforeEntities,
+      updated!,
+      entities,
+      typeof body?.emailLocale === "string" ? body.emailLocale : null,
+    ),
+    {
+      requestOrigin: opts?.requestOrigin ?? null,
+      emailLocale: typeof body?.emailLocale === "string" ? body.emailLocale : null,
+    },
   );
   return {
     ok: true,

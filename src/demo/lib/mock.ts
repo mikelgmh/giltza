@@ -267,6 +267,9 @@ type Core<T> = CoreOk<T> | CoreFail;
 const fail = (status: number, error: string, code: string): CoreFail => ({ ok: false, status, error, code });
 
 function createGuestCore(store: Store, body: any): Core<any> {
+  // `emailLocale` (the creator's active UI locale) is accepted for contract
+  // parity and ignored here: the demo sends no mail, never persists it on
+  // the guest, and production falls back to Spanish when absent/unsupported.
   const name = typeof body?.name === "string" ? body.name.trim() : "";
   if (!name) return fail(400, "name required", "invalid_body");
   const relation = typeof body?.relation === "string" && body.relation.trim() ? body.relation.trim() : "Visita";
@@ -432,6 +435,8 @@ function updateGuestCore(store: Store, slug: string, body: any): Core<any> {
   // can reactivate it while a manual revoke ("revocado") stays off.
   const wasCaducado = deriveGuestAccessStatus(g) === "caducado";
   const has = (k: string) => body[k] !== undefined;
+  // `emailLocale` alone does not count as an update (mirrors the shared
+  // core): it only localizes the edited-invitation mail production sends.
   if (!["name", "email", "relation", "expiryPreset", "schedule", "entityIds", "entityLimits", "entityResets", "active", "allowMultiDevice", "requirePasskey", "requirePasskeyToOpen", "requireApproval", "approvalNotifyService", "approvalNotifyServices", "password"].some(has) && !(has("geoLat") || has("geoLng") || has("geoRadiusM"))) {
     return fail(400, "Nothing to update", "invalid_body");
   }
@@ -1314,7 +1319,8 @@ function giltzaRouter(ctx: Ctx, seg: string[]): Response | null {
     }
   }
 
-  // email/test (demo: always "sent", SMTP is merged over the saved settings in production)
+  // email/test (demo: always "sent", SMTP is merged over the saved settings in production;
+  // `emailLocale` accepted/ignored for parity — absent/unsupported would be Spanish)
   if (a === "email" && b === "test" && seg.length === 2 && m === "POST") {
     const denied = needAdmin(ctx);
     if (denied) return denied;

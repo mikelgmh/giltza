@@ -1939,7 +1939,7 @@ async function sendSmtpTest(): Promise<void> {
   try {
     await api(EMAIL_TEST_PATH, {
       method: "POST",
-      body: JSON.stringify(buildSmtpTestPayload(to, smtpForm.value, smtpSaved.value)),
+      body: JSON.stringify(buildSmtpTestPayload(to, smtpForm.value, smtpSaved.value, lang.value)),
     });
     smtpTestSentTo.value = to;
   } catch (e) {
@@ -3144,6 +3144,7 @@ async function createPerson() {
       body: JSON.stringify({
         name: name.value.trim(),
         email: guestEmail.value.trim(),
+        emailLocale: lang.value,
         relation: relation.value,
         expiryPreset: expires.value,
         ...(expires.value === "custom" ? { expiresAt: expiryPresetForCustom() } : {}),
@@ -3198,6 +3199,7 @@ async function updatePerson() {
     const body: Record<string, unknown> = {
       name: name.value.trim(),
       email: guestEmail.value.trim(),
+      emailLocale: lang.value,
       relation: relation.value,
       expiryPreset: expires.value,
       ...(expires.value === "custom" ? { expiresAt: expiryPresetForCustom() } : {}),
