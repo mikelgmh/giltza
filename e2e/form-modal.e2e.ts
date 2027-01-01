@@ -2,7 +2,7 @@ import { test, expect, type Page } from "@playwright/test";
 
 /**
  * Modal «Crear acceso personal» (AccessConsole): alineación de campos,
- * selects clásicos con chevron propio, lista acotada y movimiento.
+ * selects clásicos con chevron propio, lista en el flujo del panel y movimiento.
  * Todo el API va mockeado con page.route (cero HA real). Las mediciones
  * «antes» que motivan estos asserts (2026-12-25, Chromium real):
  * el input «Nombre» bajaba 22px frente a «Relación» por el «(obligatorio)»
@@ -91,22 +91,28 @@ for (const width of [320, 390, 1280]) {
   });
 }
 
-test("modal 390 con 120 dispositivos: lista acotada con scroll propio, buscador que filtra sin perder la selección", async ({ page }) => {
+test("modal 390 con 120 dispositivos: lista sin scroll anidado en el flujo del panel, buscador que filtra sin perder la selección", async ({ page }) => {
   await page.emulateMedia({ colorScheme: "light", reducedMotion: "no-preference" });
   await openModal(page, 390, 120);
   expect(await hOverflow(page)).toBeLessThanOrEqual(1);
 
-  // Bounded list: ~4 cards visible, own scroll, panel no longer 8k px tall.
+  // No nested scrollport (the old max-h-60 clipped expanded cards): the
+  // full list flows in the panel, whose own scroll stays usable.
   const m = await page.locator(".device-choice-list--stack").evaluate((el) => ({
     clientH: el.clientHeight,
     scrollH: el.scrollHeight,
     overflowY: getComputedStyle(el).overflowY,
+    maxHeight: getComputedStyle(el).maxHeight,
   }));
-  expect(m.clientH).toBeLessThanOrEqual(270);
-  expect(m.scrollH).toBeGreaterThan(m.clientH);
-  expect(m.overflowY).toBe("auto");
-  const panelScrollH = await page.locator(".form-dialog .create-panel").evaluate((el) => el.scrollHeight);
-  expect(panelScrollH).toBeLessThan(1700); // bound raised for the 44px Material You fields + required email field
+  expect(m.overflowY).toBe("visible");
+  expect(m.maxHeight).toBe("none");
+  expect(Math.abs(m.clientH - m.scrollH)).toBeLessThanOrEqual(1);
+  const panel = await page.locator(".form-dialog .create-panel").evaluate((el) => ({
+    clientH: el.clientHeight,
+    scrollH: el.scrollHeight,
+  }));
+  expect(panel.scrollH).toBeGreaterThan(panel.clientH);
+  expect(panel.scrollH).toBeGreaterThan(m.clientH);
 
   // T7: with 120 devices nothing comes pre-selected (0 de 120).
   await expect(page.locator(".devices-count")).toContainText("0 de 120 seleccionados");
@@ -228,7 +234,9 @@ test("outline completo: el anillo de foco no se recorta en Nombre (clic y Tab) n
     expect(g.expiryRightGap).toBeGreaterThanOrEqual(RING);
     expect(g.panelPadding).toEqual(["24px", "24px", "16px"]);
     expect(g.scrollPaddingTop).toBe("6px");
-    expect(g.scrollPaddingBottom).toBe("6px");
+    // Footer clearance: scroll-padding-bottom covers the flex footer
+    // (133px mobile / 75px desktop, measured) so reveals park rows clear.
+    expect(g.scrollPaddingBottom).toBe(width === 390 ? "140px" : "80px");
     // Alineación visual intacta pese al padding: Nombre sigue a la
     // misma x que el título de la cabecera (inset del diálogo).
     expect(Math.abs(g.nameX - g.headerX)).toBeLessThanOrEqual(1);
@@ -247,9 +255,9 @@ test("outline completo: el anillo de foco no se recorta en Nombre (clic y Tab) n
     expect(g.nameOutline.style).toBe("solid");
     expect(g.nameLeftGap).toBeGreaterThanOrEqual(RING);
 
-    // Scrolleado y con el scroll anidado de límites: el input de
-    // límite (borde izquierdo) y el select de reset (derecho) también
-    // dejan el anillo entero dentro de AMBOS padding box.
+    // Scrolleado en el flujo del panel: el input de límite (borde
+    // izquierdo) y el select de reset (derecho) también dejan el anillo
+    // entero dentro del padding box del panel.
     await page.locator(".device-card [role='switch']").first().click();
     await page.locator("#guest-limit-1").click();
     const inner = await page.evaluate(() => {
@@ -287,15 +295,16 @@ test("outline completo: el anillo de foco no se recorta en Nombre (clic y Tab) n
   }
 });
 
-test("outline lista de límites: tabular hasta el último input con la lista scrolleada deja ≥5px de anillo arriba y abajo (además de los laterales)", async ({ page }) => {
+test("outline lista de límites: tabular hasta el último input con el panel scrolleado deja ≥5px de anillo arriba y abajo (además de los laterales)", async ({ page }) => {
   await page.emulateMedia({ colorScheme: "light", reducedMotion: "no-preference" });
-  // Residual de Accessibility sobre el arreglo del outline: la lista
-  // anidada de límites ya tenía hueco lateral (padding-inline 6px),
-  // pero sin scroll-padding-block el revelado por Tab pegaba el campo
-  // al borde superior/inferior del scrollport y el segmento
-  // horizontal del anillo (3px + offset 2px = 5px) quedaba recortado
-  // por el padding box de la lista. Con 8 puertas seleccionadas la
-  // lista scrollea de verdad (max-height 320px).
+  // Residual de Accessibility sobre el arreglo del outline: sin
+  // scroll-padding-block el revelado por Tab pegaba el campo al borde
+  // superior/inferior del scrollport y el segmento horizontal del
+  // anillo (3px + offset 2px = 5px) quedaba recortado por el padding
+  // box. La lista ya no scrollea anidada: el scrollport es el panel,
+  // con scroll-padding-top 6px y bottom de clearance del footer
+  // (140px móvil / 80px desktop). Con 8 puertas seleccionadas el panel
+  // scrollea de verdad al tabular.
   const RING = 5;
   for (const width of [390, 1280]) {
     await openModal(page, width, 8);
@@ -304,29 +313,29 @@ test("outline lista de límites: tabular hasta el último input con la lista scr
     for (let i = 0; i < 8; i++) await checkboxes.nth(i).check();
     await expect(page.locator("#guest-limit-8")).toBeVisible();
 
-    const listMetrics = () => page.evaluate(() => {
-      const list = document.querySelector(".device-choice-list--stack") as HTMLElement;
-      const lr = list.getBoundingClientRect();
+    const panelMetrics = () => page.evaluate(() => {
+      const panel = document.querySelector(".form-dialog .create-panel") as HTMLElement;
+      const pr = panel.getBoundingClientRect();
       const last = document.getElementById("guest-limit-8")!.getBoundingClientRect();
       const reset = document.querySelectorAll(".limit-item select")[7].getBoundingClientRect();
-      const cs = getComputedStyle(list);
+      const cs = getComputedStyle(panel);
       const ic = getComputedStyle(document.getElementById("guest-limit-8")!);
       return {
-        scrollTop: list.scrollTop,
-        scrollable: list.scrollHeight > list.clientHeight,
+        scrollTop: panel.scrollTop,
+        scrollable: panel.scrollHeight > panel.clientHeight,
         scrollPaddingTop: cs.scrollPaddingTop,
         scrollPaddingBottom: cs.scrollPaddingBottom,
         outline: { style: ic.outlineStyle, width: ic.outlineWidth, offset: ic.outlineOffset },
-        topGap: last.y - lr.y,
-        bottomGap: lr.y + list.clientHeight - (last.y + last.height),
-        leftGap: last.x - lr.x,
-        resetRightGap: lr.x + list.clientWidth - (reset.x + reset.width),
+        topGap: last.y - pr.y,
+        bottomGap: pr.y + panel.clientHeight - (last.y + last.height),
+        leftGap: last.x - pr.x,
+        resetRightGap: pr.x + panel.clientWidth - (reset.x + reset.width),
       };
     });
 
     // Tabular desde el primer input de límite hasta el último: el
-    // trap enfoca sin preventScroll y el UA desplaza la lista anidada
-    // (y el panel) para revelar cada campo.
+    // trap enfoca sin preventScroll y el UA desplaza el panel para
+    // revelar cada campo.
     await page.locator("#guest-limit-1").click();
     await expect(page.locator("#guest-limit-1")).toBeFocused();
     let reached = false;
@@ -335,17 +344,16 @@ test("outline lista de límites: tabular hasta el último input con la lista scr
       reached = (await page.evaluate(() => document.activeElement?.id)) === "guest-limit-8";
     }
     expect(reached, `${width}px: Tab alcanza el último input de límite`).toBe(true);
-    await expect.poll(async () => (await listMetrics()).scrollTop, { timeout: 10_000 }).toBeGreaterThan(0);
+    await expect.poll(async () => (await panelMetrics()).scrollTop, { timeout: 10_000 }).toBeGreaterThan(0);
 
-    const m = await listMetrics();
+    const m = await panelMetrics();
     expect(m.scrollable).toBe(true);
     expect(m.scrollPaddingTop).toBe("6px");
-    expect(m.scrollPaddingBottom).toBe("6px");
+    expect(m.scrollPaddingBottom).toBe(width === 390 ? "140px" : "80px");
     expect(m.outline).toEqual({ style: "solid", width: "3px", offset: "2px" });
-    // Anillo entero dentro del padding box de la lista en los cuatro
+    // Anillo entero dentro del padding box del panel en los cuatro
     // lados: arriba y abajo gracias al scroll-padding-block al
-    // revelar por Tab; izquierda y derecha como ya se asertó para el
-    // panel y esta misma lista.
+    // revelar por Tab; izquierda y derecha por el padding del panel.
     expect(m.topGap).toBeGreaterThanOrEqual(RING);
     expect(m.bottomGap).toBeGreaterThanOrEqual(RING);
     expect(m.leftGap).toBeGreaterThanOrEqual(RING);
@@ -785,7 +793,7 @@ test("T8 móvil 390: resumen de horario sin ellipsis mostrando las fechas", asyn
   expect(clipped).toBeLessThanOrEqual(1);
 });
 
-test("Dispositivos UX: chips 3+k visibles sobre la lista, Tab buscador→tarjeta, límites con 10 acotados a 320px", async ({ page }) => {
+test("Dispositivos UX: chips 3+k visibles sobre la lista, Tab buscador→tarjeta, límites con 10 en el flujo del panel", async ({ page }) => {
   await page.emulateMedia({ colorScheme: "light", reducedMotion: "no-preference" });
   await openModal(page, 390, 120);
 
@@ -803,13 +811,14 @@ test("Dispositivos UX: chips 3+k visibles sobre la lista, Tab buscador→tarjeta
   const chips = page.locator(".selected-chip");
   await expect(chips).toHaveCount(4); // 3 nombres + «+2 más»
   await expect(page.locator(".selected-chip-more")).toContainText("+2 más");
-  // Los chips viven fuera del área scrollable, por encima de la lista.
+  // Los chips viven por encima de la lista, en el flujo del panel.
   const chipBox = await page.locator(".form-selected-chips").boundingBox();
   const listBox = await page.locator(".device-choice-list--stack").boundingBox();
   expect((chipBox as { y: number }).y).toBeLessThan((listBox as { y: number }).y);
-  expect((listBox as { height: number }).height).toBeLessThanOrEqual(320);
+  // Sin scroll anidado: la lista mide su contenido completo.
+  expect((listBox as { height: number }).height).toBeGreaterThan(320);
 
-  // 10 seleccionados → la región de límites no supera 320px y scrollea.
+  // 10 seleccionados → límites visibles en el flujo; scrollea el panel.
   for (let i = 5; i < 10; i++) {
     await page.locator(".device-card [role='switch']").nth(i).click();
   }
@@ -818,9 +827,10 @@ test("Dispositivos UX: chips 3+k visibles sobre la lista, Tab buscador→tarjeta
     scrollH: el.scrollHeight,
     overflowY: getComputedStyle(el).overflowY,
   }));
-  expect(limitsBox.clientH).toBeLessThanOrEqual(320);
-  expect(limitsBox.scrollH).toBeGreaterThan(limitsBox.clientH);
-  expect(limitsBox.overflowY).toBe("auto");
+  expect(Math.abs(limitsBox.clientH - limitsBox.scrollH)).toBeLessThanOrEqual(1);
+  expect(limitsBox.overflowY).toBe("visible");
+  const panelScrollable = await page.locator(".form-dialog .create-panel").evaluate((el) => el.scrollHeight > el.clientHeight);
+  expect(panelScrollable).toBe(true);
 });
 
 test("T9 errores acumulados: una validación muestra todos los campos y la cabecera enlaza a cada uno", async ({ page }) => {
@@ -923,21 +933,21 @@ test("A/R1 Escape con picker abierto (desktop y 390): el 1º cierra solo el pick
   await runScenario("390");
 });
 
-test("B Tab revela el foco: 6ª tarjeta dentro de la lista acotada y campo bajo el fold visible sin scroll manual", async ({ page }) => {
+test("B Tab revela el foco: 6ª tarjeta dentro del panel y campo bajo el fold visible sin scroll manual", async ({ page }) => {
   await abortMapTiles(page);
   await page.emulateMedia({ colorScheme: "light", reducedMotion: "no-preference" });
   await openModal(page, 390, 120);
 
-  // Tabular desde el buscador hasta la 6ª tarjeta: la lista acotada
-  // (4 visibles) debe desplazar para revelarla, sin scroll manual.
+  // Tabular desde el buscador hasta la 6ª tarjeta: el panel (único
+  // scroll, ya sin lista anidada) debe desplazar para revelarla.
   await page.locator("#guest-devices-search").focus();
   for (let i = 0; i < 6; i++) await page.keyboard.press("Tab");
   const sixth = page.locator(".device-card [role='switch']").nth(5);
   await expect(sixth).toBeFocused();
-  const listRect = await page.locator(".device-choice-list--stack").boundingBox();
+  const panelRect = await page.locator(".form-dialog .create-panel").boundingBox();
   await expect.poll(async () => {
     const b = await sixth.boundingBox();
-    return !!b && !!listRect && b.y >= listRect.y - 2 && b.y + b.height <= listRect.y + listRect.height + 2;
+    return !!b && !!panelRect && b.y >= panelRect.y - 2 && b.y + b.height <= panelRect.y + panelRect.height + 2;
   }, { timeout: 10_000 }).toBe(true);
 
   // Campo bajo el fold del panel: con geo abierta, rebobinar el panel
@@ -958,7 +968,6 @@ test("B Tab revela el foco: 6ª tarjeta dentro de la lista acotada y campo bajo 
     reached = (await page.evaluate(() => document.activeElement?.id)) === "guest-geo-radius";
   }
   expect(reached).toBe(true);
-  const panelRect = await page.locator(".form-dialog .create-panel").boundingBox();
   await expect.poll(async () => {
     const b = await page.locator("#guest-geo-radius").boundingBox();
     return !!b && !!panelRect && b.y >= panelRect.y - 2 && b.y + b.height <= panelRect.y + panelRect.height + 2;

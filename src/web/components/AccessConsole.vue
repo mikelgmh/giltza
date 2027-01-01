@@ -2990,6 +2990,15 @@ function geoValues(): { lat: number; lng: number; r: number } | null {
 function toggleDoor(id: number, on: boolean): void {
   selectedDevices.value = on ? [...selectedDevices.value, id] : selectedDevices.value.filter((x) => x !== id);
   clearFormErr("devices");
+  if (on) {
+    // The expanded limits grow the card downward inside the panel's own
+    // scroll flow (the device list no longer has a nested scrollport that
+    // clipped the card): keep the card header (name + switch) revealed in
+    // the outer panel. block:"nearest" is a no-op when already visible.
+    void nextTick(() => {
+      document.querySelector(`[data-device-card="${id}"] .device-choice`)?.scrollIntoView({ behavior: smoothBehavior(), block: "nearest" });
+    });
+  }
   if (!on) {
     delete entityLimits.value[id];
     delete entityResets.value[id];
@@ -6543,7 +6552,7 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
                 </div>
                 <Button variant="ghost" size="icon" class="close-button shrink-0" type="button" :aria-label="t('c.form.close')" @click="requestCloseForm"><Icon name="x" :size="18" /></Button>
               </div>
-              <div class="create-panel grid min-h-0 flex-1 scroll-pb-[6px] scroll-pt-[6px] content-start overflow-y-auto px-6 py-4">
+              <div class="create-panel grid min-h-0 flex-1 scroll-pb-[140px] scroll-pt-[6px] content-start overflow-y-auto px-6 py-4 sm:scroll-pb-[80px]">
               <div v-if="formErrorSummary.length > 0" class="form-error-summary mt-4 grid gap-1 rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-sm" role="alert">
                 <strong class="text-destructive">{{ t("c.form.errorsTitle", { n: formErrorSummary.length }) }}</strong>
                 <ul class="m-0 grid list-disc gap-0.5 pl-5">
@@ -6560,12 +6569,16 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
                   <p id="guest-email-hint" class="m-0 text-xs font-normal text-muted-foreground">{{ t("c.form.emailHint") }}</p>
                   <p v-if="formErrs.email" id="guest-email-error" class="field-error m-0 text-xs text-destructive" role="alert">{{ formErrs.email }}</p>
                   <div class="grid gap-1.5 text-sm font-medium">{{ t("c.form.relation") }}
-                    <ToggleGroup type="single" v-model="relation" :aria-label="t('c.form.relation')" class="flex flex-wrap gap-2">
+                    <!-- h-auto/min-h-9 (scoped to this modal's chip groups; the
+                         shared ToggleGroup default stays h-9 for segmented
+                         controls): let the container grow with wrapped rows
+                         instead of overflowing its fixed 36px height. -->
+                    <ToggleGroup type="single" v-model="relation" :aria-label="t('c.form.relation')" class="flex h-auto min-h-9 flex-wrap gap-2">
                       <ToggleGroupItem v-for="opt in relationOptions" :key="opt.value" :value="opt.value" class="h-9 min-w-9 rounded-md border border-input px-3 text-sm shadow-xs outline-none hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50 data-[state=on]:border-primary data-[state=on]:bg-primary data-[state=on]:text-primary-foreground">{{ t(opt.labelKey) }}</ToggleGroupItem>
                     </ToggleGroup>
                   </div>
                   <div class="grid gap-1.5 text-sm font-medium">{{ t("c.form.expiry") }}
-                    <ToggleGroup type="single" v-model="expires" :aria-label="t('c.form.expiry')" class="flex flex-wrap gap-2">
+                    <ToggleGroup type="single" v-model="expires" :aria-label="t('c.form.expiry')" class="flex h-auto min-h-9 flex-wrap gap-2">
                       <ToggleGroupItem v-for="opt in expiryOptions" :key="opt.value" :value="opt.value" class="h-9 min-w-9 rounded-md border border-input px-3 text-sm shadow-xs outline-none hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50 data-[state=on]:border-primary data-[state=on]:bg-primary data-[state=on]:text-primary-foreground">{{ t(opt.labelKey) }}</ToggleGroupItem>
                     </ToggleGroup>
                     <Input v-if="expires === 'custom'" v-model="customUntil" type="datetime-local" :aria-label="t('c.form.expiry')" />
@@ -6574,8 +6587,8 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
 
                 <section class="grid gap-3 border-b py-5">
                   <h2 class="m-0 text-sm font-medium">{{ t("c.link.title") }}</h2>
-                  <div class="flex items-center gap-1 rounded-lg border bg-secondary/40 px-3">
-                    <span class="shrink-0 font-mono text-xs text-muted-foreground">{{ linkPrefix }}</span>
+                  <div class="flex min-w-0 items-center gap-1 rounded-lg border bg-secondary/40 px-3">
+                    <span class="min-w-0 truncate font-mono text-xs text-muted-foreground">{{ linkPrefix }}</span>
                     <Input id="guest-custom-slug" v-model="customSlugInput" class="min-w-0 flex-1 border-0 bg-transparent px-0 font-mono text-xs shadow-none sm:text-xs" placeholder="familia-visita-2026" maxlength="50" autocomplete="off" spellcheck="false" :aria-label="t('c.link.customLabel')" @keyup.enter="applyCustomSlug" />
                     <span v-if="isEditing" class="flex shrink-0 items-center gap-1">
                       <Button variant="ghost" size="icon" type="button" class="size-7" :aria-label="t('c.qr.copy')" :title="t('c.qr.copy')" @click="copyLink(editingSlug ?? '')"><Icon name="link-2" :size="14" /></Button>
@@ -6605,10 +6618,14 @@ const filterOptions: Array<{ value: Filter; labelKey: string }> = [
                   </div>
                   <label v-if="devices.length > 8" class="search-box form-devices-search relative block"><span class="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-muted-foreground"><Icon name="search" :size="15" /></span><Input id="guest-devices-search" v-model="formDeviceQuery" type="search" class="pl-9" :placeholder="t('c.form.devicesSearchPh')" :aria-label="t('c.form.devicesSearch')" /></label>
                   <p v-if="devices.length > 8 && formDeviceQuery.trim()" class="field-hint form-devices-matches m-0 text-xs text-muted-foreground" role="status">{{ t("c.form.devicesMatches", { n: filteredFormDevices.length, total: devices.length }) }}</p>
-                  <div class="device-choice-list device-choice-list--stack grid max-h-60 scroll-pb-[6px] scroll-pt-[6px] content-start gap-2 overflow-y-auto p-1.5">
+                  <!-- No nested scrollport: an expanded card (270px) exceeded the
+                       old max-h-60 viewport and clipped its limits section.
+                       The list flows in the panel's own scroll instead. -->
+                  <div class="device-choice-list device-choice-list--stack grid content-start gap-2 p-1.5">
                     <div
                       v-for="device in filteredFormDevices"
                       :key="device.id"
+                      :data-device-card="device.id"
                       :class="selectedDevices.includes(device.id) ? 'device-card selected grid gap-3 rounded-lg border border-primary/60 p-3' : 'device-card grid gap-3 rounded-lg border p-3'"
                     >
                       <div class="device-choice flex items-center justify-between gap-4">
