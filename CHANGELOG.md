@@ -1,3 +1,11 @@
+## [2.46.1](https://github.com/mikelgmh/giltza/compare/v2.46.0...v2.46.1) (2027-01-01)
+
+
+### Bug Fixes
+
+* **web:** contain horizontal overflow on iOS Safari ([f21be6a](https://github.com/mikelgmh/giltza/commit/f21be6a23ccc6703c0b3c8ae02bce17eb1d398b5))
+* **web:** stop access modal wrapping, device clipping and footer overlap ([101ea1f](https://github.com/mikelgmh/giltza/commit/101ea1fa0ded639445523a78ee07d8064c878dd1))
+
 # [2.46.0](https://github.com/mikelgmh/giltza/compare/v2.45.1...v2.46.0) (2026-12-31)
 
 
