@@ -199,15 +199,26 @@ test("desktop 1280: grupos en una sola fila de 36px y scroll-padding cubre el fo
   await openModal(page, 1280, 900);
 
   const desktop = await page.evaluate(() => {
-    const groups = [...document.querySelectorAll(".form-dialog [data-slot='toggle-group']")];
+    const groups = [...document.querySelectorAll(".form-dialog [data-slot='toggle-group']")] as HTMLElement[];
     const panel = document.querySelector(".form-dialog .create-panel") as HTMLElement;
     return {
-      heights: groups.map((g) => g.getBoundingClientRect().height),
+      // Layout heights (clientHeight), not bounding rects: the dialog's
+      // 240ms entrance animation scales from 0.96 (giltza-dialog-enter),
+      // and CI WebKit may still be on its first frame after the 350ms
+      // settle wait in openModal — rect height 34.56px (|34.56-36| =
+      // 1.44) while the layout height stays 36px. A wrapped group would
+      // still measure ~80px here, so the tight assertion below keeps
+      // its teeth; offsetTop (also layout-based) proves the single row.
+      heights: groups.map((g) => g.clientHeight),
+      rowsPerGroup: groups.map(
+        (g) => new Set([...g.querySelectorAll("button")].map((b) => (b as HTMLElement).offsetTop)).size,
+      ),
       scrollPaddingBottom: parseFloat(getComputedStyle(panel).scrollPaddingBottom),
       footerHeight: document.querySelector(".form-dialog .form-footer")!.getBoundingClientRect().height,
     };
   });
   // Single-row desktop appearance untouched by the wrap fix.
+  for (const rows of desktop.rowsPerGroup) expect(rows).toBe(1);
   for (const h of desktop.heights) expect(Math.abs(h - 36)).toBeLessThanOrEqual(1);
   expect(desktop.scrollPaddingBottom).toBeGreaterThanOrEqual(desktop.footerHeight);
   expect(await hOverflow(page)).toBeLessThanOrEqual(1);
