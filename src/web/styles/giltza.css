@@ -145,8 +145,17 @@
 html {
   min-height: 100%;
   background: var(--background);
+  /* iOS Safari horizontal-pan guard (in addition to fixing the measured
+   * overflows: the off-canvas drawer subtree sits entirely left of the
+   * viewport, the slug prefix now truncates): `clip` — unlike hidden —
+   * creates no scroll container, so sticky bars keep working. */
+  overflow-x: clip;
+  /* Stop iOS text autosizing from inflating nowrap rows past the viewport. */
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
 }
 body {
+  overflow-x: clip;
   margin: 0;
   background: var(--background);
   color: var(--foreground);
